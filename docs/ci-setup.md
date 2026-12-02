@@ -52,7 +52,7 @@ Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard scan --json
 shipguard hook --target claude
 ```
 
-Adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so the agent cannot talk its way past it. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/guides/claude-code).
+Adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so the agent cannot talk its way past it. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/l/gh-docs-guide-claude).
 
 ## Codex and Cursor
 
@@ -68,7 +68,7 @@ These tools read an `AGENTS.md` file. Add this block so the agent runs ShipGuard
 
 That command is for a project with ShipGuard as a devDependency (not on PATH). With a global install use `shipguard scan --json --strict`; `shipguard setup` writes the right one for you.
 
-Guides: [Codex](https://agenticcli.dev/guides/codex) and [Cursor](https://agenticcli.dev/guides/cursor). Use CI as well: an instruction file asks an agent, CI enforces.
+Guides: [Codex](https://agenticcli.dev/l/gh-docs-guide-codex) and [Cursor](https://agenticcli.dev/l/gh-docs-guide-cursor). Use CI as well: an instruction file asks an agent, CI enforces.
 
 ## Setup and uninstall
 
