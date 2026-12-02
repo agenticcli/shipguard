@@ -1,6 +1,6 @@
 # Getting started with ShipGuard
 
-ShipGuard by AgenticCLI is the security scanner your coding agent runs before every commit. This page gets you from zero to a first scan. For the full guide, see the [ShipGuard docs](https://agenticcli.dev/shipguard/docs).
+ShipGuard by AgenticCLI is the security scanner your coding agent runs before every commit. This page gets you from zero to a first scan. For the full guide, see the [ShipGuard docs](https://agenticcli.dev/l/gh-readme-docs).
 
 ## 1. Run a scan (no install, no account)
 

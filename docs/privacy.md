@@ -23,4 +23,4 @@ If you run ShipGuard in tests or automation of your own and want those runs kept
 
 `shipguard telemetry reset` forgets your install id. Questions or deletion requests: support@agenticcli.dev.
 
-Full policy: [agenticcli.dev/privacy](https://agenticcli.dev/privacy).
+Full policy: [agenticcli.dev/privacy](https://agenticcli.dev/l/gh-docs-privacy).

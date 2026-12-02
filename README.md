@@ -9,7 +9,7 @@ Same code, same answer. Check code against a rulebook before you ship.
 [![Node.js 20+](https://img.shields.io/node/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![CI](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml/badge.svg)](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml)
 
-Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner that runs after each change your coding agent makes. It checks your project for leaked secrets, unprotected routes, risky database migrations, unverified payment webhooks and unsafe deploy settings. It runs on your machine and gives the same answer every time. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/shipguard).
+Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner that runs after each change your coding agent makes. It checks your project for leaked secrets, unprotected routes, risky database migrations, unverified payment webhooks and unsafe deploy settings. It runs on your machine and gives the same answer every time. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
 
 **Who it is for:** SaaS founders with paying customers, shipping with Claude Code, Codex and Cursor, without a security team.
 
@@ -120,7 +120,7 @@ The hook runs `npx -y @agenticcli/shipguard scan --strict` on the whole project 
 
 **Does my code leave my machine?** No. Rules come down; your code never goes up. See [Privacy](#privacy).
 
-**Do I need an account?** No. Local scans need no account and are free and unlimited. Pro adds rulebook scans with the full rulebook; what Pro includes is on the [pricing page](https://agenticcli.dev/pricing).
+**Do I need an account?** No. Local scans need no account and are free and unlimited. Pro adds rulebook scans with the full rulebook; what Pro includes is on the [pricing page](https://agenticcli.dev/l/gh-readme-pricing).
 
 **Which AI coding tools does it work with?** It is a normal command, so it works with Claude Code, Codex and Cursor, and in any CI. See [CI and agent setup](docs/ci-setup.md).
 
@@ -130,7 +130,7 @@ More answers: [docs/faq.md](docs/faq.md). Questions and ideas: [GitHub Discussio
 
 ## Plans
 
-Local scans are free and unlimited, with no account, and `--strict` needs no account. Pro (sign in with `shipguard login`, then `shipguard scan --pro`) adds rulebook scans with the full current rulebook. What Pro includes, and what it costs, is shown by `shipguard status` and on the [plans and pricing](https://agenticcli.dev/pricing) page; this repository does not list prices or counts.
+Local scans are free and unlimited, with no account, and `--strict` needs no account. Pro (sign in with `shipguard login`, then `shipguard scan --pro`) adds rulebook scans with the full current rulebook. What Pro includes, and what it costs, is shown by `shipguard status` and on the [plans and pricing](https://agenticcli.dev/l/gh-readme-pricing) page; this repository does not list prices or counts.
 
 ## Privacy
 
@@ -162,16 +162,16 @@ Want to just read the verdict? Use `shipguard scan --json` and check `recommenda
 
 ## License
 
-[Apache License 2.0](LICENSE). Use it, change it and share it, including commercially. See [NOTICE](NOTICE). The ShipGuard and AgenticCLI names and logos are not part of the license: see [TRADEMARKS.md](TRADEMARKS.md). Contributions are welcome under the terms in [CONTRIBUTING.md](CONTRIBUTING.md). Plans are on the [pricing page](https://agenticcli.dev/pricing).
+[Apache License 2.0](LICENSE). Use it, change it and share it, including commercially. See [NOTICE](NOTICE). The ShipGuard and AgenticCLI names and logos are not part of the license: see [TRADEMARKS.md](TRADEMARKS.md). Contributions are welcome under the terms in [CONTRIBUTING.md](CONTRIBUTING.md). Plans are on the [pricing page](https://agenticcli.dev/l/gh-readme-pricing).
 
 ---
 
 ## Links
 
-- Product page: [ShipGuard product page](https://agenticcli.dev/shipguard)
-- Company site: [AgenticCLI](https://agenticcli.dev/)
-- Docs: [agenticcli.dev/shipguard/docs](https://agenticcli.dev/shipguard/docs)
-- Pricing: [agenticcli.dev/pricing](https://agenticcli.dev/pricing)
+- Product page: [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard)
+- Company site: [AgenticCLI](https://agenticcli.dev/l/gh-readme-home)
+- Docs: [agenticcli.dev/shipguard/docs](https://agenticcli.dev/l/gh-readme-docs)
+- Pricing: [agenticcli.dev/pricing](https://agenticcli.dev/l/gh-readme-pricing)
 - npm: [@agenticcli/shipguard](https://www.npmjs.com/package/@agenticcli/shipguard)
 - Issues: [github.com/agenticcli/shipguard/issues](https://github.com/agenticcli/shipguard/issues)
 - Questions and ideas: [GitHub Discussions](https://github.com/agenticcli/shipguard/discussions)

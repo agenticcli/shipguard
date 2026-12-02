@@ -24,4 +24,4 @@ On a Pro plan, after `shipguard login`, `shipguard scan --pro` downloads the ful
 
 ## Full list
 
-The complete rule list, with IDs, is on the [ShipGuard docs](https://agenticcli.dev/shipguard/docs).
+The complete rule list, with IDs, is on the [ShipGuard docs](https://agenticcli.dev/l/gh-readme-docs).
