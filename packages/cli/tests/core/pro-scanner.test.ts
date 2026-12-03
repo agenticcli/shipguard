@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { runProRules, validateBundleCompile, RunProRulesFatalError, runProRulesWithDispatch } from '../../src/core/pro-scanner.js'
+import { buildMatcherContext, runProRules, validateBundleCompile, RunProRulesFatalError, runProRulesWithDispatch } from '../../src/core/pro-scanner.js'
 import type { QualityGateRule, FileInfo, Policy } from '@agenticcli/shared'
 import type { AntiPatternScope } from '@agenticcli/matcher-contract'
 
@@ -852,5 +852,31 @@ describe('runProRules: pattern rule context.requiresPattern (sg012 level A)', ()
     const f = runProRules([bad], [makeFile('a.ts', 'export const a = 1')], POLICY)
     expect(f).toHaveLength(1)
     expect(f[0].evidence).toContain('fail closed')
+  })
+})
+
+describe('signed pattern rule keeps requiresPattern (0.13.3 regression)', () => {
+  // Synthetic rule only: real Pro rules are never written to disk.
+  const build = (): QualityGateRule => makeRule({
+    id: 'synthetic-requires',
+    matcher: {
+      type: 'pattern',
+      fileGlob: '**/*.ts',
+      patterns: ['dangerousCall\\('],
+      antiPatterns: [],
+      ...buildMatcherContext('pattern', undefined, 'REQUIRED_MARKER'),
+    },
+  })
+
+  it('does not fire on a file lacking the required pattern', () => {
+    expect(runProRules([build()], [makeFile('a.ts', 'dangerousCall(1)')], POLICY)).toHaveLength(0)
+  })
+
+  it('fires when the required pattern is present', () => {
+    expect(runProRules([build()], [makeFile('a.ts', 'REQUIRED_MARKER; dangerousCall(1)')], POLICY)).toHaveLength(1)
+  })
+
+  it('carries no context for pattern rules without requiresPattern', () => {
+    expect(buildMatcherContext('pattern', undefined, undefined)).toEqual({})
   })
 })

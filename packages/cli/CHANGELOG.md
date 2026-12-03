@@ -1,5 +1,9 @@
 # @agenticcli/shipguard
 
+## 0.13.3 - 2026-12-03
+
+- Fixed: Pro rules that only apply to files containing a required pattern (for example a `"use server"` marker) now honor that requirement. Before, the requirement was dropped when the signed rulebook was loaded, so those rules could fire on files that did not qualify (false alarms on clean apps).
+
 ## 0.13.2 - 2026-11-24
 
 - Fixed: `shipguard rate` no longer calls a server address that does not exist (it failed with a 404 after asking you to log in). Like `shipguard feedback`, it now makes no network call and only prints where to send feedback: https://github.com/agenticcli/shipguard/issues. `shipguard feedback` now also accepts your message as several words without quotes. Your words are never sent or stored.
