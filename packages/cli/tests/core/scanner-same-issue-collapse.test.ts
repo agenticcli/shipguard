@@ -171,7 +171,7 @@ describe('scan() — one secret seen through several patterns is ONE finding (sp
     r.findings.filter((x) => x.id === 'hardcoded_secret' && x.line === line)
 
   it('jwtsecret_long: 70-char jwtSecret literal -> 1 finding, the higher severity', async () => {
-    const v = 'FAKE_TEST_SECRET_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQ'
+    const v = 'Zk39dPq81LmNx0Vb_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQ'
     const r = await scanFixture({ 'x.ts': `const jwtSecret = "${v}"\n` })
     const hits = legacyAt(r, 1)
     expect(hits).toHaveLength(1)
@@ -179,7 +179,7 @@ describe('scan() — one secret seen through several patterns is ONE finding (sp
   })
 
   it('env_jwt_b64_88: JWT_SECRET=<88-char base64> in .env -> 1 hardcoded_secret', async () => {
-    const v = 'FAKE_TEST_SECRET_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+/abcdefg'
+    const v = 'Zk39dPq81LmNx0Vb_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+/abcdefg'
     const r = await scanFixture({ '.env': `JWT_SECRET=${v}\n` })
     expect(legacyAt(r, 1)).toHaveLength(1)
   })

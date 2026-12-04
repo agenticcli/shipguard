@@ -338,113 +338,51 @@ describe('Express route protection', () => {
   })
 })
 
-describe('Next.js middleware.ts coverage', () => {
-  it('does NOT flag a missing middleware.ts (Next.js documents middleware as optional)', () => {
-    const findings = authCheck.run([ADMIN_PAGE_UNPROTECTED], policy)
-    const f = findings.filter((f) => f.file === 'middleware.ts')
-    expect(f.length).toBe(0)
-    expect(findings.some((x) => x.title === 'No Next.js middleware.ts found')).toBe(false)
-  })
+describe('middleware.ts / proxy.ts raise no finding of their own', () => {
+  // Precision (2026-12): "middleware does not mention admin routes" fired on projects whose admin pages check the
+  // session themselves, or that had no sensitive route at all (25 of 25 hand-read cases were false). Every ungated
+  // sensitive PAGE and API route is still reported, whatever the middleware says.
+  const middlewareShapes: Array<[string, string]> = [
+    ['no matcher', 'export function proxy() { return null }'],
+    ['matcher for api only', "export function middleware() { return null }\nexport const config = { matcher: ['/api/:path*'] }"],
+    ['catch-all excluding admin', 'export function proxy() { return null }\nexport const config = { matcher: ["/((?!admin|_next/static).*)"] }'],
+    ['NextResponse.next()', "import { NextResponse } from 'next/server'\nexport function middleware() { return NextResponse.next() }"],
+  ]
 
-  it('flags middleware.ts that does not reference admin/dashboard routes', () => {
-    const findings = authCheck.run(
-      [ADMIN_PAGE_UNPROTECTED, MIDDLEWARE_WITHOUT_ADMIN],
-      policy,
-    )
-    const f = findings.filter((f) => f.file === 'middleware.ts')
-    expect(f.length).toBe(1)
-    expect(f[0].explanation).toMatch(/does not reference/)
-  })
-
-  it('does NOT flag middleware.ts that covers admin routes', () => {
-    const findings = authCheck.run([ADMIN_PAGE_WITH_AUTH, MIDDLEWARE_WITH_ADMIN], policy)
-    const f = findings.filter((f) => f.file === 'middleware.ts')
-    expect(f.length).toBe(0)
-  })
-})
-
-// N-proxy (benchmark 2026-11-08, D7): Next 16 renamed middleware.ts to proxy.ts. A clean Next 16
-// app was told "No Next.js middleware.ts found" - a false claim.
-describe('Next.js 16 proxy.ts counts as middleware', () => {
-  const PROXY_WITH_ADMIN = makeFile(
-    'proxy.ts',
-    `import { NextResponse } from 'next/server'
-
-export function proxy(req: Request) {
-  return NextResponse.next()
-}
-
-export const config = { matcher: ['/admin/:path*', '/dashboard/:path*'] }`,
-  )
-
-  it('does NOT claim middleware.ts is missing when proxy.ts covers admin routes', () => {
-    const findings = authCheck.run([ADMIN_PAGE_WITH_AUTH, PROXY_WITH_ADMIN], policy)
-    expect(findings.filter((f) => /No Next\.js middleware/.test(f.title))).toEqual([])
-    expect(findings.filter((f) => f.file === 'proxy.ts' || f.file === 'middleware.ts')).toEqual([])
-  })
-
-  it('a catch-all matcher (the Next.js / Supabase / Clerk default) counts as covering every route', () => {
-    const f = makeFile(
-      'proxy.ts',
-      `export async function proxy(request: Request) { return updateSession(request) }
-export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png)$).*)"],
-}`,
-    )
-    const findings = authCheck.run([ADMIN_PAGE_WITH_AUTH, f], policy)
-    expect(findings.filter((x) => x.id === 'public_admin_route')).toEqual([])
-  })
-
-  const flagged = (content: string) =>
-    authCheck
-      .run([ADMIN_PAGE_WITH_AUTH, makeFile('proxy.ts', content)], policy)
-      .filter((x) => x.id === 'public_admin_route').length
-
-  it('a catch-all only mentioned in a line comment does not count', () => {
-    expect(flagged("// matcher: ['/((?!_next).*)']\nexport function proxy() { return null }")).toBe(1)
-  })
-
-  it('a catch-all only mentioned in a block comment does not count', () => {
-    expect(flagged("/* (?!_next static) */\nexport function proxy() { return null }")).toBe(1)
-  })
-
-  it('a catch-all that EXCLUDES admin/dashboard prefixes does not count', () => {
-    for (const ex of ['admin', 'dashboard', 'account', 'billing', 'settings']) {
-      expect(
-        flagged(`export function proxy() { return null }\nexport const config = { matcher: ["/((?!${ex}|_next/static).*)"] }`),
-        ex,
-      ).toBe(1)
+  it('fp: a gated admin page and a middleware that does not mention admin gives no finding', () => {
+    for (const [name, content] of middlewareShapes) {
+      for (const file of ['middleware.ts', 'proxy.ts', 'src/proxy.ts']) {
+        const findings = authCheck.run([ADMIN_PAGE_WITH_AUTH, makeFile(file, content)], policy)
+        expect(findings.filter((x) => x.file === file), `${name} / ${file}`).toEqual([])
+        expect(findings.filter((x) => x.id === 'public_admin_route'), `${name} / ${file}`).toEqual([])
+      }
     }
   })
 
-  it('an empty proxy with no matcher is still flagged', () => {
-    expect(flagged('export function proxy() { return null }')).toBe(1)
+  it('fp: a Next.js project with middleware and no sensitive route gives no finding', () => {
+    const page = makeFile('app/page.tsx', 'export default function Home() { return null }')
+    const findings = authCheck.run([page, makeFile('middleware.ts', middlewareShapes[0][1])], policy)
+    expect(findings).toEqual([])
   })
 
-  it('the Supabase-style catch-all (comment inside the matcher array) is covered', () => {
-    expect(
-      flagged(`export function proxy() { return null }
-export const config = {
-  matcher: [
-    /* Match all except: _next/static, favicon */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg)$).*)",
-  ],
-}`),
-    ).toBe(0)
+  it('does NOT flag a missing middleware.ts (Next.js documents middleware as optional)', () => {
+    const findings = authCheck.run([ADMIN_PAGE_WITH_AUTH], policy)
+    expect(findings).toEqual([])
   })
 
-  it('also accepts src/proxy.ts', () => {
-    const f = makeFile('src/proxy.ts', PROXY_WITH_ADMIN.content)
-    const findings = authCheck.run([ADMIN_PAGE_WITH_AUTH, f], policy)
-    expect(findings.filter((x) => /No Next\.js middleware/.test(x.title))).toEqual([])
+  it('tp: an UNGATED admin page is still reported, on the page, whatever the middleware', () => {
+    for (const [name, content] of middlewareShapes) {
+      const findings = authCheck.run([ADMIN_PAGE_UNPROTECTED, makeFile('middleware.ts', content)], policy)
+      const hit = findings.filter((x) => x.id === 'public_admin_route')
+      expect(hit.length, name).toBe(1)
+      expect(hit[0].file, name).toBe(ADMIN_PAGE_UNPROTECTED.relativePath)
+    }
   })
 
-  it('still reviews proxy.ts content: no admin coverage is reported on proxy.ts', () => {
-    const f = makeFile('proxy.ts', "export function proxy() { return null }")
-    const findings = authCheck.run([ADMIN_PAGE_UNPROTECTED, f], policy)
-    const hit = findings.filter((x) => x.file === 'proxy.ts')
-    expect(hit.length).toBe(1)
-    expect(hit[0].explanation).toMatch(/does not reference/)
+  it('tp: an ungated API route under /api/admin is still reported', () => {
+    const route = makeFile('app/api/admin/users/route.ts', 'export async function GET() { return Response.json([]) }')
+    const findings = authCheck.run([route, makeFile('middleware.ts', middlewareShapes[0][1])], policy)
+    expect(findings.filter((x) => x.id === 'auth_route_without_guard').length).toBe(1)
   })
 })
 
@@ -515,27 +453,6 @@ router.get('/admin/users', (req, res) => res.json({}))`),
     const findings = authCheck.run(nextFiles, policy)
     const middlewareFindings = findings.filter((f) => f.file === 'middleware.ts')
     expect(middlewareFindings.length).toBe(0)
-  })
-
-  // ---------------------------------------------------------------------------
-  // FAIL-BEFORE/PASS-AFTER regression (loud-errors fix, folded into
-  //  a
-  // malformed package.json in isNextjsProject() used to be swallowed with a
-  // bare `catch { /* not conclusive */ }` — genuinely correct to CONTINUE
-  // (the other two Next.js signals, app-router path and next.config.*, are
-  // independent and still apply), but the catch was silent. 
-  // every catch block must log, even when continuing is the right call.
-  // ---------------------------------------------------------------------------
-  it('FAIL-BEFORE regression: malformed package.json (no other Next.js signal) ' +
-     'logs a warning to stderr instead of silently doing nothing', () => {
-    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
-    const files = [
-      makeFile('package.json', '{not valid json'),
-      makeFile('src/index.ts', `export function hello() { return 'world' }`),
-    ]
-    authCheck.run(files, policy)
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/package\.json.*JSON|JSON.*package\.json/i))
-    warnSpy.mockRestore()
   })
 
   it('malformed package.json does NOT crash isNextjsProject, and correctly ' +

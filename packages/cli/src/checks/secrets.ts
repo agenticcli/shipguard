@@ -5,6 +5,7 @@ import { compileDetectorRegex } from '../core/re2-detector-engine.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
+import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -91,6 +92,12 @@ function isFrontendFile(relativePath: string): boolean {
 interface SecretPattern {
   id: 'hardcoded_secret' | 'exposed_env'
   name: string
+  /**
+   * True when the match is decided by a VARIABLE NAME or a generic shape, not by a provider prefix (sk_live_, AKIA...).
+   * Those are skipped in test, example and docs files and when the value is a stand-in; a provider-prefixed key is
+   * judged by its value alone, wherever it sits.
+   */
+  nameBased?: boolean
   compiled: ReturnType<typeof compileDetectorRegex>
   severity: Finding['severity']
   confidence: Finding['confidence']
@@ -209,6 +216,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'AWS Secret Access Key',
+    nameBased: true,
     compiled: compileDetectorRegex(
       `(?:aws[_\\-]?secret[_\\-]?(?:access[_\\-]?)?key|AWS_SECRET_ACCESS_KEY)\\s*[=:]\\s*['"]?([a-zA-Z0-9\\/+]{40})['"]?`,
       'im',
@@ -242,6 +250,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'Razorpay Secret Key',
+    nameBased: true,
     compiled: compileDetectorRegex(
       `(?:razorpay[_\\-]?(?:key[_\\-]?)?secret|RAZORPAY_KEY_SECRET)\\s*[=:]\\s*['"]?([a-zA-Z0-9]{20,})['"]?`,
       'im',
@@ -262,6 +271,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'JWT Secret',
+    nameBased: true,
     compiled: compileDetectorRegex(
       `(?:jwt[_\\-]?secret|JWT_SECRET)\\s*[=:]\\s*['"]?([^\\s'"#]{16,})['"]?`,
       'im',
@@ -292,6 +302,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'Database URL with Credentials',
+    nameBased: true,
     compiled: compileDetectorRegex(
       `(?:(?:database[_\\-]?url|DATABASE_URL|db[_\\-]?url|DB_URL|connection[_\\-]?string|CONNECTION_STRING)\\s*[=:]\\s*)?['"]?((?:postgres|postgresql|mysql|mongodb|mongodb\\+srv|redis|amqp|rabbitmq):\\/\\/[^:'"]+:[^@'"]+@[^'"]+)['"]?`,
       'im',
@@ -314,6 +325,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'High-Entropy Secret String',
+    nameBased: true,
     compiled: compileDetectorRegex(
       `(?:api[_\\-]?key|secret|token|password|passwd|auth[_\\-]?key|access[_\\-]?key)\\s*[=:]\\s*['"]?([a-zA-Z0-9\\/+_\\-]{32,64})['"]?`,
       'im',
@@ -532,6 +544,32 @@ export function looksFakeKey(value: string): boolean {
   return lower.length >= 10 && SEQUENCE_RUNS.some((run) => run.includes(lower))
 }
 
+/** The part of a matched value that is the secret: a URL's password, else the value itself. Pure. */
+function secretPart(value: string): string {
+  if (!value.includes('://')) return value
+  return URL_PASSWORD_RE.exec(value)?.groups[0] ?? ''
+}
+
+/**
+ * True when a value is plainly a stand-in, judged on the WHOLE value: a placeholder or documentation marker
+ * (`change-me-...`, `...EXAMPLE...`), one or two repeated characters, a short unit repeated end to end, or a
+ * plain alphabet / digit / keyboard run. Narrower than looksFakeKey (which also judges the part after a
+ * prefix and only lowers confidence): this one is used to SKIP name-based matches, so it must not catch a
+ * human-chosen long secret that merely ends in digits. Pure.
+ */
+export function isStandInValue(value: string): boolean {
+  const v = secretPart(value.trim())
+  if (v === '') return false
+  if (isPlaceholderValue(v) || FAKE_MARKER_RE.test(v)) return true
+  if (v.length < 8) return false
+  if (new Set(v.toLowerCase()).size <= 2) return true
+  for (let unit = 1; unit <= 10 && unit * 2 <= v.length; unit++) {
+    if (v.length % unit === 0 && v.slice(0, unit).repeat(v.length / unit) === v) return true
+  }
+  const lower = v.toLowerCase()
+  return lower.length >= 10 && SEQUENCE_RUNS.some((run) => run.includes(lower))
+}
+
 /** The literal written after `=` or `:` in `rest`, up to the next quote, space, `;` or `,` ('' if none). */
 function assignedLiteral(rest: string): string {
   const m = ASSIGNED_LITERAL_RE.exec(rest)
@@ -663,12 +701,56 @@ export function isTestValue(value: string): boolean {
 const URL_PASSWORD_RE = compileDetectorRegex(`://[^\\s:/@]*:([^\\s@]+)@`)
 const TEST_MODE_KEY_RE = compileDetectorRegex(`^[rs]k_test_`)
 
+// Passwords that are dev defaults when they sit in a URL for a database on this machine.
+const COMMON_DEV_PASSWORDS = new Set([
+  'postgres', 'password', 'passwd', 'pass', 'root', 'admin', 'secret', 'changeme', 'test', 'dev', 'mysql', 'redis',
+  'example', 'user', 'guest', 'letmein', '123456', '12345678', 'qwerty', 'mongo', 'mongodb', 'docker',
+])
+const LOCAL_URL_HOST_RE = compileDetectorRegex(`^[a-z][a-z0-9+.\\-]*:\\/\\/[^\\/@\\s]*@(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]|host\\.docker\\.internal)(?:[:\\/?]|$)`, 'i')
+
+/**
+ * True for a database URL on THIS machine whose password is a well-known dev default (`postgres://postgres:postgres@localhost`).
+ * A local URL with a strong password, or any remote host, is NOT matched. Pure.
+ */
+export function isLocalDevDbUrl(value: string): boolean {
+  if (!LOCAL_URL_HOST_RE.test(value)) return false
+  const m = URL_PASSWORD_RE.exec(value)
+  const pw = m?.groups[0]
+  if (pw === undefined) return true // no password at all in the URL
+  return COMMON_DEV_PASSWORDS.has(pw.toLowerCase()) || pw.length <= 6 || looksFakeKey(pw)
+}
+
+/** Shannon entropy in bits per character. Pure. */
+function shannonEntropy(v: string): number {
+  const counts = new Map<string, number>()
+  for (const c of v) counts.set(c, (counts.get(c) ?? 0) + 1)
+  let h = 0
+  for (const n of counts.values()) { const p = n / v.length; h -= p * Math.log2(p) }
+  return h
+}
+
+// eslint-disable-next-line no-restricted-syntax -- classifies a short captured value
+const HAS_DIGIT_RE = /\d/
+// eslint-disable-next-line no-restricted-syntax
+const HAS_LETTER_RE = /[a-z]/i
+
+/**
+ * True when a long value after a secret-sounding name looks like a random token: enough variety per
+ * character, and both letters and digits. A word, a sentence run together, or `aaaa...` is not.
+ * Used ONLY for the generic name-based rule; provider-prefixed keys never go through it. Pure.
+ */
+export function looksRandomToken(value: string): boolean {
+  return value.length >= 24 && HAS_DIGIT_RE.test(value) && HAS_LETTER_RE.test(value) && shannonEntropy(value) >= 3.3
+}
+
 export interface SecretsResult {
   findings: Finding[]
   /** Matches skipped because the value is a documented test or placeholder value. */
   ignoredTestValues: number
   /** Firebase web config apiKeys: public by design, noted not reported (B-07/B-36). */
   publicIdentifiers: number
+  /** Name-based matches skipped because the file is test, example or docs code (counted, never silent). */
+  skippedByPathRole: { test: number; example: number; docs: number }
 }
 
 function checkSecrets(files: FileInfo[], policy: Policy): Finding[] {
@@ -676,9 +758,10 @@ function checkSecrets(files: FileInfo[], policy: Policy): Finding[] {
 }
 
 /** The secrets check plus the number of test values it skipped (for `coverage.ignoredTestValues`). */
-export function checkSecretsWithStats(files: FileInfo[], policy: Policy): SecretsResult {
+export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: { includeTests?: boolean } = {}): SecretsResult {
   const findings: Finding[] = []
   let ignoredTestValues = 0
+  const skippedByPathRole = { test: 0, example: 0, docs: 0 }
   const publicIdentifiers = new Set<string>()
 
   for (const file of files) {
@@ -778,6 +861,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
     // 4. Run all secret patterns against content
     //    Skip files that only contain process.env.X references (no literal assignments)
     const lines = content.split('\n')
+    const role = opts.includeTests ? null : classifyPathRole(relativePath)
     // Same-secret folding across patterns AND the Supabase JWT check: see SecretDedupe.
     for (const pattern of SECRET_PATTERNS) {
       // Test at the full-file level first for performance; then scan line by line for evidence
@@ -825,6 +909,13 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
           const secretValue = lineMatch.groups[0] ?? lineMatch.match
           // Public keys and placeholder text are not leaked secrets (see isPublicKeyValue).
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
+          if (pattern.nameBased) {
+            // A name-based match (a variable called secret/token/password holding a long string) is decided by the
+            // name, so a stand-in value or a test/example/docs file is not a leak. A provider-prefixed key never gets here.
+            if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
+            if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
+            if (role !== null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { skippedByPathRole[role]++; continue }
+          }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.
           const isAssignMatch = lineMatch.match.includes('=') || lineMatch.match.includes(':')
@@ -832,6 +923,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
           const firebasePublic = secretValue.startsWith('AIza') && isFirebaseWebConfigKey(lines, i, content)
           // A Firebase web config apiKey is a public identifier: counted and noted, never a finding (B-07/B-36).
           if (firebasePublic) { publicIdentifiers.add(`${relativePath}:${i}`); continue }
+          const fake = looksFakeKey(secretPart(secretValue))
           const secretFinding: Finding = {
             id: pattern.id,
             title: pattern.name,
@@ -840,10 +932,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
             file: relativePath,
             line: i + 1,
             evidence: maskSecret(pattern.name, secretValue),
-            confidence: looksFakeKey(secretValue) ? 'LOW' : pattern.confidence,
+            confidence: fake ? 'LOW' : pattern.confidence,
             explanation: pattern.explanation,
             recommendation: pattern.recommendation,
-            blocking: policy.block.includes(pattern.id),
+            // A stand-in-looking key (LOW confidence) in a test, example, docs or env-template file is shown but never
+            // blocks: the AWS docs key in a README must not stop a commit. In ordinary source it still blocks.
+            blocking: policy.block.includes(pattern.id) && !(fake && (role !== null || isEnvTemplatePath(relativePath))),
           }
           stampFindingIdentity(secretFinding, secretValue)
           if (!secretDedupe.fold(findings, i, secretStart(lineMatch, secretValue), secretValue, secretFinding)) {
@@ -861,7 +955,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
     }
   }
 
-  return { findings, ignoredTestValues, publicIdentifiers: publicIdentifiers.size }
+  return { findings, ignoredTestValues, publicIdentifiers: publicIdentifiers.size, skippedByPathRole }
 }
 
 // ---------------------------------------------------------------------------
