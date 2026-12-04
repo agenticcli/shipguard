@@ -9,7 +9,6 @@
 
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
-import { logger } from '../utils/logger.js'
 
 // ─── Path classifiers — native RegExp is fine (non-content) ──────────────────
 // These match FILE PATHS / ROUTE STRINGS, not arbitrary user-controlled content.
@@ -83,7 +82,7 @@ const RE2_EXPRESS_ROUTE_DEFINITION = compileDetectorRegex(
 // No lookahead/lookbehind/backreference → RE2-safe.
 // Auth calls for the API-route check. 0.12: also the session/user helpers the common stacks use.
 const RE2_AUTH_CALL_PATTERN = compileDetectorRegex(
-  `(?:auth|getAuth|getServerSession|getSession|getUser|getClaims|currentUser|requireAuth|requireUser|requireSession|requireAdmin|verifyToken|verifyAuth|withAuth|validateRequest|clerkMiddleware|authMiddleware)\\s*\\(`,
+  `(?:auth|getAuth|getServerSession|getSession|getUser|getClaims|currentUser|requireAuth|requireUser|requireSession|requireAdmin|verifyToken|verifyAuth|withAuth|validateRequest|clerkMiddleware|authMiddleware|getToken|verifyJwt|jwtVerify|authenticate|protect|requireRole|checkAuth|ensureAuth|with\\w*Auth\\w*|(?:require|ensure|assert|check|verify)(?:Auth|Session|User|Admin|Role|Permission)\\w*)\\s*\\(`,
 )
 
 // Commented-out auth — matches lines where a comment marker precedes an auth call.
@@ -100,17 +99,6 @@ const RE2_COMMENTED_AUTH_PATTERN = compileDetectorRegex(
 const RE2_EXPRESS_AUTH_MIDDLEWARE_PATTERN = compileDetectorRegex(
   `(?:router|app)\\.use\\s*\\([^)]*(?:auth|requireAuth|verifyToken|isAuth|isLogged|passport)\\w*`,
   'i',
-)
-
-// Middleware content coverage — checks whether middleware.ts / proxy.ts references sensitive routes.
-// No lookahead/lookbehind/backreference → RE2-safe.
-const RE2_MIDDLEWARE_ADMIN_COVERAGE = compileDetectorRegex(
-  `(?:admin|dashboard|billing|account|management)`,
-)
-// A catch-all matcher whose lookahead excludes one of these prefixes does NOT cover them. api and auth are not
-// listed: the Next.js docs matcher itself excludes api, _next and static files, and login routes are public by design.
-const RE2_SENSITIVE_PREFIX = compileDetectorRegex(
-  `(?:admin|dashboard|billing|account|management|settings)`,
 )
 
 /** Source with comments removed; string and template literals are kept intact. */
@@ -138,125 +126,12 @@ function stripComments(src: string): string {
   return out
 }
 
-/** String literals inside the value of `matcher:` (a string or an array), or [] if none. */
-function matcherLiterals(code: string): string[] {
-  const key = code.indexOf('matcher')
-  if (key === -1) return []
-  let i = code.indexOf(':', key)
-  if (i === -1) return []
-  i++
-  while (i < code.length && ' \t\r\n'.includes(code[i])) i++
-  const lits: string[] = []
-  let depth = 0
-  for (; i < code.length; i++) {
-    const c = code[i]
-    if (c === '"' || c === "'" || c === '`') {
-      let j = i + 1
-      while (j < code.length && code[j] !== c) j += code[j] === '\\' ? 2 : 1
-      lits.push(code.slice(i + 1, j))
-      i = j
-      if (depth === 0) break
-    } else if (c === '[') depth++
-    else if (c === ']') {
-      depth--
-      if (depth <= 0) break
-    } else if (depth === 0) break
-  }
-  return lits
-}
-
-/** `/((?!a|b).*)` style catch-all whose lookahead does not exclude a sensitive prefix. */
-function isSafeCatchAll(lit: string): boolean {
-  const start = lit.indexOf('(?!')
-  if (start === -1 || !lit.startsWith('/(')) return false
-  let depth = 0
-  let end = -1
-  for (let i = start; i < lit.length; i++) {
-    if (lit[i] === '\\') i++
-    else if (lit[i] === '(') depth++
-    else if (lit[i] === ')' && --depth === 0) {
-      end = i
-      break
-    }
-  }
-  if (end === -1) return false
-  const rest = lit.slice(end + 1)
-  if (rest !== '.*)' && rest !== '.*') return false
-  return !RE2_SENSITIVE_PREFIX.test(lit.slice(start, end + 1))
-}
-
-function middlewareCoversRoutes(content: string): boolean {
-  const code = stripComments(content)
-  // Words inside a negative lookahead are EXCLUDED routes, so drop those groups before the word test.
-  let words = ''
-  for (let i = 0; i < code.length; i++) {
-    if (code.startsWith('(?!', i)) {
-      let depth = 0
-      for (; i < code.length; i++) {
-        if (code[i] === '\\') i++
-        else if (code[i] === '(') depth++
-        else if (code[i] === ')' && --depth === 0) break
-      }
-    } else words += code[i]
-  }
-  if (RE2_MIDDLEWARE_ADMIN_COVERAGE.test(words)) return true
-  return matcherLiterals(code).some(isSafeCatchAll)
-}
-
 // Inline auth check — verifies whether a 300-char route call slice contains auth middleware.
 // No lookahead/lookbehind/backreference → RE2-safe.
 const RE2_INLINE_AUTH_CHECK = compileDetectorRegex(
   `requireAuth|verifyToken|isAuth|isLogged|passport\\.authenticate`,
   'i',
 )
-
-// ─── Middleware file matchers ─────────────────────────────────────────────────
-// Path classifier — native RegExp is fine (non-content). Next 16 renamed middleware.ts to proxy.ts.
-// eslint-disable-next-line no-restricted-syntax
-const MIDDLEWARE_FILE_PATTERN = /^(?:src\/)?(?:middleware|proxy)\.[tj]s$/
-
-// ─── Next.js detection ───────────────────────────────────────────────────────
-// Detect Next.js without reading disk (checks are pure (files, policy) → findings).
-// Signals: App Router file paths, next.config.*, package.json with next dep.
-// eslint-disable-next-line no-restricted-syntax
-const NEXT_APP_ROUTER_PATH = /^(?:src\/)?(?:app\/|app$)/
-// eslint-disable-next-line no-restricted-syntax
-const NEXT_CONFIG_FILE = /^(?:src\/)?next\.config\.[cm]?[jt]s$/
-
-/**
- * Returns true if the file list contains evidence that this is a Next.js project.
- *
- * Uses only file paths and package.json content — no disk access — so the
- * check remains a pure function. Signals checked (any one is sufficient):
- *   1. An App Router directory path (app/ or src/app/)
- *   2. A next.config.* file
- *   3. A package.json whose dependencies include "next"
- */
-function isNextjsProject(files: FileInfo[]): boolean {
-  for (const f of files) {
-    if (NEXT_APP_ROUTER_PATH.test(f.relativePath)) return true
-    if (NEXT_CONFIG_FILE.test(f.relativePath)) return true
-    if (f.relativePath === 'package.json' || f.relativePath.endsWith('/package.json')) {
-      try {
-        const pkg = JSON.parse(f.content)
-        const deps = { ...pkg.dependencies, ...pkg.devDependencies }
-        if ('next' in deps) return true
-      } catch (err: unknown) {
-        // Malformed package.json — genuinely NOT conclusive here (unlike
-        // database.ts/deployment.ts's checkPackageJson): isNextjsProject()
-        // is an OR across THREE independent signals (app-router path,
-        // next.config.*, package.json dep), so a broken package.json does
-        // not disable the whole auth-check class — the other two signals
-        // still run. Still loud (every catch block must log)
-        // a malformed package.json is itself worth knowing about even when
-        // it isn't fatal to this particular detection.
-        const detail = err instanceof Error ? err.message : String(err)
-        logger.warn(`[auth] Could not parse ${f.relativePath} as JSON — Next.js dependency signal skipped for this file (app-router path / next.config.* signals still apply): ${detail}`)
-      }
-    }
-  }
-  return false
-}
 
 // ─── Lexical scanner ─────────────────────────────────────────────────────────
 
@@ -723,6 +598,12 @@ function hasInlineCredentialGate(content: string): boolean {
 }
 
 // eslint-disable-next-line no-restricted-syntax -- path classifier, not content
+const ROUTE_FILE_PATTERN = /(?:^|\/)route\.[cm]?[jt]sx?$/
+function isRouteHandlerFile(rp: string): boolean {
+  return ROUTE_FILE_PATTERN.test(rp)
+}
+
+// eslint-disable-next-line no-restricted-syntax -- path classifier, not content
 const PAGE_FILE_PATTERN = /(?:^|\/)page\.[tj]sx?$/
 function isPageFile(rp: string): boolean {
   return PAGE_FILE_PATTERN.test(rp)
@@ -957,34 +838,10 @@ export const authCheck: CheckModule = {
   run(files: FileInfo[], policy: Policy): Finding[] {
     const findings: Finding[] = []
 
-    // ── 1. Locate the middleware.ts file (one pass) ───────────────────────────
-    // Only meaningful for Next.js App Router projects — gate behind framework detection
-    // to avoid false positives in Express apps, libraries, and repos with no framework.
-    const middlewareFile = files.find((f) => MIDDLEWARE_FILE_PATTERN.test(f.relativePath))
-
-    if (isNextjsProject(files)) {
-      // A missing middleware.ts / proxy.ts is NOT a finding: Next.js documents middleware as optional,
-      // and an app that checks the session in each page, layout or route handler is protected without it.
-      // Only an existing middleware whose matcher leaves the sensitive prefixes out is reported.
-      if (middlewareFile && !middlewareCoversRoutes(middlewareFile.content)) {
-        findings.push({
-          id: 'public_admin_route',
-          title: 'middleware.ts does not cover admin/dashboard routes',
-          severity: 'high',
-          category: 'auth',
-          file: middlewareFile.relativePath,
-          confidence: 'MEDIUM',
-          explanation:
-            'A middleware.ts file exists but its content does not reference admin, dashboard, ' +
-            'billing, account, or management routes. Sensitive routes may not be protected at ' +
-            'the edge/middleware layer.',
-          recommendation:
-            'Add a matcher config to middleware.ts that covers protected route prefixes:\n' +
-            '  export const config = { matcher: ["/admin/:path*", "/dashboard/:path*"] }',
-          blocking: policy.block.includes('public_admin_route'),
-        })
-      }
-    }
+    // No finding is raised about middleware.ts / proxy.ts itself. The old "middleware does not mention admin
+    // routes" finding fired on projects that have no sensitive route at all (25 of 25 hand-read cases were wrong),
+    // and it added nothing: every ungated sensitive PAGE and API route below is reported whatever the middleware
+    // does (middleware is not a security boundary, CVE-2025-29927).
 
     // ── 2. Per-file checks ────────────────────────────────────────────────────
     const filesByPath = new Map<string, FileInfo>(files.map((f) => [f.relativePath, f]))
@@ -1036,6 +893,8 @@ export const authCheck: CheckModule = {
 
       // ── 2b. Next.js API Route Handlers for sensitive endpoints ──────────────
       if (SENSITIVE_API_ROUTE_PATTERN.test(rp)) {
+        // Only the route handler file is judged (like pages: helpers and types in the folder are not routes).
+        if (!isRouteHandlerFile(rp)) continue
         if (!hasActiveAuthCall(content) && !hasInlineCredentialGate(content)) {
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({

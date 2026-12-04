@@ -93,6 +93,8 @@ export function lowerFakeKeyConfidence(findings: Finding[]): number {
     const value = f.evidence.trim().replace(/^['"`]+|['"`]+$/g, '')
     if (/\s/.test(value) || !looksFakeKey(value)) continue
     f.confidence = 'LOW'
+    // A stand-in-looking key is shown, not blocked on.
+    f.blocking = false
     lowered++
   }
   return lowered

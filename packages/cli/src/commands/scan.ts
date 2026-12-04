@@ -265,6 +265,7 @@ export function scanCommand(): Command {
     .description(`${CORE_LINE}. Scan your project for high-risk issues (use --quiet for a one-line verdict)`)
     .argument('[path]', 'Path to project root to scan (defaults to current directory)')
     .option('--changed', 'Only scan changed files from git diff')
+    .option('--include-tests', 'Also report path-shaped findings (payments, auth, injection, config) in test, example and docs files; by default they are skipped and counted in coverage.skippedByPathRole')
     .option('--report', 'Generate a detailed Markdown report')
     .option('--strict', 'Opt-in hard gate: exit 1 if blocking findings exist, the scan did not finish, OR the verdict is DO_NOT_SHIP (default exit is 0 — verdict is informational, read the JSON `recommendation`)')
     .option('--json', 'Output results as JSON (machine-readable; suppresses all decoration)')
@@ -573,6 +574,7 @@ async function runScan(ctx: {
     generateReport: Boolean(opts.report),
     strict: Boolean(opts.strict),
     json: Boolean(opts.json),
+    includeTests: Boolean(opts.includeTests),
     reportPath: policy.report.output ?? DEFAULT_REPORT_FILE,
   }
 

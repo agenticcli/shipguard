@@ -51,7 +51,9 @@ describe('secretsCheck — positive cases (should trigger)', () => {
     const f = findings[0]
     expect(f.id).toBe('hardcoded_secret')
     expect(f.severity).toBe('critical')
-    expect(f.blocking).toBe(true)
+    // An alphabet-run body is a stand-in: shown at LOW confidence, never blocking (precision 2026-12).
+    expect(f.confidence).toBe('LOW')
+    expect(f.blocking).toBe(false)
   })
 
   it('detects .env file tracked in git', () => {
@@ -251,7 +253,7 @@ describe('secretsCheck — bare DB URI detection: bare DB URI detected regardles
   it('standard DATABASE_URL= assignment still detected after regex change', () => {
     const file = makeFile(
       '.env',
-      `DATABASE_URL=postgres://admin:pass@localhost:5432/mydb`
+      `DATABASE_URL=postgres://admin:Xk93mQ7vLp@db.internal.net:5432/mydb`
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     const dbFindings = findings.filter(f => f.title === 'Database URL with Credentials')
