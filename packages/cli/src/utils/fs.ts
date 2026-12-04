@@ -263,7 +263,7 @@ export async function readCandidate(state: ReadFilesResult, c: Candidate, maxFil
         }
         state.acceptedPaths++
         state.bytesRead += buffer.length
-        const nonAscii = result.texts.filter((t) => t.encoding !== 'ascii')
+        const nonAscii = result.texts.filter((t) => t.encoding !== 'ascii' && !t.invisibleStripped)
         if (result.texts.some((t) => t.encoding === 'utf16le' || t.encoding === 'utf16be')) state.utf16Decoded++
         if (result.texts.some((t) => t.nulSubstituted)) {
           state.nulSubstituted++
