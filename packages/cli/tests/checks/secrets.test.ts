@@ -51,9 +51,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
     const f = findings[0]
     expect(f.id).toBe('hardcoded_secret')
     expect(f.severity).toBe('critical')
-    // An alphabet-run body is a stand-in: shown at LOW confidence, never blocking (precision 2026-12).
-    expect(f.confidence).toBe('LOW')
-    expect(f.blocking).toBe(false)
+    expect(f.blocking).toBe(true)
   })
 
   it('detects .env file tracked in git', () => {

@@ -5,7 +5,7 @@ import { compileDetectorRegex } from '../core/re2-detector-engine.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
-import { classifyPathRole } from '../core/path-role.js'
+import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -935,8 +935,9 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             confidence: fake ? 'LOW' : pattern.confidence,
             explanation: pattern.explanation,
             recommendation: pattern.recommendation,
-            // A stand-in-looking key (LOW confidence) is shown but never blocks: blocking on it teaches users to ignore the tool.
-            blocking: policy.block.includes(pattern.id) && !fake,
+            // A stand-in-looking key (LOW confidence) in a test, example, docs or env-template file is shown but never
+            // blocks: the AWS docs key in a README must not stop a commit. In ordinary source it still blocks.
+            blocking: policy.block.includes(pattern.id) && !(fake && (role !== null || isEnvTemplatePath(relativePath))),
           }
           stampFindingIdentity(secretFinding, secretValue)
           if (!secretDedupe.fold(findings, i, secretStart(lineMatch, secretValue), secretValue, secretFinding)) {

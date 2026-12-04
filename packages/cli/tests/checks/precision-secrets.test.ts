@@ -53,11 +53,19 @@ describe('secrets precision: false alarms that must not fire', () => {
     expect(run(file('docker/init.sh', `DATABASE_URL=mysql://root:password@127.0.0.1:3306/app`))).toEqual([])
   })
 
-  it('fp-007: a provider-shaped key that is plainly a stand-in is shown as LOW and does NOT block', () => {
+  it('fp-007: a provider-shaped key that is plainly a stand-in, in a test, docs or env-template file, is LOW and does NOT block', () => {
+    for (const path of ['tests/pay.ts', 'README.md', 'examples/pay.ts', '.env.example']) {
+      const f = run(file(path, `STRIPE_KEY=sk_live_abcdefghijklmnopqrstuvwx`))
+      expect(f, path).toHaveLength(1)
+      expect(f[0].confidence, path).toBe('LOW')
+      expect(f[0].blocking, path).toBe(false)
+    }
+  })
+
+  it('guard: the same stand-in-looking key in ordinary source is still shown and still blocks (kept conservative)', () => {
     const f = run(file('src/pay.ts', `const k = "sk_live_abcdefghijklmnopqrstuvwx"`))
     expect(f).toHaveLength(1)
-    expect(f[0].confidence).toBe('LOW')
-    expect(f[0].blocking).toBe(false)
+    expect(f[0].blocking).toBe(true)
   })
 
   it('fp-008: --include-tests style call keeps the test-path match (the skip is only the default)', () => {

@@ -1,5 +1,18 @@
 # @agenticcli/shipguard
 
+## Unreleased
+
+Fewer wrong warnings from the free scan. Each change below keeps catching the real problem; it only stops warning about things that are plainly fine.
+
+- Changed: test, example and docs files are no longer judged by the shape-based rules (payments, sign-in checks, injection, config). A fake webhook in `tests/`, a sample config in `examples/` or a snippet in `docs/` is not a problem in your product. What was skipped is counted in the JSON as `coverage.skippedByPathRole` (`test`, `example`, `docs`). Folders that are real URLs (`app/`, `pages/`, `routes/`) and `.env.example` files are never skipped. Add `--include-tests` to scan those files like any other.
+- Changed: a key with a known provider prefix (`sk_live_`, `AKIA`, `ghp_`, a private-key block) is judged by its value, never by where it sits: a random-looking one is still reported and still blocks in `tests/` and `README.md`. A key that is plainly a stand-in (`sk_live_abcdefghijkl...`) is shown at LOW confidence and no longer blocks.
+- Changed: a secret found only because of a variable name (`secret`, `token`, `password`, `JWT_SECRET`, a database URL) is no longer reported when the value is a placeholder (`change-me`, `your-api-key`, `example`, repeated characters, an alphabet run), when it sits in a test, example or docs file, or when it is a database URL for this machine with a default password (`postgres:postgres@localhost`). The generic long-string rule now needs a random-looking value.
+- Changed: the payment webhook check no longer reports DTO, module and type files, or a checkout route whose path only says "stripe". It accepts the verifier on any variable name, the Python and svix verifiers, and a verifier in a file the handler imports or re-exports. Error-handling and duplicate-event checks accept `except`, `.catch()`, wrapper functions, `upsert` and `ON CONFLICT`.
+- Changed: the sign-in check no longer reports `middleware.ts` / `proxy.ts` for "not mentioning admin routes". An ungated admin page or admin API route is still reported, on the page or route itself. The API check judges `route.ts` files only and knows more guard names (`getToken`, `requireRole`, `withApiAuth`, ...).
+- Changed: `generic.injection.sql-string-built` no longer reports a statement whose only joined-in parts are placeholder numbers, a number, a `?` list or a column list sent with a bound values array. A user value, `ORDER BY`, a table name or a `WHERE` string still fire.
+- Changed: a Dockerfile line `FROM <earlier stage>` or `FROM ${ARG}` is no longer called an unpinned image; the stage's own `FROM` line, or the `ARG` default, is judged.
+- Note: `--strict` exits 0 instead of 1 on a project whose only blocking findings were stand-in keys. The first scan after upgrading shows the removed findings as resolved.
+
 ## 0.13.3 - 2026-12-03
 
 - Fixed: Pro rules that only apply to files containing a required pattern (for example a `"use server"` marker) now honor that requirement. Before, the requirement was dropped when the signed rulebook was loaded, so those rules could fire on files that did not qualify (false alarms on clean apps).

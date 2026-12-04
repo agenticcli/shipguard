@@ -29,6 +29,11 @@ const DOC_FILE_RE = /\.(?:md|mdx|rst|ipynb)$/i
 // eslint-disable-next-line no-restricted-syntax -- path classifier, not content
 const ENV_TEMPLATE_RE = /(?:^|\/)\.env(?:\.[^/]+)*\.(?:example|sample|template|dist|tmpl)$/i
 
+/** True for `.env.example`, `.env.sample`, `.env.template` and the like: a template, never scanned as a real env file. Pure. */
+export function isEnvTemplatePath(relativePath: string): boolean {
+  return ENV_TEMPLATE_RE.test(relativePath.replace(/\\/g, '/')) // path normalizer, not content scanning
+}
+
 /** The role of a repo-relative path, or null when it is ordinary project code. Pure. */
 export function classifyPathRole(relativePath: string): PathRole | null {
   const p = relativePath.replace(/\\/g, '/') // path normalizer, not content scanning
