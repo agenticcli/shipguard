@@ -51,12 +51,14 @@ describe('the snippets say the right thing', () => {
     // `npx --yes @agenticcli/shipguard scan --json --strict`). The CLAUDE.md placement
     // deliberately re-uses the AGENTS.md block rather than restating the command, so two
     // is the correct count, not a shortfall.
-    expect(text.split(GATE_COMMAND).length - 1).toBeGreaterThanOrEqual(2)
+    // The CI job pins an exact version (`shipguard@x.y.z scan --json --strict`), so count it by that shape.
+    const PINNED_CI = /@agenticcli\/shipguard@\d+\.\d+\.\d+ scan --json --strict/
+    expect(text.split(GATE_COMMAND).length - 1).toBeGreaterThanOrEqual(1)
     // And it must appear in each of the two sections, not twice in one.
     const agentsSection = text.slice(text.indexOf('## 1.'), text.indexOf('## 2.'))
     const ciSection = text.slice(text.indexOf('## 3.'))
     expect(agentsSection).toContain(GATE_COMMAND)
-    expect(ciSection).toContain(GATE_COMMAND)
+    expect(ciSection).toMatch(PINNED_CI)
   })
 
   it('the AGENTS.md snippet teaches "never trust exit 0 alone"', () => {
@@ -89,7 +91,8 @@ describe('the CI example cannot drift from what `shipguard hook --target ci` ins
       .split('\n')
       .filter((l) => l.trim().length > 0 && !l.trimStart().startsWith('#'))
     for (const line of meaningful) {
-      expect(documented).toContain(line)
+      // The doc pins an exact version (a CI step must not fetch whatever is newest); the legacy template does not. Compare modulo the pin.
+      expect(documented.replace(/(@agenticcli\/shipguard)@\d+\.\d+\.\d+/g, '$1')).toContain(line)
     }
   })
 
