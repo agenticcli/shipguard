@@ -622,7 +622,27 @@ function assignedLiteral(rest: string): string {
  */
 function judgeKey(kind: KeyKind, value: string): KeyVerdict {
   const verdict = validateKey(kind, value)
-  return verdict === 'plausible' && looksFakeKey(value) ? 'invalid' : verdict
+  return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
+}
+
+/**
+ * A long random key can hold the four letters `fake` by chance (about 1 key in 10,000 at 100 characters, any
+ * case). In a value that is plainly random (30 characters or more and 4.2 bits of entropy per character or
+ * more) that word alone is not a stand-in signal, so it is blanked before the stand-in check. A sentence like
+ * `fake-key-for-testing-1234` is far below that entropy and stays a stand-in. The longer markers (`example`,
+ * `placeholder`, `your-key`...) are too long to occur by chance and always count.
+ */
+function withoutChanceWord(value: string): string {
+  if (value.length < 30 || shannonEntropy(value) < 4.2) return value
+  const low = value.toLowerCase()
+  let out = ''
+  let i = 0
+  for (;;) {
+    const j = low.indexOf('fake', i)
+    if (j < 0) return out + value.slice(i)
+    out += value.slice(i, j) + '~~~~'
+    i = j + 4
+  }
 }
 
 function checkSupabaseServiceRoleJwt(file: FileInfo, findings: Finding[], policy: Policy, dedupe: SecretDedupe): void {

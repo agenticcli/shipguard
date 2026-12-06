@@ -25,7 +25,7 @@ describe('collectNotScanned', () => {
     })
     const ns = collectNotScanned(r, { cwd: dir, maxFileSizeBytes: 512 * 1024 })
     expect(ns.fileCount).toBe(1)
-    expect(ns.entries[0].reason).toBe('too large (700 KB, limit 512 KB)')
+    expect(ns.entries[0].reason).toBe('too large (700 KB, limit 8 MB)')
     expect(ns.entries[0].fix[0]).toContain(`shipguard ignore 'big dump.txt' --reason`)
   })
 

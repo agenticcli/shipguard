@@ -8,12 +8,13 @@ import { isGitRepo, getChangedFilesDetailed } from './git.js'
 import {
   readFiles,
   readCandidate,
-  symlinkTargetInRoot,
+  settleSymlinks,
   capReached,
   createReadState,
   compareScanPaths,
   MAX_SKIPPED_NAMES,
   DEFAULT_MAX_FILE_SIZE_BYTES,
+  DEFAULT_MAX_CHUNKED_FILE_BYTES,
   DEFAULT_MAX_TOTAL_BYTES,
   DEFAULT_MAX_FILES,
   type ReadFilesResult,
@@ -35,7 +36,7 @@ import { loadBundledRules } from './bundled-rules.js'
 import { dedupeLegacyAgainstCorpus } from './legacy-corpus-map.js'
 import { collapseSameIssueFindings } from './collapse-findings.js'
 import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, lowerFakeKeyConfidence } from './tidy-findings.js'
-import { redactFindingsEvidence } from './redact.js'
+import { getFindingKey, redactFindingsEvidence } from './redact.js'
 import type { ActiveModules } from '../modules/index.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
 
@@ -91,14 +92,19 @@ function dedupeAcrossReadings(findings: Finding[], files: FileInfo[]): Finding[]
   for (const f of files) counts.set(f.relativePath, (counts.get(f.relativePath) ?? 0) + 1)
   const multi = new Set([...counts].filter(([, n]) => n > 1).map(([p]) => p))
   if (multi.size === 0) return findings
-  const seen = new Set<string>()
-  return findings.filter((f) => {
-    if (!f.file || !multi.has(f.file)) return true
-    const key = `${f.id}\0${f.file}\0${f.line ?? ''}\0${f.line === undefined ? `${f.title}\0${f.evidence ?? ''}` : ''}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
+  // The key holds the identity of the matched VALUE: two different keys of one rule on one line are two
+  // findings, never one (a look-alike must not swallow a real key). A repeat of the same value keeps the
+  // stronger reading (a blocking one over a non-blocking one), in the position of the first.
+  const keptAt = new Map<string, number>()
+  const out: Finding[] = []
+  for (const f of findings) {
+    if (!f.file || !multi.has(f.file)) { out.push(f); continue }
+    const key = `${f.id}\0${f.file}\0${f.line ?? ''}\0${getFindingKey(f)}\0${f.line === undefined ? `${f.title}\0${f.evidence ?? ''}` : ''}`
+    const at = keptAt.get(key)
+    if (at === undefined) { keptAt.set(key, out.length); out.push(f) }
+    else if (f.blocking && !out[at].blocking) out[at] = f
+  }
+  return out
 }
 
 const sortedCapped = (names: string[]): string[] => [...names].sort(compareScanPaths).slice(0, MAX_SKIPPED_NAMES)
@@ -232,6 +238,7 @@ export async function scan(
     const canonicalCwd = await realpath(cwd).catch(() => cwd)
     const cwdWithSep = canonicalCwd.endsWith('/') ? canonicalCwd : canonicalCwd + '/'
     let processed = 0
+    const changedLinks: string[] = []
 
     for (let i = 0; i < candidates.length; i++) {
       const hit = capReached(state, limits)
@@ -254,15 +261,8 @@ export async function scan(
         isLink = false // gone since git listed it: the realpath step below reports it as unreadable
       }
       if (isLink) {
-        // A link to something inside the project that this scan reads under its own path hides nothing.
-        const target = await symlinkTargetInRoot(cwd, relPath)
-        if (target !== null && classifyIgnored(target, ignoreRules) === null) {
-          state.symlinksCovered++
-          state.discovered = Math.max(0, state.discovered - 1)
-        } else {
-          state.skippedSymlinks++
-          if (state.skippedSymlinkFiles.length < MAX_SKIPPED_NAMES) state.skippedSymlinkFiles.push(relPath)
-        }
+        // Settled after the loop: a link to a file this scan really read hides nothing (settleSymlinks).
+        changedLinks.push(relPath)
         onProgress?.(++processed, candidates.length, relPath)
         continue
       }
@@ -287,6 +287,7 @@ export async function scan(
       }
       onProgress?.(++processed, candidates.length, relPath)
     }
+    await settleSymlinks(cwd, state, changedLinks)
   } else {
     if (options.changedOnly && !isGitRepo(cwd)) {
       logger.warn('--changed flag set but not a git repository - scanning all files')
@@ -496,7 +497,7 @@ export async function scan(
       : ''
     degradedReasons.push({
       code: 'FILE_TOO_LARGE',
-      detail: `${skippedTooLarge} file(s) exceeded the per-file size cap and were not scanned: ${named}${extra}`,
+      detail: `${skippedTooLarge} file(s) exceeded the ${Math.round(Math.max(limits.maxFileSizeBytes, DEFAULT_MAX_CHUNKED_FILE_BYTES) / (1024 * 1024))} MB file size limit and were not scanned: ${named}${extra}`,
     })
   }
 

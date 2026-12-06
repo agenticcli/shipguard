@@ -123,6 +123,25 @@ function stripeSecret(value: string): KeyVerdict {
 }
 
 /**
+ * The random part of a key with a known provider prefix. ONLY the known prefix is cut off: a `-` or `_` inside
+ * the random part is part of the key, never a separator (cutting there would shorten a real key until it looks
+ * like a look-alike).
+ */
+function randomPart(value: string): string {
+  for (const prefix of ['sk-proj-', 'sk-ant-', 'sk-', 'sb_secret_', 'AIza']) {
+    if (!value.startsWith(prefix)) continue
+    let rest = value.slice(prefix.length)
+    if (prefix === 'sk-ant-' && rest.startsWith('api')) {
+      let i = 3
+      while (i < rest.length && rest.charCodeAt(i) >= 48 && rest.charCodeAt(i) <= 57) i++
+      if (i > 3 && rest[i] === '-') rest = rest.slice(i + 1) // `api03-`
+    }
+    return rest
+  }
+  return value
+}
+
+/**
  * Judge one key-shaped value by its format alone. `value` is the matched key itself (no quotes).
  * Stand-in words, placeholders and path roles are NOT judged here: the caller decides what a 'plausible'
  * value that reads like a stand-in means; a 'valid' value is never overridden.
@@ -133,19 +152,7 @@ export function validateKey(kind: KeyKind, value: string): KeyVerdict {
     case 'github-fine-grained': return githubFineGrained(value)
     case 'aws-access-key-id': return awsAccessKeyId(value)
     case 'stripe-secret': return stripeSecret(value)
-    case 'random-token': {
-      // Judge the random part: drop the provider prefix (`sk-proj-`, `sk-ant-api03-`, `AIza`, `sb_secret_`).
-      let body = value
-      for (;;) {
-        const dash = body.indexOf('-')
-        const under = body.indexOf('_')
-        const sep = dash < 0 ? under : under < 0 ? dash : Math.min(dash, under)
-        if (sep < 1 || sep > 10) break
-        body = body.slice(sep + 1)
-      }
-      if (body.startsWith('AIza')) body = body.slice(4)
-      return looksRandom(body) ? 'plausible' : 'invalid'
-    }
+    case 'random-token': return looksRandom(randomPart(value)) ? 'plausible' : 'invalid'
   }
 }
 

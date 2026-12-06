@@ -691,13 +691,13 @@ export async function readFiles(
 }
 
 /**
- * Sort the symlinks of a full scan. A link whose target lies inside the scan root AND was scanned under its own
+ * Sort the symlinks of a scan (full or `--changed`). A link whose target lies inside the scan root AND was scanned under its own
  * path (a file that was read, or a folder with scanned files in it) hides nothing: it is counted in
  * `symlinksCovered` and leaves `discovered`, so it is neither a skip nor a degraded scan (`AGENTS.md ->
  * CLAUDE.md`, `.agents/skills -> .claude/skills`). Every other link (target outside the root, missing,
  * ignored, or not scanned) stays a skip: privacy first, never silent. Links are never followed.
  */
-async function settleSymlinks(rootDir: string, state: ReadFilesResult, symlinkPaths: string[]): Promise<void> {
+export async function settleSymlinks(rootDir: string, state: ReadFilesResult, symlinkPaths: string[]): Promise<void> {
   const scanned = new Set(state.files.map((f) => f.relativePath))
   const scannedList = [...scanned]
   const kept: string[] = []

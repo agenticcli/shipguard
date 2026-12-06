@@ -2,7 +2,7 @@
 import { mkTree } from './cli-fixture.js'
 
 const SECRETS =
-  "const a='AKIAIOSFODNN7EXAMPLE'\n" +
+  "const a='AKIAQ7XK23MVLP2ZRT7W'\n" +
   "const b='ghp_abcdefghijklmnopqrstuvwxyz0123456789'\n" +
   "const c='sk_live_abcdefghijklmnopqrstuvwx'\n" +
   '-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n'

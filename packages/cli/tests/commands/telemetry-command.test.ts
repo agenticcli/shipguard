@@ -188,7 +188,7 @@ describe('a --strict exit no longer loses the ping, and the exit code is unchang
       // A hardcoded secret the free rules block on.
       writeFileSync(
         join(cli.project, 'leak.js'),
-        'const k = "sk_live_' + 'abcdefghijklmnopqrstuvwx' + '"\nconst aws = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n',
+        'const k = "sk_live_' + 'Xk93mQ7vLp2ZrT8wNc4YbH6s' + '"\nconst aws = "AKIA' + 'Q7XK23MVLP2ZRT7W' + '"\n',
       )
       const lenient = await cli.run(['scan', cli.project, '--json'], { env: ON })
       const verdict = JSON.parse(lenient.stdout).recommendation
@@ -205,7 +205,7 @@ describe('a --strict exit no longer loses the ping, and the exit code is unchang
   it('a hung endpoint cannot delay a strict exit beyond ~1.5 s or change its code', async () => {
     const cli = makeRecordedCli(devPath)
     try {
-      writeFileSync(join(cli.project, 'leak.js'), 'const aws = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n')
+      writeFileSync(join(cli.project, 'leak.js'), 'const aws = "AKIA' + 'Q7XK23MVLP2ZRT7W' + '"\n')
       const t0 = Date.now()
       const r = await cli.run(['scan', cli.project, '--json', '--strict'], { env: ON, fetchDelayMs: 60_000 })
       const dt = Date.now() - t0
