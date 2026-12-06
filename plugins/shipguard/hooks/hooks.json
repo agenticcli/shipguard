@@ -1,0 +1,18 @@
+{
+  "description": "Runs the ShipGuard gate before git push, git merge and gh pr merge",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/shipguard-gate.sh"],
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}
