@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 // check-public-main.mjs - public main is live to plugin users and README readers (plan MF5).
 //
-//   check-public-main.mjs diff --base <sha> --head <sha>
-//       CI check for a pull request. Fails a PR that is not a release PR and touches plugins/**, .claude-plugin/**,
-//       .cursor-plugin/**, the root README.md or a version pin line. Two kinds of PR may touch them:
-//       - a release PR (it changes "version" in packages/cli/package.json). It may not move a plugin pin: every
-//         plugin pin after the PR must already be a pin on the base (the plugin pin moves in a separate pins PR,
-//         after npm has the version, so the plugin hook never runs `npx` on a version that is not published).
-//       - a pins PR: every changed line of every changed file is a pin line and only the version differs, and every
-//         pin it adds must exist on npm (`npm view`). Offline or any npm error = fail closed.
+//   check-public-main.mjs diff --base <sha> --head <sha> [--head-ref <branch>] [--base-ref <branch>]
+//       CI check for a pull request, keyed on the base and head BRANCH (plan 1.1; CI runs the base branch's copy of
+//       this script, so a PR cannot edit its own guard; --head-ref is empty for a fork).
+//       Base main: a PR that touches plugins/**, .claude-plugin/**, .cursor-plugin/**, the root README.md or a version
+//       pin line fails unless it is one of two kinds:
+//       - a release PR: head next/<version> AND it bumps "version" in packages/cli/package.json to <version> (a
+//         version bump from any other head fails). It may not move a plugin pin (hook PIN, SKILL.md, README, the test
+//         constant in agent-plugins.test.ts): every plugin pin after the PR must already be a pin on the base, because
+//         the plugin hook runs `npx` on its pin and a pin ahead of npm blocks every plugin user's push.
+//       - a pins PR: head pins/<version>; every changed file and line is a pin line, only the version differs, every
+//         new pin is <version>, and `npm view` finds it. Offline or any npm error = fail closed.
+//       Base next/<version> (the stop branch): the stop rules. Plugin, README and listing files may change, but no
+//       version bump and no plugin pin moves. Any other base is not guarded (a NOTE).
 //   check-public-main.mjs pins [--require-npm]
 //       The plugin pins in the working tree must be one single version. With --require-npm that version must exist
 //       on npm. Used by scripts/release-gate.sh (G14).
@@ -28,6 +33,9 @@ const PIN_SRC = [
   `agenticcli-shipguard-(${SEMVER})\\.tgz`,
 ]
 const PLUGIN_DIRS = ['plugins', '.claude-plugin', '.cursor-plugin']
+// Where a plugin pin lives: the plugin folders and the test constant that must equal the hook PIN.
+const PIN_PLACES = [...PLUGIN_DIRS, 'packages/cli/tests/plugins/agent-plugins.test.ts']
+const SEMVER_STABLE = '[0-9]+\\.[0-9]+\\.[0-9]+'
 const VERSION_FILE = 'packages/cli/package.json'
 // Release notes talk about versions; they are not pin lines.
 const NOT_PIN_FILES = (f) => f === 'packages/cli/CHANGELOG.md' || f.startsWith('packages/cli/changes/')
@@ -40,7 +48,7 @@ const fail = (msg) => {
   process.exit(1)
 }
 const usage = (msg) => {
-  console.error(`check-public-main: ${msg}\nusage: check-public-main.mjs diff --base <sha> --head <sha> | pins [--require-npm]`)
+  console.error(`check-public-main: ${msg}\nusage: check-public-main.mjs diff --base <sha> --head <sha> [--head-ref B] [--base-ref B] | pins [--require-npm]`)
   process.exit(2)
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 })
@@ -66,7 +74,7 @@ function pluginPins(ref) {
   // -o -z prints "<file>\0<match>\n" ("<ref>:<file>" when a commit is searched).
   const args = ['grep', '-I', '-z', '-o', '--no-color', '-E', '-e', `${PKG}@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?`]
   if (ref) args.push(ref)
-  args.push('--', ...PLUGIN_DIRS)
+  args.push('--', ...PIN_PLACES)
   const r = spawnSync('git', args, { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 })
   if (r.status === 1) return [] // git grep: no match
   if (r.status !== 0) fail(`git grep failed: ${r.stderr}`)
@@ -105,7 +113,7 @@ function pinsMode(requireNpm) {
   console.log(`check-public-main: OK: ${versions.length ? `plugin pins agree on ${versions[0]} (${pins.length} places)` : 'no plugin pins'}${requireNpm && versions.length ? ', npm has it' : ''}`)
 }
 
-function diffMode(baseArg, headArg) {
+function diffMode(baseArg, headArg, headRef = '', baseRef = 'main') {
   const sha = /^[0-9a-f]{40}$/
   if (!sha.test(baseArg ?? '') || !sha.test(headArg ?? '')) usage('--base and --head must be 40 lowercase hex characters')
   let base
@@ -122,7 +130,26 @@ function diffMode(baseArg, headArg) {
       return fail(`cannot read ${VERSION_FILE} at ${ref}: ${e.message}`)
     }
   }
-  const release = versionAt(base) !== versionAt(headArg)
+  const bumps = versionAt(base) !== versionAt(headArg)
+  const movedPins = () => {
+    const basePins = new Set(pluginPins(base).map((p) => p.version))
+    return pluginPins(headArg).filter((p) => !basePins.has(p.version))
+  }
+  const movedMsg = (m) => m.map((p) => `${p.file} -> ${p.version}`).join(', ')
+
+  // PRs into a stop branch next/<version> follow the stop rules: the plugin, README and listing files collect there,
+  // but no version bump and no plugin pin moves (they move in the release PR / pins PR).
+  if (baseRef.startsWith('next/')) {
+    if (bumps) fail(`a PR into ${baseRef} changes the version in ${VERSION_FILE}; the version moves only in the release PR from ${baseRef} to main.`)
+    const moved = movedPins()
+    if (moved.length) fail(`a PR into ${baseRef} moves plugin pins: ${movedMsg(moved)}.\nPins move only in a pins PR (pins/<version>) after npm has the version.`)
+    console.log(`check-public-main: OK: PR into ${baseRef} (stop rules): no version bump, no plugin pin moved`)
+    return
+  }
+  if (baseRef !== 'main') {
+    console.log(`check-public-main: NOTE: base branch ${baseRef} is not guarded (only main and next/<version> are)`)
+    return
+  }
 
   const changed = files.map((file) => {
     const lines = git('diff', '-U0', '--no-color', '--no-renames', base, headArg, '--', file).split('\n')
@@ -132,39 +159,51 @@ function diffMode(baseArg, headArg) {
   })
   const pinFiles = changed.filter((c) => !NOT_PIN_FILES(c.file) && [...c.added, ...c.removed].some(pinsOf))
   const touched = new Set([...files.filter(isProtected), ...pinFiles.map((c) => c.file)])
+  const stable = new RegExp(`^${SEMVER_STABLE}$`)
 
-  if (release) {
-    const basePins = new Set(pluginPins(base).map((p) => p.version))
-    const moved = pluginPins(headArg).filter((p) => !basePins.has(p.version))
+  // Release PR: head next/<version> AND it bumps packages/cli/package.json to exactly <version>.
+  const rel = /^next\/(.+)$/.exec(headRef)
+  if (rel && stable.test(rel[1])) {
+    if (!bumps || versionAt(headArg) !== rel[1]) fail(`a release PR from ${headRef} must bump ${VERSION_FILE} to ${rel[1]} (it is ${versionAt(headArg)}).`)
+    const moved = movedPins()
     if (moved.length) {
-      fail(`release PR moves plugin pins: ${moved.map((p) => `${p.file} -> ${p.version}`).join(', ')}.\nThe plugin hook and SKILL.md pins move only in a separate pins PR after npm has the version and the clean install passed.`)
+      fail(`release PR moves plugin pins: ${movedMsg(moved)}.\nThe plugin hook, SKILL.md and test-constant pins move only in a separate pins PR after npm has the version and the clean install passed.`)
     }
-    console.log(`check-public-main: OK: release PR (version ${versionAt(headArg)}), no plugin pin moved`)
+    console.log(`check-public-main: OK: release PR ${headRef} (version ${rel[1]}), no plugin pin moved`)
     return
   }
+  if (bumps) {
+    fail(`only a release PR (head branch next/<version>) changes the version in ${VERSION_FILE}; this PR's head is '${headRef || '(unknown or from a fork)'}'.`)
+  }
+
+  // Pins PR: head pins/<version>; every changed file is a pin file, every changed line a pin line, only the version differs.
+  const pr = /^pins\/(.+)$/.exec(headRef)
+  if (pr && stable.test(pr[1])) {
+    const bad = changed.filter((c) => {
+      const lines = [...c.added, ...c.removed]
+      const sameShape = c.added.length === c.removed.length && c.added.every((a, i) => normalise(a) === normalise(c.removed[i]))
+      return NOT_PIN_FILES(c.file) || lines.length === 0 || !lines.every(pinsOf) || !sameShape
+    })
+    if (bad.length) fail(`a pins PR (${headRef}) may change only pin lines, and only the version in them: ${bad.map((c) => c.file).join(', ')}.`)
+    const added = changed.flatMap((c) => c.added.flatMap((l) => PIN_SRC.flatMap((p) => [...l.matchAll(new RegExp(p, 'g'))].map((m) => m[1]))))
+    const wrong = [...new Set(added)].filter((v) => v !== pr[1])
+    if (wrong.length) fail(`a pins PR from ${headRef} moves a pin to ${wrong.sort().join(', ')}; every new pin must be ${pr[1]}.`)
+    checkNpm(added, 'pins PR moves a pin to')
+    const heads = [...new Set(pluginPins(headArg).map((p) => p.version))]
+    if (heads.length > 1) fail(`plugin pins disagree after this PR: ${heads.sort().join(', ')}`)
+    console.log(`check-public-main: OK: pins PR ${headRef} (${changed.length} files), every new pin exists on npm`)
+    return
+  }
+
   if (touched.size === 0) {
     console.log('check-public-main: OK: no public-main file and no pin line touched')
     return
   }
-  // Not a release PR: only a pins PR may touch them.
-  const notPin = changed.filter((c) => touched.has(c.file)).filter((c) => {
-    const lines = [...c.added, ...c.removed]
-    const sameShape = c.added.length === c.removed.length && c.added.every((a, i) => normalise(a) === normalise(c.removed[i]))
-    return lines.length === 0 || !lines.every(pinsOf) || !sameShape
-  })
-  const touchedNames = [...touched].sort()
-  if (notPin.length) {
-    fail(
-      `a PR that is not a release PR touches public-main files: ${notPin.map((c) => c.file).join(', ')}.\n` +
-        'plugins/**, .claude-plugin/**, .cursor-plugin/**, the root README.md and version pin lines change only in a stop\'s release PR (collect the work on branch `next`), ' +
-        'or in a pins PR where every changed line is a pin line and only the version differs.',
-    )
-  }
-  const added = changed.filter((c) => touched.has(c.file)).flatMap((c) => c.added.flatMap((l) => PIN_SRC.flatMap((p) => [...l.matchAll(new RegExp(p, 'g'))].map((m) => m[1]))))
-  checkNpm(added, 'pins PR moves a pin to')
-  const heads = [...new Set(pluginPins(headArg).map((p) => p.version))]
-  if (heads.length > 1) fail(`plugin pins disagree after this PR: ${heads.sort().join(', ')}`)
-  console.log(`check-public-main: OK: pins PR (${touchedNames.length} files), every new pin exists on npm`)
+  fail(
+    `a PR to main from '${headRef || '(unknown or from a fork)'}' touches public-main files: ${[...touched].sort().join(', ')}.\n` +
+      'plugins/**, .claude-plugin/**, .cursor-plugin/**, the root README.md and version pin lines reach main only in a release PR (head next/<version>) ' +
+      'or a pins PR (head pins/<version>). Target the stop branch next/<version> instead.',
+  )
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -173,7 +212,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const i = rest.indexOf(name)
     return i >= 0 ? rest[i + 1] : undefined
   }
-  if (mode === 'diff') diffMode(opt('--base'), opt('--head'))
+  if (mode === 'diff') diffMode(opt('--base'), opt('--head'), opt('--head-ref') ?? '', opt('--base-ref') ?? 'main')
   else if (mode === 'pins') pinsMode(rest.includes('--require-npm'))
   else usage(`unknown mode: ${mode ?? '(none)'}`)
 }

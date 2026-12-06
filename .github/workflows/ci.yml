@@ -82,8 +82,22 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Non-release PR must not touch plugins, README or a pin line
+      # Runs the BASE branch's copy of the script, so a PR cannot edit its own guard. Plain `pull_request` (read-only
+      # token, no secrets); never pull_request_target with the PR's code. HEAD_REF is empty for a fork PR, so a fork can
+      # never look like a release or pins PR. The script is absent on the base only for the PR that introduces it.
+      - name: PR must follow the public-main rules for its base and head branch
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/check-public-main.mjs diff --base "$BASE_SHA" --head "$HEAD_SHA"
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || '' }}
+        run: |
+          if git cat-file -e "$BASE_SHA:scripts/check-public-main.mjs" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/check-public-main.mjs" > "$RUNNER_TEMP/check-public-main.mjs"
+            node "$RUNNER_TEMP/check-public-main.mjs" diff --base "$BASE_SHA" --head "$HEAD_SHA" --head-ref "$HEAD_REF" --base-ref "$BASE_REF"
+          elif git cat-file -e "$HEAD_SHA:scripts/check-public-main.mjs" 2>/dev/null; then
+            echo "::warning::scripts/check-public-main.mjs is not on the base branch yet (this PR introduces it): guard skipped once"
+          else
+            echo "::error::scripts/check-public-main.mjs is on neither the base nor the head: the public-main guard was removed"
+            exit 1
+          fi

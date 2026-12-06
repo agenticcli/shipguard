@@ -3,7 +3,8 @@
  * on PATH, no network) and the stop checks added to scripts/release-gate.sh (G13, G14).
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -23,7 +24,10 @@ const GREEN = JSON.stringify({
   workflow_runs: [{ id: 1, html_url: 'https://github.com/o/r/actions/runs/1', head_sha: SHA, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }],
 })
 /** Fake gh: the main-ref call answers MAIN (or fails when MAIN is null); every other call answers the runs list. */
-function fakeGh(main: string | null): string {
+const TARBALL_BYTES = 'preflight-tarball-bytes'
+const TARBALL_SHA = createHash('sha256').update(TARBALL_BYTES).digest('hex')
+/** Fake gh: `run download` writes `artifact` as the one .tgz into --dir (null = the download fails, 2 = two files). */
+function fakeGh(main: string | null, artifact: string | null | 2 = TARBALL_BYTES): string {
   const d = mkdtempSync(join(tmpdir(), 'fz-'))
   made.push(d)
   writeFileSync(join(d, 'runs.json'), GREEN)
@@ -33,6 +37,9 @@ function fakeGh(main: string | null): string {
 echo "$@" >> "${d}/calls"
 case "$*" in
   *git/ref/heads/main*) ${main === null ? 'echo boom >&2; exit 1' : `echo "${main}"`} ;;
+  "run download"*)
+    ${artifact === null ? 'echo nope >&2; exit 1' : `while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && out="$2"; shift; done
+    printf '%s' '${artifact === 2 ? TARBALL_BYTES : artifact}' > "$out/a.tgz"${artifact === 2 ? `; printf x > "$out/b.tgz"` : ''}`} ;;
   *) cat "${d}/runs.json" ;;
 esac
 `,
@@ -91,6 +98,72 @@ describe('merge freeze: check-preflight.sh --require-main-head', () => {
     const names = w.jobs.tag.steps.map((s) => s.name)
     expect(names).toContain('Dispatched commit must still be main HEAD')
     expect(names).toContain('Preflight must have passed for this exact SHA')
+  })
+})
+
+describe('the go binds to the build: check-preflight.sh --expect-sha256', () => {
+  const ARGS = [SHA, '--require-main-head', '--expect-sha256']
+  it('passes when the go names the sha256 of the tarball the green preflight run uploaded', () => {
+    const bin = fakeGh(SHA)
+    const r = run([...ARGS, TARBALL_SHA], bin)
+    expect(r.code, r.out).toBe(0)
+    expect(r.out).toMatch(/tarball sha256 equals the go/)
+    expect(readFileSync(join(bin, 'calls'), 'utf-8')).toContain('run download 1 --repo o/r --name release-preflight-tarball')
+  })
+  it('refuses when the go names a different sha256 (fixture: the go is for another build)', () => {
+    const other = createHash('sha256').update('another build').digest('hex')
+    const r = run([...ARGS, other], fakeGh(SHA))
+    expect(r.code, r.out).toBe(1)
+    expect(r.out).toMatch(/the go names tarball sha256/)
+    expect(r.out).toContain(other)
+    expect(r.out).toContain(TARBALL_SHA)
+  })
+  it('hashes the downloaded tarball itself: a swapped artifact is refused', () => {
+    expect(run([...ARGS, TARBALL_SHA], fakeGh(SHA, 'swapped bytes')).code).toBe(1)
+  })
+  it('fails closed when the artifact cannot be downloaded or is not exactly one tarball', () => {
+    expect(run([...ARGS, TARBALL_SHA], fakeGh(SHA, null)).code).toBe(1)
+    const r = run([...ARGS, TARBALL_SHA], fakeGh(SHA, 2))
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/exactly one \.tgz/)
+  })
+  it('still refuses a moved main even when the sha256 matches, and with no green run', () => {
+    expect(run([...ARGS, TARBALL_SHA], fakeGh(MOVED)).code).toBe(1)
+    const bin = fakeGh(SHA)
+    writeFileSync(join(bin, 'runs.json'), JSON.stringify({ workflow_runs: [] }))
+    expect(run([...ARGS, TARBALL_SHA], bin).code).toBe(1)
+  })
+  it('rejects a malformed sha256 with exit 2 and makes no call', () => {
+    const bin = fakeGh(SHA)
+    for (const bad of ['abc', 'A'.repeat(64), `${TARBALL_SHA}0`]) expect(run([...ARGS, bad], bin).code).toBe(2)
+    expect(existsSync(join(bin, 'calls'))).toBe(false)
+  })
+  it('without the flag no artifact is downloaded (release.yml)', () => {
+    const bin = fakeGh(SHA)
+    expect(run([SHA], bin).code).toBe(0)
+    expect(readFileSync(join(bin, 'calls'), 'utf-8')).not.toContain('run download')
+  })
+  it('release-tag.yml has a required tarball_sha256 input and passes it, through env, to the check', () => {
+    const w = parse(read('.github/workflows/release-tag.yml')) as {
+      on: { workflow_dispatch: { inputs: Record<string, { required: boolean; type: string }> } }
+      jobs: { tag: { steps: { run?: string; env?: Record<string, string> }[] } }
+    }
+    expect(w.on.workflow_dispatch.inputs.tarball_sha256).toMatchObject({ required: true, type: 'string' })
+    const s = w.jobs.tag.steps.find((x) => x.run?.includes('check-preflight.sh'))!
+    expect(s.env?.GO_SHA256).toBe('${{ inputs.tarball_sha256 }}')
+    expect(s.run).toBe('bash scripts/check-preflight.sh "$GITHUB_SHA" --require-main-head --expect-sha256 "$GO_SHA256"')
+  })
+  it('release-preflight.yml uploads the tarball (not only its sha) as release-preflight-tarball for 30 days', () => {
+    const w = parse(read('.github/workflows/release-preflight.yml')) as { jobs: { preflight: { steps: { uses?: string; with?: Record<string, unknown> }[] } } }
+    const up = w.jobs.preflight.steps.find((x) => (x.uses ?? '').startsWith('actions/upload-artifact@'))!
+    expect(up.with).toMatchObject({ name: 'release-preflight-tarball', path: '${{ steps.gate.outputs.pack-dir }}/', 'if-no-files-found': 'error', 'retention-days': 30 })
+    expect(up.uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
+  })
+  it('RELEASING.md carries the one-time ARM-vs-hosted compare command', () => {
+    const t = read('RELEASING.md')
+    expect(t).toContain('gh run download')
+    expect(t).toContain('release-preflight-tarball')
+    expect(t).toMatch(/sha256sum .*hosted.*arm|sha256sum .*arm.*hosted/s)
   })
 })
 
