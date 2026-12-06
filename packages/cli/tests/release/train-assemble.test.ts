@@ -96,9 +96,14 @@ describe('assemble-changelog.mjs', () => {
     made.push(root)
     expect(run(root, ['--check-consumed']).code).toBe(0)
   })
-  it('the real repo today: nothing waiting (release gate G13 passes on main)', () => {
+  it('the live repo check runs: it reports f3.md as waiting while that fragment is on main (G13 fails until a release consumes it), and passes once it is gone', () => {
     const r = spawnSync('node', [SCRIPT, '--check-consumed'], { cwd: ROOT, encoding: 'utf-8' })
-    expect(r.status, r.stderr).toBe(0)
+    if (existsSync(join(ROOT, 'packages/cli/changes/f3.md'))) {
+      expect(r.status).toBe(1)
+      expect(r.stderr).toMatch(/not assembled into CHANGELOG\.md:.*f3\.md/)
+    } else {
+      expect(r.status, r.stderr).toBe(0)
+    }
   })
 })
 
