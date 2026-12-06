@@ -71,7 +71,8 @@ beforeAll(() => {
 
 // A real free rule id is `hardcoded_secret` (checks/secrets.ts). An AWS access
 // key triggers it with HIGH confidence (blocking by default).
-const AWS_KEY = 'AKIAIOSFODNN7EXAMPLE'
+// A real-format Google API key: only the legacy free rule `hardcoded_secret` fires on it (an AWS key also fires its corpus twin).
+const AWS_KEY = 'AIza' + 'SyXk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5eB'
 
 describe('free-tier inline suppression ', () => {
   it('suppression comment ON THE SAME LINE marks the free finding suppressed (not blocking)', () => {

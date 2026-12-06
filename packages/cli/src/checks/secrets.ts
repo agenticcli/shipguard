@@ -6,6 +6,7 @@ import { compileDetectorRegex } from '../core/re2-detector-engine.js'
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
 import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
+import { shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -28,16 +29,27 @@ const SECRET_SEVERITY_RANK: Readonly<Record<string, number>> = { critical: 4, hi
  *     remove/rotate that value), even at non-overlapping offsets;
  *   - anything else (disjoint spans, different values) is a distinct secret and keeps its own
  *     finding — e.g. two different AWS keys on one line stay two findings.
- * The survivor is the higher-severity finding (first one wins a tie) and replaces the earlier
- * one in place, so a report is never softened and finding order is stable.
+ * The survivor is the one with the stronger evidence (see evidenceRank), then the higher severity (first one
+ * wins a tie), and replaces the earlier one in place, so finding order is stable.
  */
-interface SecretSpan { start: number; end: number; value: string; idx: number }
+interface SecretSpan { start: number; end: number; value: string; idx: number; rank: number }
+
+/**
+ * Strength of the evidence behind one finding, for "the survivor keeps the stronger evidence" (WP-10):
+ * 3 = a validator proved the format (checksum, key parse, decoded claim) · 2 = a provider-shaped key (plausible,
+ * or proven a look-alike: either way a provider rule judged this exact value) · 1 = a variable name or a generic
+ * shape decided it. A generic name-based hit on the same value therefore never displaces, or un-does, the
+ * provider rule's verdict; severity only breaks a tie.
+ */
+function evidenceRank(verdict: KeyVerdict | null): number {
+  return verdict === 'valid' ? 3 : verdict === null ? 1 : 2
+}
 
 class SecretDedupe {
   private readonly byLine = new Map<number, SecretSpan[]>()
 
   /** Returns true when the finding was folded into an existing one (do not push it). */
-  fold(findings: Finding[], lineIdx: number, start: number, value: string, candidate: Finding): boolean {
+  fold(findings: Finding[], lineIdx: number, start: number, value: string, candidate: Finding, rank: number): boolean {
     const end = start + value.length
     let spans = this.byLine.get(lineIdx)
     if (!spans) {
@@ -46,11 +58,14 @@ class SecretDedupe {
     }
     const hit = spans.find((sp) => (start < sp.end && sp.start < end) || sp.value === value)
     if (!hit) {
-      spans.push({ start, end, value, idx: findings.length })
+      spans.push({ start, end, value, idx: findings.length, rank })
       return false
     }
-    if ((SECRET_SEVERITY_RANK[candidate.severity] ?? 0) > (SECRET_SEVERITY_RANK[findings[hit.idx].severity] ?? 0)) {
+    const candSev = SECRET_SEVERITY_RANK[candidate.severity] ?? 0
+    const keptSev = SECRET_SEVERITY_RANK[findings[hit.idx].severity] ?? 0
+    if (rank > hit.rank || (rank === hit.rank && candSev > keptSev)) {
       findings[hit.idx] = candidate
+      hit.rank = rank
     }
     // Grow the tracked span so a later slice overlapping either half still folds in.
     hit.start = Math.min(hit.start, start)
@@ -98,6 +113,11 @@ interface SecretPattern {
    * judged by its value alone, wherever it sits.
    */
   nameBased?: boolean
+  /**
+   * Which offline format rule judges a match of this pattern (core/key-validators.ts). Set only on provider-prefixed
+   * keys. A pattern without it is judged the old way (name-based) and is never scanned inside comment lines.
+   */
+  kindOf?: (value: string) => KeyKind
   compiled: ReturnType<typeof compileDetectorRegex>
   severity: Finding['severity']
   confidence: Finding['confidence']
@@ -153,6 +173,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'OpenAI API Key',
+    kindOf: () => 'random-token',
     compiled: compileDetectorRegex(`['"]?(sk-proj-[a-zA-Z0-9_\\-]{20,})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
@@ -163,6 +184,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'OpenAI Legacy API Key',
+    kindOf: () => 'random-token',
     compiled: compileDetectorRegex(
       `(?:openai[_\\-]?(?:api[_\\-]?)?key|OPENAI[_\\-]?(?:API[_\\-]?)?KEY)\\s*[=:]\\s*['"]?(sk-[a-zA-Z0-9]{20,})['"]?`,
       'im',
@@ -176,6 +198,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'Anthropic API Key',
+    kindOf: () => 'random-token',
     compiled: compileDetectorRegex(`['"]?(sk-ant-(?:api\\d+-)?[a-zA-Z0-9_\\-]{20,})['"]?`, 'im'),
     severity: 'high',
     confidence: 'HIGH',
@@ -186,6 +209,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'Stripe Live Secret Key',
+    kindOf: () => 'stripe-secret',
     compiled: compileDetectorRegex(`['"]?(sk_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
     severity: 'critical',
     confidence: 'HIGH',
@@ -206,6 +230,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'AWS Access Key ID',
+    kindOf: () => 'aws-access-key-id',
     compiled: compileDetectorRegex(`['"]?(AKIA[0-9A-Z]{16})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
@@ -230,6 +255,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'Google API Key',
+    kindOf: () => 'random-token',
     compiled: compileDetectorRegex(`['"]?(AIza[0-9A-Za-z\\-_]{35})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
@@ -240,6 +266,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'GitHub Personal Access Token',
+    kindOf: (v) => (v.startsWith('ghp_') ? 'github-token' : 'github-fine-grained'),
     compiled: compileDetectorRegex(`['"]?(ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
@@ -292,6 +319,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'Supabase Service-Role Key',
+    kindOf: () => 'random-token',
     compiled: compileDetectorRegex(`['"]?(sb_secret_[a-zA-Z0-9_\\-]{20,})['"]?`, 'm'),
     severity: 'critical',
     confidence: 'HIGH',
@@ -374,6 +402,9 @@ const PRIVATE_KEY_RE = compileDetectorRegex(
   'm',
 )
 
+/** How much text after a private key header the validator may read (a 4096-bit RSA key is about 3.3 KB). */
+const PRIVATE_KEY_LOOKAHEAD_CHARS = 16 * 1024 + 64
+
 // NEXT_PUBLIC_ environment variable pattern — compiled with re2js
 const NEXT_PUBLIC_SECRET_RE = compileDetectorRegex(
   `NEXT_PUBLIC_(?:[A-Z_]*(?:KEY|SECRET|TOKEN|PASSWORD|AUTH)[A-Z_]*)=['"']?([a-zA-Z0-9\\/+_\\-]{16,})['"']?`,
@@ -438,15 +469,23 @@ function base64UrlDecodeJwtSegment(segment: string): string | null {
  * and this is expected to return null for the overwhelming majority of them.
  */
 function extractJwtRoleClaim(payloadSegment: string): string | null {
+  return extractJwtStringClaim(payloadSegment, 'role')
+}
+
+/** One string claim of a JWT payload, or null when the payload does not decode or the claim is not a string. */
+function extractJwtStringClaim(payloadSegment: string, claim: string): string | null {
   const decoded = base64UrlDecodeJwtSegment(payloadSegment)
   if (decoded === null) return null
   try {
     const parsed = JSON.parse(decoded) as Record<string, unknown>
-    return typeof parsed['role'] === 'string' ? (parsed['role'] as string) : null
+    return typeof parsed[claim] === 'string' ? (parsed[claim] as string) : null
   } catch {
     return null // not valid JSON -> not a JWT payload we recognize; not an error condition
   }
 }
+
+/** The service-role key the Supabase docs and `supabase start` hand out to everyone (issuer `supabase-demo`). */
+const SUPABASE_DEMO_ISSUER = 'supabase-demo'
 
 // ---------------------------------------------------------------------------
 // Public (publishable) keys and placeholder text are not leaked secrets (0.12 trust fixes)
@@ -576,19 +615,51 @@ function assignedLiteral(rest: string): string {
   return m ? (m.groups[0] ?? '') : ''
 }
 
+/**
+ * The format verdict for one provider-prefixed value. A value that only 'plausible' by shape but reads as a
+ * stand-in (documentation words, repeated characters, an alphabet run) is a look-alike. A 'valid' value is
+ * never overridden: its checksum or structure is the proof.
+ */
+function judgeKey(kind: KeyKind, value: string): KeyVerdict {
+  const verdict = validateKey(kind, value)
+  return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
+}
+
+/**
+ * A long random key can hold the four letters `fake` by chance (about 1 key in 10,000 at 100 characters, any
+ * case). In a value that is plainly random (30 characters or more and 4.2 bits of entropy per character or
+ * more) that word alone is not a stand-in signal, so it is blanked before the stand-in check. A sentence like
+ * `fake-key-for-testing-1234` is far below that entropy and stays a stand-in. The longer markers (`example`,
+ * `placeholder`, `your-key`...) are too long to occur by chance and always count.
+ */
+function withoutChanceWord(value: string): string {
+  if (value.length < 30 || shannonEntropy(value) < 4.2) return value
+  const low = value.toLowerCase()
+  let out = ''
+  let i = 0
+  for (;;) {
+    const j = low.indexOf('fake', i)
+    if (j < 0) return out + value.slice(i)
+    out += value.slice(i, j) + '~~~~'
+    i = j + 4
+  }
+}
+
 function checkSupabaseServiceRoleJwt(file: FileInfo, findings: Finding[], policy: Policy, dedupe: SecretDedupe): void {
   const { content, relativePath } = file
   const lines = content.split('\n')
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (LINE_COMMENT_RE.test(line)) continue
+    // A decoded service-role claim is proof in itself, so a key left in a comment is a leak too.
 
     for (const m of JWT_SHAPE_RE.matchAll(line)) {
       const payloadSegment = m.groups[1] // groups[0]=header, groups[1]=payload, groups[2]=signature
       if (!payloadSegment) continue
       const role = extractJwtRoleClaim(payloadSegment)
       if (role !== 'service_role') continue // precision guard — anon/authenticated/undecodable: not flagged
+      // The public local-development key is a look-alike: shown at LOW, never stops anything.
+      const demo = extractJwtStringClaim(payloadSegment, 'iss') === SUPABASE_DEMO_ISSUER
 
       const id = 'hardcoded_secret'
       const jwtFinding: Finding = {
@@ -599,7 +670,7 @@ function checkSupabaseServiceRoleJwt(file: FileInfo, findings: Finding[], policy
         file: relativePath,
         line: i + 1,
         evidence: maskSecret('supabase_service_role_key', m.match),
-        confidence: 'HIGH',
+        confidence: demo ? 'LOW' : 'HIGH',
         explanation:
           'A legacy-format Supabase service-role key was found — a JWT whose decoded payload contains "role":"service_role". ' +
           'This key bypasses Row Level Security entirely and grants full read/write access to every table, regardless of any RLS policy.',
@@ -607,10 +678,10 @@ function checkSupabaseServiceRoleJwt(file: FileInfo, findings: Finding[], policy
           'Remove immediately, including from any .env file. Never reference it from a NEXT_PUBLIC_/VITE_/EXPO_PUBLIC_-prefixed variable ' +
           'or client-side code. Use it only in server-only code via process.env.SUPABASE_SERVICE_ROLE_KEY, and rotate it in the Supabase ' +
           'dashboard (Project Settings → API) since any repo exposure must be treated as compromised.',
-        blocking: policy.block.includes(id),
+        blocking: policy.block.includes(id) && !demo,
       }
       stampFindingIdentity(jwtFinding, m.match)
-      if (!dedupe.fold(findings, i, m.index, m.match, jwtFinding)) findings.push(jwtFinding)
+      if (!dedupe.fold(findings, i, m.index, m.match, jwtFinding, demo ? evidenceRank('invalid') : evidenceRank('valid'))) findings.push(jwtFinding)
     }
   }
 }
@@ -720,15 +791,6 @@ export function isLocalDevDbUrl(value: string): boolean {
   return COMMON_DEV_PASSWORDS.has(pw.toLowerCase()) || pw.length <= 6 || looksFakeKey(pw)
 }
 
-/** Shannon entropy in bits per character. Pure. */
-function shannonEntropy(v: string): number {
-  const counts = new Map<string, number>()
-  for (const c of v) counts.set(c, (counts.get(c) ?? 0) + 1)
-  let h = 0
-  for (const n of counts.values()) { const p = n / v.length; h -= p * Math.log2(p) }
-  return h
-}
-
 // eslint-disable-next-line no-restricted-syntax -- classifies a short captured value
 const HAS_DIGIT_RE = /\d/
 // eslint-disable-next-line no-restricted-syntax
@@ -825,7 +887,16 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     }
 
     // 2. Detect private key blocks
-    const pkExec = PRIVATE_KEY_RE.exec(content)
+    //    A header with no key behind it (a regex, an error message, a docs snippet cut with `...`) is a look-alike:
+    //    shown at LOW, never stops. The first block that parses wins; else the first header is reported.
+    let pkExec: { match: string; index: number } | undefined
+    let pkVerdict: KeyVerdict = 'invalid'
+    let pkSeen = 0
+    for (const m of PRIVATE_KEY_RE.matchAll(content)) {
+      const verdict = validatePrivateKeyBlock(content.slice(m.index, m.index + PRIVATE_KEY_LOOKAHEAD_CHARS))
+      if (pkExec === undefined || (pkVerdict === 'invalid' && verdict !== 'invalid')) { pkExec = m; pkVerdict = verdict }
+      if (pkVerdict !== 'invalid' || ++pkSeen >= 20) break
+    }
     if (pkExec) {
       const lineNum = content.slice(0, pkExec.index).split('\n').length
       const id = 'hardcoded_secret'
@@ -837,12 +908,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
         file: relativePath,
         line: lineNum,
         evidence: pkExec.match.trim(),
-        confidence: 'HIGH',
+        confidence: pkVerdict === 'invalid' ? 'LOW' : 'HIGH',
         explanation:
           'A PEM private key block is embedded in the source file. This exposes cryptographic material that can be used to impersonate services, decrypt data, or forge signatures.',
         recommendation:
           'Remove the private key from the codebase immediately. Store keys in a secrets manager (e.g., AWS Secrets Manager, Vault) or as environment variables.',
-        blocking: policy.block.includes(id),
+        blocking: policy.block.includes(id) && pkVerdict !== 'invalid',
       })
     }
 
@@ -926,8 +997,10 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
         //   `const k = process.env.KEY || \`sk_live_abc123...\``
         // has no `'` or `"` but does contain a backtick template secret; it must not be skipped.
         if (ENV_REFERENCE_ONLY_RE.test(line) && !line.includes("'") && !line.includes('"') && !line.includes('`')) continue
-        // Skip comment lines
-        if (LINE_COMMENT_RE.test(line)) continue
+        // A comment line is skipped for every name-based match (a commented-out `password = x` is prose), but a
+        // provider-prefixed key left in a comment is still a leaked key: it goes on to its format check below.
+        const inComment = LINE_COMMENT_RE.test(line)
+        if (inComment && pattern.kindOf === undefined) continue
 
         // Iterate ALL matches on the line (not just the first) so that a later
         // genuine secret is not missed when an earlier match is excluded via
@@ -959,7 +1032,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           const firebasePublic = secretValue.startsWith('AIza') && isFirebaseWebConfigKey(lines, i, content)
           // A Firebase web config apiKey is a public identifier: counted and noted, never a finding (B-07/B-36).
           if (firebasePublic) { publicIdentifiers.add(`${relativePath}:${i}`); continue }
-          const fake = looksFakeKey(secretPart(secretValue))
+          // Provider-prefixed key: its format decides (core/key-validators.ts). A look-alike (wrong checksum,
+          // impossible characters, a documentation key, a stand-in word) is shown at LOW and never stops, in any
+          // path. A key whose format is proven stops in any path, whatever words sit inside it.
+          const verdict = pattern.kindOf === undefined ? null : judgeKey(pattern.kindOf(secretValue), secretValue)
+          if (inComment && verdict === 'invalid') { ignoredTestValues++; continue } // a look-alike in a comment is only counted
+          const fake = verdict === null ? looksFakeKey(secretPart(secretValue)) : verdict === 'invalid'
           const secretFinding: Finding = {
             id: pattern.id,
             title: pattern.name,
@@ -971,12 +1049,13 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             confidence: fake ? 'LOW' : pattern.confidence,
             explanation: pattern.explanation,
             recommendation: pattern.recommendation,
-            // A stand-in-looking key (LOW confidence) in a test, example, docs or env-template file is shown but never
-            // blocks: the AWS docs key in a README must not stop a commit. In ordinary source it still blocks.
-            blocking: policy.block.includes(pattern.id) && !(fake && (role !== null || isEnvTemplatePath(relativePath))),
+            // A name-based stand-in (LOW confidence) in a test, example, docs or env-template file is shown but never
+            // blocks. A provider-prefixed look-alike never blocks anywhere; a provider-prefixed key that passes its
+            // format check blocks anywhere (no word or folder overrides the proof).
+            blocking: policy.block.includes(pattern.id) && !(verdict === null ? fake && (role !== null || isEnvTemplatePath(relativePath)) : fake),
           }
           stampFindingIdentity(secretFinding, secretValue)
-          if (!secretDedupe.fold(findings, i, secretStart(lineMatch, secretValue), secretValue, secretFinding)) {
+          if (!secretDedupe.fold(findings, i, secretStart(lineMatch, secretValue), secretValue, secretFinding, evidenceRank(verdict))) {
             findings.push(secretFinding)
           }
         }

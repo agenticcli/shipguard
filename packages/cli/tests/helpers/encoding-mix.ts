@@ -4,7 +4,7 @@
  * Latin-1, noise, magic prefixes, odd padding). Deterministic: the same seed gives the same bytes.
  * Used by the classifier property test and the end-to-end "never SAFE over an unread key" test.
  */
-export const MIX_KEY = 'AKIAIOSFODNN7EXAMPLE'
+export const MIX_KEY = 'AKIAQ7XK23MVLP2ZRT7W'
 const KEY_LINE = Buffer.from(`\nAWS_ACCESS_KEY_ID=${MIX_KEY}\n`, 'latin1')
 
 /** Small deterministic PRNG (mulberry32). */

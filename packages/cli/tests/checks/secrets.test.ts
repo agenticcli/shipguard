@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { secretsCheck, checkSecretsWithStats } from '../../src/checks/secrets.js'
+import { generateKeyPairSync } from 'node:crypto'
 import type { FileInfo, Policy } from '@agenticcli/shared'
 
 // ---------------------------------------------------------------------------
@@ -8,6 +9,13 @@ import type { FileInfo, Policy } from '@agenticcli/shared'
 
 function makeFile(relativePath: string, content: string): FileInfo {
   return { path: `/project/${relativePath}`, relativePath, content }
+}
+
+/** A real-format private key (generated here, never issued to anyone). */
+function realPem(kind: 'rsa' | 'ec'): string {
+  return kind === 'rsa'
+    ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString()
+    : generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'sec1', format: 'pem' }).toString()
 }
 
 const DEFAULT_POLICY: Policy = {
@@ -44,7 +52,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
   it('detects hardcoded STRIPE_SECRET_KEY with sk_live_ prefix', () => {
     const file = makeFile(
       'lib/stripe.ts',
-      `const stripe = new Stripe('sk_live_abcdefghijklmnopqrstuvwx')`
+      `const stripe = new Stripe('${'sk_live_' + 'Xk93mQ7vLp2ZrT8wNc4YbH6s'}')`
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     expect(findings.length).toBeGreaterThan(0)
@@ -74,7 +82,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
   it('detects private key block (RSA)', () => {
     const file = makeFile(
       'certs/server.key',
-      `-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...base64content...\n-----END RSA PRIVATE KEY-----`
+      realPem('rsa')
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     const pkFinding = findings.find(f => f.title === 'Private key block in source')
@@ -82,6 +90,16 @@ describe('secretsCheck — positive cases (should trigger)', () => {
     expect(pkFinding?.severity).toBe('critical')
     expect(pkFinding?.id).toBe('hardcoded_secret')
     expect(pkFinding?.blocking).toBe(true)
+  })
+
+  it('a private key header with a placeholder body is shown at LOW and does not block (F2 look-alike)', () => {
+    const file = makeFile(
+      'certs/server.key',
+      `-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...base64content...\n-----END RSA PRIVATE KEY-----`
+    )
+    const pkFinding = secretsCheck.run([file], DEFAULT_POLICY).find(f => f.title === 'Private key block in source')
+    expect(pkFinding?.confidence).toBe('LOW')
+    expect(pkFinding?.blocking).toBe(false)
   })
 
   it('detects NEXT_PUBLIC_ secret exposure in frontend file (critical)', () => {

@@ -17,7 +17,8 @@ const POLICY = {
 } as unknown as Policy
 
 const RANDOM_JWT = 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e'
-const RANDOM_AKIA = 'AKIAQ7XK93MVLP2ZRT8W'
+// AWS key ids are 4 letters + 16 base32 characters (A-Z, 2-7): a fixture with 0, 1, 8 or 9 is a look-alike.
+const RANDOM_AKIA = 'AKIAQ7XK23MVLP2ZRT7W'
 const run = (...f: FileInfo[]) => secretsCheck.run(f, POLICY).filter((x) => x.id === 'hardcoded_secret')
 
 describe('secrets precision: false alarms that must not fire', () => {
@@ -62,10 +63,11 @@ describe('secrets precision: false alarms that must not fire', () => {
     }
   })
 
-  it('guard: the same stand-in-looking key in ordinary source is still shown and still blocks (kept conservative)', () => {
+  it('guard (F2): the same stand-in-looking key in ordinary source is shown at LOW and no longer blocks (a look-alike never stops a push)', () => {
     const f = run(file('src/pay.ts', `const k = "sk_live_abcdefghijklmnopqrstuvwx"`))
     expect(f).toHaveLength(1)
-    expect(f[0].blocking).toBe(true)
+    expect(f[0].confidence).toBe('LOW')
+    expect(f[0].blocking).toBe(false)
   })
 
   it('fp-008: --include-tests style call keeps the test-path match (the skip is only the default)', () => {

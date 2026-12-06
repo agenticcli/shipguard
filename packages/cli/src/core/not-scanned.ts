@@ -8,12 +8,13 @@
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ScanResult, DegradeCode } from '@agenticcli/shared'
+import { DEFAULT_MAX_CHUNKED_FILE_BYTES } from '../utils/fs.js'
 
 export interface NotScannedEntry {
   /** Project-relative file name; null when only a count is known. */
   path: string | null
   code: DegradeCode
-  /** Plain words, e.g. `too large (700 KB, limit 512 KB)`. */
+  /** Plain words, e.g. `too large (9 MB, limit 8 MB)`. */
   reason: string
   /** Fix lines (first line is the instruction; later lines continue it). */
   fix: string[]
@@ -69,7 +70,8 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
           size = null // file vanished or is unreadable: say less, never guess a size
         }
       }
-      const limit = opts.maxFileSizeBytes ? `limit ${formatSize(opts.maxFileSizeBytes)}` : null
+      // The real skip limit: a text file over the per-file cap is scanned in chunks up to 8 MB (or the cap, if higher).
+      const limit = opts.maxFileSizeBytes ? `limit ${formatSize(Math.max(opts.maxFileSizeBytes, DEFAULT_MAX_CHUNKED_FILE_BYTES))}` : null
       const inner = [size, limit].filter((x): x is string => x !== null).join(', ')
       entries.push({
         path: p,
