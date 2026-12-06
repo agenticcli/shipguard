@@ -12,12 +12,14 @@ release gate would burn that version for good. So the gate runs first, and only 
    rewrites them.
 2. **Preflight.** The `Release preflight` workflow runs by itself on every push to `main` that changes
    `packages/cli/package.json`. To run it by hand: `gh workflow run release-preflight.yml --ref main`. It runs the same
-   steps as the release build (install, build, lint, test, `scripts/release-gate.sh` G1-G12 in real mode, pack),
+   steps as the release build (install, build, lint, test, `scripts/release-gate.sh` G1-G14 in real mode, pack),
    from one shared composite action (`.github/actions/release-build`), and it never publishes. Fix any failure with a
    normal PR, then preflight again.
 3. **Tag.** `gh workflow run release-tag.yml --ref main -f version=X.Y.Z`. The `Release tag` workflow refuses unless
    `main` HEAD has a green preflight for its exact SHA and `package.json` says `X.Y.Z`. Then it creates the annotated
-   tag and starts `release.yml` on it.
+   tag and starts `release.yml` on it. **Merge freeze:** from the release PR merge (the rc cut) until the tag exists,
+   nothing merges to `main`. The tag step runs `scripts/check-preflight.sh --require-main-head` and refuses if main
+   HEAD is not the SHA the green preflight checked.
 4. **Release.** `release.yml` first checks again that the tagged SHA has a green preflight (it fails before anything
    else if not), then builds with the same shared action, publishes to npm with provenance (trusted publishing, no
    token) and creates the GitHub Release. It needs the `npm-publish` environment approval.
