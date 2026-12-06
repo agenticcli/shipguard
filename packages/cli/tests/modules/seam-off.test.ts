@@ -4,9 +4,12 @@
  * the JSON. (The receipt records it from 0.15.2, WP-35.)
  */
 import { afterEach, describe, it, expect } from 'vitest'
-import { MODULE_IDS, offLines, parseShipguardOff, planModules, settleModules } from '../../src/modules/index.js'
+import { MODULE_IDS, REGISTRY, offLines, parseShipguardOff, planModules, settleModules } from '../../src/modules/index.js'
 import { runGate } from '../../src/commands/gate.js'
 import { SECRET_MARKER, claudeInput, cleanup, commitFile, git, mkDeps, mkRepo } from '../gate/gate-fixtures.js'
+
+// Built modules (their own WP) bring their own `modules.off` line (NO_SWITCH_RULE); these tests are about the stubs.
+const STUBS = REGISTRY.filter((m) => !m.built)
 
 describe('SHIPGUARD_OFF parsing', () => {
   it('splits on commas, trims, lower-cases and drops repeats', () => {
@@ -26,7 +29,7 @@ describe('SHIPGUARD_OFF parsing', () => {
 
 describe('the off line and modules.off (scan)', () => {
   it('a run with SHIPGUARD_OFF=packages prints one line naming it and lists it in the JSON report, even though it is a stub', () => {
-    const plan = planModules({ env: { SHIPGUARD_OFF: 'packages' } })
+    const plan = planModules({ env: { SHIPGUARD_OFF: 'packages' }, registry: STUBS })
     expect(offLines(plan)).toEqual([
       'ShipGuard: modules switched off by SHIPGUARD_OFF: packages. This result does not include their checks.',
     ])
@@ -34,7 +37,7 @@ describe('the off line and modules.off (scan)', () => {
   })
 
   it('no SHIPGUARD_OFF: no line, no report', () => {
-    const plan = planModules({ env: {} })
+    const plan = planModules({ env: {}, registry: STUBS })
     expect(offLines(plan)).toEqual([])
     expect(settleModules(plan, undefined).report()).toBeUndefined()
   })

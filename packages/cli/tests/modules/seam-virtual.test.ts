@@ -113,7 +113,7 @@ describe('scan(): virtual files reach the Pro rules and the module checks, and n
   })
 
   it('no module on: the result is the same as a scan without the argument, and has no `modules` key', async () => {
-    const none = await scan(options, [rule], undefined, settleModules(planModules({ env: {} }), undefined))
+    const none = await scan(options, [rule], undefined, settleModules(planModules({ env: {}, registry: [] }), undefined))
     const plain = await scan(options, [rule])
     expect(none.findings).toEqual(plain.findings)
     expect(none.filesScanned).toBe(plain.filesScanned)
