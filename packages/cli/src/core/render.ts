@@ -144,6 +144,8 @@ export interface ScanScreenInput {
   next?: NextContext
   /** Free-to-Pro lines already decided by screen-plan-lines.ts; printed after `Rules ran:`. */
   planLines?: readonly string[]
+  /** Lines from the engine modules' `facts` (modules/index.ts); empty while every module is a stub. */
+  moduleLines?: readonly string[]
   /** Name of the plan for the `[<plan> rule]` tag; null = `[rulebook rule]`. */
   planLabel?: string | null
   /** Test values ignored in this scan. */
@@ -420,6 +422,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
   }
   push(rr.line)
   for (const l of input.planLines ?? []) push(l)
+  for (const l of input.moduleLines ?? []) push(l)
 
   if (input.strict && input.exitCode === 1) {
     push('Exit 1: --strict stops on DO NOT SHIP. Fix the items above or use shipguard ignore with a reason.')
