@@ -143,8 +143,11 @@ describe('middleware matcher: the Next.js docs matcher is fine', () => {
   it('excluding api, _next and static files is not a finding', () => {
     expect(findings('/((?!api|_next/static|_next/image|favicon.ico).*)')).toHaveLength(0)
   })
-  it('excluding the dashboard prefix IS a finding', () => {
-    expect(findings('/((?!dashboard|_next/static).*)')).toHaveLength(1)
+  it('excluding the dashboard prefix is no finding on the middleware (an ungated dashboard PAGE is reported on the page)', () => {
+    expect(findings('/((?!dashboard|_next/static).*)')).toHaveLength(0)
+    const ungated = f('app/dashboard/page.tsx', 'export default function Page() { return null }')
+    const onPage = adminFindings([mw('/((?!dashboard|_next/static).*)'), ungated])
+    expect(onPage.map((x) => x.file)).toEqual(['app/dashboard/page.tsx'])
   })
 })
 

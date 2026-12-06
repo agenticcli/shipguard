@@ -202,7 +202,7 @@ describe('--json ScanResult schema freeze ', () => {
     const cov = result.coverage as Record<string, Record<string, unknown>>
     // `changed` is present only with --changed; every other key is always there on a full scan.
     expect(Object.keys(cov).sort()).toEqual(
-      ['complete', 'decoded', 'discovered', 'files', 'ignoredByDefault', 'ignoredByUser', 'ignoredTestValues', 'mode', 'notScanned', 'scanned', 'selfArtifacts', 'skipped', 'truncated'].sort(),
+      ['complete', 'decoded', 'discovered', 'files', 'ignoredByDefault', 'ignoredByUser', 'ignoredTestValues', 'mode', 'notScanned', 'scanned', 'selfArtifacts', 'skipped', 'skippedByPathRole', 'truncated'].sort(),
     )
     expect(Object.keys(cov.skipped).sort()).toEqual(
       ['binary', 'binaryHeadOnly', 'invalidUtf8', 'special', 'symlink', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),

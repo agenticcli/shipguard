@@ -1,5 +1,6 @@
 // Free-tier checks. The rule source of truth is migrating to a hosted rule registry.
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
+import { posix } from 'node:path'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
 
 // ---------------------------------------------------------------------------
@@ -15,17 +16,25 @@ function isStripeWebhookRoute(relativePath: string, content: string): boolean {
   // Decided by content, not path, so a Stripe flaw in a file under a razorpay path is never hidden
   // (a file that mentions neither still gets the Stripe checks, as before).
   if (p.includes('razorpay') && RE_RAZORPAY_WORD.test(content) && !RE_STRIPE_WORD.test(content)) return false
-  return (
-    p.includes('webhook') ||
-    p.includes('stripe')
-  )
+  if (isNonHandlerFile(p)) return false
+  // A path that says "webhook" is judged as a webhook. A path that only says "stripe" (a checkout or portal
+  // route) is a webhook only when its content handles Stripe events.
+  return p.includes('webhook') || (p.includes('stripe') && RE_HANDLES_STRIPE_EVENTS.test(content))
+}
+
+/**
+ * Data, module and type files carry no request handler: a DTO, a Nest module, an entity, a declaration file.
+ * Judging them by their folder name only produced "no signature check" on files that cannot receive a request.
+ */
+function isNonHandlerFile(lowerPath: string): boolean {
+  return RE_NON_HANDLER_FILE.test(lowerPath)
 }
 
 /** True for routes that are likely Razorpay webhook handlers. */
 function isRazorpayWebhookRoute(relativePath: string, content: string): boolean {
   const p = relativePath.toLowerCase()
   if (!p.includes('api/') && !p.includes('api\\')) return false
-  if (!p.includes('razorpay')) return false
+  if (!p.includes('razorpay') || isNonHandlerFile(p)) return false
   // Same content rule as the Stripe side: a razorpay-path file that uses Stripe and never Razorpay is a Stripe file.
   return RE_RAZORPAY_WORD.test(content) || !RE_STRIPE_WORD.test(content)
 }
@@ -34,6 +43,7 @@ function isRazorpayWebhookRoute(relativePath: string, content: string): boolean 
 function isPaymentRoute(relativePath: string): boolean {
   const p = relativePath.toLowerCase()
   if (!p.includes('api/') && !p.includes('api\\')) return false
+  if (isNonHandlerFile(p)) return false
   return (
     p.includes('checkout') ||
     p.includes('billing') ||
@@ -65,27 +75,57 @@ function isClientSideFile(relativePath: string): boolean {
 // Lines 59–60 in inventory: /stripe\.webhooks\.constructEvent/i (both lowercase and
 // uppercase-S form are collapsed into one case-insensitive pattern — semantically
 // identical under the 'i' flag, confirmed by differential).
-const RE_STRIPE_CONSTRUCT_EVENT = compileDetectorRegex('stripe\\.webhooks\\.constructEvent', 'i')
+// Accepted signature verifiers, on ANY receiver (`stripe.`, `stripeClient.`, `this.stripe.`): Stripe's
+// `webhooks.constructEvent(Async)`, the Python SDK's `Webhook.construct_event`, svix's `new Webhook(..).verify(..)`
+// and a hand-written HMAC check: a constant-time compare counts ONLY together with an HMAC computed in the same text
+// (a bare `timingSafeEqual(token, secret)` compares a bearer token, it does not verify a payload signature).
+const RE_STRIPE_CONSTRUCT_EVENT = compileDetectorRegex('webhooks\\.constructEvent|construct_event', 'i')
+const RE_CONSTANT_TIME_COMPARE = compileDetectorRegex('timingSafeEqual|compare_digest', 'i')
+const RE_HMAC_COMPUTE = compileDetectorRegex('createHmac|hmac\\.new|hmac\\.digest|hash_hmac|subtle\\.(?:sign|verify)', 'i')
+const RE_SVIX_NEW_WEBHOOK = compileDetectorRegex('new\\s+Webhook\\s*\\(')
+const RE_SVIX_VERIFY = compileDetectorRegex('\\.verify\\s*\\(')
+
+// Files that cannot receive a request: DTOs, Nest modules, entities, type and declaration files.
+const RE_NON_HANDLER_FILE = compileDetectorRegex('\\.(?:dto|module|entity|types?|d)\\.[a-z]+$')
+
+// A file "handles Stripe events" when it reads the event type, switches on a Stripe event name, builds an event
+// from a raw body, or reads the signature header. Used only for paths that say "stripe" without "webhook".
+const RE_HANDLES_STRIPE_EVENTS = compileDetectorRegex(
+  "event\\.type|event\\[['\"]type['\"]\\]|case\\s+['\"](?:checkout|payment_intent|invoice|customer|charge)\\.|constructEvent|construct_event|stripe[-_]signature|rawBody|raw_body|express\\.raw|bodyParser\\.raw",
+  'i',
+)
+
+// One-hop import follow: `import ... from './x'`, `export { POST } from "@/lib/x"`, `require('./x')`.
+const RE_LOCAL_IMPORT = compileDetectorRegex("(?:from|require\\s*\\(|import\\s*\\()\\s*['\"]((?:\\.{1,2}\\/|@\\/|~\\/)[^'\"]+)['\"]")
+const RE_REEXPORT = compileDetectorRegex("export\\s*(?:\\{[^}]*\\}|\\*(?:\\s+as\\s+\\w+)?)\\s*from\\s*['\"]")
 
 // Provider names in file content (decide whether a razorpay-path file also gets Stripe checks)
 const RE_STRIPE_WORD = compileDetectorRegex('stripe', 'i')
 const RE_RAZORPAY_WORD = compileDetectorRegex('razorpay', 'i')
 
 // Line 65: /stripe-signature/i
-const RE_STRIPE_SIGNATURE = compileDetectorRegex('stripe-signature', 'i')
+const RE_STRIPE_SIGNATURE = compileDetectorRegex('(?:stripe|svix)[-_]signature', 'i')
 
 // Line 70: /validateWebhookSignature/i
 const RE_RAZORPAY_VALIDATE = compileDetectorRegex('validateWebhookSignature', 'i')
 
 // Lines 80–83: four idempotency signals
 const RE_IDEMPOTENCY_WORD    = compileDetectorRegex('idempoten(?:cy|t)', 'i') // (cy|t) is RE2-safe
-const RE_EVENT_ID            = compileDetectorRegex('event\\.id', 'i')
+const RE_EVENT_ID            = compileDetectorRegex('event\\.id|event_id|eventId|evt_|webhook_events|idempotency-key|already\\s+(?:processed|handled|received)', 'i')
+// An upsert / ON CONFLICT / findOneAndUpdate is duplicate-delivery handling only when it is about the EVENT (an upsert of an order or a user is not).
+const RE_DEDUPE_WRITE        = compileDetectorRegex('upsert|on\\s+conflict|findOneAndUpdate', 'i')
+const RE_EVENT_REF           = compileDetectorRegex('event\\.id|event_id|eventId|\\bevt_|webhook_?events?|processed_?events?', 'i')
 const RE_PROCESSED_EVENTS    = compileDetectorRegex('processedEvents', 'i')
 const RE_ALREADY_PROCESSED   = compileDetectorRegex('alreadyProcessed', 'i')
 
 // Lines 91×2: /\btry\b/ and /\bcatch\b/ — word boundaries are RE2-safe
 const RE_TRY   = compileDetectorRegex('\\btry\\b')
-const RE_CATCH = compileDetectorRegex('\\bcatch\\b')
+const RE_CATCH = compileDetectorRegex('\\b(?:catch|except|rescue)\\b')
+// Error handling done by a wrapper or a promise handler rather than a try block.
+const RE_ERROR_WRAPPER = compileDetectorRegex('with\\w*(?:Handler|Errors?)\\s*\\(|asyncHandler|catchAsync|@UseFilters|@ExceptionHandler|errorHandler|handleErrors', 'i')
+// `.catch(` counts only when its handler does something: `.catch(() => {})`, `.catch(function () {})` and `.catch(e => null)` swallow the error.
+const RE_CATCH_CALL = compileDetectorRegex('\\.catch\\s*\\(')
+const RE_CATCH_NOOP = compileDetectorRegex('\\.catch\\s*\\(\\s*(?:(?:async\\s*)?(?:\\(\\s*\\w*\\s*\\)|\\w+)\\s*=>\\s*(?:\\{\\s*\\}|null|undefined|void\\s+0|\\(\\s*\\))|function\\s*\\w*\\s*\\(\\s*\\w*\\s*\\)\\s*\\{\\s*\\}|noop)\\s*\\)')
 
 // Lines 199–200: client-side secret-key exposure
 const RE_STRIPE_SECRET_KEY   = compileDetectorRegex('STRIPE_SECRET_KEY', 'i')
@@ -97,7 +137,11 @@ const RE_RAZORPAY_KEY_SECRET = compileDetectorRegex('RAZORPAY_KEY_SECRET', 'i')
 
 /** Returns true when the file contains stripe.webhooks.constructEvent (any casing). */
 function hasStripeConstructEvent(content: string): boolean {
-  return RE_STRIPE_CONSTRUCT_EVENT.test(content)
+  return (
+    RE_STRIPE_CONSTRUCT_EVENT.test(content) ||
+    (RE_CONSTANT_TIME_COMPARE.test(content) && RE_HMAC_COMPUTE.test(content)) ||
+    (RE_SVIX_NEW_WEBHOOK.test(content) && RE_SVIX_VERIFY.test(content))
+  )
 }
 
 /** Returns true when the file reads the stripe-signature header. */
@@ -119,6 +163,7 @@ function hasIdempotencyHandling(content: string): boolean {
   return (
     RE_IDEMPOTENCY_WORD.test(content) ||
     RE_EVENT_ID.test(content) ||
+    (RE_DEDUPE_WRITE.test(content) && RE_EVENT_REF.test(content)) ||
     RE_PROCESSED_EVENTS.test(content) ||
     RE_ALREADY_PROCESSED.test(content)
   )
@@ -128,7 +173,43 @@ function hasIdempotencyHandling(content: string): boolean {
  * Returns true when the file has both try and catch blocks (basic error handling).
  */
 function hasErrorHandling(content: string): boolean {
-  return RE_TRY.test(content) && RE_CATCH.test(content)
+  return (RE_TRY.test(content) && RE_CATCH.test(content)) || RE_ERROR_WRAPPER.test(content) || hasUsefulCatchCall(content)
+}
+
+/** True when the text has a `.catch(handler)` call whose handler is not an empty one. */
+function hasUsefulCatchCall(content: string): boolean {
+  const all = [...RE_CATCH_CALL.matchAll(content)].length
+  return all > 0 && all > [...RE_CATCH_NOOP.matchAll(content)].length
+}
+
+// ---------------------------------------------------------------------------
+// One-hop import follow (no recursion): a handler that re-exports or calls a shared verifier is guarded.
+// ---------------------------------------------------------------------------
+
+const HOP_SUFFIXES = ['', '.ts', '.tsx', '.js', '.mjs', '.jsx', '/index.ts', '/index.tsx', '/index.js']
+
+function resolveHop(spec: string, fromPath: string, byPath: Map<string, FileInfo>): FileInfo | undefined {
+  // eslint-disable-next-line no-restricted-syntax
+  const from = fromPath.replace(/\\/g, '/') // path normalizer, not content scanning
+  const bases: string[] = []
+  if (spec.startsWith('./') || spec.startsWith('../')) bases.push(posix.normalize(posix.join(posix.dirname(from), spec)))
+  else { const rest = spec.slice(2); bases.push(rest, `src/${rest}`) } // '@/x' or '~/x'
+  for (const base of bases) for (const suf of HOP_SUFFIXES) { const f = byPath.get(base + suf); if (f) return f }
+  return undefined
+}
+
+/** The files this file imports from its own project (one hop), and whether a local re-export could not be followed. */
+function oneHop(file: FileInfo, byPath: Map<string, FileInfo>): { hops: FileInfo[]; unseenReexport: boolean } {
+  const hops: FileInfo[] = []
+  let unseen = false
+  const reexports = RE_REEXPORT.test(file.content)
+  let resolvedAny = false
+  for (const m of RE_LOCAL_IMPORT.matchAll(file.content)) {
+    const target = resolveHop(m.groups[0] ?? '', file.relativePath, byPath)
+    if (target && target.relativePath !== file.relativePath) { hops.push(target); resolvedAny = true }
+  }
+  if (reexports && !resolvedAny) unseen = true
+  return { hops, unseenReexport: unseen }
 }
 
 // ---------------------------------------------------------------------------
@@ -149,6 +230,7 @@ export const payments: CheckModule = {
 
   run(files: FileInfo[], policy: Policy): Finding[] {
     const findings: Finding[] = []
+    const byPath = new Map<string, FileInfo>(files.map((f) => [f.relativePath, f]))
 
     for (const file of files) {
       const { relativePath, content } = file
@@ -157,10 +239,33 @@ export const payments: CheckModule = {
       // 1. Stripe webhook route missing constructEvent signature verification
       // ------------------------------------------------------------------
       if (isStripeWebhookRoute(relativePath, content)) {
-        const noConstructEvent = !hasStripeConstructEvent(content)
-        const noSignatureHeader = !hasStripeSignatureHeader(content)
+        // The verifier may live in a helper this file imports or re-exports (one hop). A re-export whose target
+        // is not in the scan (`--changed` lists only changed files) cannot be judged: it is shown as a LOW,
+        // non-blocking "could not check" finding, never silently passed as verified.
+        const hop = oneHop(file, byPath)
+        const seen = [content, ...hop.hops.map((h) => h.content)].join('\n')
+        const noConstructEvent = !hasStripeConstructEvent(seen)
+        const noSignatureHeader = !hasStripeSignatureHeader(seen)
+        if ((noConstructEvent || noSignatureHeader) && hop.unseenReexport) {
+          const id = 'payment_webhook_without_signature_check'
+          findings.push({
+            id,
+            title: 'Stripe webhook re-exports a handler that was not part of this scan',
+            severity: 'medium',
+            category: 'payments',
+            file: relativePath,
+            evidence: 'No signature verification in this file, and the file it re-exports was not scanned (a --changed scan lists only changed files)',
+            confidence: 'LOW',
+            explanation:
+              'This route only re-exports its handler from another file, and that file was not part of this scan, so ' +
+              'ShipGuard could not check that the handler verifies the Stripe signature. This is a "not checked", not a ' +
+              'confirmed flaw.',
+            recommendation: 'Run `shipguard scan` (without --changed) to check the handler it re-exports.',
+            blocking: false,
+          })
+        }
         // One unsigned webhook is ONE flaw: report it once, whichever of the two signals is missing.
-        if (noConstructEvent || noSignatureHeader) {
+        if ((noConstructEvent || noSignatureHeader) && !hop.unseenReexport) {
           const id = 'payment_webhook_without_signature_check'
           findings.push({
             id,
