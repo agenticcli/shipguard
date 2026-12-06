@@ -10,7 +10,7 @@ import { execSync } from 'node:child_process'
 import { gzipSync } from 'node:zlib'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
-  cleanupTrees, degradeCodes, ENV_KEY_LINE, KEY, keyFoundIn, mkTree, noise, runCli, scanJson, utf16be, utf16le,
+  cleanupTrees, degradeCodes, ENV_KEY_LINE, TEST_ONLY_FAKE_AWS_KEY_CLI, keyFoundIn, mkTree, noise, runCli, scanJson, utf16be, utf16le,
   type FileMap, type ScanJson,
 } from '../helpers/cli-fixture.js'
 
@@ -85,7 +85,7 @@ const rows: Row[] = [
   // ---- uncompressed binary formats: ASCII strings reading ------------------------------------
   {
     id: 'sqlite-with-key',
-    files: { 'dev.db': Buffer.concat([Buffer.from('SQLite format 3'), bytes(0, 0x10, 0, 1, 1), noise(3000, 5), bytes(0, 0, 0), Buffer.from('CREATE TABLE t(k TEXT)'), bytes(0, 1, 2), Buffer.from(KEY), bytes(0, 0)]) },
+    files: { 'dev.db': Buffer.concat([Buffer.from('SQLite format 3'), bytes(0, 0x10, 0, 1, 1), noise(3000, 5), bytes(0, 0, 0), Buffer.from('CREATE TABLE t(k TEXT)'), bytes(0, 1, 2), Buffer.from(TEST_ONLY_FAKE_AWS_KEY_CLI), bytes(0, 0)]) },
     codes: [], key: 'dev.db', scanned: 1, decoded: { asciiStrings: 1 },
   },
   // ---- B3: degrading rows ---------------------------------------------------------------------

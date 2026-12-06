@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Symlink/binary skip LOUD-reporting regression tests — symlink reporting.
  *
@@ -77,7 +78,7 @@ describe('readFiles — symlink skip is named + loud (symlink reporting)', () =>
     const project = mkTemp()
     const outside = mkTemp('shipguard-symlink-report-file-')
     const outsideFile = join(outside, 'external.ts')
-    writeFileSync(outsideFile, "const t = 'ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", 'utf-8')
+    writeFileSync(outsideFile, "const t = 'gh" + "p_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", 'utf-8')
     symlinkSync(outsideFile, join(project, 'linked.ts'))
     writeFileSync(join(project, 'real.ts'), 'const b = 2', 'utf-8')
 

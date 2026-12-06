@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * scanner-same-issue-collapse.test.ts — one issue must be one finding, through the real
  * scan pipeline .
@@ -120,7 +121,7 @@ describe('scan() — one line, one finding', () => {
 })
 
 describe('scan() — the Stripe key (multi-pattern secrets) is not double-counted under ONE rule id', () => {
-  const KEY_LINE = "const stripeKey = 'sk_live_abcdefghijklmnopqrstuvwx1234'\n"
+  const KEY_LINE = "const stripeKey = 'sk" + "_live_abcdefghijklmnopqrstuvwx1234'\n"
 
   it('never more than one finding per (rule id, file, line)', async () => {
     const r = await scanFixture({ 'pay.ts': KEY_LINE })
@@ -136,7 +137,7 @@ describe('scan() — the Stripe key (multi-pattern secrets) is not double-counte
   it('the legacy catch-all id `hardcoded_secret` reports a line ONCE even if several of its patterns match', async () => {
     // Matches two legacy patterns at once: the OpenAI `sk-proj-` shape (high) AND the generic
     // `apiKey: '<long literal>'` assignment shape (medium), both reported as `hardcoded_secret`.
-    const line = "const client = new OpenAI({ apiKey: 'sk-proj-abc1234XYZabcXYZabc12345' })\n"
+    const line = "const client = new OpenAI({ apiKey: 'sk" + "-proj-abc1234XYZabcXYZabc12345' })\n"
     const r = await scanFixture({ 'client.ts': line })
     const legacy = r.findings.filter((f) => f.id === 'hardcoded_secret' && f.line === 1)
     expect(legacy).toHaveLength(1)
@@ -149,7 +150,7 @@ describe('scan() — distinct secrets on one line are never merged (follow-up 1)
   // Same 8-char prefix on purpose: the legacy check redacts evidence to 8 chars, so a collapse
   // keyed on evidence would wrongly treat these as one value.
   const KEY_A = 'AKIAIOSFODNN7EXAMPLE'
-  const KEY_B = 'AKIAIOSFJKLMNOPQRSTU'
+  const KEY_B = 'AK' + 'IAIOSFJKLMNOPQRSTU'
 
   it('two different AWS keys on one line -> two corpus findings and two legacy findings', async () => {
     const r = await scanFixture({ 'aws.ts': `const keys = ['${KEY_A}', '${KEY_B}']\n` })

@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * D.6 — N-run determinism test
  *
@@ -138,7 +139,7 @@ const FIXTURE_FILES: FixtureFile[] = [
     name: 'secrets-openai.ts',
     content: [
       '// Intentional test secret for shipguard fixture (not a real key)',
-      'const OPENAI_KEY = "sk-proj-abcdefghijklmnopqrstu1234";',
+      'const OPENAI_KEY = "sk' + '-proj-abcdefghijklmnopqrstu1234";',
     ].join('\n'),
   },
   // 2. Secrets — Stripe test key

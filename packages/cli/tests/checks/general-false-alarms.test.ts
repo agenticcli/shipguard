@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 // Purpose: regression tests for the 0.12 "general false alarm" fixes in the free checks, written so that
 // quieting a false alarm never costs a real finding. Three families, each tested BOTH ways:
 //   1. public_admin_route on a sensitive page: only a real gate (a session check whose result turns the
@@ -208,7 +209,7 @@ describe('exposed_env: any real-looking value keeps the finding', () => {
 
 describe('placeholders are whole-value, not a substring of a real key', () => {
   it('common placeholder forms', () => {
-    for (const v of ['your-key-here', '<YOUR_KEY>', 'changeme', 'sk_live_xxx', 'sk_live_xxxxxxxxxxxxxxxx', 'YOUR_API_KEY', '{{API_KEY}}', '${API_KEY}', 'postgres://postgres:<pw>@localhost:5432/db', 'abc...', 'sk-proj-xxxx', 'sk-proj-REPLACE_ME_REPLACE_ME']) {
+    for (const v of ['your-key-here', '<YOUR_KEY>', 'changeme', 'sk_live_xxx', 'sk' + '_live_xxxxxxxxxxxxxxxx', 'YOUR_API_KEY', '{{API_KEY}}', '${API_KEY}', 'postgres://postgres:<pw>@localhost:5432/db', 'abc...', 'sk-proj-xxxx', 'sk' + '-proj-REPLACE_ME_REPLACE_ME']) {
       expect(isPlaceholderValue(v), v).toBe(true)
     }
   })

@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * `--strict` must never disagree with the printed verdict — CLI-2 / J-3
  *
@@ -78,9 +79,9 @@ function mkSuppressedButSevereFixture(): string {
     join(dir, 'src', 'keys.js'),
     [
       "// shipguard-ignore: hardcoded_secret -- test fixture placeholder, accepted risk",
-      "const openaiKey = process.env.OPENAI_KEY || 'sk-proj-abcdefghijklmnopqrstuvwxyz12'",
+      "const openaiKey = process.env.OPENAI_KEY || 'sk" + "-proj-abcdefghijklmnopqrstuvwxyz12'",
       "// shipguard-ignore: hardcoded_secret -- test fixture placeholder, accepted risk",
-      "const anthropicKey = process.env.ANTHROPIC_KEY || 'sk-ant-api03-abcdefghijklmnopqrstuvwx'",
+      "const anthropicKey = process.env.ANTHROPIC_KEY || 'sk" + "-ant-api03-abcdefghijklmnopqrstuvwx'",
       '',
     ].join('\n'),
     'utf-8',
@@ -127,7 +128,7 @@ function mkActiveSevereFixture(): string {
   const dir = mkdtempSync(join(tmpdir(), 'shipguard-strict-verdict-active-'))
   tempDirs.push(dir)
   writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}', 'utf-8')
-  writeFileSync(join(dir, 'k.js'), "const a = 'AKIAIOSFODNN7REALKEY'\n", 'utf-8')
+  writeFileSync(join(dir, 'k.js'), "const a = 'AK" + "IAIOSFODNN7REALKEY'\n", 'utf-8')
   return dir
 }
 

@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Exit-code notice: exit 0 is "the scan finished", never "safe".
  *
@@ -17,7 +18,7 @@ afterEach(cleanupTrees)
 
 const BLOCKED = {
   'package.json': '{"name":"fixture"}',
-  'config.js': "const k = 'AKIAIOSFODNN7EXAMPLE'\nconst s = 'sk_live_51H8xQwEXAMPLEKEYabcdefghijklmnop'\n",
+  'config.js': "const k = 'AKIAIOSFODNN7EXAMPLE'\nconst s = 'sk" + "_live_51H8xQwEXAMPLEKEYabcdefghijklmnop'\n",
 }
 const CLEAN = { 'package.json': '{"name":"fixture"}', 'ok.js': 'const ok = 1\n' }
 

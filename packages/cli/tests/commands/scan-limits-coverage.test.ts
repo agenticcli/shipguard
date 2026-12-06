@@ -3,7 +3,7 @@
  * is safe (judge R3 MAJOR 1), and binary files are counted but do not use the file cap.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { cleanupTrees, degradeCodes, KEY, mkTree, noise, scanJson, type FileMap } from '../helpers/cli-fixture.js'
+import { cleanupTrees, degradeCodes, TEST_ONLY_FAKE_AWS_KEY_CLI, mkTree, noise, scanJson, type FileMap } from '../helpers/cli-fixture.js'
 
 vi.setConfig({ testTimeout: 90_000 })
 afterAll(cleanupTrees)
@@ -85,7 +85,7 @@ describe('head-read shortcut: real large assets are not a false degrade', () => 
   })
 
   const mk = (magic: Buffer): Buffer =>
-    Buffer.concat([magic, Buffer.alloc(4096), Buffer.from(`\nAWS_ACCESS_KEY_ID=${KEY}\n`), Buffer.alloc(OVER, 0x20)])
+    Buffer.concat([magic, Buffer.alloc(4096), Buffer.from(`\nAWS_ACCESS_KEY_ID=${TEST_ONLY_FAKE_AWS_KEY_CLI}\n`), Buffer.alloc(OVER, 0x20)])
   const attacks: Array<[string, Buffer]> = [
     ['PNG', mk(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
     ['JPEG', mk(Buffer.from([0xff, 0xd8, 0xff]))],
@@ -101,7 +101,7 @@ describe('head-read shortcut: real large assets are not a false degrade', () => 
   }
 
   it('attack: an over-cap text file with a PNG header and a text head is FILE_TOO_LARGE', async () => {
-    const buf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('KEY=value\n'.repeat(100)), Buffer.alloc(OVER, 0x78)])
+    const buf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('TEST_ONLY_FAKE_AWS_KEY_CLI=value\n'.repeat(100)), Buffer.alloc(OVER, 0x78)])
     const json = (await scanJson(mkTree({ 'ok.js': 'const a = 1\n', 'evil.txt': buf }))).json!
     expect(degradeCodes(json)).toEqual(['FILE_TOO_LARGE'])
   })

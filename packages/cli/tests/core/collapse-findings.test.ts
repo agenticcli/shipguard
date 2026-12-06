@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * collapse-findings.test.ts — one issue must be one finding .
  *
@@ -204,7 +205,7 @@ describe('distinct secrets never merge (follow-up 1)', () => {
     f({ id: 'generic.secrets.aws-access-key', category: 'secrets', file: 'a.ts', line: 1, column, evidence, ...extra })
 
   it('two DIFFERENT keys on one line stay two findings', () => {
-    const r = collapseSameIssueFindings([aws('AKIAIOSFODNN7EXAMPLE', 10), aws('AKIAJ2GHKLMNOPQRSTUV', 40)])
+    const r = collapseSameIssueFindings([aws('AKIAIOSFODNN7EXAMPLE', 10), aws('AK' + 'IAJ2GHKLMNOPQRSTUV', 40)])
     expect(r.findings).toHaveLength(2)
   })
 

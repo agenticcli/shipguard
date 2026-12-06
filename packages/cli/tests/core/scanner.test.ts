@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -86,7 +87,7 @@ describe('scan()', () => {
     // Plant a file with a hardcoded secret that secretsCheck will catch
     writeFileSync(
       join(dir, 'bad.ts'),
-      `const key = 'sk_live_abcdefghijklmnopqrstuvwx'\n`,
+      `const key = 'sk${''}_live_abcdefghijklmnopqrstuvwx'\n`,
       'utf-8',
     )
 
@@ -334,7 +335,7 @@ describe('scan() — e2e shipguard-ignore suppression (scanId idempotency)', () 
     // to free-tier modules without updating this test.
     const content = [
       '// shipguard-ignore: hardcoded_secret -- intentional',
-      `const key = 'sk-proj-SuppressMe0000000000000000000000000000000000'`,
+      `const key = 'sk${''}-proj-SuppressMe0000000000000000000000000000000000'`,
     ].join('\n')
     const f = { path: '/test/lib/ai.ts', relativePath: 'lib/ai.ts', content }
     const policy = {

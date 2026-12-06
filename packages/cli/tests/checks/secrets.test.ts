@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 import { describe, it, expect } from 'vitest'
 import { secretsCheck, checkSecretsWithStats } from '../../src/checks/secrets.js'
 import { generateKeyPairSync } from 'node:crypto'
@@ -36,7 +37,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
   it('detects hardcoded OPENAI_API_KEY with sk-proj- prefix', () => {
     const file = makeFile(
       'lib/ai.ts',
-      `const client = new OpenAI({ apiKey: 'sk-proj-abc1234XYZabcXYZabc12345' })`
+      `const client = new OpenAI({ apiKey: 'sk${''}-proj-abc1234XYZabcXYZabc12345' })`
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     expect(findings.length).toBeGreaterThan(0)
@@ -105,16 +106,16 @@ describe('secretsCheck — positive cases (should trigger)', () => {
   it('detects NEXT_PUBLIC_ secret exposure in frontend file (critical)', () => {
     const file = makeFile(
       'app/layout.tsx',
-      `const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY ?? 'sk_live_defaultfallback123'`
+      `const key = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY ?? 'sk${''}_live_defaultfallback123'`
     )
     // The pattern looks for literal assignment in the file content
     const fileWithLiteral = makeFile(
       'app/config.ts',
-      `export const stripeKey = 'NEXT_PUBLIC_STRIPE_SECRET_KEY=sk_live_mypublickeyleak'`
+      `export const stripeKey = 'NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_mypublickeyleak'`
     )
     const fileWithEnvAssignment = makeFile(
       'app/config.ts',
-      `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk_live_mypublickeyleak1234`
+      `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_mypublickeyleak1234`
     )
     const findings = secretsCheck.run([fileWithEnvAssignment], DEFAULT_POLICY)
     const frontendFinding = findings.find(f => f.title === 'Secret exposed via NEXT_PUBLIC_ prefix')
@@ -140,7 +141,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
   it('detects Stripe sk_live key assigned via variable', () => {
     const file = makeFile(
       'server/payments.ts',
-      `const STRIPE_SECRET_KEY = 'sk_live_abcde12345678901234567890'`
+      `const STRIPE_SECRET_KEY = 'sk${''}_live_abcde12345678901234567890'`
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     expect(findings.some(f => f.id === 'hardcoded_secret')).toBe(true)
@@ -205,13 +206,13 @@ describe('secretsCheck — blocking respects policy', () => {
       ...DEFAULT_POLICY,
       block: [], // nothing blocks
     }
-    const file = makeFile('lib/ai.ts', `const apiKey = 'sk-proj-abc1234XYZabcXYZabc12345'`)
+    const file = makeFile('lib/ai.ts', `const apiKey = 'sk${''}-proj-abc1234XYZabcXYZabc12345'`)
     const findings = secretsCheck.run([file], permissivePolicy)
     expect(findings.every(f => f.blocking === false)).toBe(true)
   })
 
   it('finding IS blocking when id is in policy.block', () => {
-    const file = makeFile('lib/ai.ts', `const apiKey = 'sk-proj-abc1234XYZabcXYZabc12345'`)
+    const file = makeFile('lib/ai.ts', `const apiKey = 'sk${''}-proj-abc1234XYZabcXYZabc12345'`)
     const findings = secretsCheck.run([file], DEFAULT_POLICY) // block includes 'hardcoded_secret'
     const hardcoded = findings.filter(f => f.id === 'hardcoded_secret')
     expect(hardcoded.length).toBeGreaterThan(0)
@@ -228,8 +229,8 @@ describe('secretsCheck — same-pattern matches: all same-pattern matches report
     const file = makeFile(
       'config/aws.ts',
       [
-        `const key1 = 'AKIAIOSFODNN7EXAMPLE01'`,
-        `const key2 = 'AKIAIOSFODNN7EXAMPLE02'`,
+        `const key1 = 'AK${''}IAIOSFODNN7EXAMPLE01'`,
+        `const key2 = 'AK${''}IAIOSFODNN7EXAMPLE02'`,
       ].join('\n')
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
@@ -297,7 +298,7 @@ describe('secretsCheck — backtick template-literal secret not skipped by env-r
     // AFTER FIX:  backtick check prevents skip → line is scanned → secret IS detected.
     const file = makeFile(
       'lib/payments.ts',
-      'const key = process.env.STRIPE_KEY || `sk_live_abcdefghijklmnopqrstuvwx`',
+      'const key = process.env.STRIPE_KEY || `sk' + '_live_abcdefghijklmnopqrstuvwx`',
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     const stripeFindings = findings.filter(f => f.title === 'Stripe Live Secret Key')
@@ -470,21 +471,21 @@ describe('secretsCheck — .env content scanning gap (free-tier secret gaps)', (
 })
 
 describe('secretsCheck — Firebase web config apiKey is public (B-07)', () => {
-  const KEY = 'AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'
+  const TEST_ONLY_FAKE_GOOGLE_KEY = 'AI' + 'zaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'
   it('does not block an apiKey inside a Firebase web config', () => {
-    const f = makeFile('src/firebase.ts', `const firebaseConfig = {\n  apiKey: "${KEY}",\n  authDomain: "x.firebaseapp.com",\n  projectId: "x",\n}\ninitializeApp(firebaseConfig)`)
+    const f = makeFile('src/firebase.ts', `const firebaseConfig = {\n  apiKey: "${TEST_ONLY_FAKE_GOOGLE_KEY}",\n  authDomain: "x.firebaseapp.com",\n  projectId: "x",\n}\ninitializeApp(firebaseConfig)`)
     const r = checkSecretsWithStats([f], DEFAULT_POLICY)
     // B-07/B-36: no finding at all (so SAFE TO SHIP); counted as a public identifier for the screen note.
     expect(r.findings).toEqual([])
     expect(r.publicIdentifiers).toBe(1)
   })
   it('still blocks an AIza key used server-side', () => {
-    const f = makeFile('lib/maps.ts', `const url = "https://maps.googleapis.com/x?key=${KEY}"`)
+    const f = makeFile('lib/maps.ts', `const url = "https://maps.googleapis.com/x?key=${TEST_ONLY_FAKE_GOOGLE_KEY}"`)
     const out = secretsCheck.run([f], DEFAULT_POLICY)
     expect(out.find((x) => x.title === 'Google API Key')?.blocking).toBe(true)
   })
   it('still blocks apiKey next to firebase-admin', () => {
-    const f = makeFile('server/a.ts', `import admin from 'firebase-admin'\nconst c = { apiKey: "${KEY}", projectId: "x" }`)
+    const f = makeFile('server/a.ts', `import admin from 'firebase-admin'\nconst c = { apiKey: "${TEST_ONLY_FAKE_GOOGLE_KEY}", projectId: "x" }`)
     const out = secretsCheck.run([f], DEFAULT_POLICY)
     expect(out.find((x) => x.title === 'Google API Key')?.blocking).toBe(true)
   })

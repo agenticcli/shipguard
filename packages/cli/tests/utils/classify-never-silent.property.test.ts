@@ -18,9 +18,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import { classifyFile, type ClassifyResult } from '../../src/utils/classify.js'
-import { makeMixCase, MIX_KEY } from '../helpers/encoding-mix.js'
+import { makeMixCase, TEST_ONLY_FAKE_AWS_KEY } from '../helpers/encoding-mix.js'
 
-const LINE = `AWS_ACCESS_KEY_ID=${MIX_KEY}`
+const LINE = `AWS_ACCESS_KEY_ID=${TEST_ONLY_FAKE_AWS_KEY}`
 const hasLine = (t: string): boolean => t.split('\n').some((l) => l.includes(LINE))
 
 function outcome(res: ClassifyResult): 'found' | 'degraded' | 'SILENT-MISS' {

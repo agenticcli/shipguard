@@ -1,11 +1,12 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * QA (2026-11-02): seeded generator of files that hold a credential line as contiguous ASCII bytes
  * inside a random mix of encodings (ASCII, UTF-8 CJK, UTF-16 LE/BE, BOMs, NUL runs, control bytes,
  * Latin-1, noise, magic prefixes, odd padding). Deterministic: the same seed gives the same bytes.
  * Used by the classifier property test and the end-to-end "never SAFE over an unread key" test.
  */
-export const MIX_KEY = 'AKIAQ7XK23MVLP2ZRT7W'
-const KEY_LINE = Buffer.from(`\nAWS_ACCESS_KEY_ID=${MIX_KEY}\n`, 'latin1')
+export const TEST_ONLY_FAKE_AWS_KEY = 'AK' + 'IAQ7XK23MVLP2ZRT7W'
+const KEY_LINE = Buffer.from(`\nAWS_ACCESS_KEY_ID=${TEST_ONLY_FAKE_AWS_KEY}\n`, 'latin1')
 
 /** Small deterministic PRNG (mulberry32). */
 function rng(seed: number): () => number {

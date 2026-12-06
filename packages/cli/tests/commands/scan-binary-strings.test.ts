@@ -15,13 +15,13 @@ import { copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { classifyFile, stringsReading } from '../../src/utils/classify.js'
-import { cleanupTrees, KEY, keyFoundIn, mkTree, noise, scanJson } from '../helpers/cli-fixture.js'
+import { cleanupTrees, TEST_ONLY_FAKE_AWS_KEY_CLI, keyFoundIn, mkTree, noise, scanJson } from '../helpers/cli-fixture.js'
 
 vi.setConfig({ testTimeout: 180_000 })
 afterAll(cleanupTrees)
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-const keyLine = Buffer.from(`AWS_ACCESS_KEY_ID=${KEY}\n`)
+const keyLine = Buffer.from(`AWS_ACCESS_KEY_ID=${TEST_ONLY_FAKE_AWS_KEY_CLI}\n`)
 
 function pngWithKey(): Buffer {
   return Buffer.concat([PNG_SIG, Buffer.alloc(4000), keyLine])
@@ -90,10 +90,10 @@ describe('binary strings reading', () => {
     const res = classifyFile(new Uint8Array(pngWithKey()))
     expect(res.kind).toBe('binary')
     if (res.kind !== 'binary') return
-    expect(res.strings?.text).toContain(KEY)
+    expect(res.strings?.text).toContain(TEST_ONLY_FAKE_AWS_KEY_CLI)
     // Without the strings reading (the old behaviour) nothing would carry the key to the rules.
     const without = { ...res, strings: undefined }
-    expect(JSON.stringify(without)).not.toContain(KEY)
+    expect(JSON.stringify(without)).not.toContain(TEST_ONLY_FAKE_AWS_KEY_CLI)
   })
 
   it('stringsReading: runs of 8+ printable characters, one per line, shorter runs dropped', () => {

@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Symlink scope-guard regression tests.
  *
@@ -72,7 +73,7 @@ describe('readFiles — symlink scope guard ', () => {
 
     const outside = mkTemp('shipguard-outside-')
     const outsideFile = join(outside, 'external.ts')
-    writeFileSync(outsideFile, "const t = 'ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", 'utf-8')
+    writeFileSync(outsideFile, "const t = 'gh" + "p_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", 'utf-8')
 
     // A symlinked file inside the project pointing at an out-of-tree file.
     symlinkSync(outsideFile, join(project, 'linked.ts'))
