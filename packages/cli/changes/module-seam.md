@@ -1,0 +1,3 @@
+- Added: `SHIPGUARD_OFF=<module>[,<module>]` switches engine modules off. A run with a module off says so on stderr (scan, gate and the git pre-push hook) and lists it under `modules.off` in the `--json` result. A name that is not a module is said out loud and ignored.
+- Added: the `--json` result has an optional `modules` key (modules on, modules off with the reason, modules that skipped a user-level read for lack of consent). It is left out when there is nothing to say, so every existing result stays byte for byte the same.
+- Tidied: internal groundwork for later checks (module registry, virtual files, a consent store for reads outside the project). No module is built yet, so nothing else changes.

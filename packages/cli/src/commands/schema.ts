@@ -131,6 +131,23 @@ export function buildScanJsonSchema(): Record<string, unknown> {
         type: 'array',
         items: { type: 'object', required: ['order', 'kind', 'label', 'command', 'safe', 'blocking'], properties: { kind: { enum: [...NEXT_STEP_KINDS] } } },
       },
+      // Present only when a module is on or switched off (SHIPGUARD_OFF=<id> names it; the same facts go to stderr).
+      modules: {
+        type: 'object',
+        required: ['on', 'off'],
+        properties: {
+          on: { type: 'array', items: { type: 'string' } },
+          off: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'reason'],
+              properties: { id: { type: 'string' }, reason: { enum: ['SHIPGUARD_OFF', 'NO_SWITCH_RULE', 'TOKEN_REJECTED', 'ERROR'] } },
+            },
+          },
+          noConsent: { type: 'array', items: { type: 'string' } },
+        },
+      },
       plan: {
         type: 'object',
         required: ['status', 'reason', 'command', 'link', 'server', 'recommendation', 'usageNote', 'receiptNote'],

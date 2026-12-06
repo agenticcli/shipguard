@@ -22,6 +22,7 @@ import { installStreamErrorHandlers, exitWhenDrained, emitError } from './utils/
 import { installCiStderrPrefix } from './utils/ci-prefix.js'
 import { buildErrorEnvelope, CORE_LINE } from './core/outcome.js'
 import { NEW_COMMAND_NAMES } from './core/command-names.js'
+import { planModules, registerModuleCommands } from './modules/index.js'
 import {
   handleUncaughtException,
   handleUnhandledRejection,
@@ -161,6 +162,8 @@ addSubcommand(schemaCommand())
 addSubcommand(feedbackCommand())
 addSubcommand(rateCommand())
 addSubcommand(telemetryCommand())
+// Commands of engine modules that are built and not switched off (none while every module is a stub).
+const MODULE_COMMAND_NAMES = registerModuleCommands(planModules(), addSubcommand, new Set(program.commands.map((c) => c.name())))
 
 // ---------------------------------------------------------------------------
 // `help` / `?` subcommand: the same command table as --help
@@ -210,6 +213,7 @@ function levenshtein(a: string, b: string): number {
 const ALL_COMMAND_NAMES: readonly string[] = [
   'scan', 'init', 'login', 'logout', 'history', 'hook', 'schema', 'feedback', 'rate', 'telemetry', 'help',
   ...NEW_COMMAND_NAMES,
+  ...MODULE_COMMAND_NAMES,
 ]
 
 /** The one UNKNOWN_COMMAND / UNKNOWN_OPTION exit: template on stderr, envelope on stdout with --json, exit 2. */
