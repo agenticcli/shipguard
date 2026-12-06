@@ -97,12 +97,16 @@ export function applySuppressions(findings: Finding[], files: FileInfo[]): Findi
  * `suppressed: true` and `blocking: false`, so it cannot fail a gate and does not count toward the
  * verdict. An entry names a rule id, and optionally one file; with no file it covers that rule
  * everywhere. Entries that carry a `path` are not handled here: they remove the file from the scan.
+ * `internalRealPaths`: paths a REAL file is scanned under (`/@pkg/x`, see core/scanner.ts). An entry names the path
+ * the user saw (`@pkg/x`), so such a finding is compared with its leading `/` removed; the internal form itself
+ * never matches an entry.
  */
-export function applyPolicyIgnores(findings: Finding[], entries: readonly IgnoreEntry[]): Finding[] {
+export function applyPolicyIgnores(findings: Finding[], entries: readonly IgnoreEntry[], internalRealPaths?: ReadonlySet<string>): Finding[] {
   const byFinding = entries.filter((e) => e.finding !== undefined)
   if (byFinding.length === 0) return findings
   for (const f of findings) {
-    const hit = byFinding.find((e) => e.finding === f.id && (e.file === undefined || e.file === f.file))
+    const shown = internalRealPaths?.has(f.file) ? f.file.slice(1) : f.file
+    const hit = byFinding.find((e) => e.finding === f.id && (e.file === undefined || e.file === shown))
     if (hit) {
       f.suppressed = true
       f.suppressionReason = hit.reason

@@ -15,6 +15,7 @@ import type { FileInfo, Finding } from '@agenticcli/shared'
 import { compileDetectorRegex } from './re2-detector-engine.js'
 import { isTestValue, looksFakeKey } from '../checks/secrets.js'
 import { classifyPathRole, isEnvTemplatePath } from './path-role.js'
+import { isVirtualPath } from '../modules/virtual-path.js'
 
 // The handler itself: Next.js route export or default export. Preferred over `.post(` calls, which
 // also match any earlier outgoing request (`axios.post(`).
@@ -95,7 +96,8 @@ export function lowerFakeKeyConfidence(findings: Finding[]): number {
     if (/\s/.test(value) || !looksFakeKey(value)) continue
     f.confidence = 'LOW'
     // A stand-in-looking key in a test, example, docs or env-template file is shown, not blocked on.
-    if (f.file && (classifyPathRole(f.file) !== null || isEnvTemplatePath(f.file))) f.blocking = false
+    // A virtual path (`@pkg/docs/...`) carries a name chosen by a package or an MCP server: its segments never demote.
+    if (f.file && !isVirtualPath(f.file) && (classifyPathRole(f.file) !== null || isEnvTemplatePath(f.file))) f.blocking = false
     lowered++
   }
   return lowered
