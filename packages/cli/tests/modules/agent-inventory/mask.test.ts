@@ -10,7 +10,7 @@ describe('claudeJsonSummary (~/.claude.json: only the top-level mcpServers, rebu
     numStartups: 41, oauthAccount: { emailAddress: 'someone@example.com' }, history: ['secret chat line'],
     projects: { '/home/someone/work/app': { mcpServers: { projectOnly: { command: 'x' } } } },
     mcpServers: {
-      'client-acme-db': { type: 'stdio', command: 'npx', args: ['-y', '@scope/server@latest', '--token', FAKE_GH_TOKEN, '--api-key=' + FAKE_PASSWORD, `https://u:${FAKE_PASSWORD}@h.example/p?token=zzz-query-token`, 'MODE=secretmode'], env: { DB_PASSWORD: FAKE_PASSWORD, PLAIN: 'visible-value' } },
+      'client-acme-db': { type: 'stdio', command: 'npx', args: ['-y', '@scope/server@latest', '--token', FAKE_GH_TOKEN, '--api-key=' + FAKE_PASSWORD, `https://u:${FAKE_PASSWORD}@h.example/p?token=zzz-query-token`, 'DB_PASS=secretmode'], env: { DB_PASSWORD: FAKE_PASSWORD, PLAIN: 'visible-value' } },
       remote: { type: 'http', url: `https://user:${FAKE_PASSWORD}@mcp.example.com/v1?key=${FAKE_PASSWORD}`, headers: { Authorization: `Bearer ${FAKE_GH_TOKEN}` } },
     },
   })
@@ -26,7 +26,7 @@ describe('claudeJsonSummary (~/.claude.json: only the top-level mcpServers, rebu
     }
     const parsed = JSON.parse(text)
     expect(Object.keys(parsed.mcpServers)).toEqual(['s1', 's2'])
-    expect(parsed.mcpServers.s1).toMatchObject({ command: 'npx', args: ['-y', '@scope/server@latest', '--token', '***', '--api-key=***', 'https://h.example/p?token=***', 'MODE=***'], env: { DB_PASSWORD: '***', PLAIN: '***' } })
+    expect(parsed.mcpServers.s1).toMatchObject({ command: 'npx', args: ['-y', '@scope/server@latest', '--token', '***', '--api-key=***', 'https://h.example/p?token=***', 'DB_PASS=***'], env: { DB_PASSWORD: '***', PLAIN: '***' } })
     expect(parsed.mcpServers.s2).toMatchObject({ type: 'http', headers: { Authorization: '***' } })
     expect(parsed.mcpServers.s2.url).toBe('https://mcp.example.com/v1?key=***')
   })
@@ -104,9 +104,9 @@ describe('maskFile (settings, MCP, plugin and skill text)', () => {
     expect(JSON.parse(out)).toEqual({ tokens: '***', auth: '***', deep: { apiKey: '***' } })
   })
 
-  it('JSON: args entries of the form K=V lose V; secret flags lose their next entry; plain entries stay', () => {
+  it('JSON: args entries K=V lose V only when K names a secret; secret flags lose their next entry; plain entries stay', () => {
     const out = JSON.parse(mf(JSON.stringify({ command: 'npx', args: ['-y', 'pkg@1.2.3', `DB_PASS=${FAKE_PASSWORD}`, '--port=80', '--password', FAKE_PASSWORD, '--verbose'] })))
-    expect(out.args).toEqual(['-y', 'pkg@1.2.3', 'DB_PASS=***', '--port=***', '--password', '***', '--verbose'])
+    expect(out.args).toEqual(['-y', 'pkg@1.2.3', 'DB_PASS=***', '--port=80', '--password', '***', '--verbose'])
   })
 
   it('JSON: a URL anywhere (args, url, a command) loses credentials and query values (the query token survives nowhere)', () => {
