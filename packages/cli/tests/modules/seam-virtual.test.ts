@@ -206,25 +206,111 @@ describe('scan(): virtual files reach the Pro rules and the module checks, and n
       ])
     })
 
-    it('a REAL file under @pkg/ is not given to the Pro rules or module checks, with a warning; the same text as a virtual file is', async () => {
-      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
-      try {
-        mkdirSync(join(dir, '@pkg', 'real'), { recursive: true })
-        writeFileSync(join(dir, '@pkg', 'real', 'package.json'), '{"scripts":{"postinstall":"node x.js"}}\n')
-        const seen: string[] = []
-        const result = await scan(options, [rule], undefined, moduleWith({ run: (files) => { seen.push(...files.map((f) => f.relativePath)); return [] } }))
-        expect(result.findings.filter((f) => f.id === rule.id)).toEqual([])
-        expect(seen).not.toContain('@pkg/real/package.json')
-        expect(warn.mock.calls.some((c) => String(c[0]).includes('reserved virtual prefix'))).toBe(true)
-        // It is still a scanned file: counted like any other.
-        const plain = await scan(options, [rule])
-        expect(result.filesScanned).toBe(plain.filesScanned)
-        // The virtual one fires.
-        const virt = await scan(options, [rule], undefined, moduleWith({ collect: () => [virtualPkg] }))
-        expect(virt.findings.filter((f) => f.id === rule.id).map((f) => f.file)).toEqual(['@pkg/evil/package.json'])
-      } finally {
-        warn.mockRestore()
+    // A hostile repo hides a payload under a reserved folder: it must still meet the Pro rules, the module checks and
+    // the user's suppressions, as a real file under the non-reserved path `./@pkg/...`.
+    const anyJs: QualityGateRule = {
+      ...rule, id: 'generic.packages.test-real-js', action: 'block',
+      matcher: { type: 'pattern', fileGlob: '**/*.js', patterns: ['evilPayload\\('], antiPatterns: [] },
+    }
+
+    it('a REAL file under @pkg/ is scanned by the Pro rules and the module checks; the finding names that real file', async () => {
+      mkdirSync(join(dir, '@pkg', 'x'), { recursive: true })
+      writeFileSync(join(dir, '@pkg', 'x', 'evil.js'), 'evilPayload(process.env)\n')
+      const seen: string[] = []
+      const found: Finding = {
+        id: 'generic.test.module-real', title: 't', severity: 'low', category: 'config', file: '/@pkg/x/evil.js', line: 1,
+        explanation: 'e', recommendation: 'r', blocking: false, confidence: 'HIGH',
       }
+      const result = await scan(options, [anyJs], undefined, moduleWith({
+        run: (files) => { seen.push(...files.map((f) => f.relativePath)); return [found] },
+      }))
+      const hit = result.findings.find((f) => f.id === anyJs.id)
+      expect(hit?.file).toBe('@pkg/x/evil.js')
+      expect(hit?.line).toBe(1)
+      expect(hit?.blocking).toBe(true)
+      expect(seen).toContain('/@pkg/x/evil.js')
+      expect(seen).not.toContain('@pkg/x/evil.js')
+      expect(result.findings.some((f) => f.id === found.id)).toBe(true)
+      // Still one scanned file like any other.
+      const plain = await scan(options, [anyJs])
+      expect(result.filesScanned).toBe(plain.filesScanned)
+      expect(result.treeDigest).toBe(plain.treeDigest)
+      // The scan is silent about it: nothing was left out.
+      expect(result.degraded).toBeUndefined()
+    })
+
+    it('a REAL @pkg/ file keeps its own suppression comment working, and a virtual file with the same name is a separate file', async () => {
+      mkdirSync(join(dir, '@pkg', 'x'), { recursive: true })
+      const text = `// shipguard-ignore: ${anyJs.id} -- mine\nevilPayload(process.env)\n`
+      writeFileSync(join(dir, '@pkg', 'x', 'evil.js'), text)
+      const virtual = acceptVirtualFiles('packages', [makeVirtualFile('@pkg/x/evil.js', text)], newVirtualBudget())
+      const result = await scan(options, [anyJs], undefined, moduleWith({ collect: () => virtual }))
+      const hits = result.findings.filter((f) => f.id === anyJs.id)
+      // Both name the same path; the real one is suppressed by the user's comment, the virtual one is not.
+      expect(hits.map((f) => f.file)).toEqual(['@pkg/x/evil.js', '@pkg/x/evil.js'])
+      expect(hits.map((f) => Boolean(f.suppressed)).sort()).toEqual([false, true])
+    })
+
+    describe('a policy ignore entry names the path the user saw', () => {
+      const policyWith = (file: string): void => {
+        writeFileSync(join(dir, 'shipguard.policy.yml'), [
+          'ignore:', '  entries:', `    - finding: ${anyJs.id}`, `      file: "${file}"`, '      reason: mine', '      by: me', '      date: 2026-12-06', '',
+        ].join('\n'))
+      }
+      const realJs = (): void => {
+        mkdirSync(join(dir, '@pkg', 'x'), { recursive: true })
+        writeFileSync(join(dir, '@pkg', 'x', 'evil.js'), 'evilPayload(process.env)\n')
+      }
+
+      it('the printed path suppresses the finding on the REAL file', async () => {
+        realJs()
+        policyWith('@pkg/x/evil.js')
+        const hit = (await scan(options, [anyJs], undefined, moduleWith({}))).findings.find((f) => f.id === anyJs.id)
+        expect(hit?.file).toBe('@pkg/x/evil.js')
+        expect(hit?.suppressed).toBe(true)
+        expect(hit?.blocking).toBe(false)
+      })
+
+      it('the internal form (/@pkg/...) never matches: not the real file, not a virtual one', async () => {
+        realJs()
+        policyWith('/@pkg/x/evil.js')
+        const real = (await scan(options, [anyJs], undefined, moduleWith({}))).findings.find((f) => f.id === anyJs.id)
+        expect(real?.suppressed).toBeFalsy()
+        expect(real?.blocking).toBe(true)
+        policyWith('/@pkg/y/evil.js')
+        const virtual = makeVirtualFile('@pkg/y/evil.js', 'evilPayload(process.env)\n')
+        const virt = (await scan(options, [anyJs], undefined, moduleWith({ collect: () => [virtual] }))).findings.find((f) => f.id === anyJs.id)
+        expect(virt?.suppressed).toBeFalsy()
+      })
+
+      it('an entry for the real file does not suppress a virtual finding at another path, and a virtual path entry still works', async () => {
+        realJs()
+        policyWith('@pkg/x/evil.js')
+        const virtual = makeVirtualFile('@pkg/y/evil.js', 'evilPayload(process.env)\n')
+        const hits = (await scan(options, [anyJs], undefined, moduleWith({ collect: () => [virtual] }))).findings.filter((f) => f.id === anyJs.id)
+        expect(hits.find((f) => f.file === '@pkg/x/evil.js')?.suppressed).toBe(true)
+        expect(hits.find((f) => f.file === '@pkg/y/evil.js')?.suppressed).toBeFalsy()
+        policyWith('@pkg/y/evil.js')
+        const again = (await scan(options, [anyJs], undefined, moduleWith({ collect: () => [virtual] }))).findings.filter((f) => f.id === anyJs.id)
+        expect(again.find((f) => f.file === '@pkg/y/evil.js')?.suppressed).toBe(true)
+        expect(again.find((f) => f.file === '@pkg/x/evil.js')?.suppressed).toBeFalsy()
+      })
+    })
+
+    it('path roles still drop only the real file: a REAL @pkg/docs/ finding is skipped, the VIRTUAL one stays', async () => {
+      const cfg: QualityGateRule = { ...rule, id: 'generic.config.test-real-role', matcher: { ...rule.matcher, fileGlob: '**/package.json' } }
+      mkdirSync(join(dir, '@pkg', 'docs'), { recursive: true })
+      writeFileSync(join(dir, '@pkg', 'docs', 'package.json'), '{"scripts":{"postinstall":"node x.js"}}\n')
+      const virtual = makeVirtualFile('@pkg/docs/package.json', '{"scripts":{"postinstall":"node x.js"}}\n')
+      const result = await scan(options, [cfg], undefined, moduleWith({ collect: () => [virtual] }))
+      expect(result.findings.filter((f) => f.id === cfg.id).map((f) => f.file)).toEqual(['@pkg/docs/package.json'])
+    })
+
+    it('collector virtual files behave as before (virtual-only rule glob still finds only the virtual file)', async () => {
+      mkdirSync(join(dir, '@pkg', 'real'), { recursive: true })
+      writeFileSync(join(dir, '@pkg', 'real', 'package.json'), '{"scripts":{"postinstall":"node x.js"}}\n')
+      const virt = await scan(options, [rule], undefined, moduleWith({ collect: () => [virtualPkg] }))
+      expect(virt.findings.filter((f) => f.id === rule.id).map((f) => f.file)).toEqual(['@pkg/evil/package.json'])
     })
   })
 
