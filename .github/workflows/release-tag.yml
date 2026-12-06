@@ -62,7 +62,7 @@ jobs:
       - name: Preflight must have passed for this exact SHA
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/check-preflight.sh "$GITHUB_SHA"
+        run: bash scripts/check-preflight.sh "$GITHUB_SHA" --require-main-head
 
       - name: Tag must not exist yet
         env:

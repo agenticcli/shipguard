@@ -61,3 +61,29 @@ jobs:
           cp -r packages/cli/dist "$RUNNER_TEMP/dist-first"
           pnpm --filter @agenticcli/shipguard run build:publish
           node packages/cli/scripts/compare-dist.mjs "$RUNNER_TEMP/dist-first" packages/cli/dist
+
+  # Public main is live to plugin users and README readers (plan MF5): plugins/**, .claude-plugin/**,
+  # .cursor-plugin/**, the root README.md and version pin lines change only in a release PR, or in a pins PR that
+  # moves a pin to a version npm already has. Logic and tests: scripts/check-public-main.mjs, tests/release/train-*.test.ts.
+  public-main:
+    name: Public main guard
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout (full history, the check diffs against the merge base)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Non-release PR must not touch plugins, README or a pin line
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-public-main.mjs diff --base "$BASE_SHA" --head "$HEAD_SHA"
