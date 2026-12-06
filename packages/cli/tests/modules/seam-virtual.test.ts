@@ -139,7 +139,8 @@ describe('scan(): virtual files reach the Pro rules and the module checks, and n
     expect(seen).toContain('@pkg/evil/package.json')
     expect(seen).toContain('src/a.ts')
     expect(result.findings.some((f) => f.id === found.id)).toBe(true)
-    expect(result.modules).toEqual({ on: ['packages'], off: [] })
+    // A token-less module that is simply on adds no `modules` key (core modules change no output).
+    expect(result.modules).toBeUndefined()
   })
 
   describe('third-party content cannot silence a finding, and a repo cannot pose as a collector', () => {

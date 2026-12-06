@@ -117,3 +117,16 @@ describe('(d) the request stays within 20 frameworks and 64 characters per token
     expect(withTokens(['sgmod-a'], ['sgmod-a']).frameworks).toEqual(['sgmod-a'])
   })
 })
+
+describe('what `modules` says (report)', () => {
+  const core: ScanModule = { id: 'agent-file-keys', built: true }
+  it('a built token-less module that is on, with nothing off: no `modules` key', () => {
+    expect(settleModules(planModules({ env: {}, registry: [core] }), undefined).report()).toBeUndefined()
+  })
+  it('a token module without its switch rule: `modules.off` says so', () => {
+    expect(settleModules(planModules({ env: {}, registry: [core, canary] }), undefined).report()).toEqual({
+      on: ['agent-file-keys'],
+      off: [{ id: 'canary', reason: 'NO_SWITCH_RULE' }],
+    })
+  })
+})
