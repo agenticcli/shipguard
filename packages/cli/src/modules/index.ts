@@ -179,7 +179,9 @@ export function settleModules(
     report() {
       const offAll = [...off, ...[...failed].map((id) => ({ id, reason: 'ERROR' as const }))]
       const onIds = on.filter((m) => !failed.has(m.id)).map((m) => m.id)
-      if (onIds.length === 0 && offAll.length === 0 && noConsent.length === 0) return undefined
+      // Nothing off, nothing skipped, and no module turned on by a switch rule: no `modules` key at all. A core module
+      // that is simply on (no token) changes no output; a token module that is on is still reported (plan v9 1.1 item 3).
+      if (offAll.length === 0 && noConsent.length === 0 && !on.some((m) => m.token)) return undefined
       const sorted = offAll.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       return { on: onIds, off: sorted, ...(noConsent.length > 0 ? { noConsent: [...new Set(noConsent)] } : {}) }
     },

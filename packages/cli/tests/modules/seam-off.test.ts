@@ -4,7 +4,7 @@
  * the JSON. (The receipt records it from 0.15.2, WP-35.)
  */
 import { afterEach, describe, it, expect } from 'vitest'
-import { MODULE_IDS, offLines, parseShipguardOff, planModules, settleModules } from '../../src/modules/index.js'
+import { MODULE_IDS, REGISTRY, offLines, parseShipguardOff, planModules, settleModules } from '../../src/modules/index.js'
 import { runGate } from '../../src/commands/gate.js'
 import { SECRET_MARKER, claudeInput, cleanup, commitFile, git, mkDeps, mkRepo } from '../gate/gate-fixtures.js'
 
@@ -26,7 +26,8 @@ describe('SHIPGUARD_OFF parsing', () => {
 
 describe('the off line and modules.off (scan)', () => {
   it('a run with SHIPGUARD_OFF=packages prints one line naming it and lists it in the JSON report, even though it is a stub', () => {
-    const plan = planModules({ env: { SHIPGUARD_OFF: 'packages' } })
+    // Stubs only: a module built since the seam is on and would be listed in `on`.
+    const plan = planModules({ env: { SHIPGUARD_OFF: 'packages' }, registry: REGISTRY.filter((m) => !m.built) })
     expect(offLines(plan)).toEqual([
       'ShipGuard: modules switched off by SHIPGUARD_OFF: packages. This result does not include their checks.',
     ])
