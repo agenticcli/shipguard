@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * WP-11 (F9): keys in agent files. The module is OFF until `sgmod-agent-file-keys.switch.on` is in the verified rulebook.
  *
@@ -184,7 +185,7 @@ describe('look-alikes are not stopped', () => {
       `STRIPE=${SK}${'x'.repeat(28)}`,
       `STRIPE=${SK}4eC39HqLyjWDarjtT1zdp7dc`, // the public Stripe documentation key
       `GH=${GH_LOOKALIKE}`,
-      'AWS=AKIA1234567890ABCDEF', // 0, 1, 8, 9 are not in an AWS key id
+      'AWS=AK' + 'IA1234567890ABCDEF', // 0, 1, 8, 9 are not in an AWS key id
     ]
     for (const name of ['CLAUDE.md', 'AGENTS.md', '.cursorrules', '.mcp.json', '.codex/config.toml']) {
       for (const line of lines) {
