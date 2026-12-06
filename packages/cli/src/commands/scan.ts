@@ -55,6 +55,7 @@ import type { TelemetryOutput, TelemetryVerdict } from '../core/telemetry.js'
 // keep non-pro scans fast; a value import here would force it to load eagerly on every scan.
 import type { ProFetchErrorCode } from '../core/pro-scanner.js'
 import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
+import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
 
 const LEARN_MORE = `Docs ${goLink('docs')} · Site ${goLink('site')} · Pricing ${goLink('pricing')} · Issues https://github.com/agenticcli/shipguard/issues`
 
@@ -549,7 +550,12 @@ async function runScan(ctx: {
   } catch (err) {
     logger.warn(`Framework detection failed — using 'generic' for the scan scope: ${err instanceof Error ? err.message : err}`)
   }
-  const frameworkNames = detectedFrameworks.map((f) => f.name)
+  // Module seam (WP-01): which engine modules may run, and the frameworks list the rulebook request sends
+  // (the detected names plus the token of every built module that is not off; unchanged while all are stubs).
+  // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
+  const modulePlan = planModules()
+  for (const line of offLines(modulePlan)) process.stderr.write(`${line}\n`)
+  const frameworkNames = requestFrameworks(modulePlan, detectedFrameworks.map((f) => f.name))
 
   const planEnv = getPlanEnv({ policy, projectDir: cwd })
   const signedInForScanId = planEnv.apiKeyMode || existsSync(join(planEnv.configDir, 'credentials.json'))
@@ -611,7 +617,7 @@ async function runScan(ctx: {
     allowDegraded: Boolean(opts.allowDegraded),
     hookOrGate: isHookOrGate(),
     apiUrl: opts.apiUrl as string,
-    frameworks: detectedFrameworks.map((f) => f.name),
+    frameworks: frameworkNames,
     categories,
     scanId,
     fetchProRules: async (f, c, u, sid) => (await import('../core/pro-scanner.js')).fetchProRules(f, c, u, sid),
@@ -623,7 +629,11 @@ async function runScan(ctx: {
   // --allow-degraded kept a scan going without the rulebook that --pro required: say so on stderr, always.
   if (step.degradedReason) logger.warn('--allow-degraded set — degrading to a local scan; the full rulebook will not be applied')
 
-  const proRules: QualityGateRule[] | undefined = step.proRules
+  // Every rule-count line and the screen see the rules WITHOUT the module-token (`sgmod-*`) ones; the scanner gets all.
+  // A module turns on only when its switch rule is among these verified rules.
+  const allProRules: QualityGateRule[] | undefined = step.proRules
+  const proRules: QualityGateRule[] | undefined = withoutModuleRules(allProRules)
+  const activeModules = settleModules(modulePlan, allProRules)
   const rulesVersion: string | undefined = step.rulesVersion
   // An explicit --pro that --allow-degraded turned into a general run keeps the 0.12 degraded record.
   const proFetchDegradeReason: DegradeReason | undefined = step.degradedReason ?? undefined
@@ -670,7 +680,7 @@ async function runScan(ctx: {
 
   let result
   try {
-    result = await scan(scanOptions, proRules, onProgress)
+    result = await scan(scanOptions, allProRules, onProgress, activeModules)
   } catch (error) {
     if (showProgress) {
       process.stderr.write('\r\x1b[K')  // Clear the progress line
@@ -686,6 +696,8 @@ async function runScan(ctx: {
   if (showProgress) {
     process.stderr.write('\r\x1b[K')  // Clear the progress bar line
   }
+  // A module whose user-level read was skipped for lack of consent says so, once (stderr, every output mode).
+  for (const notice of activeModules.notices) process.stderr.write(`${notice}\n`)
 
   // Populate new ScanResult fields
   // Bumped 4 → 5 (recommendations #1/#2/#8): the verdict is now fail-closed and the
@@ -871,6 +883,8 @@ async function runScan(ctx: {
   const complete = result.degraded !== true
   const blockingCount = result.riskScore.blockingCount
   const rulebookRuleIds = new Set<string>(proRules && (rulebookRan || step.partial) ? proRules.filter((r) => !generalIds.has(r.id)).map((r) => r.id) : [])
+  // A finding from a module-token rule is a rulebook finding too (the rule is not counted, its findings are shown).
+  if (rulebookRan || step.partial) for (const r of allProRules ?? []) if (isModuleRuleId(r.id)) rulebookRuleIds.add(r.id)
   // First-Pro receipt data: what the rulebook ran that the bundled general set did not (never on a partial or fallback run).
   const receipt: Receipt | null = rulebookRan && fb === null && proRules
     ? computeReceipt(
@@ -971,6 +985,7 @@ async function runScan(ctx: {
       riskScore: result.riskScore,
       policyUsed: result.policyUsed,
       scanIdReused,
+      modules: result.modules,
       legacy: {
         stateStatus: result.stateStatus,
         regressionCheckSkipped: result.regressionCheckSkipped,
@@ -1095,6 +1110,7 @@ async function runScan(ctx: {
         suggestionShownRecently: !setupDue,
       },
       planLines: [...pitch.lines, ...receiptOut],
+      moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
       ignoredTestValues,
       publicIdentifiers: result.coverage?.publicIdentifiers ?? 0,

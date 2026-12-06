@@ -37,6 +37,7 @@ import { parseGateCommand, type GateInvocation } from '../core/gate-target.js'
 import { gateGapFromCache } from '../core/plan-client.js'
 import { SHIM_VERSION } from '../core/hook-templates.js'
 import { explainPolicyYamlError, policyShapeProblem } from '../core/policy.js'
+import { offLines, planModules } from '../modules/index.js'
 import {
   claudePassJson,
   failClosedText,
@@ -594,17 +595,21 @@ export async function runGate(opts: GateOptions, deps: GateDeps = defaultDeps())
     const results: JobResult[] = []
     for (const job of jobs) results.push(...(await gateJob(job, host, deps)))
     if (results.length === 0) return 0
+    // Module seam (WP-01): a module switched off by SHIPGUARD_OFF is named in the text of every gate answer, block or pass.
+    // The text keeps its last line (`shipguard-gate: code=...`); the off line goes first.
+    const modulesOff = offLines(planModules({ env: deps.env }))
+    const withOff = (text: string): string => (modulesOff.length > 0 ? `${modulesOff.join('\n')}\n${text}` : text)
     const firstBlock = results.find((r) => r.blocked)
     if (firstBlock) {
-      deps.writeStderr(firstBlock.text + '\n')
+      deps.writeStderr(withOff(firstBlock.text) + '\n')
       return blockExit
     }
     const passes = results.map((r) => r.pass).filter((p): p is PassText => Boolean(p))
     if (host === 'claude') {
-      const merged: PassText = { ...passes[0], text: results.map((r) => r.text).join('\n\n') }
+      const merged: PassText = { ...passes[0], text: withOff(results.map((r) => r.text).join('\n\n')) }
       deps.writeStdout(claudePassJson(merged) + '\n')
     } else {
-      deps.writeStderr(results.map((r) => r.text).join('\n\n') + '\n')
+      deps.writeStderr(withOff(results.map((r) => r.text).join('\n\n')) + '\n')
     }
     return 0
   } catch (err) {

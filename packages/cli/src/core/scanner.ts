@@ -34,6 +34,7 @@ import { dedupeLegacyAgainstCorpus } from './legacy-corpus-map.js'
 import { collapseSameIssueFindings } from './collapse-findings.js'
 import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, lowerFakeKeyConfidence } from './tidy-findings.js'
 import { redactFindingsEvidence } from './redact.js'
+import type { ActiveModules } from '../modules/index.js'
 
 const CHECK_MODULES = [secretsCheck, authCheck, databaseCheck, payments, deploymentCheck]
 
@@ -148,6 +149,7 @@ export async function scan(
   options: ScanOptions,
   proRules?: QualityGateRule[],
   onProgress?: (current: number, total: number, file: string) => void,
+  modules?: ActiveModules,
 ): Promise<ScanResultWithMeta> {
   const cwd = process.cwd()
   const policy = await loadPolicy(cwd)
@@ -299,6 +301,12 @@ export async function scan(
   const changedInvalidUtf8 = state.invalidUtf8Files
   const changedUnreadable = state.unreadableFiles
 
+  // Module seam (WP-01): virtual files from the modules' collectors (`@pkg/...`, `@change/...`, ...). They go to the
+  // Pro rules and the module checks only: never to the legacy checks, the tree digest, the coverage or `filesScanned`.
+  // No module on = no virtual file and `moduleFiles` is the very same array as `files`.
+  const virtualFiles = modules ? await modules.collect({ root: cwd, mode, files }) : []
+  const moduleFiles = virtualFiles.length > 0 ? [...files, ...virtualFiles] : files
+
   // Free-tier findings. Apply inline suppression  so
   // `// shipguard-ignore: <ruleId> -- <reason>` works on free findings too, not
   // just pro ones. Suppressed findings are RETAINED (counted/recorded), only
@@ -386,7 +394,7 @@ export async function scan(
     const checksumManifest = loadChecksumManifest()
     const { findings: proFindings, degraded, warnings } = runProRulesWithDispatch(
       proRules,
-      files,
+      moduleFiles,
       policy,
       undefined,  // cliVersion — use default (reads from package.json)
       undefined,  // table — use default dispatch table
@@ -398,6 +406,9 @@ export async function scan(
       logger.warn(w)
     }
   }
+
+  // Findings of the modules' own pure checks (none while every module is a stub).
+  if (modules) allFindings = [...allFindings, ...applySuppressions(modules.run(moduleFiles, policy), moduleFiles)]
 
   // One issue = one finding. Several patterns of one rule (or several legacy secret patterns)
   // can match the same line; severity is additive in the risk score, so each extra match
@@ -419,7 +430,7 @@ export async function scan(
 
   // Tidy-up on the final list: a line for every file finding, LOW confidence for stand-in keys.
   // Before redaction: judging a key needs the matched text.
-  fillMissingLines(allFindings, files)
+  fillMissingLines(allFindings, moduleFiles)
   ignoredTestValues += dropTestValueFindings(allFindings)
   dropTestPathInjectionNoise(allFindings)
   lowerFakeKeyConfidence(allFindings)
@@ -548,6 +559,7 @@ export async function scan(
 
   const coverage = { ...buildCoverage(state, mode, changedInfo), ignoredTestValues, ...(publicIdentifiers > 0 ? { publicIdentifiers } : {}) }
 
+  const modulesReport = modules?.report()
   const result: ScanResultWithMeta = {
     findings: allFindings,
     riskScore,
@@ -564,6 +576,7 @@ export async function scan(
     // scan.ts OR-merges its own PRO_RULES_UNAVAILABLE entry after pro-fetch failure.
     degradedReasons: degradedReasons.length > 0 ? degradedReasons : undefined,
     coverage,
+    ...(modulesReport ? { modules: modulesReport } : {}),
   }
 
   // Stamp the fail-closed verdict. A direct `scan` caller gets a correct, already-mirrored verdict

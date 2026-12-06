@@ -391,6 +391,26 @@ export interface ScanResult {
   telemetry?: 'on' | 'off'
   /** What this run's exit code means, in one sentence. Read it next to `recommendation`; exit 0 is not "safe". */
   exitMeaning?: string
+  /** Engine modules switched on or off for this run. Absent when no module is on and none is off. */
+  modules?: ModulesReport
+}
+
+/** Why an engine module did not run. Closed set: safe to key on in agent logic. */
+export type ModuleOffReason = 'SHIPGUARD_OFF' | 'NO_SWITCH_RULE' | 'TOKEN_REJECTED' | 'ERROR'
+
+export interface ModuleOff {
+  id: string
+  reason: ModuleOffReason
+}
+
+/**
+ * The `modules` key of the scan JSON: what ran and what was switched off (printed on stderr too, never silent).
+ * `noConsent` lists modules whose user-level read was skipped because no consent is recorded.
+ */
+export interface ModulesReport {
+  on: string[]
+  off: ModuleOff[]
+  noConsent?: string[]
 }
 
 export interface ScanOptions {

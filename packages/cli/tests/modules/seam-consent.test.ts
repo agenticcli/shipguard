@@ -1,0 +1,147 @@
+/**
+ * WP-01 seam: the consent store (plan v9 section 1.1, edge 21). Exactly four things cannot create a consent:
+ * `--yes`, an environment variable, a run without a terminal, and a hand-written file. (A pseudo-terminal can; no test
+ * or text claims otherwise.) The user-level reader of a module is not called without a consent.
+ */
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hasConsent, recordConsent, revokeConsent } from '../../src/modules/consent.js'
+import { planModules, settleModules, type ScanModule } from '../../src/modules/index.js'
+import { makeVirtualFile } from '../../src/modules/virtual-path.js'
+
+let dir: string
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'sg-consent-'))
+  chmodSync(dir, 0o700)
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const terminal = { isTerminal: () => true }
+
+describe('consent is recorded only from a terminal, by an answer', () => {
+  it('no consent by default', () => {
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a terminal run that answers yes records a consent that hasConsent accepts', async () => {
+    const ask = vi.fn().mockResolvedValue(true)
+    expect(await recordConsent('user-level-read', { dir, ...terminal, ask })).toEqual({ ok: true })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(hasConsent('user-level-read', { dir })).toBe(true)
+  })
+
+  it('a "no" records nothing', async () => {
+    expect(await recordConsent('user-level-read', { dir, ...terminal, ask: async () => false })).toEqual({ ok: false, reason: 'DECLINED' })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a run without a terminal asks nothing and records nothing (non-TTY)', async () => {
+    const ask = vi.fn().mockResolvedValue(true)
+    expect(await recordConsent('user-level-read', { dir, isTerminal: () => false, ask })).toEqual({ ok: false, reason: 'NOT_A_TERMINAL' })
+    expect(ask).not.toHaveBeenCalled()
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+    expect(existsSync(join(dir, 'consent.json'))).toBe(false)
+  })
+
+  it('the real terminal check refuses under vitest (no TTY) with no injected answer', async () => {
+    expect(await recordConsent('user-level-read', { dir })).toEqual({ ok: false, reason: 'NOT_A_TERMINAL' })
+  })
+
+  it('--yes and environment variables do not answer for the person', async () => {
+    const prevArgv = process.argv
+    process.argv = [...prevArgv, '--yes']
+    for (const name of ['SHIPGUARD_YES', 'SHIPGUARD_CONSENT', 'SHIPGUARD_ASSUME_YES', 'YES', 'CI', 'SHIPGUARD_CONSENT_USER_LEVEL_READ']) vi.stubEnv(name, '1')
+    try {
+      expect(await recordConsent('user-level-read', { dir })).toEqual({ ok: false, reason: 'NOT_A_TERMINAL' })
+      expect(hasConsent('user-level-read', { dir })).toBe(false)
+    } finally {
+      process.argv = prevArgv
+    }
+  })
+
+  it('a declined ask never writes a key', async () => {
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => false })
+    expect(existsSync(join(dir, 'consent.key'))).toBe(false)
+  })
+})
+
+describe('a hand-written file is not a consent', () => {
+  const grant = (extra: object = {}) => JSON.stringify({ version: 1, grants: { 'user-level-read': { at: '2026-12-06T00:00:00.000Z', proof: 'x'.repeat(64), ...extra } } })
+
+  it('a consent.json without a proof key is ignored', () => {
+    writeFileSync(join(dir, 'consent.json'), grant(), { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a consent.json with a made-up proof and a made-up key is ignored', () => {
+    writeFileSync(join(dir, 'consent.json'), grant(), { mode: 0o600 })
+    writeFileSync(join(dir, 'consent.key'), 'a'.repeat(64) + '\n', { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a recorded consent whose time was edited by hand no longer verifies', async () => {
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+    const file = join(dir, 'consent.json')
+    const edited = readFileSync(file, 'utf8').replace(/"at": "[^"]+"/, '"at": "2030-01-01T00:00:00.000Z"')
+    writeFileSync(file, edited, { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a world-readable consent file is refused', async () => {
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+    chmodSync(join(dir, 'consent.json'), 0o644)
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('garbage in the file is ignored, not a crash', () => {
+    writeFileSync(join(dir, 'consent.json'), '{not json', { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+})
+
+it('revokeConsent removes it', async () => {
+  await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+  expect(revokeConsent('user-level-read', { dir })).toBe(true)
+  expect(hasConsent('user-level-read', { dir })).toBe(false)
+})
+
+describe('the seam never calls a user-level reader without a consent', () => {
+  const make = (userRead: () => never[] | ReturnType<typeof makeVirtualFile>[]): ScanModule => ({
+    id: 'agent-inventory', built: true, consent: 'user-level-read',
+    collect: () => [makeVirtualFile('@plugin/repo/one', 'a')],
+    collectUserLevel: userRead,
+  })
+
+  it('no consent: only the repo-level collector runs, one notice is written, the JSON says which module skipped', async () => {
+    const userRead = vi.fn(() => [makeVirtualFile('@agent-home/claude/1', 'b')])
+    const active = settleModules(planModules({ env: {}, registry: [make(userRead)] }), undefined, { hasConsent: () => false })
+    const files = await active.collect({ root: '/x', mode: 'full', files: [] })
+    expect(files.map((f) => f.relativePath)).toEqual(['@plugin/repo/one'])
+    expect(userRead).not.toHaveBeenCalled()
+    expect(active.notices).toHaveLength(1)
+    expect(active.notices[0]).toContain('no consent is recorded')
+    expect(active.report()).toEqual({ on: ['agent-inventory'], off: [], noConsent: ['agent-inventory'] })
+  })
+
+  it('with a consent the user-level reader runs and its files come back', async () => {
+    const userRead = vi.fn(() => [makeVirtualFile('@agent-home/claude/1', 'b')])
+    const active = settleModules(planModules({ env: {}, registry: [make(userRead)] }), undefined, { hasConsent: () => true })
+    const files = await active.collect({ root: '/x', mode: 'full', files: [] })
+    expect(files.map((f) => f.relativePath)).toEqual(['@plugin/repo/one', '@agent-home/claude/1'])
+    expect(userRead).toHaveBeenCalledTimes(1)
+    expect(active.notices).toEqual([])
+  })
+
+  it('a user-level reader on a module that names no consent scope is never called', async () => {
+    const userRead = vi.fn(() => [makeVirtualFile('@agent-home/claude/1', 'b')])
+    const m: ScanModule = { id: 'agent-inventory', built: true, collectUserLevel: userRead }
+    const active = settleModules(planModules({ env: {}, registry: [m] }), undefined, { hasConsent: () => true })
+    await active.collect({ root: '/x', mode: 'full', files: [] })
+    expect(userRead).not.toHaveBeenCalled()
+  })
+})
