@@ -281,6 +281,29 @@ else
   gate_fail
 fi
 
+# Gate 13 (release train): every change fragment in packages/cli/changes/ was assembled into CHANGELOG.md by the
+# release PR (scripts/assemble-changelog.mjs --consume); a fragment left over would ship without its release note.
+if node "$(git rev-parse --show-toplevel)/scripts/assemble-changelog.mjs" --check-consumed >&2; then
+  echo "PASS [G13] no change fragment waiting in packages/cli/changes"
+else
+  echo "FAIL [G13] change fragments are not assembled into CHANGELOG.md (see the line above)" >&2
+  gate_fail
+fi
+
+# Gate 14 (release train): the plugin hook, SKILL.md and README pins are ONE version and npm has it. A pin moves only in a
+# separate pins PR after npm shows the version: the plugin hook runs `npx --yes <pin>` and blocks the push when that fails.
+# Offline: a real release FAILS (exit 3 = could not ask npm), a dry run only skips it, like G10.
+PINS_RC=0
+node "$(git rev-parse --show-toplevel)/scripts/check-public-main.mjs" pins --require-npm >&2 || PINS_RC=$?
+if [[ "$PINS_RC" -eq 3 && "$DRY_RUN" == "1" ]]; then
+  echo "SKIP [G14] dry run: npm unreachable, plugin pin not checked against the registry; a real release requires it"
+elif [[ "$PINS_RC" -ne 0 ]]; then
+  echo "FAIL [G14] plugin pins disagree, are not on npm, or npm could not be asked (exit $PINS_RC)" >&2
+  gate_fail
+else
+  echo "PASS [G14] plugin pins agree and npm has the version"
+fi
+
 if [[ "$DRY_RUN" == "1" ]]; then
   echo ""
   if [[ "$GATE_FAILURES" -gt 0 ]]; then
