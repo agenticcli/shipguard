@@ -4,8 +4,27 @@
  */
 import { scrubSecretShapes } from '../../core/redact.js'
 
-export const SECRET_KEY = /(token|secret|passw(?:or)?d|api[_-]?key|apikey|auth(?!or)|credential|private[_-]?key|bearer|cookie|session[_-]?(?:id|key|secret))/i
-export const SECRET_FLAG = /^--?[\w-]*(?:token|secret|passw(?:or)?d|api-?key|apikey|auth(?!or)|credential|bearer)[\w-]*$/i
+const SECRET_SUBSTRING = /(token|secret|passw(?:or)?d|api[_-]?key|apikey|auth(?!or)|credential|private[_-]?key|bearer|cookie|session[_-]?(?:id|key|secret))/i
+/** Whole words (split on non-alphanumerics and camelCase) that name a secret. Words, not substrings: `path`, `pattern` and `bypass` stay readable. */
+const SECRET_WORDS = new Set(['key', 'keys', 'pat', 'pwd', 'pass', 'passphrase', 'jwt', 'signature', 'dsn'])
+
+function keyWords(key: string): string[] {
+  return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter((w) => w !== '').map((w) => w.toLowerCase())
+}
+
+/** A key name that looks like it holds a secret. Used as `SECRET_KEY.test(name)`. */
+export const SECRET_KEY = {
+  test(key: string): boolean {
+    return SECRET_SUBSTRING.test(key) || keyWords(key).some((w) => SECRET_WORDS.has(w))
+  },
+}
+const SECRET_FLAG_SUBSTRING = /^--?[\w-]*(?:token|secret|passw(?:or)?d|api-?key|apikey|auth(?!or)|credential|bearer)[\w-]*$/i
+/** A flag (`--token`, `--key`, `--pwd`, `--jwt`) whose value is a secret. Used as `SECRET_FLAG.test(flag)`. */
+export const SECRET_FLAG = {
+  test(flag: string): boolean {
+    return SECRET_FLAG_SUBSTRING.test(flag) || (/^--?[\w-]+$/.test(flag) && keyWords(flag).some((w) => SECRET_WORDS.has(w)))
+  },
+}
 /** Keys whose value is a bag of environment variables or headers: EVERY value inside is masked, whatever its name. */
 export const BAG_KEY = /^(env|headers|http_headers|env_http_headers|environment|env_vars|envs)$/i
 
@@ -41,6 +60,30 @@ export function maskString(s: string, home: string): string {
 
 const MAX_ARGS = 100
 const MAX_STR = 2000
+const AUTH_ARG = /(?:proxy-)?authorization\s*:|\bbasic\s|\bbearer\s/i
+
+function entropy(s: string): number {
+  const counts = new Map<string, number>()
+  for (const c of s) counts.set(c, (counts.get(c) ?? 0) + 1)
+  let h = 0
+  for (const n of counts.values()) h -= (n / s.length) * Math.log2(n / s.length)
+  return h
+}
+
+/**
+ * A long positional argument that looks like an encoded secret: 24+ characters of base64/hex alphabet, high entropy, and a
+ * digit or mixed case. A package name (`mcp-server-sequential-thinking`, `@scope/name@1.2.3`) has a dash-joined lower-case
+ * shape or characters outside the alphabet, and stays.
+ */
+export function looksLikeEncodedSecret(s: string): boolean {
+  if (s.length < 24 || !/^[A-Za-z0-9+/=_-]+$/.test(s)) return false
+  const digit = /[0-9]/.test(s)
+  const upper = /[A-Z]/.test(s)
+  const lower = /[a-z]/.test(s)
+  const mixed = (digit && (upper || lower)) || (upper && lower && !s.includes('-'))
+  return mixed && entropy(s) >= 3.5
+}
+
 const KV_ARG = /^(-{0,2}[A-Za-z_][\w.-]*)=/
 
 /**
@@ -58,9 +101,18 @@ export function maskArgs(args: readonly unknown[], home: string): string[] {
       maskNext = false
       continue
     }
+    // A header or an auth scheme in an argument (`-H "Authorization: Bearer x"`, `Basic dXNlcjpwdw==`): the whole entry goes.
+    if (AUTH_ARG.test(s)) {
+      out.push('***')
+      continue
+    }
     const kv = KV_ARG.exec(s)
     if (kv && (!s.includes('://') || SECRET_FLAG.test(kv[1]))) {
       out.push(`${kv[1]}=***`)
+      continue
+    }
+    if (s.charAt(0) !== '-' && looksLikeEncodedSecret(s)) {
+      out.push('***')
       continue
     }
     out.push(maskString(s, home))
