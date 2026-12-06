@@ -32,6 +32,16 @@ const NONBLOCK = constants.O_NONBLOCK ?? 0
 export function readRegularFile(abs: string, maxBytes: number): ReadState {
   let fd: number
   try {
+    // O_NOFOLLOW is not available everywhere (Windows): check with lstat first so a symlink is refused on every platform.
+    // The flag below still closes the gap between this check and the open where the platform has it.
+    if (lstatSync(abs).isSymbolicLink()) return { state: 'symlink' }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { state: 'missing' }
+    logger.debug(`agent-inventory: cannot stat an item (${code ?? 'error'})`)
+    return { state: 'unreadable', why: code ?? 'stat failed' }
+  }
+  try {
     fd = openSync(abs, constants.O_RDONLY | NOFOLLOW | NONBLOCK)
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code

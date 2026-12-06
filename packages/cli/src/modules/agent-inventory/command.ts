@@ -49,7 +49,7 @@ export async function runInventory(deps: RunDeps): Promise<RunResult> {
 
 export function inventoryCommand(opts: { home: () => string }): Command {
   return new Command('agent-inventory')
-    .description('Count the agent settings, skills, plugins and MCP servers in this project (and on this machine, after one yes)')
+    .description('Count the agent settings, skills and MCP servers in this project (and on this machine, after one yes)')
     .option('--json', 'Machine-readable output')
     .action(async (o: { json?: boolean }) => {
       try {
