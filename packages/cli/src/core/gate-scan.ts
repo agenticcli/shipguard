@@ -14,6 +14,7 @@
  * real index, the working tree or any ref.
  */
 import { execFileSync, spawn } from 'node:child_process'
+import { SAFE_GIT_FLAGS } from './git.js'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -48,7 +49,7 @@ const GIT_ENV: NodeJS.ProcessEnv = {
 /** Run git and return stdout exactly as printed, or null when git fails (the caller decides what that means). */
 function gitRaw(dir: string, args: string[]): string | null {
   try {
-    return execFileSync('git', args, {
+    return execFileSync('git', [...SAFE_GIT_FLAGS, ...args], {
       cwd: dir,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -139,7 +140,7 @@ export function uncommittedFiles(dir: string, opts: WorkingTreeOptions = {}): st
 export function stagedTree(dir: string, indexFile?: string): string | null {
   try {
     const env = { ...GIT_ENV, ...(indexFile ? { GIT_INDEX_FILE: resolve(dir, indexFile) } : {}) }
-    const out = execFileSync('git', ['-C', dir, 'write-tree'], { env, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    const out = execFileSync('git', [...SAFE_GIT_FLAGS, '-C', dir, 'write-tree'], { env, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     return /^[0-9a-f]{40,64}$/.test(out) ? out : null
   } catch (err) {
     logger.debug(`gate: git write-tree failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`)
@@ -154,8 +155,8 @@ export function extractCommit(topLevel: string, sha: string): string {
   mkdirSync(dest)
   const env = { GIT_INDEX_FILE: join(root, 'index') }
   try {
-    execFileSync('git', ['-C', topLevel, 'read-tree', sha], { env: { ...GIT_ENV, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
-    execFileSync('git', ['-C', topLevel, 'checkout-index', '-a', '-f', `--prefix=${dest}${sep}`], {
+    execFileSync('git', [...SAFE_GIT_FLAGS, '-C', topLevel, 'read-tree', sha], { env: { ...GIT_ENV, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+    execFileSync('git', [...SAFE_GIT_FLAGS, '-C', topLevel, 'checkout-index', '-a', '-f', `--prefix=${dest}${sep}`], {
       env: { ...GIT_ENV, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 64 * 1024 * 1024,

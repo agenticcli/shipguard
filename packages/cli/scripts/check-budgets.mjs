@@ -6,7 +6,7 @@
 //   node scripts/check-budgets.mjs [--json] [--pro-scan-seconds N] [--require-pro]
 //
 // Pro scan speed needs a signed-in account and a real rulebook, so it is measured on the release candidate
-// and committed in release/pro-scan-measure.json (version, proScanSeconds, measuredAt, method). An explicit
+// and kept as a local, untracked release/pro-scan-measure.json (version, proScanSeconds, measuredAt, method). An explicit
 // --pro-scan-seconds (or RELEASE_GATE_PRO_SCAN_SECONDS) overrides the file. A file whose version is not the
 // package.json version, or an unreadable one, always FAILS (a stale number cannot carry into the next
 // release). Without any number the line is SKIP, but with --require-pro (the release gate, dry run included)
@@ -71,7 +71,7 @@ export function evaluateBudgets(m, budgets = BUDGETS, baselineDeps = BASELINE_DE
   max('rss', m.rssMb, budgets.rssMb, 'MB')
   if (num(m.proScanSeconds)) max('pro-scan-time', m.proScanSeconds, budgets.proScanSeconds, 's')
   else if (proError) out.push({ id: 'pro-scan-time', ok: false, detail: `not measured: ${proError}` })
-  else if (requirePro) out.push({ id: 'pro-scan-time', ok: false, detail: `not measured: the release gate needs ${PRO_MEASURE_FILE} for this version (or RELEASE_GATE_PRO_SCAN_SECONDS / --pro-scan-seconds)` })
+  else if (requirePro) out.push({ id: 'pro-scan-time', ok: false, detail: `not measured: the release gate needs ${PRO_MEASURE_FILE} for this version (a local file, not tracked in git: write {version, proScanSeconds, measuredAt, method} after a signed-in Pro run on this release candidate; or RELEASE_GATE_PRO_SCAN_SECONDS / --pro-scan-seconds)` })
   else out.push({ id: 'pro-scan-time', ok: true, skipped: true, detail: `SKIP: no Pro scan number (${PRO_MEASURE_FILE}, --pro-scan-seconds)` })
   const modes = m.fetches && typeof m.fetches === 'object' ? Object.entries(m.fetches) : []
   if (modes.length === 0) out.push({ id: 'zero-fetch-modes', ok: false, detail: 'not measured' })
@@ -81,7 +81,7 @@ export function evaluateBudgets(m, budgets = BUDGETS, baselineDeps = BASELINE_DE
   return out
 }
 
-/** Repo-relative path of the committed Pro scan measurement for the release candidate. */
+/** Repo-relative path of the local (untracked) Pro scan measurement for the release candidate. */
 export const PRO_MEASURE_FILE = 'release/pro-scan-measure.json'
 
 /**

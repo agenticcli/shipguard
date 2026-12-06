@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { SAFE_GIT_FLAGS } from '../git.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,7 +18,7 @@ export interface RepoIdentity {
 
 function tryGit(cwd: string, args: string[]): string | undefined {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+    return execFileSync('git', [...SAFE_GIT_FLAGS, ...args], { cwd, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
   } catch {
     return undefined
   }

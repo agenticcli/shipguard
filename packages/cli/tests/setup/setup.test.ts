@@ -475,7 +475,7 @@ describe('no plugin text and no disabled file (0.14, not built)', () => {
 // install (devDependency) is not on PATH, so a bare `shipguard scan` gave exit 127 or an approval prompt.
 describe('the command the CLAUDE.md / AGENTS.md block tells the agent to run', () => {
   const LOCAL = 'npx --no-install @agenticcli/shipguard'
-  const FETCH = 'npx --yes @agenticcli/shipguard@0.13'
+  const FETCH = `npx --yes @agenticcli/shipguard@${JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf-8')).version}`
   const blockOf = (d: string, f: string): string => extractMdBlock(readFileSync(join(d, f), 'utf-8')) as string
   /** Every `shipguard <subcommand>` the block tells the agent to run (backticked), as the full command. */
   const commands = (block: string): string[] => [...block.matchAll(/`((?:npx [^`]*?)?shipguard (?:scan|status|ignore)[^`]*)`/g)].map((m) => m[1])

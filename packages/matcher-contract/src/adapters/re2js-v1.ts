@@ -547,8 +547,8 @@ function evaluateFileRelationship(
   // INTENDED SEMANTICS (matches Gate-C evaluateNonPatternRule):
   //   requiresPattern is evaluated against THIS file's own content as a prerequisite.
   //   Only when the prerequisite matches do we then evaluate the primary patterns +
-  //   antiPatterns against this file. This is the correct semantic for rules like
-  //   nextjs.secrets.process-env-in-client-component: "'use client'" must appear in
+  //   antiPatterns against this file. This is the correct semantic for a rule such as
+  //   "client component reads a secret": "'use client'" must appear in
   //   the file being scanned before we check for process.env.SECRET_KEY.
   //
   // If requiresPattern does NOT match the file content → no finding (prerequisite unmet).

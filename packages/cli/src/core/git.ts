@@ -7,9 +7,15 @@ import { decodeUtf8Strict } from '@agenticcli/matcher-contract'
 // Untranslated, parseable git output: a translated warning must never hide an unreadable folder.
 const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' }
 
+/**
+ * Config git runs with inside a scanned folder. The folder's own .git/config is untrusted input: without
+ * these, a core.fsmonitor command or a hooks path set there would run when git reads the folder.
+ */
+export const SAFE_GIT_FLAGS: readonly string[] = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+
 export function isGitRepo(dir: string): boolean {
   try {
-    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: dir, stdio: 'pipe', env: GIT_ENV })
+    execFileSync('git', [...SAFE_GIT_FLAGS, 'rev-parse', '--is-inside-work-tree'], { cwd: dir, stdio: 'pipe', env: GIT_ENV })
     return true
   } catch {
     return false
@@ -67,7 +73,7 @@ function runGit(dir: string, args: string[], warnings?: string[]): Buffer {
   try {
     // Raw bytes: git file names are bytes, not necessarily valid UTF-8. They are decoded one by one
     // (strictly) by the caller; decoding the whole output lossily would alias different files.
-    const out = execFileSync('git', args, {
+    const out = execFileSync('git', [...SAFE_GIT_FLAGS, ...args], {
       cwd: dir,
       stdio: ['pipe', 'pipe', errFd ?? 'pipe'],
       env: GIT_ENV,

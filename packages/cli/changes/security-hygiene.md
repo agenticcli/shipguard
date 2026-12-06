@@ -1,0 +1,3 @@
+- Fixed: every `git` command ShipGuard runs inside a project you scan now ignores the folder's own `core.fsmonitor` and hooks-path settings, so a hostile `.git/config` can no longer run a program just because you scanned the folder.
+- Changed: the `npx` fallback in the hooks and in the CI workflow that `shipguard hook` writes now fetches the exact ShipGuard version that wrote it, not a version range or the latest release. `shipguard uninstall` still recognises hooks and workflows written by earlier versions.
+- Tidied: internal leftovers removed from the published package and its sources.

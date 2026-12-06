@@ -91,8 +91,8 @@ describe('the CI example cannot drift from what `shipguard hook --target ci` ins
       .split('\n')
       .filter((l) => l.trim().length > 0 && !l.trimStart().startsWith('#'))
     for (const line of meaningful) {
-      // The doc pins an exact version (a CI step must not fetch whatever is newest); the legacy template does not. Compare modulo the pin.
-      expect(documented.replace(/(@agenticcli\/shipguard)@\d+\.\d+\.\d+/g, '$1')).toContain(line)
+      // Both pin an exact version (a CI step must not fetch whatever is newest); the doc's pin may lag the package. Compare modulo the pin.
+      expect(documented.replace(/(@agenticcli\/shipguard)@\d+\.\d+\.\d+/g, '$1')).toContain(line.replace(/(@agenticcli\/shipguard)@\d+\.\d+\.\d+/g, '$1'))
     }
   })
 

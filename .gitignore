@@ -15,3 +15,6 @@ docs/testlab/
 docs/sessions/
 docs/plans/
 docs/progress/
+
+# Local release-candidate measurement (needs a signed-in Pro run); never committed
+release/pro-scan-measure.json

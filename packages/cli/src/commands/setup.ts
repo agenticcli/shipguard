@@ -160,7 +160,8 @@ function readText(path: string): string | null {
 
 function gitOut(cwd: string, args: string[]): string | null {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
+    // fsmonitor only: this call reads core.hooksPath / the hooks folder, so hooksPath must not be overridden
+    return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
   } catch (err) {
     logger.debug(`setup: git ${args.join(' ')} failed: ${err instanceof Error ? err.message : String(err)}`)
     return null

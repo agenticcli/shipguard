@@ -758,11 +758,11 @@ describe('antiPatternScope propagated through pro-scanner mapping (end-to-end)',
 //
 // Proves that an action:block rule produces blocking:true in findings regardless
 // of severity (even medium). This was the false-negative for medium-severity
-// block rules like flask.redirect.open-redirect.
+// block rules.
 // ---------------------------------------------------------------------------
 
 describe('action:block blocks regardless of severity (no severity-based reconstruction)', () => {
-  it('action:block with medium severity produces blocking:true (flask.redirect.open-redirect pattern)', () => {
+  it('action:block with medium severity produces blocking:true (redirect-rule pattern)', () => {
     // This is the exact failure mode: severity:medium → blocking:false (old) → action:'warn' (old)
     // action comes directly from the rule (not reconstructed from blocking),
     // so action:block always → blocking:true in the finding.
