@@ -29,10 +29,13 @@ import { isAgentFilePath } from './paths.js'
 const QUOTED_NAME_RE = compileDetectorRegex(`["']([A-Za-z0-9_.\\-]{1,80})["'][ \\t]*:`)
 // `Authorization: Bearer <token>` -> `auth_token: <token>` so the token-name rule judges the value.
 const BEARER_RE = compileDetectorRegex(`authorization[ \\t]*[:=][ \\t]*(["']?)(?:bearer|token)[ \\t]+`, 'i')
+// `"--api-key", "<value>"` (an args array: the flag and its value are two strings, often on two lines) ->
+// `api-key: "<value>"` on the value's line. A newline between them stays where it was.
+const FLAG_ARG_RE = compileDetectorRegex(`["']--?((?:[a-z0-9]+[_-])*(?:api[_-]?key|token|secret|password|passwd|auth[_-]?key|access[_-]?key))["'][ \\t]*,([ \\t]*\\r?\\n)?([ \\t]*)`, 'i')
 
 /** Same line count as the input, by construction (no pattern above can match a newline). */
 export function unquoteNames(content: string): string {
-  return BEARER_RE.replace(QUOTED_NAME_RE.replace(content, '$1:'), 'auth_token: $1')
+  return BEARER_RE.replace(FLAG_ARG_RE.replace(QUOTED_NAME_RE.replace(content, '$1:'), '$2$3$1: '), 'auth_token: $1')
 }
 
 function id(f: Finding): string {

@@ -277,23 +277,21 @@ describe('never throws and reads no network', () => {
   })
 })
 
-describe('the switch: OFF by default, nothing new for the user while it is off', () => {
-  const SWITCH = { id: 'sgmod-agent-file-keys.switch.on' }
+describe('core in 0.14.0: on unless SHIPGUARD_OFF names it, nothing new for the user', () => {
   const registry = [agentFileKeys]
 
-  it('sends its token, and is on only when the switch rule is in the verified rules', () => {
+  it('has no token, so no switch rule is needed and none is sent', () => {
+    expect(agentFileKeys.built).toBe(true)
+    expect(agentFileKeys.token).toBeUndefined()
     const plan = planModules({ env: {}, registry })
-    expect(requestFrameworks(plan, ['generic'])).toEqual(['generic', 'sgmod-agent-file-keys'])
-    expect(settleModules(plan, undefined).on).toEqual([])
-    expect(settleModules(plan, []).on).toEqual([])
-    expect(settleModules(plan, [{ id: 'generic.a.b' }]).on).toEqual([])
-    expect(settleModules(plan, [SWITCH]).on.map((m) => m.id)).toEqual(['agent-file-keys'])
-    expect(settleModules(plan, undefined).report()).toEqual({ on: [], off: [{ id: 'agent-file-keys', reason: 'NO_SWITCH_RULE' }] })
+    expect(requestFrameworks(plan, ['generic'])).toEqual(['generic'])
+    expect(settleModules(plan, undefined).on.map((m) => m.id)).toEqual(['agent-file-keys'])
   })
 
-  it('is not asked for anything when SHIPGUARD_OFF names it', () => {
+  it('SHIPGUARD_OFF=agent-file-keys switches it off, out loud', () => {
     const plan = planModules({ env: { SHIPGUARD_OFF: 'agent-file-keys' }, registry })
-    expect(requestFrameworks(plan, ['generic'])).toEqual(['generic'])
+    expect(settleModules(plan, undefined).on).toEqual([])
+    expect(settleModules(plan, undefined).report()).toEqual({ on: [], off: [{ id: 'agent-file-keys', reason: 'SHIPGUARD_OFF' }] })
   })
 
   it('adds no screen line, no command and no help entry', () => {
@@ -304,13 +302,13 @@ describe('the switch: OFF by default, nothing new for the user while it is off',
     const added: string[] = []
     expect(registerModuleCommands(planModules({ env: {}, registry }), (c) => added.push(c.name()), new Set())).toEqual([])
     expect(added).toEqual([])
-    expect(settleModules(planModules({ env: {}, registry }), [SWITCH]).facts({ findings: [] })).toEqual([])
+    expect(settleModules(planModules({ env: {}, registry }), undefined).facts({ findings: [] })).toEqual([])
   })
 
   describe('through scan()', () => {
     const dirs: string[] = []
     afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
-    async function run(files: Record<string, string>, verified: ReadonlyArray<{ id: string }> | undefined | 'no-modules') {
+    async function run(files: Record<string, string>, env: NodeJS.ProcessEnv | 'no-modules') {
       const dir = mkdtempSync(join(tmpdir(), 'sg-afk-'))
       dirs.push(dir)
       writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}')
@@ -318,33 +316,52 @@ describe('the switch: OFF by default, nothing new for the user while it is off',
       const cwd = process.cwd()
       process.chdir(dir)
       try {
-        const modules = verified === 'no-modules' ? undefined : settleModules(planModules({ env: {}, registry }), verified)
+        const modules = env === 'no-modules' ? undefined : settleModules(planModules({ env, registry }), undefined)
         return await scan({ format: 'json' } as never, undefined, undefined, modules)
       } finally { process.chdir(cwd) }
     }
-    const planted = [RANDOM_TOKEN(), RANDOM_TOKEN(), providers[0].key()]
+    const planted = [RANDOM_TOKEN(), RANDOM_TOKEN(), providers[0].key(), RANDOM_TOKEN()]
     const FILES = (): Record<string, string> => ({
       'CLAUDE.md': `Run it with\n\nAPI_KEY=${planted[0]}\n`,
       '.mcp.json': `{\n  "mcpServers": { "x": { "env": {\n    "SERVICE_API_KEY": "${planted[1]}"\n  } } }\n}\n`,
       '.claude/settings.json': `{ "env": { "KEY": "${planted[2]}" } }\n`,
+      '.codex/config.toml': `args = ["--token", "${planted[3]}"]\n`,
     })
 
-    it('OFF: the findings are exactly those of a scan without modules (the key stays unseen, as in 0.13)', async () => {
+    it('SHIPGUARD_OFF=agent-file-keys: the findings are exactly those of a scan without modules (0.13 behaviour)', async () => {
       const files = FILES()
       const plain = await run(files, 'no-modules')
-      const off = await run(files, undefined)
+      const off = await run(files, { SHIPGUARD_OFF: 'agent-file-keys' })
       expect(off.findings).toEqual(plain.findings)
       expect(plain.findings.filter((x) => x.file === 'CLAUDE.md' || x.file === '.mcp.json')).toEqual([])
-      expect(off.filesScanned).toBe(plain.filesScanned)
-      expect(off.recommendation).toBe(plain.recommendation)
     })
 
     it('ON: each planted key is one stopping finding on its own line, a provider key is not reported twice', async () => {
-      const on = await run(FILES(), [SWITCH])
+      const on = await run(FILES(), {})
       const stopping = on.findings.filter((x) => x.blocking && x.confidence !== 'LOW')
-      expect(stopping.map((x) => `${x.file}:${x.line}`).sort()).toEqual(['.claude/settings.json:1', '.mcp.json:3', 'CLAUDE.md:3'])
+      expect(stopping.map((x) => `${x.file}:${x.line}`).sort()).toEqual(['.claude/settings.json:1', '.codex/config.toml:1', '.mcp.json:3', 'CLAUDE.md:3'])
       expect(on.recommendation).not.toBe('SAFE_TO_SHIP')
       for (const k of planted) expect(JSON.stringify(on)).not.toContain(k)
     })
+  })
+})
+
+describe('keys given as a command-line flag in an args array', () => {
+  it('"--api-key", "<value>" on one line or two stops, for a provider key and for a random value', () => {
+    for (const value of [providers[0].key(), providers[3].key(), RANDOM_TOKEN()]) {
+      for (const text of [
+        `{ "mcpServers": { "x": { "command": "npx", "args": ["-y", "srv", "--api-key", "${value}"] } } }\n`,
+        `{\n  "args": [\n    "--api-key",\n    "${value}"\n  ]\n}\n`,
+        `{\n  "args": [\n    "--token", "${value}"\n  ]\n}\n`,
+      ]) expect(stops(withModule(file('.mcp.json', text))), text).toHaveLength(1)
+    }
+    const two = findAgentFileKeys([file('.mcp.json', `{\n "args": [\n "--api-key",\n "${RANDOM_TOKEN()}"\n ]\n}`)], POLICY)
+    expect(two.map((x) => x.line)).toEqual([4])
+  })
+
+  it('a flag with no key behind it, or a look-alike, does not stop', () => {
+    for (const text of ['{ "args": ["--api-key", "${API_KEY}"] }', '{ "args": ["--api-key", "your-api-key-goes-here-0123456789abcdef"] }', '{ "args": ["--token"] }']) {
+      expect(stops(withModule(file('.mcp.json', text + '\n'))), text).toHaveLength(0)
+    }
   })
 })
