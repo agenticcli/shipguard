@@ -27,8 +27,8 @@ function neutraliseSuppression(f: FileInfo): FileInfo {
   return f.content.includes('shipguard-ignore') ? { ...f, content: f.content.replaceAll('shipguard-ignore', 'shipguard_ignore') } : f
 }
 
-export function isVirtualPath(p: string): boolean {
-  return VIRTUAL_PREFIXES.some((prefix) => p.startsWith(prefix))
+export function isVirtualPath(p: string | undefined): boolean {
+  return typeof p === 'string' && VIRTUAL_PREFIXES.some((prefix) => p.startsWith(prefix))
 }
 
 /** Why a path is not an acceptable virtual path, or null when it is. */

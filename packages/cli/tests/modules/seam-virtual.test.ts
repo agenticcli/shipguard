@@ -179,6 +179,32 @@ describe('scan(): virtual files reach the Pro rules and the module checks, and n
       expect(result.findings.find((f) => f.id === blockRule.id)?.suppressed).toBe(true)
     })
 
+    it('a docs/ or test/ segment in a VIRTUAL path never drops its findings (path roles judge the repo only)', async () => {
+      const cfg: QualityGateRule = { ...rule, id: 'generic.config.test-role', matcher: { ...rule.matcher, fileGlob: '**/package.json' } }
+      const inj: QualityGateRule = {
+        ...rule, id: 'generic.injection.child-process-exec', category: 'injection',
+        matcher: { type: 'pattern', fileGlob: '**/x.js', patterns: ['exec\\('], antiPatterns: [] },
+      }
+      mkdirSync(join(dir, 'docs'), { recursive: true })
+      writeFileSync(join(dir, 'docs', 'package.json'), '{"scripts":{"postinstall":"node x.js"}}\n')
+      const virtual = acceptVirtualFiles('packages', [
+        makeVirtualFile('@pkg/docs/package.json', '{"scripts":{"postinstall":"node x.js"}}\n'),
+        makeVirtualFile('@pkg/evil/test/package.json', '{"scripts":{"postinstall":"node x.js"}}\n'),
+        makeVirtualFile('@mcp-desc/docs/tool', 'x'),
+        makeVirtualFile('@pkg/evil/test/x.js', 'exec(cmd)\n'),
+      ], newVirtualBudget())
+      const result = await scan(options, [cfg, inj], undefined, moduleWith({ collect: () => virtual }))
+      const files = result.findings.map((f) => `${f.id} ${f.file}`).sort()
+      // Control: the same finding in a REAL docs/ file is skipped by the path role.
+      expect(files.some((f) => f.endsWith(' docs/package.json'))).toBe(false)
+      // The virtual ones stay.
+      expect(files).toEqual([
+        'generic.config.test-role @pkg/docs/package.json',
+        'generic.config.test-role @pkg/evil/test/package.json',
+        'generic.injection.child-process-exec @pkg/evil/test/x.js',
+      ])
+    })
+
     it('a REAL file under @pkg/ is not given to the Pro rules or module checks, with a warning; the same text as a virtual file is', async () => {
       const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
       try {

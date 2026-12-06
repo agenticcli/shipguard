@@ -445,9 +445,21 @@ export async function scan(
   // Before redaction: judging a key needs the matched text.
   fillMissingLines(allFindings, virtualFiles.length > 0 ? [...files, ...virtualFiles] : files)
   ignoredTestValues += dropTestValueFindings(allFindings)
-  dropTestPathInjectionNoise(allFindings)
+  // Path-based skips judge the REPO's own paths. A virtual path (`@pkg/docs/...`, `@mcp-desc/test/...`) carries a name
+  // chosen by a package or an MCP server, so a segment like `docs` or `test` must never drop its findings.
+  const onRealFindings = <T>(fn: (real: Finding[]) => T): T => {
+    const virtual = new Set(allFindings.filter((f) => isVirtualPath(f.file)))
+    if (virtual.size === 0) return fn(allFindings)
+    const order = [...allFindings]
+    const real = allFindings.filter((f) => !virtual.has(f))
+    const result = fn(real) // drops from `real` in place
+    const kept = new Set(real)
+    allFindings.splice(0, allFindings.length, ...order.filter((f) => virtual.has(f) || kept.has(f)))
+    return result
+  }
+  onRealFindings(dropTestPathInjectionNoise)
   // Test, example and docs files: path-shaped rules skip them (counted); `--include-tests` keeps them.
-  const skippedByPathRole = dropPathRoleFindings(allFindings, options.includeTests === true)
+  const skippedByPathRole = onRealFindings((real) => dropPathRoleFindings(real, options.includeTests === true))
   for (const role of ['test', 'example', 'docs'] as const) skippedByPathRole[role] += secretsSkippedByRole[role]
   dropSqlSafeInterpolation(allFindings, files)
   lowerFakeKeyConfidence(allFindings)
