@@ -9,12 +9,13 @@
  *    and the 0.13 shape (schema 7) are read: old keys keep their meaning, new keys sit beside them.
  *
  * Why an extraction and not `git archive`: `git archive` honours `export-ignore` in .gitattributes,
- * so a committed file could hide itself from the scan. `read-tree` into a private index plus
- * `checkout-index` writes every tracked file, whatever the attributes say, and never touches the
- * real index, the working tree or any ref.
+ * so a committed file could hide itself from the scan. `ls-tree` plus `cat-file --batch` writes the stored
+ * bytes of every tracked file, whatever the attributes or filters say, and never touches the real index,
+ * the working tree or any ref.
  */
-import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { gitBuf, gitText } from './git.js'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { pathEscapeReason, refuseWrite } from '../utils/paths.js'
@@ -48,9 +49,7 @@ const GIT_ENV: NodeJS.ProcessEnv = {
 /** Run git and return stdout exactly as printed, or null when git fails (the caller decides what that means). */
 function gitRaw(dir: string, args: string[]): string | null {
   try {
-    return execFileSync('git', args, {
-      cwd: dir,
-      encoding: 'utf-8',
+    return gitText(dir, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: GIT_ENV,
       maxBuffer: 64 * 1024 * 1024,
@@ -115,7 +114,7 @@ export interface WorkingTreeOptions {
 
 /** Files that differ from HEAD (plus untracked ones when asked), never `.shipguard/`. null = git could not say: unknown, never "clean". */
 export function uncommittedFiles(dir: string, opts: WorkingTreeOptions = {}): string[] | null {
-  const out = gitRaw(dir, ['status', '--porcelain=v1', '-z', `--untracked-files=${opts.untracked ? 'normal' : 'no'}`])
+  const out = gitRaw(dir, ['status', '--ignore-submodules=all', '--porcelain=v1', '-z', `--untracked-files=${opts.untracked ? 'normal' : 'no'}`])
   if (out === null) return null
   if (!out) return []
   const entries = out.split('\0')
@@ -139,7 +138,7 @@ export function uncommittedFiles(dir: string, opts: WorkingTreeOptions = {}): st
 export function stagedTree(dir: string, indexFile?: string): string | null {
   try {
     const env = { ...GIT_ENV, ...(indexFile ? { GIT_INDEX_FILE: resolve(dir, indexFile) } : {}) }
-    const out = execFileSync('git', ['-C', dir, 'write-tree'], { env, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    const out = gitText(dir, ['write-tree'], { env, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     return /^[0-9a-f]{40,64}$/.test(out) ? out : null
   } catch (err) {
     logger.debug(`gate: git write-tree failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`)
@@ -147,19 +146,117 @@ export function stagedTree(dir: string, indexFile?: string): string | null {
   }
 }
 
-/** Extract the tracked tree of one commit into a new private folder; returns its path. Caller removes it. */
+/** Most bytes one `cat-file --batch` call is asked for; a bigger single file gets a call of its own. */
+const BATCH_BYTES = 32 * 1024 * 1024
+
+interface TreeEntry {
+  mode: string
+  sha: string
+  size: number
+  path: Buffer
+}
+
+/** `ls-tree -r -z --long`: "<mode> <type> <sha> <size>\t<path>\0" per file; trees are not listed. */
+function listTree(topLevel: string, sha: string): TreeEntry[] {
+  const out = gitBuf(topLevel, ['ls-tree', '-r', '-z', '--long', sha], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 512 * 1024 * 1024 })
+  const entries: TreeEntry[] = []
+  let start = 0
+  while (start < out.length) {
+    let end = out.indexOf(0, start)
+    if (end === -1) end = out.length
+    const rec = out.subarray(start, end)
+    start = end + 1
+    const tab = rec.indexOf(9)
+    if (tab === -1) throw new Error('unreadable tree listing')
+    const m = /^(\d{6}) (blob|commit) ([0-9a-f]{40,64}) +(\d+|-)$/.exec(rec.subarray(0, tab).toString('latin1'))
+    if (m === null) throw new Error('unreadable tree listing')
+    entries.push({ mode: m[1] as string, sha: m[3] as string, size: m[4] === '-' ? 0 : Number(m[4]), path: Buffer.from(rec.subarray(tab + 1)) })
+  }
+  return entries
+}
+
+/** A tree entry path must stay inside the extraction: no empty, `.`, `..` or `.git` part (and no `\` or `:` parts where those split paths). */
+function safeParts(path: Buffer): Buffer[] {
+  const parts: Buffer[] = []
+  let start = 0
+  for (;;) {
+    const at = path.indexOf(0x2f, start)
+    const part = path.subarray(start, at === -1 ? path.length : at)
+    const text = part.toString('latin1')
+    if (text === '' || text === '.' || text === '..' || text.toLowerCase() === '.git') throw new Error(`unsafe path in the commit: ${JSON.stringify(path.toString('utf-8'))}`)
+    if (process.platform === 'win32' && /[\\:]/.test(text)) throw new Error(`unsafe path in the commit: ${JSON.stringify(path.toString('utf-8'))}`)
+    parts.push(part)
+    if (at === -1) return parts
+    start = at + 1
+  }
+}
+
+function blobContents(topLevel: string, batch: TreeEntry[]): Buffer[] {
+  const total = batch.reduce((n, e) => n + e.size + 128, 0)
+  const out = gitBuf(topLevel, ['cat-file', '--batch'], { input: batch.map((e) => `${e.sha}\n`).join(''), stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: total + 1024 * 1024 })
+  const blobs: Buffer[] = []
+  let at = 0
+  for (const e of batch) {
+    const nl = out.indexOf(10, at)
+    const header = nl === -1 ? '' : out.subarray(at, nl).toString('latin1')
+    const m = /^([0-9a-f]{40,64}) blob (\d+)$/.exec(header)
+    if (m === null || m[1] !== e.sha) throw new Error(`object ${e.sha.slice(0, 7)} could not be read`)
+    const size = Number(m[2])
+    const body = Buffer.from(out.subarray(nl + 1, nl + 1 + size))
+    if (body.length !== size) throw new Error(`object ${e.sha.slice(0, 7)} is cut short`)
+    blobs.push(body)
+    at = nl + 1 + size + 1
+  }
+  return blobs
+}
+
+/**
+ * Extract the tracked tree of one commit into a new private folder; returns its path. Caller removes it.
+ * The raw stored bytes are written (`ls-tree` + `cat-file --batch`), so no clean/smudge filter, eol rule or
+ * attribute of the scanned repository runs, and nothing is hidden or changed on the way.
+ */
 export function extractCommit(topLevel: string, sha: string): string {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-gate-'))
   const dest = join(root, 'tree')
   mkdirSync(dest)
-  const env = { GIT_INDEX_FILE: join(root, 'index') }
+  const at = (parts: Buffer[]): Buffer => Buffer.concat([Buffer.from(dest + sep), ...parts.flatMap((p, i) => (i === 0 ? [p] : [Buffer.from(sep), p]))])
   try {
-    execFileSync('git', ['-C', topLevel, 'read-tree', sha], { env: { ...GIT_ENV, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
-    execFileSync('git', ['-C', topLevel, 'checkout-index', '-a', '-f', `--prefix=${dest}${sep}`], {
-      env: { ...GIT_ENV, ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 64 * 1024 * 1024,
-    })
+    const entries = listTree(topLevel, sha)
+    const links: Array<{ parts: Buffer[]; target: Buffer }> = []
+    let batch: TreeEntry[] = []
+    let batchBytes = 0
+    const flush = (): void => {
+      if (batch.length === 0) return
+      const blobs = blobContents(topLevel, batch)
+      batch.forEach((e, i) => {
+        const parts = safeParts(e.path)
+        const body = blobs[i] as Buffer
+        if (e.mode === '120000') links.push({ parts, target: body })
+        else writeFileSync(at(parts), body, { flag: 'wx', mode: e.mode.endsWith('755') ? 0o755 : 0o644 })
+      })
+      batch = []
+      batchBytes = 0
+    }
+    // Folders first for every entry (a symbolic link is made last, so nothing is ever written through one).
+    for (const e of entries) {
+      const parts = safeParts(e.path)
+      mkdirSync(at(parts.slice(0, e.mode === '160000' ? parts.length : -1)), { recursive: true })
+    }
+    for (const e of entries) {
+      if (e.mode === '160000') continue
+      if (batch.length > 0 && batchBytes + e.size > BATCH_BYTES) flush()
+      batch.push(e)
+      batchBytes += e.size
+    }
+    flush()
+    const real = realpathSync(dest)
+    for (const l of links) {
+      const parent = at(l.parts.slice(0, -1))
+      const st = lstatSync(parent)
+      const here = realpathSync(parent)
+      if (!st.isDirectory() || (here !== real && !here.startsWith(real + sep))) throw new Error('a symbolic link in the commit sits outside the extraction')
+      symlinkSync(l.target, at(l.parts))
+    }
   } catch (err) {
     rmSync(root, { recursive: true, force: true })
     throw new Error(`could not read commit ${sha.slice(0, 7)}: ${err instanceof Error ? err.message : String(err)}`)

@@ -8,25 +8,33 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GATE_MIN_VERSION, NPX_SPEC, claudeShimScript, gitHookScript } from '../../src/core/hook-templates.js'
+import { CLI_EXACT_VERSION, NPX_SPEC, ciWorkflowYaml, claudeShimScript, gitHookScript } from '../../src/core/hook-templates.js'
+
+const pkgVersion = (JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf-8')) as { version: string }).version
 
 describe('hook templates: scoped package + resolver', () => {
   it('never mentions the unscoped package or --no-install shipguard', () => {
     for (const t of [gitHookScript('pre-push'), gitHookScript('pre-merge-commit'), claudeShimScript()]) {
       expect(t).not.toMatch(/npx --no-install shipguard/)
       expect(t).not.toMatch(/npx (--yes )?shipguard\b/)
-      expect(t).toContain('@agenticcli/shipguard@0.13')
+      expect(t).toContain(`@agenticcli/shipguard@${pkgVersion}`)
+      expect(t).not.toMatch(/@agenticcli\/shipguard@\d+\.\d+\s/)
     }
   })
 
-  it('the pinned version is the first one with `shipguard gate` and never ahead of this package', () => {
-    const pkg = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf-8')) as { version: string }
-    const [major, minor] = pkg.version.split('.').map(Number)
-    const [pinMajor, pinMinor] = GATE_MIN_VERSION.split('.').map(Number)
-    expect(NPX_SPEC).toBe(`@agenticcli/shipguard@${GATE_MIN_VERSION}`)
-    expect(pinMajor).toBe(major)
-    // Before the 0.13 bump this package is 0.12.x: the pin names the release the hooks need.
-    expect(pinMinor).toBeLessThanOrEqual(Math.max(minor, 13))
+  it('the fetch pin is the exact version of this package, read from package.json (never hand-typed)', () => {
+    expect(NPX_SPEC).toBe(`@agenticcli/shipguard@${pkgVersion}`)
+    expect(NPX_SPEC).toMatch(/@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/)
+    expect(CLI_EXACT_VERSION).toBe(pkgVersion)
+  })
+
+  it('every npx fetch in every hook and workflow template carries the exact pin', () => {
+    const texts = [gitHookScript('pre-push'), gitHookScript('pre-merge-commit'), claudeShimScript(), ciWorkflowYaml()]
+    for (const t of texts) {
+      const fetches = [...t.matchAll(/npx --yes (\S+)/g)].map((m) => m[1])
+      expect(fetches.length).toBeGreaterThan(0)
+      for (const f of fetches) expect(f).toBe(NPX_SPEC)
+    }
   })
 
   it('every cannot-start text names the install command, the reason and the manual removal', () => {

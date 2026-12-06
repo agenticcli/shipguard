@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 /**
  * hook-templates.ts — the exact text `shipguard hook` installs, and the marker machinery that makes
  * re-running it idempotent.
@@ -59,11 +61,27 @@ export const CLAUDE_HOOK_FINGERPRINT = 'shipguard-gate.sh'
 export const LEGACY_CLAUDE_HOOK_FINGERPRINT = ' scan --json --strict'
 
 /**
- * The scoped package, pinned to the first version that has `shipguard gate`. The UNSCOPED npm
+ * The first version that has `shipguard gate` (the floor for a local install). The UNSCOPED npm
  * package `shipguard` is a different, unrelated project: never resolve it.
  */
 export const GATE_MIN_VERSION = '0.13'
-export const NPX_SPEC = `@agenticcli/shipguard@${GATE_MIN_VERSION}`
+
+// Injected by tsup `define` from package.json at build time. Under vitest (no define) the same
+// package.json is read from the source tree. Never hand-typed, so every release pins itself.
+declare const __SHIPGUARD_VERSION__: string | undefined
+const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/
+function cliVersion(): string {
+  const v =
+    typeof __SHIPGUARD_VERSION__ !== 'undefined'
+      ? __SHIPGUARD_VERSION__
+      : (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8')) as { version?: unknown }).version
+  // The value goes into a shell line in every hook: it must be a plain version, whichever way it was read.
+  if (typeof v !== 'string' || !EXACT_VERSION.test(v)) throw new Error('hook-templates: cannot read the exact CLI version from package.json')
+  return v
+}
+/** The exact version of THIS build: the gate a hook fetches is the one that wrote the hook, never a range. */
+export const CLI_EXACT_VERSION = cliVersion()
+export const NPX_SPEC = `@agenticcli/shipguard@${CLI_EXACT_VERSION}`
 
 export type ShimHost = 'claude' | 'git'
 
@@ -220,7 +238,7 @@ jobs:
         with:
           node-version: '20'
       - name: Run ShipGuard
-        run: npx --yes @agenticcli/shipguard scan --json --strict
+        run: npx --yes ${NPX_SPEC} scan --json --strict
 # ${HOOK_MARKER_END.replace('# ', '')}
 `
 }

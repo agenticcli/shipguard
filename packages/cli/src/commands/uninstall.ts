@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { execFileSync } from 'node:child_process'
+import { gitText } from '../core/git.js'
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -105,9 +105,14 @@ function readText(path: string): string | null {
   }
 }
 
+/** A file written by an older ShipGuard names another version in its npx fetch (or none); the rest of the text is what makes it ours. */
+function unpinned(text: string): string {
+  return text.replace(/@agenticcli\/shipguard(?:@[0-9][0-9A-Za-z.-]*)?(?= (?:scan|gate) )/g, '@agenticcli/shipguard@PIN')
+}
+
 function gitOut(cwd: string, args: string[]): string | null {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
+    return gitText(cwd, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000, readsHooksPath: true }).trim()
   } catch (err) {
     logger.debug(`uninstall: git ${args.join(' ')} failed: ${err instanceof Error ? err.message : String(err)}`)
     return null
@@ -521,7 +526,7 @@ export async function runUninstall(opts: UninstallOptions, d: UninstallDeps): Pr
       ['claude'],
       'the hook script (unedited)',
       (t) => shimFileVersion(t) > 0,
-      (t) => t === claudeShimScript(),
+      (t) => unpinned(t) === unpinned(claudeShimScript()),
     ),
   )
   push(mdBlockItem(cwd, state, CLAUDE_MD, ['claude']))
@@ -538,7 +543,7 @@ export async function runUninstall(opts: UninstallOptions, d: UninstallDeps): Pr
       (t) => t.includes(HOOK_MARKER_START),
       (t) => {
         const v = /@agenticcli\/shipguard@(\S+)/.exec(t)?.[1]
-        return t === ciWorkflowYaml() || (v !== undefined && t === ciWorkflowText(v))
+        return unpinned(t) === unpinned(ciWorkflowYaml()) || (v !== undefined && t === ciWorkflowText(v))
       },
     ),
   )

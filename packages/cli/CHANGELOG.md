@@ -28,6 +28,10 @@
 - Fixed: error wording the server sends is cleaned (no control characters, no links, bounded length) before it is shown.
 - Fixed: a file in your project under a folder named `@pkg/`, `@plugin/`, `@change/`, `@mcp-desc/` or `@agent-home/` is no longer left out of the Pro rules, the module checks and your `shipguard-ignore` comments. It is scanned like any other file and its findings name its real path.
 - Fixed: a stand-in-looking key found in content a package or an MCP server supplies (a path such as `@pkg/docs/...`) is no longer treated as non-blocking just because the path says `docs` or `test`.
+- Fixed: `git` commands that ShipGuard runs inside a project you scan no longer run programs named in that project's own git settings. The folder's `core.fsmonitor`, its hooks path and any `filter` driver (`clean`, `smudge`, `process`) are switched off for those commands, status and diff do not look inside submodules (so a submodule's own settings never run; a changed submodule shows no change), and the gate reads the stored bytes of a commit directly instead of checking it out. A filter driver that cannot be switched off makes the command fail instead of running.
+- Fixed: the remote URL kept as a label in the scan history no longer includes a user name or token written into it (only the scheme, host and path are kept).
+- Changed: the `npx` fallback in the hooks and in the CI workflow that `shipguard hook` writes now fetches the exact ShipGuard version that wrote it, not a version range or the latest release. `shipguard uninstall` still recognises hooks and workflows written by earlier versions.
+- Tidied: internal leftovers removed from the published sources.
 
 ## 0.13.3 - 2026-12-03
 
