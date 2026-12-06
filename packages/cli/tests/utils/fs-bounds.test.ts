@@ -30,24 +30,34 @@ afterEach(() => {
 })
 
 // ---------------------------------------------------------------------------
-// A1: File-size cap — files over maxFileSizeBytes are skipped
+// A1: File-size cap — a file over maxFileSizeBytes is read in chunks up to the chunk ceiling (WP-10), and
+// skipped as too large only past it
 // ---------------------------------------------------------------------------
 
 describe('readFiles — maxFileSizeBytes cap', () => {
-  it('skips a file larger than maxFileSizeBytes and increments skippedTooLarge', async () => {
+  it('skips a file larger than the chunk ceiling and increments skippedTooLarge', async () => {
     const dir = mkTemp()
-    // Small cap: 100 bytes
+    // Small cap: 100 bytes; the chunk ceiling is lowered to the same size, so 200 bytes is past it
     const cap = 100
     // File over cap
     writeFileSync(join(dir, 'big.ts'), 'x'.repeat(200), 'utf-8')
     // File under cap
     writeFileSync(join(dir, 'small.ts'), 'const x = 1', 'utf-8')
 
-    const result = await readFiles(dir, ['**/*.ts'], [], { maxFileSizeBytes: cap })
+    const result = await readFiles(dir, ['**/*.ts'], [], { maxFileSizeBytes: cap, maxChunkedFileBytes: cap })
 
     expect(result.files.some(f => f.relativePath === 'small.ts')).toBe(true)
     expect(result.files.some(f => f.relativePath === 'big.ts')).toBe(false)
     expect(result.skippedTooLarge).toBe(1)
+  })
+
+  it('reads a file over maxFileSizeBytes in chunks when it is within the chunk ceiling', async () => {
+    const dir = mkTemp()
+    writeFileSync(join(dir, 'big.ts'), 'x'.repeat(200), 'utf-8')
+    const result = await readFiles(dir, ['**/*.ts'], [], { maxFileSizeBytes: 100 })
+    expect(result.files.some(f => f.relativePath === 'big.ts')).toBe(true)
+    expect(result.skippedTooLarge).toBe(0)
+    expect(result.chunkedFiles).toBe(1)
   })
 
   it('includes files exactly at the size limit', async () => {

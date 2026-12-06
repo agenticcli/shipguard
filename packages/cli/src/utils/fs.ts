@@ -1,6 +1,6 @@
 import fg, { type Entry as FgEntry } from 'fast-glob'
-import { open, readFile, readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { open, readFile, readdir, realpath, stat } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
 import type { FileInfo } from '@agenticcli/shared'
 import { decodeUtf8Strict } from '@agenticcli/matcher-contract'
 import { classifyFile, headLooksLikeRealBinary, HEAD_BYTES } from './classify.js'
@@ -14,6 +14,15 @@ import { logger } from './logger.js'
 
 /** Default max size for a single file (512 KB). Files larger than this are skipped entirely. */
 export const DEFAULT_MAX_FILE_SIZE_BYTES = 512 * 1024
+
+/**
+ * Largest text file (8 MB) that is still scanned. A text file over the per-file size cap, up to this size, is read
+ * in overlapping chunks instead of being skipped (plan v9 WP-10). Above it the file is skipped as FILE_TOO_LARGE.
+ */
+export const DEFAULT_MAX_CHUNKED_FILE_BYTES = 8 * 1024 * 1024
+
+/** Characters two neighbouring chunks share, so a key or a key block cut by a chunk edge is whole in one of them. */
+export const CHUNK_OVERLAP_CHARS = 8 * 1024
 
 /** Default max cumulative bytes across all files (256 MB). Collection stops if exceeded. */
 export const DEFAULT_MAX_TOTAL_BYTES = 256 * 1024 * 1024
@@ -35,6 +44,8 @@ export interface ReadFilesOptions {
   maxTotalBytes?: number
   /** Max number of files to collect (default: DEFAULT_MAX_FILES). */
   maxFiles?: number
+  /** Largest text file read in chunks when it is over maxFileSizeBytes (default: DEFAULT_MAX_CHUNKED_FILE_BYTES). */
+  maxChunkedFileBytes?: number
   /**
    * Optional progress callback invoked after each file is accepted (or skipped).
    * @param current  - files processed so far (accepted + skipped)
@@ -88,6 +99,12 @@ export interface ReadFilesResult {
   /** Symlinks not followed (privacy). DEGRADED (SYMLINK_SKIPPED). */
   skippedSymlinks: number
   skippedSymlinkFiles: string[]
+  /** Text files over the size cap that were read in chunks (not skipped, not degraded). Never silent: SHIPGUARD_DEBUG names them. */
+  chunkedFiles: number
+  chunkedFileNames: string[]
+  /** Symlinks whose target is inside the scan root and already scanned under its own path: not a hole, not degraded. */
+  symlinksCovered: number
+  symlinksCoveredFiles: string[]
   /** Files read with NUL bytes turned into spaces. */
   nulSubstituted: number
   nulSubstitutedFiles: string[]
@@ -151,6 +168,7 @@ export function createReadState(): ReadFilesResult {
     skippedUnknownBinary: 0, skippedUnknownBinaryFiles: [],
     skippedSpecial: 0, skippedSpecialFiles: [],
     skippedSymlinks: 0, skippedSymlinkFiles: [],
+    chunkedFiles: 0, chunkedFileNames: [], symlinksCovered: 0, symlinksCoveredFiles: [],
     nulSubstituted: 0, nulSubstitutedFiles: [],
     utf16Decoded: 0, multiReading: 0, asciiStrings: 0, binaryStringsScanned: 0, selfArtifacts: 0, selfArtifactFiles: [],
     truncated: false, notReached: 0, discovered: 0,
@@ -188,6 +206,57 @@ async function readHead(path: string): Promise<Buffer> {
   }
 }
 
+/**
+ * Cut one long text into overlapping pieces of about `size` characters, so no piece is too big to scan and a
+ * key sitting on a cut is whole in at least one piece. Pieces cut at a line end where they can. Every piece
+ * after the first is padded with one `\n` per line before it, so a finding's line number is the real line in
+ * the file (the pieces stay plain strings; nothing downstream has to know). Pure.
+ */
+export function chunkText(text: string, size: number, overlap: number = Math.min(CHUNK_OVERLAP_CHARS, Math.floor(size / 4))): string[] {
+  if (text.length <= size || size < 4) return [text]
+  const pieces: string[] = []
+  let start = 0
+  let counted = 0 // text[0..counted) already counted into lineBase
+  let lineBase = 0
+  for (;;) {
+    let end = Math.min(text.length, start + size)
+    if (end < text.length) {
+      const nl = text.lastIndexOf('\n', end - 1)
+      if (nl >= start + Math.floor(size / 2)) end = nl + 1
+      else if (isHighSurrogate(text.charCodeAt(end - 1))) end--
+    }
+    for (let i = text.indexOf('\n', counted); i >= 0 && i < start; i = text.indexOf('\n', i + 1)) lineBase++
+    counted = start
+    pieces.push((lineBase > 0 ? '\n'.repeat(lineBase) : '') + text.slice(start, end))
+    if (end >= text.length) return pieces
+    let next = Math.max(end - overlap, start + Math.floor(size / 2))
+    const nl = text.indexOf('\n', next)
+    if (nl >= 0 && nl < end - 1) next = nl + 1 // begin the next piece on a line start when one is in the overlap
+    else if (isLowSurrogate(text.charCodeAt(next))) next++
+    start = next
+  }
+}
+
+const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff
+const isLowSurrogate = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff
+
+/**
+ * Where a symlink really points, as a project-relative path, or null when the target is outside the scan
+ * root, missing, or cannot be resolved. Reads no file content. A link that points inside the root is not a
+ * hole: its target is scanned under its own path (plan v9 WP-10, judge F5).
+ */
+export async function symlinkTargetInRoot(rootDir: string, rel: string): Promise<string | null> {
+  try {
+    const root = await realpath(rootDir)
+    const target = await realpath(join(rootDir, rel))
+    if (target === root || !target.startsWith(root.endsWith(sep) ? root : root + sep)) return null
+    return relative(root, target).split(sep).join('/')
+  } catch (err: unknown) {
+    logger.debug(`[shipguard] symlink ${rel} not resolved (kept as not scanned): ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  }
+}
+
 /** Which cap (if any) says collection must stop now. maxFiles counts accepted PATHS, not readings. */
 export function capReached(
   state: ReadFilesResult,
@@ -209,23 +278,33 @@ function isShipguardOnlyGitignore(buffer: Buffer): boolean {
   return lines.length > 0 && lines.every((l) => l === '.shipguard/' || l === '.shipguard')
 }
 
-export async function readCandidate(state: ReadFilesResult, c: Candidate, maxFileSizeBytes: number): Promise<void> {
+export async function readCandidate(
+  state: ReadFilesResult,
+  c: Candidate,
+  maxFileSizeBytes: number,
+  maxChunkedFileBytes: number = DEFAULT_MAX_CHUNKED_FILE_BYTES,
+): Promise<void> {
   try {
-    // Size cap first: never allocate a buffer for an oversized file.
+    // Size cap first: never allocate a buffer for a file past the chunk ceiling.
     const fileStat = await stat(c.readPath)
-    if (fileStat.size > maxFileSizeBytes) {
+    const oversized = fileStat.size > maxFileSizeBytes
+    if (oversized) {
       // Head-read shortcut (plan D4): only a magic value AND a head that FAILS strict UTF-8 after
-      // the magic bytes is a real large asset. Anything else is FILE_TOO_LARGE (degraded).
+      // the magic bytes is a real large asset.
       const head = await readHead(c.readPath)
       if (headLooksLikeRealBinary(head)) {
         state.skippedBinary++
         state.skippedBinaryHeadOnly++
         pushName(state.skippedBinaryFiles, c.rel)
-      } else {
+        return
+      }
+      // Anything else over the cap but within the chunk ceiling is read whole and scanned in chunks (WP-10).
+      // Past the ceiling it is FILE_TOO_LARGE (degraded), as before.
+      if (fileStat.size > Math.max(maxChunkedFileBytes, maxFileSizeBytes)) {
         state.skippedTooLarge++
         pushName(state.skippedTooLargeFiles, c.rel)
+        return
       }
-      return
     }
 
     const buffer = await readFile(c.readPath)
@@ -259,7 +338,14 @@ export async function readCandidate(state: ReadFilesResult, c: Candidate, maxFil
         return
       case 'text': {
         for (const reading of result.texts) {
-          state.files.push({ path: c.path, content: reading.text, relativePath: c.rel })
+          for (const piece of oversized ? chunkText(reading.text, maxFileSizeBytes) : [reading.text]) {
+            state.files.push({ path: c.path, content: piece, relativePath: c.rel })
+          }
+        }
+        if (oversized) {
+          state.chunkedFiles++
+          pushName(state.chunkedFileNames, c.rel)
+          logger.debug(`[shipguard] ${c.rel} is over the ${maxFileSizeBytes}-byte file cap: scanned in chunks`)
         }
         state.acceptedPaths++
         state.bytesRead += buffer.length
@@ -475,6 +561,7 @@ export async function readFiles(
   const maxFileSizeBytes = options.maxFileSizeBytes ?? DEFAULT_MAX_FILE_SIZE_BYTES
   const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES
   const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES
+  const maxChunkedFileBytes = options.maxChunkedFileBytes ?? DEFAULT_MAX_CHUNKED_FILE_BYTES
   const { onProgress } = options
 
   const rules: IgnoreRule[] = (options.ignoreRules ?? [
@@ -544,19 +631,10 @@ export async function readFiles(
     .filter((e) => e.dirent.isFIFO() || e.dirent.isSocket() || e.dirent.isCharacterDevice() || e.dirent.isBlockDevice())
     .map((e) => e.path)
     .sort(compareScanPaths)
-  state.skippedSymlinks = symlinkPaths.length
-  state.skippedSymlinkFiles = symlinkPaths.slice(0, MAX_SKIPPED_NAMES)
   state.skippedSpecial = specialPaths.length
   state.skippedSpecialFiles = specialPaths.slice(0, MAX_SKIPPED_NAMES)
-
-  if (state.skippedSymlinks > 0) {
-    // Unconditional: fires regardless of --json/--quiet.
-    const names = state.skippedSymlinkFiles.join(', ')
-    const more = state.skippedSymlinks > state.skippedSymlinkFiles.length ? ' (and others)' : ''
-    console.warn(
-      `[shipguard] Scan INCOMPLETE: ${state.skippedSymlinks} symlink(s) not followed (privacy protection) and NOT scanned: ${names}${more}`,
-    )
-  }
+  // Symlinks are sorted out after the files are read: one that points at a file or folder inside the scan
+  // root which was scanned under its own path hides nothing (see settleSymlinks below).
 
   // FOLDER names that are not valid UTF-8: fast-glob cannot open `d\xFF/` (its lossy path `d<U+FFFD>`
   // does not exist), so no file under it was listed and the file-level check above never ran. The
@@ -581,7 +659,7 @@ export async function readFiles(
   for (const p of listedNoUser) if (isShipguardArtifactPath(p)) pushName(state.selfArtifactFiles, p)
 
   const total = filePaths.length
-  state.discovered = total + state.skippedSymlinks + state.skippedSpecial + badAll.length
+  state.discovered = total + symlinkPaths.length + state.skippedSpecial + badAll.length
   let processed = 0
 
   for (let i = 0; i < filePaths.length; i++) {
@@ -594,12 +672,49 @@ export async function readFiles(
       break
     }
     const fp = filePaths[i]
-    await readCandidate(state, { readPath: join(rootDir, fp), path: join(rootDir, fp), rel: fp }, maxFileSizeBytes)
+    await readCandidate(state, { readPath: join(rootDir, fp), path: join(rootDir, fp), rel: fp }, maxFileSizeBytes, maxChunkedFileBytes)
     // Notify progress after every file (accepted, skipped, or errored).
     onProgress?.(++processed, total, fp)
   }
 
+  await settleSymlinks(rootDir, state, symlinkPaths)
+  if (state.skippedSymlinks > 0) {
+    // Unconditional: fires regardless of --json/--quiet.
+    const names = state.skippedSymlinkFiles.join(', ')
+    const more = state.skippedSymlinks > state.skippedSymlinkFiles.length ? ' (and others)' : ''
+    console.warn(
+      `[shipguard] Scan INCOMPLETE: ${state.skippedSymlinks} symlink(s) not followed (privacy protection) and NOT scanned: ${names}${more}`,
+    )
+  }
+
   return state
+}
+
+/**
+ * Sort the symlinks of a scan (full or `--changed`). A link whose target lies inside the scan root AND was scanned under its own
+ * path (a file that was read, or a folder with scanned files in it) hides nothing: it is counted in
+ * `symlinksCovered` and leaves `discovered`, so it is neither a skip nor a degraded scan (`AGENTS.md ->
+ * CLAUDE.md`, `.agents/skills -> .claude/skills`). Every other link (target outside the root, missing,
+ * ignored, or not scanned) stays a skip: privacy first, never silent. Links are never followed.
+ */
+export async function settleSymlinks(rootDir: string, state: ReadFilesResult, symlinkPaths: string[]): Promise<void> {
+  const scanned = new Set(state.files.map((f) => f.relativePath))
+  const scannedList = [...scanned]
+  const kept: string[] = []
+  for (const p of symlinkPaths) {
+    const target = await symlinkTargetInRoot(rootDir, p)
+    const covered = target !== null && (scanned.has(target) || scannedList.some((f) => f.startsWith(target + '/')))
+    if (covered) {
+      state.symlinksCovered++
+      pushName(state.symlinksCoveredFiles, p)
+      state.discovered = Math.max(0, state.discovered - 1)
+      logger.debug(`[shipguard] symlink ${p} -> ${target}: the target is scanned under its own path`)
+    } else {
+      kept.push(p)
+    }
+  }
+  state.skippedSymlinks = kept.length
+  state.skippedSymlinkFiles = kept.slice(0, MAX_SKIPPED_NAMES)
 }
 
 export async function readFileContent(filePath: string): Promise<string> {

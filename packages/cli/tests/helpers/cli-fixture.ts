@@ -85,7 +85,8 @@ export function scanJson(dir: string, extra: string[] = [], opts: { env?: NodeJS
   return runCli(['scan', dir, '--json', ...extra], opts)
 }
 
-export const KEY = 'AKIAIOSFODNN7EXAMPLE'
+// A real-format AWS key id (base32 letters, not the documentation key, which the scanner rightly treats as a look-alike).
+export const KEY = 'AKIAQ7XK23MVLP2ZRT7W'
 export const ENV_KEY_LINE = `AWS_ACCESS_KEY_ID=${KEY}\n`
 
 export const utf16le = (s: string, bom = false): Buffer =>
@@ -107,9 +108,9 @@ export function noise(n: number, seed = 12345): Buffer {
   return out
 }
 
-/** True when a hardcoded-secret finding names this file. */
+/** True when a hardcoded-secret finding names this file (the legacy rule, or the governed rule that replaces it on a real AWS key). */
 export function keyFoundIn(json: ScanJson | undefined, file: string): boolean {
-  return Boolean(json?.findings?.some((f: { id: string; file: string }) => f.id === 'hardcoded_secret' && f.file === file))
+  return Boolean(json?.findings?.some((f: { id: string; file: string }) => (f.id === 'hardcoded_secret' || f.id.startsWith('generic.secrets.')) && f.file === file))
 }
 
 export function degradeCodes(json: ScanJson | undefined): string[] {

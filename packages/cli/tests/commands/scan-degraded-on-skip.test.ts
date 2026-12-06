@@ -46,8 +46,8 @@ function mkOversizedFixture(oversizedName = 'huge-generated.js'): string {
   tempDirs.push(dir)
   writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}', 'utf-8')
   writeFileSync(join(dir, 'small.js'), 'const ok = 1\n', 'utf-8')
-  // 1 MB > the 512 KB DEFAULT_MAX_FILE_SIZE_BYTES → skipped as too large.
-  writeFileSync(join(dir, oversizedName), 'x'.repeat(1_000_000), 'utf-8')
+  // 9 MB > the 8 MB chunk ceiling (a text file between 512 KB and 8 MB is scanned in chunks) → skipped as too large.
+  writeFileSync(join(dir, oversizedName), 'x'.repeat(9_000_000), 'utf-8')
   return dir
 }
 

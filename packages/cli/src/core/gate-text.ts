@@ -35,7 +35,7 @@ export interface GateFinding {
 export interface NotScanned {
   file: string | null
   code: string
-  /** Plain reason, e.g. `too large (700 KB, limit 512 KB)`. */
+  /** Plain reason, e.g. `too large (9 MB, limit 8 MB)`. */
   reason: string
 }
 

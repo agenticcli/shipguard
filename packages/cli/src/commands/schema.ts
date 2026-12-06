@@ -189,7 +189,7 @@ export function buildSchemaContract(limits: {
     outcomes: OUTCOMES.map((o) => ({ ...o })),
     degradedReasonCodes: Object.fromEntries(
       [
-        ['FILE_TOO_LARGE', 'A file exceeded the per-file size cap and was not scanned.'],
+        ['FILE_TOO_LARGE', 'A file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is scanned in chunks.'],
         ['UNSCANNED_UNKNOWN_BINARY', 'A file holds NUL or control data no text reading explains, with no sign of a known binary format; not scanned.'],
         ['FILE_UNREADABLE', 'A file could not be read (permission, or removed during the scan). Printed as UNREADABLE_FILE by 0.12.'],
         ['INVALID_UTF8', 'A file was not valid UTF-8 and was skipped rather than mangled.'],
@@ -256,7 +256,7 @@ export function buildSchemaContract(limits: {
       },
     ],
     degradeCodes: [
-      { code: 'FILE_TOO_LARGE', meaning: 'One or more files exceeded the per-file size cap and were not scanned.' },
+      { code: 'FILE_TOO_LARGE', meaning: 'One or more files were over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and were not scanned.' },
       { code: 'OUTPUT_TRUNCATED', meaning: 'The file-count or total-bytes ceiling was reached; collection stopped early.' },
       { code: 'CODEREF_SKIPPED', meaning: 'One or more rulebook coderef rules need a newer CLI and were skipped.' },
       { code: 'PRO_RULES_UNAVAILABLE', meaning: 'The full rulebook could not be obtained (sign-in, rate limit, network or server).' },
@@ -280,7 +280,7 @@ export function buildSchemaContract(limits: {
         value: limits.maxFileSizeBytes,
         unit: 'bytes',
         source: src(limits.maxFileSizeBytes, DEFAULT_MAX_FILE_SIZE_BYTES),
-        behaviorAtLimit: 'The individual file is skipped unread; the rest of the scan continues.',
+        behaviorAtLimit: 'A text file over this size is scanned in chunks up to 8 MB (or this value, if higher); past that the file is skipped unread and the rest of the scan continues.',
         machineSignal: 'degraded:true + degradedReasons[].code === "FILE_TOO_LARGE" (detail names the files)',
         verifiedBy: null,
       },
