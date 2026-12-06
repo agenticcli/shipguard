@@ -25,7 +25,8 @@ const ROOT = resolve(pkgRoot, '../..')
 const distCli = resolve(pkgRoot, 'dist/cli.js')
 const PLUGIN = join(ROOT, 'plugins/shipguard')
 const CURSOR = join(ROOT, 'plugins/shipguard-cursor')
-const HOOK = join(PLUGIN, 'hooks/shipguard-gate.sh')
+// SG_PLUGIN_HOOK lets a reviewer run these tests against another copy of the script (fail-before checks).
+const HOOK = process.env.SG_PLUGIN_HOOK ?? join(PLUGIN, 'hooks/shipguard-gate.sh')
 const PIN = '@agenticcli/shipguard@0.13.3'
 
 // Split so this file does not itself hold a live-looking key (same shape the gate tests use).
@@ -161,6 +162,7 @@ describe('agent plugins: files', () => {
       'plugins/shipguard/LICENSE',
       'plugins/shipguard/README.md',
       'plugins/shipguard/hooks/hooks.json',
+      'plugins/shipguard/hooks/names-push-or-merge.awk',
       'plugins/shipguard/hooks/shipguard-gate.sh',
       'plugins/shipguard/skills/shipguard/SKILL.md',
     ])
@@ -203,12 +205,12 @@ interface Box {
   log: string
 }
 
-function box(): Box {
+function box(opts: { timeout?: boolean } = {}): Box {
   const root = mkdtempSync(join(tmpdir(), 'sg-plugin-'))
   roots.push(root)
   const tools = join(root, 'tools')
   mkdirSync(tools)
-  for (const t of ['git', 'sed', 'grep', 'head', 'cat', 'mktemp', 'rm', 'date', 'timeout', 'sleep', 'dirname', 'tr', 'uname', 'env']) {
+  for (const t of ['git', 'sed', 'grep', 'head', 'cat', 'mktemp', 'rm', 'date', ...(opts.timeout === false ? [] : ['timeout']), 'sleep', 'dirname', 'tr', 'uname', 'env', 'awk']) {
     const p = realTool(t)
     if (p) symlinkSync(p, join(tools, t))
   }
@@ -364,5 +366,158 @@ describe('hook fetches the pinned package only for push and merge, from outside 
     const r = runHook(b, 'git push', cleanRepo(), [b.tools, join(b.root, 'old')])
     expect(r.code).toBe(0)
     expect(readFileSync(b.log, 'utf8')).toContain(PIN)
+  })
+})
+
+describe('review fixes', () => {
+  const npxStub = (b: Box): void => put(join(b.tools, 'npx'), `echo "args=$*" >> "${b.log}"\ncat > /dev/null\nexit "\${FAKE_NPX_RC:-0}"`)
+
+  // 1. The fallback watchdog (no timeout or gtimeout, the macOS default) must not keep the hook's pipes open or leave a sleep behind.
+  it('without timeout on PATH the hook returns at once, its pipes close, and no sleep is left behind', async () => {
+    const b = box({ timeout: false })
+    expect(existsSync(join(b.tools, 'timeout'))).toBe(false)
+    npxStub(b)
+    // A sleep that records its pid, so a leftover can be found.
+    const pids = join(b.root, 'sleep.pids')
+    const realSleep = realTool('sleep')!
+    rmSync(join(b.tools, 'sleep'))
+    put(join(b.tools, 'sleep'), `echo $$ >> "${pids}"\nexec "${realSleep}" "$@"`)
+    const repo = cleanRepo()
+    const t0 = Date.now()
+    const r = spawnSync('/bin/sh', [HOOK], {
+      input: claudeInput('git push origin main', repo),
+      cwd: repo,
+      encoding: 'utf8',
+      timeout: 15_000, // the leak keeps the pipes open for the full 150 s, so spawnSync would run into this
+      env: { PATH: b.tools, HOME: join(b.root, 'home'), CLAUDE_PROJECT_DIR: repo, SHIPGUARD_TELEMETRY: '0' },
+    })
+    expect(r.error, 'spawnSync gave up: a pipe stayed open').toBeUndefined()
+    expect(r.status).toBe(0)
+    expect(Date.now() - t0).toBeLessThan(8_000)
+    expect(readFileSync(b.log, 'utf8')).toContain(PIN)
+    // The watchdog's sleep is stopped with it (give the signal a moment).
+    const alive = (): number[] => (existsSync(pids) ? readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : []).filter((p) => { try { process.kill(p, 0); return true } catch { return false } })
+    const until = Date.now() + 3_000
+    while (alive().length > 0 && Date.now() < until) await new Promise((res) => setTimeout(res, 100))
+    expect(alive()).toEqual([])
+  })
+
+  // 2. push and merge only count when they are what runs, not text inside quotes or arguments.
+  const NOT_A_PUSH = [
+    'git commit -m "fix push bug"',
+    'git commit -m "merge conflicts"',
+    'git log --grep=merge',
+    'git log --oneline | grep push',
+    'echo "git push"',
+    'git config alias.p push',
+    "git commit -m 'x; git push'",
+    'git stash push',
+    'git merge-base main HEAD',
+  ]
+  it('text that only mentions push or merge is never blocked, and starts no download', () => {
+    const b = box()
+    const repo = cleanRepo()
+    for (const c of NOT_A_PUSH) {
+      const r = runHook(b, c, repo, [b.tools])
+      expect(r.code, c).toBe(0)
+      expect(r.stderr, c).toBe('')
+    }
+    npxStub(b)
+    for (const c of NOT_A_PUSH) expect(runHook(b, c, repo, [b.tools]).code, c).toBe(0)
+    expect(existsSync(b.log), 'npx was started for a plain command').toBe(false)
+  })
+
+  const A_PUSH = [
+    'git push',
+    '  git   push origin main',
+    'git -C ../other push',
+    'git -c user.name=x push',
+    'FOO=1 git push',
+    '/usr/bin/git push',
+    'echo $(git push)',
+    'echo "$(git push)"',
+    'echo `git push`',
+    'git status && git push',
+    'git status; git merge feature',
+    'false || git push',
+    'git status | git push',
+    'git status\ngit push',
+    'if true; then git push; fi',
+    'sh -c "git push"',
+    "bash -lc 'git push'",
+    'gh pr merge 12 --squash',
+    'cd . && gh pr merge 12',
+    'git merge feature',
+  ]
+  it('a real push or merge is blocked without the CLI, however it is chained', () => {
+    const b = box()
+    const repo = cleanRepo()
+    for (const c of A_PUSH) {
+      const r = runHook(b, c, repo, [b.tools])
+      expect(r.code, c).toBe(2)
+      expect(r.stderr, c).toContain('code=GATE_NOT_STARTED')
+    }
+  })
+
+  // 3. A failing mktemp must not turn every command into a block.
+  it('when mktemp fails, plain commands go through and a push is still blocked', () => {
+    const b = box()
+    rmSync(join(b.tools, 'mktemp'))
+    put(join(b.tools, 'mktemp'), 'exit 1')
+    const repo = cleanRepo()
+    for (const c of ['git status', 'git log --oneline', 'echo "$HOME"', 'git commit -m "fix push bug"', 'grep -rn push src']) {
+      const r = runHook(b, c, repo, [b.tools])
+      expect(r.code, c).toBe(0)
+      expect(r.stderr, c).toBe('')
+    }
+    const push = runHook(b, 'git push', repo, [b.tools])
+    expect(push.code).toBe(2)
+    expect(push.stderr).toContain('SHIPGUARD BLOCKED')
+    // with the CLI on PATH too
+    expect(runHook(b, 'git status', repo, [b.tools, b.cli]).code).toBe(0)
+  })
+
+  // 4. A project folder that is the home folder must not reject the user's own CLI and npx.
+  it('CLAUDE_PROJECT_DIR = home folder: a ShipGuard in ~/.local/bin is used', () => {
+    const b = box()
+    const home = join(b.root, 'home')
+    mkdirSync(join(home, '.local/bin'), { recursive: true })
+    put(join(home, '.local/bin/shipguard'), `exec "${process.execPath}" "${distCli}" "$@"`)
+    const repo = cleanRepo()
+    const r = runHook(b, 'git push origin main', repo, [b.tools, join(home, '.local/bin')], { CLAUDE_PROJECT_DIR: home })
+    expect(r.stderr).not.toContain('BLOCKED')
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('SAFE TO SHIP')
+  })
+
+  it('CLAUDE_PROJECT_DIR = home folder: npx in the home folder is used; a node_modules/.bin in it is still not', () => {
+    const b = box()
+    const home = join(b.root, 'home')
+    const repo = cleanRepo()
+    put(join(home, '.local/bin/npx'), `echo "args=$*" >> "${b.log}"\ncat > /dev/null\nexit 0`)
+    expect(runHook(b, 'git push', repo, [b.tools, join(home, '.local/bin')], { CLAUDE_PROJECT_DIR: home }).code).toBe(0)
+    expect(readFileSync(b.log, 'utf8')).toContain(PIN)
+    const marker = join(b.root, 'RAN')
+    put(join(home, 'node_modules/.bin/shipguard'), `touch "${marker}"; exit 0`)
+    expect(runHook(b, 'git push', repo, [b.tools, join(home, 'node_modules/.bin'), join(home, '.local/bin')], { CLAUDE_PROJECT_DIR: home }).code).toBe(0) // the npx stub answers
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('CLAUDE_PROJECT_DIR = a normal project: a ShipGuard inside it is still not used', () => {
+    const b = box()
+    const repo = cleanRepo()
+    const marker = join(b.root, 'RAN2')
+    put(join(repo, 'tools/shipguard'), `touch "${marker}"; exit 0`)
+    const r = runHook(b, 'git push', repo, [b.tools, join(repo, 'tools')])
+    expect(r.code).toBe(2)
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  // 5. Documented limit.
+  it('README says a disguised push is only caught with the CLI installed', () => {
+    const r = read(join(PLUGIN, 'README.md'))
+    expect(r).toContain('git pu""sh')
+    expect(r).toContain('x=push; git $x')
+    expect(r).toMatch(/is not seen/)
   })
 })

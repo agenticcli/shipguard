@@ -13,13 +13,13 @@ Inside Claude Code the same two steps are `/plugin marketplace add agenticcli/sh
 
 Needs Claude Code 2.1.295 or later and a POSIX shell (macOS, Linux, WSL).
 
-Also install the CLI once. This is recommended, because it works offline and also catches a push hidden behind a git alias:
+Also install the CLI once. This is recommended, because it works offline and also catches a push hidden behind a git alias or written in a disguised way, such as `git pu""sh` or `x=push; git $x`:
 
 ```
 npm install -g @agenticcli/shipguard
 ```
 
-Without the CLI on your PATH, the plugin only checks commands that name push or merge, and fetches the pinned `@agenticcli/shipguard@0.13.3` with `npx` for them. Plain commands such as `git status`, `git log` or `grep` are never checked and never blocked. The plugin never runs a ShipGuard program from your project folder.
+Without the CLI on your PATH, the plugin only checks commands that run `git push`, `git merge` or `gh pr merge`, and fetches the pinned `@agenticcli/shipguard@0.13.3` with `npx` for them. Plain commands such as `git status`, `git log`, `git commit -m "fix push bug"` or `grep` are never checked and never blocked. Limit: without the CLI, a push that does not contain the word push in plain text (a git alias, `git pu""sh`, `x=push; git $x`) is not seen. The plugin never runs a ShipGuard program from your project folder.
 
 ## What it blocks
 
