@@ -454,12 +454,9 @@ export async function fetchProRules(
             presenceRule: ((rAny['presenceRule'] as string | undefined) ?? 'must-not-exist'),
           }),
           // Preserve context for file-relationship matchers.
-          ...(r.matcherType === 'file-relationship' && {
-            context: {
-              requiresFile: r.requiresFile,
-              requiresPattern: r.requiresPattern,
-            },
-          }),
+          // A `pattern` rule also carries requiresPattern ("only files that contain X"); dropping it made
+          // such rules fire on clean files (0.13.2 false alarms). See runProRules for how it is applied.
+          ...buildMatcherContext(r.matcherType, r.requiresFile, r.requiresPattern),
         },
         // Propagate the framework for routing
         framework: r.framework,
@@ -589,6 +586,20 @@ function validateBundleCompile(
   }
 
   return { ok: true }
+}
+
+/**
+ * Matcher context from a signed rule: file-relationship rules keep requiresFile + requiresPattern,
+ * pattern rules keep requiresPattern (when set). Other types carry no context.
+ */
+export function buildMatcherContext(
+  matcherType: string,
+  requiresFile: string | undefined,
+  requiresPattern: string | undefined,
+): { context?: { requiresFile?: string; requiresPattern?: string } } {
+  if (matcherType === 'file-relationship') return { context: { requiresFile, requiresPattern } }
+  if (matcherType === 'pattern' && requiresPattern !== undefined) return { context: { requiresPattern } }
+  return {}
 }
 
 /**

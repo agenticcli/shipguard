@@ -1,6 +1,6 @@
 # CI and agent setup
 
-Use the full scan with `--strict` in CI: `npx --yes @agenticcli/shipguard scan --json --strict`. It scans the whole checkout and exits `1` when the verdict is blocking. Do not use `--changed` in CI: on a clean checkout nothing differs from `HEAD`, so it reads no files: the result is degraded `NO_FILES_SCANNED` with `DO_NOT_SHIP` and `--strict` exits `1` (`coverage.changed.nothingToCheck` is `true`, `filesScanned` is `0`). That is never a pass for the project.
+Use the full scan with `--strict` in CI: `npx --yes @agenticcli/shipguard@0.13.3 scan --json --strict`. It scans the whole checkout and exits `1` when the verdict is blocking. Do not use `--changed` in CI: on a clean checkout nothing differs from `HEAD`, so it reads no files: the result is degraded `NO_FILES_SCANNED` with `DO_NOT_SHIP` and `--strict` exits `1` (`coverage.changed.nothingToCheck` is `true`, `filesScanned` is `0`). That is never a pass for the project.
 
 `--strict` needs no account.
 
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npx --yes @agenticcli/shipguard scan --json --strict
+      - run: npx --yes @agenticcli/shipguard@0.13.3 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes this file to `.github/workflows/shipguard.yml`. Turn on branch protection for the check so it blocks merges. For GitHub Code Scanning, `shipguard scan --sarif` produces SARIF 2.1.0.
@@ -31,7 +31,7 @@ jobs:
 shipguard:
   image: node:20
   script:
-    - npx --yes @agenticcli/shipguard scan --json --strict
+    - npx --yes @agenticcli/shipguard@0.13.3 scan --json --strict
 ```
 
 ## Any other CI
@@ -52,7 +52,7 @@ Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard scan --json
 shipguard hook --target claude
 ```
 
-Adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so the agent cannot talk its way past it. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/guides/claude-code).
+Adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so the agent cannot talk its way past it. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/l/gh-docs-guide-claude).
 
 ## Codex and Cursor
 
@@ -68,7 +68,7 @@ These tools read an `AGENTS.md` file. Add this block so the agent runs ShipGuard
 
 That command is for a project with ShipGuard as a devDependency (not on PATH). With a global install use `shipguard scan --json --strict`; `shipguard setup` writes the right one for you.
 
-Guides: [Codex](https://agenticcli.dev/guides/codex) and [Cursor](https://agenticcli.dev/guides/cursor). Use CI as well: an instruction file asks an agent, CI enforces.
+Guides: [Codex](https://agenticcli.dev/l/gh-docs-guide-codex) and [Cursor](https://agenticcli.dev/l/gh-docs-guide-cursor). Use CI as well: an instruction file asks an agent, CI enforces.
 
 ## Setup and uninstall
 

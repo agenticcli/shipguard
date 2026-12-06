@@ -10,7 +10,7 @@ No. ShipGuard checks your code on your machine. Rules come down; your code never
 No. Local scans need no account. Pro adds rulebook scans, which download the full current rulebook before checking on your machine.
 
 ## What does it cost?
-Local scans are free and unlimited, and `--strict` needs no account. Pro adds rulebook scans with the full current rulebook. What Pro includes and what it costs is on the [pricing page](https://agenticcli.dev/pricing), and `shipguard status` shows your own usage as the server reports it. This repository does not list prices or counts, so it cannot go out of date. When a rulebook scan is not available, ShipGuard runs a local scan and says so.
+Local scans are free and unlimited, and `--strict` needs no account. Pro adds rulebook scans with the full current rulebook. What Pro includes and what it costs is on the [pricing page](https://agenticcli.dev/l/gh-readme-pricing), and `shipguard status` shows your own usage as the server reports it. This repository does not list prices or counts, so it cannot go out of date. When a rulebook scan is not available, ShipGuard runs a local scan and says so.
 
 ## How do I set it up for my agent, and remove it again?
 `shipguard setup --agent claude|codex|cursor|ci` writes the hook or workflow for that agent after listing every file and asking you to confirm. `shipguard setup --dry-run` lists and writes nothing. `shipguard uninstall` removes what setup wrote (only if you have not edited it) and prints what it kept. See [CI and agent setup](ci-setup.md#setup-and-uninstall).
@@ -31,4 +31,4 @@ It is a normal command, so it works with Claude Code, Codex and Cursor, and in a
 [Apache License 2.0](../LICENSE). It is an open source CLI: you may use it, change it and share it, including commercially. The ShipGuard and AgenticCLI names are not part of the license (see [TRADEMARKS.md](../TRADEMARKS.md)).
 
 ## How do I report a security problem or get help?
-See [SECURITY.md](../SECURITY.md) for vulnerabilities, or the [contact page](https://agenticcli.dev/contact) for help.
+See [SECURITY.md](../SECURITY.md) for vulnerabilities, or the [contact page](https://agenticcli.dev/l/gh-readme-contact) for help.
