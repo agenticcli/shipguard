@@ -8,6 +8,7 @@ import { isGitRepo, getChangedFilesDetailed } from './git.js'
 import {
   readFiles,
   readCandidate,
+  symlinkTargetInRoot,
   capReached,
   createReadState,
   compareScanPaths,
@@ -253,8 +254,15 @@ export async function scan(
         isLink = false // gone since git listed it: the realpath step below reports it as unreadable
       }
       if (isLink) {
-        state.skippedSymlinks++
-        if (state.skippedSymlinkFiles.length < MAX_SKIPPED_NAMES) state.skippedSymlinkFiles.push(relPath)
+        // A link to something inside the project that this scan reads under its own path hides nothing.
+        const target = await symlinkTargetInRoot(cwd, relPath)
+        if (target !== null && classifyIgnored(target, ignoreRules) === null) {
+          state.symlinksCovered++
+          state.discovered = Math.max(0, state.discovered - 1)
+        } else {
+          state.skippedSymlinks++
+          if (state.skippedSymlinkFiles.length < MAX_SKIPPED_NAMES) state.skippedSymlinkFiles.push(relPath)
+        }
         onProgress?.(++processed, candidates.length, relPath)
         continue
       }
