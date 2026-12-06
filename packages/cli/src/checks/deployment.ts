@@ -36,6 +36,10 @@ const RE_DOCKER_ROOT_USER  = compileDetectorRegex('^USER\\s+(root|0)\\s*$', 'i')
 // checkDockerfile ─ FROM line filter, stage-alias strip, image parse
 const RE_DOCKER_FROM_LINE  = compileDetectorRegex('^\\s*FROM\\s+', 'i')
 const RE_DOCKER_AS_ALIAS   = compileDetectorRegex('\\s+AS\\s+\\w+', 'i')
+// A stage name (`FROM node:20 AS base`) and a build-arg default (`ARG BASE=node:20`), used to follow `FROM base` / `FROM ${BASE}`.
+const RE_DOCKER_STAGE_NAME = compileDetectorRegex('\\s+AS\\s+([\\w.-]+)\\s*$', 'i')
+const RE_DOCKER_ARG_DEFAULT = compileDetectorRegex('^\\s*ARG\\s+(\\w+)=(\\S+)', 'i')
+const RE_DOCKER_VAR_IMAGE   = compileDetectorRegex('^\\$\\{?(\\w+)\\}?$')
 const RE_DOCKER_FROM_IMAGE = compileDetectorRegex(
   '^FROM\\s+(?:--platform=\\S+\\s+)?(\\S+)',
   'i',
@@ -265,13 +269,32 @@ function checkDockerfile(file: FileInfo): Finding[] {
 
   // Using latest tag or no tag (defaults to latest)
   // FROM image or FROM image:latest — but not FROM scratch or FROM --platform=...
-  const fromLines = content.split('\n').filter((line) => RE_DOCKER_FROM_LINE.test(line))
+  const allLines = content.split('\n')
+  const fromLines = allLines.filter((line) => RE_DOCKER_FROM_LINE.test(line))
+  // Earlier stage names and ARG defaults: `FROM base` re-uses a stage that is judged on its own FROM line,
+  // and `FROM ${BASE}` is judged by the ARG default (no default = the caller pins it at build time).
+  const stageNames = new Set<string>()
+  const argDefaults = new Map<string, string>()
+  for (const l of allLines) {
+    const a = RE_DOCKER_ARG_DEFAULT.exec(l)
+    if (a) argDefaults.set(a.groups[0] ?? '', a.groups[1] ?? '')
+  }
   for (const line of fromLines) {
     // Skip scratch (no concept of versioning) and build-stage aliases like: FROM node:18 AS builder
     const stripped = RE_DOCKER_AS_ALIAS.replaceFirst(line, '').trim()
     const match = RE_DOCKER_FROM_IMAGE.exec(stripped)
     if (!match) continue
-    const image = match.groups[0] ?? ''  // group 1 = the image name
+    let image = match.groups[0] ?? ''  // group 1 = the image name
+    const stage = RE_DOCKER_STAGE_NAME.exec(line.trim())
+    const previouslySeen = stageNames.has(image.toLowerCase())
+    if (stage) stageNames.add((stage.groups[0] ?? '').toLowerCase())
+    if (previouslySeen) continue // FROM <earlier stage>: that stage's own FROM line is judged
+    const viaVar = RE_DOCKER_VAR_IMAGE.exec(image)
+    if (viaVar) {
+      const def = argDefaults.get(viaVar.groups[0] ?? '')
+      if (def === undefined) continue // no default: pinned by the build command, not by this file
+      image = def
+    }
     if (image.toLowerCase() === 'scratch') continue
     // Check for :latest or no tag at all (no colon means implicit latest)
     const hasTag = image.includes(':')

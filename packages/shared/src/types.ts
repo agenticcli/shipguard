@@ -287,6 +287,8 @@ export interface ScanCoverage {
   ignoredTestValues?: number
   /** Firebase web config apiKeys seen (public identifiers by design). Noted on the screen, never a finding, never in the verdict. */
   publicIdentifiers?: number
+  /** Findings of path-shaped rules (payments, auth, injection, config) skipped because the file is test, example or docs code. `--include-tests` turns the skip off. */
+  skippedByPathRole?: { test: number; example: number; docs: number }
   /**
    * `--changed` only. `listed` = every path git reported; `outsideScope` = those outside the scan folder.
    * `nothingToCheck` is present (always `true`) only when git ran fine and nothing but ShipGuard's own
@@ -419,6 +421,8 @@ export interface ScanOptions {
   strict: boolean
   json: boolean
   reportPath: string
+  /** `--include-tests`: do not skip findings in test, example and docs files. */
+  includeTests?: boolean
 }
 
 export interface QualityGateRule {

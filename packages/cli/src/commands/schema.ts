@@ -348,6 +348,12 @@ export function buildSchemaContract(limits: {
           machineSignal: 'coverage.ignoredByDefault (counts per rule); coverage.ignoredByUser',
           verifiedBy: null,
         },
+        {
+          type: 'skipped-by-path-role',
+          behavior: 'Findings of path-shaped rules (payments, sign-in checks, injection, config) in test, example and docs files are skipped and counted. Provider-prefixed keys are never skipped by path. `--include-tests` turns the skip off.',
+          machineSignal: 'coverage.skippedByPathRole ({ test, example, docs } finding counts)',
+          verifiedBy: null,
+        },
       ],
       verificationStatus:
         'UNVERIFIED — these values are read from configuration, not measured. The ' +

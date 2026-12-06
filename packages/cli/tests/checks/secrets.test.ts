@@ -251,7 +251,7 @@ describe('secretsCheck — bare DB URI detection: bare DB URI detected regardles
   it('standard DATABASE_URL= assignment still detected after regex change', () => {
     const file = makeFile(
       '.env',
-      `DATABASE_URL=postgres://admin:pass@localhost:5432/mydb`
+      `DATABASE_URL=postgres://admin:Xk93mQ7vLp@db.internal.net:5432/mydb`
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     const dbFindings = findings.filter(f => f.title === 'Database URL with Credentials')

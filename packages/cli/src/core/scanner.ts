@@ -27,6 +27,7 @@ import { payments } from '../checks/payments.js'
 import { deploymentCheck } from '../checks/deployment.js'
 import type { FileInfo, Finding, ScanOptions, ScanResult, QualityGateRule, DegradeReason, ScanCoverage } from '@agenticcli/shared'
 import { runProRulesWithDispatch, runProRules } from './pro-scanner.js'
+import { dropPathRoleFindings, dropSqlSafeInterpolation } from './precision-filters.js'
 import { loadChecksumManifest } from './coderef-dispatch.js'
 import { applyPolicyIgnores, applySuppressions, isLineSuppressed } from './suppression.js'
 import { loadBundledRules } from './bundled-rules.js'
@@ -327,11 +328,13 @@ export async function scan(
   // Test and placeholder values the checks skipped (counted for `coverage.ignoredTestValues`, never findings).
   let ignoredTestValues = 0
   let publicIdentifiers = 0
+  const secretsSkippedByRole = { test: 0, example: 0, docs: 0 }
   const legacyFindings = applySuppressions(
     CHECK_MODULES.flatMap((mod) => {
       let found: Finding[]
       if (mod === secretsCheck) {
-        const withStats = checkSecretsWithStats(files, policy)
+        const withStats = checkSecretsWithStats(files, policy, { includeTests: options.includeTests === true })
+        for (const role of ['test', 'example', 'docs'] as const) secretsSkippedByRole[role] += withStats.skippedByPathRole[role]
         ignoredTestValues += withStats.ignoredTestValues
         publicIdentifiers += withStats.publicIdentifiers
         found = withStats.findings
@@ -443,6 +446,10 @@ export async function scan(
   fillMissingLines(allFindings, virtualFiles.length > 0 ? [...files, ...virtualFiles] : files)
   ignoredTestValues += dropTestValueFindings(allFindings)
   dropTestPathInjectionNoise(allFindings)
+  // Test, example and docs files: path-shaped rules skip them (counted); `--include-tests` keeps them.
+  const skippedByPathRole = dropPathRoleFindings(allFindings, options.includeTests === true)
+  for (const role of ['test', 'example', 'docs'] as const) skippedByPathRole[role] += secretsSkippedByRole[role]
+  dropSqlSafeInterpolation(allFindings, files)
   lowerFakeKeyConfidence(allFindings)
 
   // Redact secrets in every finding's evidence — the ONE central point (core/redact.ts).
@@ -567,7 +574,7 @@ export async function scan(
 
   const isDegraded = degradedReasons.length > 0 || undefined
 
-  const coverage = { ...buildCoverage(state, mode, changedInfo), ignoredTestValues, ...(publicIdentifiers > 0 ? { publicIdentifiers } : {}) }
+  const coverage = { ...buildCoverage(state, mode, changedInfo), ignoredTestValues, skippedByPathRole, ...(publicIdentifiers > 0 ? { publicIdentifiers } : {}) }
 
   const modulesReport = modules?.report()
   const result: ScanResultWithMeta = {
