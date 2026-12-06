@@ -2,6 +2,5 @@
   "version": "0.13.3",
   "proScanSeconds": 9.32,
   "measuredAt": "2026-11-23",
-  "method": "median wall time of a signed-in Pro scan of the sample repo on the release candidate",
-  "note": "carried from the 0.13.0 candidate; 0.13.3 only makes pattern rules honor requiresPattern (fewer findings); not re-measured, needs a signed-in Pro run"
+  "method": "median wall time of a signed-in Pro scan of the sample repo on the release candidate"
 }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { gitText } from '../git.js'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -118,7 +118,7 @@ export function writeGateHandover(extraction: string, reuse: GateReuse): void {
 
 function gitOut(dir: string, args: string[]): string | null {
   try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return gitText(dir, args, { stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {
     return null
   }

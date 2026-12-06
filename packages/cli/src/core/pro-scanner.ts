@@ -435,7 +435,7 @@ export async function fetchProRules(
       // use r.action directly (the author's signed intent) rather than
       // reconstructing action from r.blocking. The prior code:
       //   action: (r.blocking === true ? 'block' : 'warn')
-      // was wrong for medium-severity rules with action:block (e.g. flask.redirect.open-redirect:
+      // was wrong for medium-severity rules with action:block (e.g. a redirect rule with
       // severity:medium → blocking:false at build time (old severity-based derivation) →
       // reconstructed as action:'warn' here → production silently downgrades a BLOCK rule).
       // In build-manifest.ts, blocking = (action === 'block'), so both fields
