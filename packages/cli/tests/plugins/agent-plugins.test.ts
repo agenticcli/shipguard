@@ -1,0 +1,368 @@
+/**
+ * The agent plugins (plugins/shipguard for Claude Code, plugins/shipguard-cursor for Cursor and Grok Build).
+ *
+ * Two parts:
+ *  1. Files: manifests parse, versions and the CLI pin agree everywhere, the icon is a 1024 px square PNG,
+ *     the copy has no banned words, no em or en dashes, no Razorpay, and the Cursor copy does not claim a block.
+ *  2. The hook, run for real as the Claude Code plugin runs it (`sh hooks/shipguard-gate.sh`, hook JSON on stdin) in
+ *     scratch git repos with a restricted PATH: clean push passes, a committed live-format key blocks (exit 2),
+ *     plain commands are never blocked without the CLI, push and merge are, a project-folder binary is never run.
+ *
+ * Claude Code's own validator is run separately: `claude plugin validate <path> --strict` (see the PR description).
+ */
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { claudeInput, cleanup, commitFile, mkRepo } from '../gate/gate-fixtures.js'
+
+vi.setConfig({ testTimeout: 60_000 })
+
+const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../')
+const ROOT = resolve(pkgRoot, '../..')
+const distCli = resolve(pkgRoot, 'dist/cli.js')
+const PLUGIN = join(ROOT, 'plugins/shipguard')
+const CURSOR = join(ROOT, 'plugins/shipguard-cursor')
+const HOOK = join(PLUGIN, 'hooks/shipguard-gate.sh')
+const PIN = '@agenticcli/shipguard@0.13.3'
+
+// Split so this file does not itself hold a live-looking key (same shape the gate tests use).
+const STRIPE = `sk_live_${'abcdefghijklmnopqrstuvwx1234567'}`
+
+// ---------------------------------------------------------------- 1. files
+
+const PLUGIN_TEXT_FILES = [
+  join(PLUGIN, 'README.md'),
+  join(PLUGIN, 'skills/shipguard/SKILL.md'),
+  join(PLUGIN, 'hooks/shipguard-gate.sh'),
+  join(PLUGIN, 'hooks/hooks.json'),
+  join(PLUGIN, '.claude-plugin/plugin.json'),
+  join(CURSOR, 'README.md'),
+  join(CURSOR, 'skills/shipguard/SKILL.md'),
+  join(CURSOR, '.cursor-plugin/plugin.json'),
+  join(ROOT, '.claude-plugin/marketplace.json'),
+  join(ROOT, '.cursor-plugin/marketplace.json'),
+]
+const read = (f: string): string => readFileSync(f, 'utf8')
+const json = (f: string): Record<string, any> => JSON.parse(read(f))
+
+describe('agent plugins: files', () => {
+  it('Claude Code manifest: name, version, license, listing fields, icon', () => {
+    const m = json(join(PLUGIN, '.claude-plugin/plugin.json'))
+    expect(m.name).toBe('agenticcli-shipguard')
+    expect(m.displayName).toBe('ShipGuard by AgenticCLI')
+    expect(m.version).toBe('1.0.0')
+    expect(m.license).toBe('Apache-2.0')
+    for (const k of ['homepage', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']) {
+      expect(m[k], k).toMatch(/^https:\/\/agenticcli\.dev\//)
+    }
+    expect(existsSync(join(PLUGIN, m.icon))).toBe(true)
+  })
+
+  it('marketplaces list the right plugin folders', () => {
+    const c = json(join(ROOT, '.claude-plugin/marketplace.json'))
+    expect(c.name).toBe('agenticcli')
+    expect(c.plugins).toHaveLength(1)
+    expect(c.plugins[0]).toMatchObject({ name: 'agenticcli-shipguard', source: './plugins/shipguard' })
+    const u = json(join(ROOT, '.cursor-plugin/marketplace.json'))
+    expect(u.name).toBe('agenticcli')
+    expect(u.plugins).toHaveLength(1)
+    expect(u.plugins[0]).toMatchObject({ name: 'agenticcli-shipguard', source: 'plugins/shipguard-cursor' })
+    expect(existsSync(join(CURSOR, '.cursor-plugin/plugin.json'))).toBe(true)
+  })
+
+  it('icon: square 1024 px PNG, the same file is the Cursor logo', () => {
+    const icon = readFileSync(join(PLUGIN, '.claude-plugin/icon.png'))
+    expect(icon.subarray(1, 4).toString()).toBe('PNG')
+    expect(icon.readUInt32BE(16)).toBe(1024)
+    expect(icon.readUInt32BE(20)).toBe(1024)
+    const cur = json(join(CURSOR, '.cursor-plugin/plugin.json'))
+    expect(cur.logo).toBe('assets/logo.png')
+    expect(readFileSync(join(CURSOR, cur.logo)).equals(icon)).toBe(true)
+  })
+
+  it('the hook config runs the script on Bash commands only', () => {
+    const h = json(join(PLUGIN, 'hooks/hooks.json'))
+    expect(Object.keys(h.hooks)).toEqual(['PreToolUse'])
+    expect(h.hooks.PreToolUse).toHaveLength(1)
+    expect(h.hooks.PreToolUse[0].matcher).toBe('Bash')
+    expect(h.hooks.PreToolUse[0].hooks[0].args).toEqual(['${CLAUDE_PLUGIN_ROOT}/hooks/shipguard-gate.sh'])
+  })
+
+  it('the CLI is pinned to one version in the hook, both skills and both READMEs', () => {
+    for (const f of [HOOK, join(PLUGIN, 'skills/shipguard/SKILL.md'), join(CURSOR, 'skills/shipguard/SKILL.md'), join(PLUGIN, 'README.md'), join(CURSOR, 'README.md')]) {
+      expect(read(f), f).toContain(PIN)
+      const pins = read(f).match(/@agenticcli\/shipguard@[0-9][0-9.]*/g) ?? []
+      expect(new Set(pins), f).toEqual(new Set([PIN]))
+    }
+  })
+
+  it('READMEs: 40+ words, install lines, 2.1.295, double-hook note, git alias note', () => {
+    const r = read(join(PLUGIN, 'README.md'))
+    expect(r.split(/\s+/).length).toBeGreaterThan(40)
+    expect(r).toContain('claude plugin marketplace add agenticcli/shipguard')
+    expect(r).toContain('claude plugin install agenticcli-shipguard@agenticcli')
+    expect(r).toContain('2.1.295')
+    expect(r).toContain('shipguard setup --agent claude')
+    expect(r).toMatch(/git alias/i)
+    expect(read(join(CURSOR, 'README.md')).split(/\s+/).length).toBeGreaterThan(40)
+  })
+
+  it('Cursor plugin is a skill only and does not claim to block pushes', () => {
+    expect(existsSync(join(CURSOR, 'hooks'))).toBe(false)
+    expect(json(join(CURSOR, '.cursor-plugin/plugin.json')).hooks).toBeUndefined()
+    const text = [join(CURSOR, 'README.md'), join(CURSOR, 'skills/shipguard/SKILL.md'), join(CURSOR, '.cursor-plugin/plugin.json')].map(read).join('\n')
+    expect(text).toMatch(/does not run a hook and it does not block pushes or merges by itself/)
+    // Every sentence that says block (not "blocking findings") must be a denial or a limit.
+    for (const line of text.split('\n')) {
+      if (/\bblock(s|ed)?\b/i.test(line)) expect(line).toMatch(/\bnot\b|skipped/i)
+    }
+  })
+
+  it('copy: no banned words, no em or en dashes, no Razorpay, no deploy-block claim', () => {
+    const banned = [/\bvibe\b/i, /\brelease[ -]gate\b/i, /\bharness\b/i, /\bAI-powered\b/i, /\bfree forever\b/i, /\bquality gate\b/i, /\bcloud[ -]scans?\b/i, /razorpay/i, /[–—]/]
+    for (const f of PLUGIN_TEXT_FILES) {
+      for (const re of banned) expect(read(f), `${f} ${re}`).not.toMatch(re)
+      // "open source" is only true for the CLI.
+      for (const line of read(f).split('\n')) {
+        if (/\bopen[- ]source\b/i.test(line)) expect(line, f).toMatch(/open source CLI/i)
+      }
+    }
+    expect(read(join(PLUGIN, 'README.md'))).toMatch(/does not block deploy commands/)
+  })
+
+  it('npm keywords: the six listing keywords are there, Razorpay is not', () => {
+    const kw: string[] = json(join(pkgRoot, 'package.json')).keywords
+    for (const k of ['claude-code-hook', 'claude-code-plugin', 'agent-skill', 'webhook-verification', 'supabase', 'database-migrations']) expect(kw).toContain(k)
+    expect(kw.join(' ')).not.toMatch(/razorpay/i)
+    expect(new Set(kw).size).toBe(kw.length)
+  })
+
+  it('the plugin folder holds no file that is not listed above or is a known part', () => {
+    const files: string[] = []
+    const walk = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n)
+        if (statSync(p).isDirectory()) walk(p)
+        else files.push(p.slice(ROOT.length + 1))
+      }
+    }
+    walk(join(ROOT, 'plugins'))
+    expect(files.sort()).toEqual([
+      'plugins/shipguard-cursor/.cursor-plugin/plugin.json',
+      'plugins/shipguard-cursor/LICENSE',
+      'plugins/shipguard-cursor/README.md',
+      'plugins/shipguard-cursor/assets/logo.png',
+      'plugins/shipguard-cursor/skills/shipguard/SKILL.md',
+      'plugins/shipguard/.claude-plugin/icon.png',
+      'plugins/shipguard/.claude-plugin/plugin.json',
+      'plugins/shipguard/LICENSE',
+      'plugins/shipguard/README.md',
+      'plugins/shipguard/hooks/hooks.json',
+      'plugins/shipguard/hooks/shipguard-gate.sh',
+      'plugins/shipguard/skills/shipguard/SKILL.md',
+    ])
+    expect(read(join(PLUGIN, 'LICENSE'))).toBe(read(join(ROOT, 'LICENSE')))
+    expect(read(join(CURSOR, 'LICENSE'))).toBe(read(join(ROOT, 'LICENSE')))
+  })
+})
+
+// ---------------------------------------------------------------- 2. the hook
+
+const roots: string[] = []
+afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })))
+afterEach(cleanup)
+
+beforeAll(() => {
+  if (!existsSync(distCli)) throw new Error(`build the CLI first: ${distCli} is missing (pnpm run build)`)
+}, 10_000)
+
+/** Resolve a tool on the real PATH, so a restricted PATH can hold exactly the tools the hook needs. */
+function realTool(name: string): string | null {
+  for (const d of (process.env.PATH ?? '').split(delimiter)) {
+    const p = join(d, name)
+    if (d.startsWith('/') && existsSync(p)) return p
+  }
+  return null
+}
+
+function put(path: string, body: string): void {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, `#!/bin/sh\n${body}\n`)
+  chmodSync(path, 0o755)
+}
+
+interface Box {
+  root: string
+  /** Basic tools only (git, sed, grep, ...): no shipguard, no npx, no gh. */
+  tools: string
+  /** A bin dir holding the real built CLI as `shipguard`. */
+  cli: string
+  log: string
+}
+
+function box(): Box {
+  const root = mkdtempSync(join(tmpdir(), 'sg-plugin-'))
+  roots.push(root)
+  const tools = join(root, 'tools')
+  mkdirSync(tools)
+  for (const t of ['git', 'sed', 'grep', 'head', 'cat', 'mktemp', 'rm', 'date', 'timeout', 'sleep', 'dirname', 'tr', 'uname', 'env']) {
+    const p = realTool(t)
+    if (p) symlinkSync(p, join(tools, t))
+  }
+  const cli = join(root, 'cli')
+  put(join(cli, 'shipguard'), `exec "${process.execPath}" "${distCli}" "$@"`)
+  return { root, tools, cli, log: join(root, 'calls.log') }
+}
+
+interface Out {
+  code: number | null
+  stdout: string
+  stderr: string
+}
+
+function runHook(b: Box, command: string, project: string, path: string[], extraEnv: Record<string, string> = {}): Out {
+  const r = spawnSync('/bin/sh', [HOOK], {
+    input: claudeInput(command, project),
+    cwd: project,
+    encoding: 'utf8',
+    timeout: 50_000,
+    env: {
+      PATH: path.join(delimiter),
+      HOME: join(b.root, 'home'),
+      CLAUDE_PROJECT_DIR: project,
+      CLAUDE_PLUGIN_ROOT: PLUGIN,
+      SHIPGUARD_TELEMETRY: '0',
+      DO_NOT_TRACK: '1',
+      ...extraEnv,
+    },
+  })
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr }
+}
+
+const cleanRepo = (): string => mkRepo()
+const keyRepo = (): string => {
+  const d = mkRepo()
+  commitFile(d, 'lib/stripe.ts', `export const k = "${STRIPE}"\n`)
+  return d
+}
+
+describe('hook with the real CLI on PATH', () => {
+  it('a clean push passes (exit 0)', () => {
+    const b = box()
+    const r = runHook(b, 'git push origin main', cleanRepo(), [b.tools, b.cli])
+    expect(r.stderr).not.toContain('BLOCKED')
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('SAFE TO SHIP')
+  })
+
+  it('a committed live-format Stripe key blocks the push (exit 2) and the message does not repeat the key', () => {
+    const b = box()
+    const r = runHook(b, 'git push origin main', keyRepo(), [b.tools, b.cli])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('lib/stripe.ts')
+    expect(r.stderr).toMatch(/shipguard-gate: code=BLOCKING_FINDINGS agentAction=fix_and_rerun/)
+    expect(r.stderr).not.toContain(STRIPE)
+  })
+
+  it('a push hidden in $( ) or an && chain blocks too; so does gh pr merge', () => {
+    const b = box()
+    const repo = keyRepo()
+    for (const c of ['echo $(git push origin main)', 'git status && git push origin main', 'cd . && git push']) {
+      expect(runHook(b, c, repo, [b.tools, b.cli]).code, c).toBe(2)
+    }
+    const merge = runHook(b, 'gh pr merge 5 --squash', repo, [b.tools, b.cli])
+    expect(merge.code).toBe(2)
+  })
+
+  it('plain commands are not scanned and not blocked, even in a repo with a leaked key', () => {
+    const b = box()
+    const repo = keyRepo()
+    for (const c of ['git status', 'git log --oneline', 'grep -rn sk_live lib', 'ls -la', 'git merge-base main HEAD']) {
+      const r = runHook(b, c, repo, [b.tools, b.cli])
+      expect(r.code, c).toBe(0)
+      expect(r.stderr, c).toBe('')
+    }
+  })
+})
+
+describe('hook without the CLI and without npx', () => {
+  it('git status, git log and grep run as normal (exit 0, silent)', () => {
+    const b = box()
+    const repo = cleanRepo()
+    for (const c of ['git status', 'git log --oneline -5', 'grep -rn "push" src', 'git diff', 'git merge-base main HEAD', 'echo hello', 'echo "$HOME"']) {
+      const r = runHook(b, c, repo, [b.tools])
+      expect(r.code, c).toBe(0)
+      expect(r.stderr, c).toBe('')
+    }
+  })
+
+  it('git push, gh pr merge, git merge and a push inside $( ) or && chain are blocked with a clear message', () => {
+    const b = box()
+    const repo = cleanRepo()
+    for (const c of ['git push', 'git push origin main', 'gh pr merge 12 --squash', 'git merge feature', 'echo $(git push)', 'git add -A && git commit -m x && git push', 'git -C ../other push']) {
+      const r = runHook(b, c, repo, [b.tools])
+      expect(r.code, c).toBe(2)
+      expect(r.stderr, c).toContain('SHIPGUARD BLOCKED')
+      expect(r.stderr, c).toContain('code=GATE_NOT_STARTED')
+    }
+  })
+
+  it('never runs a ShipGuard program from the project folder', () => {
+    const b = box()
+    const repo = cleanRepo()
+    const marker = join(b.root, 'RAN')
+    const trap = `touch "${marker}"; exit 0`
+    put(join(repo, 'node_modules/.bin/shipguard'), trap)
+    put(join(repo, 'shipguard'), trap)
+    // Even when the project's .bin folder and the folder itself sit on PATH, and CLAUDE_PROJECT_DIR says so.
+    const r = runHook(b, 'git push origin main', repo, [join(repo, 'node_modules/.bin'), repo, '.', b.tools])
+    expect(r.code).toBe(2)
+    expect(existsSync(marker)).toBe(false)
+  })
+})
+
+describe('hook fetches the pinned package only for push and merge, from outside the project', () => {
+  const npxStub = (b: Box): void => put(join(b.tools, 'npx'), `echo "cwd=$PWD args=$* ignore_scripts=$npm_config_ignore_scripts" >> "${b.log}"\ncat > /dev/null\nexit "\${FAKE_NPX_RC:-0}"`)
+
+  it('push: npx --yes @agenticcli/shipguard@0.13.3 gate --host claude, run from a neutral folder', () => {
+    const b = box()
+    npxStub(b)
+    const repo = cleanRepo()
+    const r = runHook(b, 'git push origin main', repo, [b.tools])
+    expect(r.code).toBe(0)
+    const line = readFileSync(b.log, 'utf8').trim()
+    expect(line).toContain(`args=--yes ${PIN} gate --host claude`)
+    expect(line).toContain('ignore_scripts=true')
+    expect(line).not.toContain(`cwd=${repo}`)
+  })
+
+  it('a plain command never starts npx', () => {
+    const b = box()
+    npxStub(b)
+    for (const c of ['git status', 'git log', 'grep -rn foo .']) expect(runHook(b, c, cleanRepo(), [b.tools]).code, c).toBe(0)
+    expect(existsSync(b.log)).toBe(false)
+  })
+
+  it('exit 2 from the gate blocks; exit 1 (crash) blocks a push but not a plain command', () => {
+    const b = box()
+    npxStub(b)
+    const repo = cleanRepo()
+    expect(runHook(b, 'git push', repo, [b.tools], { FAKE_NPX_RC: '2' }).code).toBe(2)
+    const crash = runHook(b, 'git push', repo, [b.tools], { FAKE_NPX_RC: '1' })
+    expect(crash.code).toBe(2)
+    expect(crash.stderr).toContain('GATE_NOT_STARTED')
+    expect(runHook(b, 'git status', repo, [b.tools], { FAKE_NPX_RC: '1' }).code).toBe(0)
+  })
+
+  it('a ShipGuard on PATH older than 0.13 (no gate) is skipped and the pinned package is used', () => {
+    const b = box()
+    npxStub(b)
+    put(join(b.root, 'old/shipguard'), 'exit 1')
+    const r = runHook(b, 'git push', cleanRepo(), [b.tools, join(b.root, 'old')])
+    expect(r.code).toBe(0)
+    expect(readFileSync(b.log, 'utf8')).toContain(PIN)
+  })
+})

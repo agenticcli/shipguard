@@ -76,7 +76,13 @@
     "ci",
     "nextjs",
     "stripe-webhook",
-    "leaked-api-key"
+    "leaked-api-key",
+    "claude-code-hook",
+    "claude-code-plugin",
+    "agent-skill",
+    "webhook-verification",
+    "supabase",
+    "database-migrations"
   ],
   "license": "Apache-2.0",
   "author": {
