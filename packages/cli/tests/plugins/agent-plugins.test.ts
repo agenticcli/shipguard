@@ -25,6 +25,7 @@ const ROOT = resolve(pkgRoot, '../..')
 const distCli = resolve(pkgRoot, 'dist/cli.js')
 const PLUGIN = join(ROOT, 'plugins/shipguard')
 const CURSOR = join(ROOT, 'plugins/shipguard-cursor')
+const DIR = join(ROOT, 'plugins/shipguard-directory')
 // SG_PLUGIN_HOOK lets a reviewer run these tests against another copy of the script (fail-before checks).
 const HOOK = process.env.SG_PLUGIN_HOOK ?? join(PLUGIN, 'hooks/shipguard-gate.sh')
 const PIN = '@agenticcli/shipguard@0.13.3'
@@ -40,6 +41,9 @@ const PLUGIN_TEXT_FILES = [
   join(PLUGIN, 'hooks/shipguard-gate.sh'),
   join(PLUGIN, 'hooks/hooks.json'),
   join(PLUGIN, '.claude-plugin/plugin.json'),
+  join(DIR, 'README.md'),
+  join(DIR, 'skills/shipguard/SKILL.md'),
+  join(DIR, '.claude-plugin/plugin.json'),
   join(CURSOR, 'README.md'),
   join(CURSOR, 'skills/shipguard/SKILL.md'),
   join(CURSOR, '.cursor-plugin/plugin.json'),
@@ -65,8 +69,9 @@ describe('agent plugins: files', () => {
   it('marketplaces list the right plugin folders', () => {
     const c = json(join(ROOT, '.claude-plugin/marketplace.json'))
     expect(c.name).toBe('agenticcli')
-    expect(c.plugins).toHaveLength(1)
+    expect(c.plugins).toHaveLength(2)
     expect(c.plugins[0]).toMatchObject({ name: 'agenticcli-shipguard', source: './plugins/shipguard' })
+    expect(c.plugins[1]).toMatchObject({ name: 'shipguard-by-agenticcli', source: './plugins/shipguard-directory' })
     const u = json(join(ROOT, '.cursor-plugin/marketplace.json'))
     expect(u.name).toBe('agenticcli')
     expect(u.plugins).toHaveLength(1)
@@ -93,7 +98,7 @@ describe('agent plugins: files', () => {
   })
 
   it('the CLI is pinned to one version in the hook, both skills and both READMEs', () => {
-    for (const f of [HOOK, join(PLUGIN, 'skills/shipguard/SKILL.md'), join(CURSOR, 'skills/shipguard/SKILL.md'), join(PLUGIN, 'README.md'), join(CURSOR, 'README.md')]) {
+    for (const f of [HOOK, join(PLUGIN, 'skills/shipguard/SKILL.md'), join(CURSOR, 'skills/shipguard/SKILL.md'), join(DIR, 'skills/shipguard/SKILL.md'), join(DIR, 'README.md'), join(PLUGIN, 'README.md'), join(CURSOR, 'README.md')]) {
       expect(read(f), f).toContain(PIN)
       const pins = read(f).match(/@agenticcli\/shipguard@[0-9][0-9.]*/g) ?? []
       expect(new Set(pins), f).toEqual(new Set([PIN]))
@@ -157,6 +162,11 @@ describe('agent plugins: files', () => {
       'plugins/shipguard-cursor/README.md',
       'plugins/shipguard-cursor/assets/logo.png',
       'plugins/shipguard-cursor/skills/shipguard/SKILL.md',
+      'plugins/shipguard-directory/.claude-plugin/icon.png',
+      'plugins/shipguard-directory/.claude-plugin/plugin.json',
+      'plugins/shipguard-directory/LICENSE',
+      'plugins/shipguard-directory/README.md',
+      'plugins/shipguard-directory/skills/shipguard/SKILL.md',
       'plugins/shipguard/.claude-plugin/icon.png',
       'plugins/shipguard/.claude-plugin/plugin.json',
       'plugins/shipguard/LICENSE',
@@ -168,6 +178,42 @@ describe('agent plugins: files', () => {
     ])
     expect(read(join(PLUGIN, 'LICENSE'))).toBe(read(join(ROOT, 'LICENSE')))
     expect(read(join(CURSOR, 'LICENSE'))).toBe(read(join(ROOT, 'LICENSE')))
+    expect(read(join(DIR, 'LICENSE'))).toBe(read(join(ROOT, 'LICENSE')))
+  })
+
+  // The Claude Directory accepts only Markdown, text, JSON, YAML and PNG/JPEG/GIF/WebP/ICO files, no hooks, and a short
+  // plugin.json field list, from an organization that is not Verified.
+  it('directory plugin: allowed file types only, no hooks, no engines, no shebang, code only in fences', () => {
+    const files: string[] = []
+    const walk = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n)
+        if (statSync(p).isDirectory()) walk(p)
+        else files.push(p)
+      }
+    }
+    walk(DIR)
+    expect(existsSync(join(DIR, 'hooks'))).toBe(false)
+    for (const f of files) {
+      expect(f, f).toMatch(/(\.(md|json|png)|\/LICENSE)$/)
+      if (!f.endsWith('.png')) expect(read(f).startsWith('#!'), f).toBe(false)
+    }
+    const m = json(join(DIR, '.claude-plugin/plugin.json'))
+    expect(m.name).toBe('shipguard-by-agenticcli')
+    expect(m.displayName).toBe('ShipGuard by AgenticCLI')
+    const allowed = ['name', 'displayName', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'icon', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']
+    for (const k of Object.keys(m)) expect(allowed, k).toContain(k)
+    for (const k of ['engines', 'network', 'hooks', 'mcpServers']) expect(m[k], k).toBeUndefined()
+    expect(m.description).toBe(json(join(PLUGIN, '.claude-plugin/plugin.json')).description)
+    expect(existsSync(join(DIR, m.icon))).toBe(true)
+    expect(read(join(DIR, 'README.md')).replace(/```[\s\S]*?```/g, '').split(/\s+/).length).toBeGreaterThan(40)
+    // Any line that looks like a shell command sits inside a fenced block.
+    for (const f of [join(DIR, 'README.md'), join(DIR, 'skills/shipguard/SKILL.md')]) {
+      const outside = read(f).replace(/```[\s\S]*?```/g, '')
+      expect(outside, f).not.toMatch(/^\s*(npx|npm|git|claude|shipguard)\s/m)
+    }
+    expect(read(join(DIR, 'skills/shipguard/SKILL.md'))).toContain(`${PIN} gate`)
+    expect(read(join(DIR, 'skills/shipguard/SKILL.md'))).toContain(`${PIN} setup --agent claude`)
   })
 })
 
