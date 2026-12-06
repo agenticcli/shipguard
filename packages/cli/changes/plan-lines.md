@@ -1,4 +1,0 @@
-- Added: after a rulebook scan, a paying account sees "Rulebook scans left this month: N" (the number comes from the server; a scan that made no rulebook call prints nothing).
-- Added: on a trial, one line says how many findings come only from the rulebook, counted so that a finding the general rules also report on the same line is never counted as a rulebook gain.
-- Fixed: an invalid rule expression is reported by rule id and error code only; the expression text is no longer part of any warning, finding or log line.
-- Fixed: error wording the server sends is cleaned (no control characters, no links, bounded length) before it is shown.

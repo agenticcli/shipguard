@@ -1,7 +1,7 @@
 {
-  "version": "0.13.3",
+  "version": "0.14.0",
   "proScanSeconds": 9.32,
   "measuredAt": "2026-11-23",
   "method": "median wall time of a signed-in Pro scan of the sample repo on the release candidate",
-  "note": "carried from the 0.13.0 candidate; 0.13.3 only makes pattern rules honor requiresPattern (fewer findings); not re-measured, needs a signed-in Pro run"
+  "note": "NOT re-measured on 0.14.0: number carried from the 0.13.0 candidate (same as 0.13.3); a signed-in Pro run is still needed on the rc tarball before the go"
 }
