@@ -317,12 +317,13 @@ export async function scan(
   // No module on = no virtual file and `moduleFiles` is the very same array as `files`.
   const virtualFiles = modules ? await modules.collect({ root: cwd, mode, files }) : []
   // A REAL repo file whose path starts with a virtual prefix (a folder named `@pkg/`) must not pass for a virtual
-  // file, or a repo could steer the rules written for collector output. Such files stay in the scan (legacy checks,
-  // digest, coverage) but are kept out of the Pro rules and module checks, with a warning.
-  const realRulable = files.some((f) => isVirtualPath(f.relativePath)) ? files.filter((f) => !isVirtualPath(f.relativePath)) : files
-  if (realRulable !== files) {
-    logger.warn(`[shipguard] ${files.length - realRulable.length} file(s) under a reserved virtual prefix (@agent-home/, @plugin/, @pkg/, @change/, @mcp-desc/) were not given to the Pro rules or module checks`)
-  }
+  // file, or a repo could steer the rules written for collector output (or a `shipguard-ignore` comment in the real
+  // file silence a finding on a virtual file of the same name). It is never dropped (a hostile repo could hide a
+  // payload there): every check and rule gets it under the path `/@pkg/...`, which is not a reserved path (and still
+  // matches `**/` globs, unlike `./@pkg/...`), so it is judged like any real file. Its findings are given back the
+  // real path once the path-based steps are done. The tree digest and coverage keep reading `files`.
+  const reservedReal = new Set(files.filter((f) => isVirtualPath(f.relativePath)).map((f) => `/${f.relativePath}`))
+  const realRulable = reservedReal.size > 0 ? files.map((f) => (isVirtualPath(f.relativePath) ? { ...f, relativePath: `/${f.relativePath}` } : f)) : files
   const moduleFiles = virtualFiles.length > 0 ? [...realRulable, ...virtualFiles] : realRulable
 
   // Free-tier findings. Apply inline suppression  so
@@ -342,18 +343,18 @@ export async function scan(
     CHECK_MODULES.flatMap((mod) => {
       let found: Finding[]
       if (mod === secretsCheck) {
-        const withStats = checkSecretsWithStats(files, policy, { includeTests: options.includeTests === true })
+        const withStats = checkSecretsWithStats(realRulable, policy, { includeTests: options.includeTests === true })
         for (const role of ['test', 'example', 'docs'] as const) secretsSkippedByRole[role] += withStats.skippedByPathRole[role]
         ignoredTestValues += withStats.ignoredTestValues
         publicIdentifiers += withStats.publicIdentifiers
         found = withStats.findings
         for (const f of found) sourceRedacted.add(f)
       } else {
-        found = mod.run(files, policy)
+        found = mod.run(realRulable, policy)
       }
       return found
     }),
-    files,
+    realRulable,
   )
 
   // Bundled corpus rules — the governed offline free set. These run
@@ -368,7 +369,7 @@ export async function scan(
   // fewer rules than it claims. Letting it propagate maps to exit 3 in commands/scan.ts,
   // which is the honest outcome — a silently rule-less scan reporting "clean" is the
   // failure this whole change exists to remove.
-  const bundledFindings = applySuppressions(runProRules(loadBundledRules(), files, policy), files)
+  const bundledFindings = applySuppressions(runProRules(loadBundledRules(), realRulable, policy), realRulable)
 
   // Where a hand-written legacy check and a governed corpus rule both fired on the SAME
   // line, keep the corpus finding and drop the legacy duplicate. This can
@@ -378,7 +379,7 @@ export async function scan(
       // A corpus finding is `suppressed` for two different reasons: the user's shipguard-ignore
       // comment, or the rule's own antiPattern exemption. Only the former may retire a legacy twin.
       if (cf.line === undefined) return false
-      const file = files.find((x) => x.relativePath === cf.file)
+      const file = realRulable.find((x) => x.relativePath === cf.file)
       return file !== undefined && isLineSuppressed(file.content.split('\n'), cf.line - 1, cf.id)
     })
   for (const n of dedupNotes) {
@@ -436,7 +437,7 @@ export async function scan(
   // can match the same line; severity is additive in the risk score, so each extra match
   // would otherwise inflate the score and the verdict. See core/collapse-findings.ts.
   // A path read under several plausible readings is checked once per reading: drop the repeats.
-  allFindings = dedupeAcrossReadings(allFindings, files)
+  allFindings = dedupeAcrossReadings(allFindings, realRulable)
 
   const collapsed = collapseSameIssueFindings(allFindings)
   for (const n of collapsed.notes) {
@@ -452,7 +453,7 @@ export async function scan(
 
   // Tidy-up on the final list: a line for every file finding, LOW confidence for stand-in keys.
   // Before redaction: judging a key needs the matched text.
-  fillMissingLines(allFindings, virtualFiles.length > 0 ? [...files, ...virtualFiles] : files)
+  fillMissingLines(allFindings, virtualFiles.length > 0 ? [...realRulable, ...virtualFiles] : realRulable)
   ignoredTestValues += dropTestValueFindings(allFindings)
   // Path-based skips judge the REPO's own paths. A virtual path (`@pkg/docs/...`, `@mcp-desc/test/...`) carries a name
   // chosen by a package or an MCP server, so a segment like `docs` or `test` must never drop its findings.
@@ -470,8 +471,10 @@ export async function scan(
   // Test, example and docs files: path-shaped rules skip them (counted); `--include-tests` keeps them.
   const skippedByPathRole = onRealFindings((real) => dropPathRoleFindings(real, options.includeTests === true))
   for (const role of ['test', 'example', 'docs'] as const) skippedByPathRole[role] += secretsSkippedByRole[role]
-  dropSqlSafeInterpolation(allFindings, files)
+  dropSqlSafeInterpolation(allFindings, realRulable)
   lowerFakeKeyConfidence(allFindings)
+  // Give the real path back to a finding on a real file under a reserved folder (see `realRulable`).
+  if (reservedReal.size > 0) for (const f of allFindings) if (reservedReal.has(f.file)) f.file = f.file.slice(1)
 
   // Redact secrets in every finding's evidence — the ONE central point (core/redact.ts).
   // Runs on the fully assembled list (legacy checks + bundled corpus + Pro rules) BEFORE

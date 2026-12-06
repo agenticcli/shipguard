@@ -1,0 +1,2 @@
+- Fixed: a file in your project under a folder named `@pkg/`, `@plugin/`, `@change/`, `@mcp-desc/` or `@agent-home/` is no longer left out of the Pro rules, the module checks and your `shipguard-ignore` comments. It is scanned like any other file and its findings name its real path.
+- Fixed: a stand-in-looking key found in content a package or an MCP server supplies (a path such as `@pkg/docs/...`) is no longer treated as non-blocking just because the path says `docs` or `test`.

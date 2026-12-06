@@ -27,6 +27,10 @@ function neutraliseSuppression(f: FileInfo): FileInfo {
   return f.content.includes('shipguard-ignore') ? { ...f, content: f.content.replaceAll('shipguard-ignore', 'shipguard_ignore') } : f
 }
 
+/**
+ * True for a path under a reserved prefix. A REAL repo file under such a folder is handed to the rules as
+ * `./<path>` (core/scanner.ts), which is not reserved, so only collector files reach the rules with this form.
+ */
 export function isVirtualPath(p: string | undefined): boolean {
   return typeof p === 'string' && VIRTUAL_PREFIXES.some((prefix) => p.startsWith(prefix))
 }
