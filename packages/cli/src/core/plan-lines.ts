@@ -356,6 +356,68 @@ export function receiptNote(r: { receipt: Receipt | null; plan: PlanBlock; quiet
 }
 
 // ---------------------------------------------------------------------------
+// Moment 6: "rulebook scans left this month" and the trial lines (screen, after the result)
+// ---------------------------------------------------------------------------
+
+/** A display sanity bound on the server's number, not a plan fact: anything larger or fractional is not printed. */
+const MAX_SCANS_SHOWN = 999_999_999
+
+/**
+ * "Rulebook scans left this month: N". N is the server's own count from the rulebook reply that this scan just made
+ * (`X-Credits-Remaining`); the CLI never counts, adds or subtracts. Printed for an account with a plan, and only
+ * when a rulebook reply carried a usable number: a run that made no rulebook call (a hook, the install guard, the
+ * edit-time check, `status --week`) has no number and prints nothing, so these runs never move or repeat it.
+ * At 0 the server's own limit wording (already through safe-text) follows on the same line.
+ */
+export function scansLeftLine(i: { remaining: number | null | undefined; accountStatus: AccountStatus | null; plan: PlanBlock }): string | null {
+  const n = i.remaining
+  if (n === null || n === undefined || !Number.isInteger(n) || n < 0 || n > MAX_SCANS_SHOWN) return null
+  if (!hasPaidPlan(i.accountStatus)) return null
+  const date = formatDate(i.plan.server?.usage?.resetsAt)
+  const head = `Rulebook scans left this month: ${n}${date ? ` (resets ${date})` : ''}.`
+  const limit = n === 0 ? i.plan.server?.limit?.text : undefined
+  return limit ? `${head} ${endSentence(limit)}` : head
+}
+
+/** One finding as the overlap check sees it. A missing line (a file-level finding) counts as line 0. */
+export interface OverlapFinding { id: string; file: string; line?: number | null; suppressed?: boolean }
+export interface Overlap {
+  /** Findings from rulebook rules (the rules the bundled general set does not have). */
+  rulebook: number
+  /** Of those, the ones the general rules did NOT also report on the same file and line. */
+  proOnly: number
+}
+
+/**
+ * The ONE overlap check behind every trial line: a rulebook finding is "only from the rulebook" when no general-rule
+ * finding sits on the same file and line. A finding the general rules also have is never counted as a rulebook gain.
+ * Suppressed findings are not findings of this run, on either side. `rulebookIds` = ids of rules the general set lacks
+ * (module-token rules are left out by the caller: they are not rulebook rules for any count).
+ */
+export function overlapCheck(findings: readonly OverlapFinding[], rulebookIds: ReadonlySet<string>): Overlap {
+  const key = (f: OverlapFinding): string => `${f.file}\u0000${f.line ?? 0}`
+  const live = findings.filter((f) => !f.suppressed)
+  const general = new Set(live.filter((f) => !rulebookIds.has(f.id)).map(key))
+  const rulebook = live.filter((f) => rulebookIds.has(f.id))
+  return { rulebook: rulebook.length, proOnly: rulebook.filter((f) => !general.has(key(f))).length }
+}
+
+/**
+ * Trial lines: only for an account the server says is trialing, only on a complete rulebook run (never a fallback or a
+ * partial one), and only from the overlap check above. The words around the numbers are the CLI's; the account state
+ * and the plan name are the server's.
+ */
+export function trialLines(i: { accountStatus: AccountStatus | null; rulebookRan: boolean; fallbackActive: boolean; overlap: Overlap | null; plan: PlanBlock }): string[] {
+  if (i.accountStatus !== 'trialing' || !i.rulebookRan || i.fallbackActive || i.overlap === null) return []
+  const name = nameOr(i.plan.server?.label ?? null, 'full')
+  const n = i.overlap.proOnly
+  if (n > 0) {
+    return [`Trial: ${n} of the findings above ${n === 1 ? 'comes' : 'come'} only from ${name} rulebook rules; the general rules did not report ${n === 1 ? 'it' : 'them'}.`]
+  }
+  return [`Trial: the ${name} rulebook ran and found nothing the general rules had not already reported.`]
+}
+
+// ---------------------------------------------------------------------------
 // `--json` plan object (the same for scan, status and upgrade)
 // ---------------------------------------------------------------------------
 

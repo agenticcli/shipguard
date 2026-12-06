@@ -25,7 +25,7 @@ import type { RulebookStepResult, StepError } from '../core/rulebook-step.js'
 import { getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
 import { repoKey, markMoment, momentDue, isMuted } from '../core/nag.js'
 import { maybeFetchWeeklyOffer } from '../core/offer-cache.js'
-import { computeReceipt, receiptLines, screenPitch, usageNoticeLines, updateNoticeLines } from '../core/plan-lines.js'
+import { computeReceipt, overlapCheck, receiptLines, scansLeftLine, screenPitch, trialLines, usageNoticeLines, updateNoticeLines } from '../core/plan-lines.js'
 import { unavailableBlock } from '../core/plan.js'
 import { reportPathsFor } from '../core/report.js'
 import type { DetectedStack, Receipt } from '../core/plan-lines.js'
@@ -612,6 +612,8 @@ async function runScan(ctx: {
         return { attempted: false } as const
       })
     : null
+  // The server's own "scans left" number from THIS run's rulebook reply (undefined when the run made no rulebook call).
+  let rulebookScansLeft: number | undefined
   const step: RulebookStepResult = await runRulebookStep({
     env: planEnv,
     explicitPro,
@@ -622,7 +624,11 @@ async function runScan(ctx: {
     frameworks: frameworkNames,
     categories,
     scanId,
-    fetchProRules: async (f, c, u, sid) => (await import('../core/pro-scanner.js')).fetchProRules(f, c, u, sid),
+    fetchProRules: async (f, c, u, sid) => {
+      const fetched = await (await import('../core/pro-scanner.js')).fetchProRules(f, c, u, sid)
+      rulebookScansLeft = fetched.creditsRemaining
+      return fetched
+    },
   })
   if (step.error) {
     return failWith(stepErrorEnvelope(step.error, { scanId, planEnv }), { startTime, projectDir: cwd, opts, policy })
@@ -1087,6 +1093,18 @@ async function runScan(ctx: {
       !planEnv.safeMode && momentDue(nag, 'receiptShown', acctId, planEnv.now)
     const receiptOut = receiptOpen && receipt ? receiptLines(receipt, plan) : []
     const setupDue = momentDue(nag, 'setupHint', rk, planEnv.now)
+    // "Rulebook scans left this month" and the trial lines: a scan that used the rulebook only, never a hook or the gate.
+    // A scan the server refused for the used-up allowance counts as 0 left (the signed answer said so).
+    const trialRuleIds = new Set<string>(proRules && rulebookRan && fb === null ? proRules.filter((r) => !generalIds.has(r.id)).map((r) => r.id) : [])
+    const scanLines: string[] = hookOrGate ? [] : [
+      ...[scansLeftLine({ remaining: fb?.reason === 'ALLOWANCE_USED' ? 0 : rulebookScansLeft, accountStatus: step.accountStatus, plan })].filter((l): l is string => l !== null),
+      ...trialLines({
+        accountStatus: step.accountStatus, rulebookRan, fallbackActive: fb !== null, plan,
+        overlap: trialRuleIds.size > 0
+          ? overlapCheck(result.findings.filter((f) => !isModuleRuleId(f.id)).map((f) => ({ id: f.id, file: f.file, line: f.line, suppressed: f.suppressed })), trialRuleIds)
+          : null,
+      }),
+    ]
 
     // The screen marks a finding from a downloaded rulebook rule with `[<plan> rule]`: hand it the origin the JSON already carries.
     const screenResult: typeof result = rulebookRuleIds.size > 0
@@ -1111,7 +1129,7 @@ async function runScan(ctx: {
         // The setup suggestion is shown once per 7 days; JSON always carries the setup step.
         suggestionShownRecently: !setupDue,
       },
-      planLines: [...pitch.lines, ...receiptOut],
+      planLines: [...pitch.lines, ...receiptOut, ...scanLines],
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
       ignoredTestValues,

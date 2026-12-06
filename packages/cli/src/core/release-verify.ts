@@ -468,9 +468,9 @@ export async function verifyBundleResponse(
       return { ok: false, reason: 'selectedRules is not an array', nonSafe: true }
     }
     deliveredRulesRaw = parsedRules as unknown[]
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return { ok: false, reason: `parse-failure: ${msg}`, nonSafe: true }
+  } catch {
+    // The parser's message can quote the start of the response: a fixed code only.
+    return { ok: false, reason: 'parse-failure: BUNDLE_PARSE_FAILED', nonSafe: true }
   }
 
   // ── Step 0b: Strict schema validation (Finding 9) ─────────────────────────

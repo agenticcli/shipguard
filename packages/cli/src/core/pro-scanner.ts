@@ -149,6 +149,28 @@ function parseCreditsRemaining(headers: Headers): number | undefined {
   return Number.isFinite(credits) ? credits : undefined
 }
 
+/**
+ * Server-provided error wording (a body `error` field, an HTTP reason phrase) passes safe-text before it is kept in an
+ * error message: no escape sequences, no links, bounded length. A value with nothing printable left becomes `fallback`.
+ */
+function safeServerError(value: unknown, fallback: string): string {
+  return safeServerText(value, TEXT_CAPS.limit) ?? fallback
+}
+
+/**
+ * The only things a failed matcher may say about itself: the rule id and one of these codes. The pattern text, the
+ * flags and the engine's own message never leave this file (PG8: a served rule's expression is memory-only and is
+ * never written to a finding, a warning, a report or a log).
+ */
+export type MatcherErrorCode =
+  | 'MATCHER_FLAGS_INVALID'
+  | 'MATCHER_PATTERN_INVALID'
+  | 'MATCHER_ANTI_PATTERN_INVALID'
+  | 'MATCHER_REQUIRES_PATTERN_INVALID'
+  | 'MATCHER_ENGINE_ERROR'
+
+const matcherError = (ruleId: string, code: MatcherErrorCode): string => `Rule ${ruleId}: ${code}`
+
 /** What a served rulebook request returns (0.13 additions beside the rules: the plan read and the partial flag). */
 export interface ProFetchResult {
   rules: QualityGateRule[]
@@ -254,8 +276,8 @@ export async function fetchProRules(
     if (errorBody?.code === 'NO_ACTIVE_RELEASE') {
       throw new ProFetchError(
         'NO_ACTIVE_RELEASE',
-        errorBody.error ?? 'No rule release has ever been activated on the server — Pro rules ' +
-        'genuinely cannot be served right now (a server-side activation gap, not a transient outage).',
+        safeServerError(errorBody.error, 'No rule release has ever been activated on the server — Pro rules ' +
+        'genuinely cannot be served right now (a server-side activation gap, not a transient outage).'),
       )
     }
 
@@ -266,7 +288,7 @@ export async function fetchProRules(
     if (isPlatformUnavailable(res, errorBody)) {
       throw new ProFetchError(
         'PLATFORM_UNAVAILABLE',
-        errorBody?.error ?? PLATFORM_UNAVAILABLE_DEFAULT_MESSAGE,
+        safeServerError(errorBody?.error, PLATFORM_UNAVAILABLE_DEFAULT_MESSAGE),
         { retryAfterSeconds: parseRetryAfterSeconds(res.headers) },
       )
     }
@@ -300,21 +322,21 @@ export async function fetchProRules(
     }
     // 409 — scanId conflict/idempotency clash at the server. Not one of the named classes;
     // treated as SERVER_ERROR (transient — a fresh scanId/retry resolves it).
-    if (res.status === 409) throw new ProFetchError('SERVER_ERROR', `Rule fetch conflict (409): ${res.statusText}`)
+    if (res.status === 409) throw new ProFetchError('SERVER_ERROR', `Rule fetch conflict (409): ${safeServerError(res.statusText, 'conflict')}`)
     // a 422 with code NO_RULES_APPLIED is the server's fail-closed "I refused to sign an
     // empty bundle" signal. This is NOT a transient failure to degrade past — throw a HARD error
     // that the scan command maps to exit 3 and that SUPPRESSES the free-rule fallback.
     if (res.status === 422) {
       if (errorBody?.code === 'NO_RULES_APPLIED') {
         throw new NoRulesAppliedError(
-          errorBody.error ?? 'Pro rule fetch resolved zero rules — the scan checked nothing (fail-closed). This is NOT a clean pass.',
+          safeServerError(errorBody.error, 'Pro rule fetch resolved zero rules — the scan checked nothing (fail-closed). This is NOT a clean pass.'),
         )
       }
-      const detail = errorBody?.error ?? res.statusText
+      const detail = safeServerError(errorBody?.error ?? res.statusText, 'unprocessable')
       throw new ProFetchError('BUNDLE_INVALID', `Rule fetch failed (422): ${detail}`)
     }
-    if (res.status >= 500) throw new ProFetchError('SERVER_ERROR', `Rule fetch failed (${res.status}): ${res.statusText}`)
-    throw new ProFetchError('SERVER_ERROR', `Rule fetch failed: ${res.statusText}`)
+    if (res.status >= 500) throw new ProFetchError('SERVER_ERROR', `Rule fetch failed (${res.status}): ${safeServerError(res.statusText, 'server error')}`)
+    throw new ProFetchError('SERVER_ERROR', `Rule fetch failed: ${safeServerError(res.statusText, 'server error')}`)
   }
 
   const credits = parseCreditsRemaining(res.headers)
@@ -330,11 +352,11 @@ export async function fetchProRules(
   try {
     const { parseStrictNoDup: parseStrict } = await import('@agenticcli/matcher-contract')
     responseJson = parseStrict(rawText)
-  } catch (parseErr: unknown) {
-    const msg = parseErr instanceof Error ? parseErr.message : String(parseErr)
+  } catch {
+    // The parser's message can quote the start of the response body: fixed wording and a code only.
     throw new ProFetchError(
       'BUNDLE_INVALID',
-      `Rule fetch response rejected — duplicate-key or malformed JSON detected: ${msg}`,
+      'Rule fetch response rejected — duplicate-key or malformed JSON detected (RESPONSE_NOT_VALID_JSON)',
     )
   }
 
@@ -531,16 +553,27 @@ function validateBundleCompile(
   rules: QualityGateRule[],
 ): { ok: true } | { ok: false; reason: string } {
   for (const rule of rules) {
+    // A file-relationship rule's requiresPattern is compiled later by the frozen executor, which logs the expression
+    // when it does not compile. Compile it here first (same engine, no flags) so a bad one degrades the bundle with
+    // the rule id and a code only, and never reaches the executor's logger.
+    if (rule.matcher.type === 'file-relationship') {
+      const req = rule.matcher.context?.requiresPattern
+      if (req !== undefined) {
+        try {
+          compileCached(req, 0)
+        } catch {
+          return { ok: false, reason: matcherError(rule.id, 'MATCHER_REQUIRES_PATTERN_INVALID') }
+        }
+      }
+    }
+
     const rawFlags = rule.matcher.flags ?? ''
 
     // 1. Validate the flag string via the contract's strict enum validator.
     //    This catches 'g', 'y', 'u', 'x', duplicates, and unknown chars.
     const flagsResult = parseFlags(rawFlags)
     if (!flagsResult.ok) {
-      return {
-        ok: false,
-        reason: `Rule ${rule.id}: invalid flags "${rawFlags}" — ${flagsResult.reason}`,
-      }
+      return { ok: false, reason: matcherError(rule.id, 'MATCHER_FLAGS_INVALID') }
     }
 
     // Compute the re2js flag bitmask (same as re2js-v1 adapter).
@@ -557,12 +590,9 @@ function validateBundleCompile(
         // than twice. Behaviour is identical — a compile failure still throws here, every
         // time, because failures are deliberately not cached.
         compileCached(p, re2jsFlags)
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        return {
-          ok: false,
-          reason: `Rule ${rule.id}: primary pattern "${p}" fails re2js compilation — ${msg}`,
-        }
+      } catch {
+        // The engine's message quotes the expression: only the rule id and the code leave this function.
+        return { ok: false, reason: matcherError(rule.id, 'MATCHER_PATTERN_INVALID') }
       }
     }
 
@@ -572,15 +602,9 @@ function validateBundleCompile(
     for (const ap of rule.matcher.antiPatterns) {
       try {
         compileCached(ap, re2jsFlags)
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        return {
-          ok: false,
-          reason:
-            `Rule ${rule.id}: anti-pattern "${ap}" fails re2js compilation — ${msg}. ` +
-            `The entire bundle is degraded rather than running the rule without its ` +
-            `anti-pattern guard (atomic compile, fail-closed).`,
-        }
+      } catch {
+        // The whole bundle is degraded rather than running the rule without its anti-pattern guard (atomic compile).
+        return { ok: false, reason: matcherError(rule.id, 'MATCHER_ANTI_PATTERN_INVALID') }
       }
     }
   }
@@ -697,7 +721,7 @@ export function runProRules(
   for (const rule of rules) {
     if (!SUPPORTED_TYPES.has(rule.matcher.type)) {
       throw new RunProRulesFatalError(
-        `Bundle contains unsupported matcher type "${rule.matcher.type}" ` +
+        `Bundle contains unsupported matcher type "${safeServerText(rule.matcher.type, TEXT_CAPS.item) ?? 'unknown'}" ` +
         `on rule "${rule.id}" — whole bundle rejected (non-safe). ` +
         `Only pattern/file-presence/file-relationship are supported by re2js-v1.`,
       )
@@ -747,7 +771,7 @@ export function runProRules(
           ? ([{
               line: 1,
               column: 1,
-              evidence: `requiresPattern "${p.requiresFailClosed}" (compile error — fail closed)`,
+              evidence: `${p.requiresFailClosed} (rule prerequisite did not compile — fail closed)`,
               suppressionState: 'active',
               matcherType: 'pattern',
             }] as unknown as ReturnType<typeof activeExecutor.evaluate>)
@@ -756,18 +780,13 @@ export function runProRules(
           { relativePath: file.relativePath, content: file.content },
           ctx,
         )
-      } catch (execErr: unknown) {
+      } catch {
         // Finding 4: Engine exception → fail closed. Any execution exception on a
         // signed rule must make the COMPLETE scan non-safe (not just skip the rule).
         // Partial findings from remaining rules CANNOT be returned as a clean scan.
-        const msg = execErr instanceof Error ? execErr.message : String(execErr)
-        console.error(
-          `[shipguard] Engine exception evaluating rule ${rule.id} against ` +
-          `${file.relativePath}: ${msg} — scan non-safe (Finding 4 fail-closed)`,
-        )
-        throw new RunProRulesFatalError(
-          `Engine exception evaluating rule "${rule.id}" against "${file.relativePath}": ${msg}`,
-        )
+        // The engine's message can quote the rule's expression: log and throw the rule id and the code only.
+        console.error(`[shipguard] ${matcherError(rule.id, 'MATCHER_ENGINE_ERROR')} — scan non-safe (Finding 4 fail-closed)`)
+        throw new RunProRulesFatalError(matcherError(rule.id, 'MATCHER_ENGINE_ERROR'))
       }
 
       // Map CanonicalFinding → Finding, injecting the real rule-level fields
@@ -794,7 +813,7 @@ export function runProRules(
           file: file.relativePath,
           line: cf.line,
           column: cf.column,
-          evidence: cf.evidence ?? undefined,
+          evidence: scrubRequiresPattern(cf.evidence ?? undefined, rule),
           explanation: rule.explanation,
           recommendation: rule.recommendation,
           blocking: isSuppressed ? false : deriveBlocking(rule),
@@ -817,13 +836,23 @@ export function runProRules(
   return prepared.flatMap((p) => p.findings)
 }
 
+/**
+ * The executor's fail-closed evidence for a file-relationship rule quotes the rule's requiresPattern. That expression
+ * is memory-only (PG8): it never reaches a finding, so the quoted text is replaced by a fixed word.
+ */
+function scrubRequiresPattern(evidence: string | undefined, rule: QualityGateRule): string | undefined {
+  const rp = rule.matcher.context?.requiresPattern
+  if (evidence === undefined || rp === undefined || rp === '') return evidence
+  return evidence.split(`requiresPattern "${rp}"`).join('requiresPattern (expression not shown)')
+}
+
 interface PreparedRule {
   rule: QualityGateRule
   matcher: PatternMatcher | FilePresenceMatcher | FileRelationshipMatcher
   /** Compiled context.requiresPattern of a `pattern` rule (a per-file prerequisite). */
   requiresRe?: RE2JS
   /** Set when requiresPattern did not compile: the rule then fails closed on every glob-matched file. */
-  requiresFailClosed?: string
+  requiresFailClosed?: MatcherErrorCode
   /** Required-text check for `pattern` rules; undefined = always run the rule. */
   prefilter?: RulePrefilter
   findings: Finding[]
@@ -893,7 +922,7 @@ function prepareRule(rule: QualityGateRule): PreparedRule {
   } else {
     // Should be unreachable — pre-check above guards this.
     throw new RunProRulesFatalError(
-      `Unreachable: unsupported matcher type "${(rule.matcher as { type: string }).type}" ` +
+      `Unreachable: unsupported matcher type "${safeServerText((rule.matcher as { type: string }).type, TEXT_CAPS.item) ?? 'unknown'}" ` +
       `on rule "${rule.id}"`,
     )
   }
@@ -902,21 +931,18 @@ function prepareRule(rule: QualityGateRule): PreparedRule {
   // The pattern executor ignores it, so the rule fired on every file the glob matched (the 2026-11-09
   // clean-control noise). It is applied per file in runProRules; fail closed on a bad pattern.
   let requiresRe: RE2JS | undefined
-  let requiresFailClosed: string | undefined
+  let requiresFailClosed: MatcherErrorCode | undefined
   if (rule.matcher.type === 'pattern') {
     const reqPattern = (rule.matcher.context as { requiresPattern?: string } | undefined)?.requiresPattern
     if (reqPattern !== undefined) {
       try {
         requiresRe = compileCached(reqPattern, 0)
-      } catch (reqErr: unknown) {
+      } catch {
         // A malformed prerequisite is a corpus error. Fail closed exactly like the executor does for
         // file-relationship rules: keep every glob-matched file and report one finding per file, so the
         // error is visible and the scan is never silently clean (and never a crash).
-        console.error(
-          `[shipguard] requiresPattern compile error for rule ${rule.id}: ` +
-          `${reqErr instanceof Error ? reqErr.message : String(reqErr)} — fail closed`,
-        )
-        requiresFailClosed = reqPattern
+        console.error(`[shipguard] ${matcherError(rule.id, 'MATCHER_REQUIRES_PATTERN_INVALID')} — fail closed`)
+        requiresFailClosed = 'MATCHER_REQUIRES_PATTERN_INVALID'
       }
     }
   }
