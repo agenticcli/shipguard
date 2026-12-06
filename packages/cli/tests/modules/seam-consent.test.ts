@@ -78,9 +78,25 @@ describe('a hand-written file is not a consent', () => {
     expect(hasConsent('user-level-read', { dir })).toBe(false)
   })
 
-  it('a consent.json with a made-up proof and a made-up key is ignored', () => {
+  it('a consent.json with a made-up proof next to a well-formed key file is ignored (the proof does not match)', () => {
     writeFileSync(join(dir, 'consent.json'), grant(), { mode: 0o600 })
     writeFileSync(join(dir, 'consent.key'), 'a'.repeat(64) + '\n', { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a recorded consent stops verifying when the key file is swapped for another key', async () => {
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+    expect(hasConsent('user-level-read', { dir })).toBe(true)
+    writeFileSync(join(dir, 'consent.key'), 'b'.repeat(64) + '\n', { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('a consent forged with the REAL key but a wrong scope or time does not verify (limit: whoever holds the key file can mint one; no text claims otherwise)', async () => {
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+    const key = readFileSync(join(dir, 'consent.key'), 'utf8').trim()
+    const real = JSON.parse(readFileSync(join(dir, 'consent.json'), 'utf8')).grants['user-level-read']
+    writeFileSync(join(dir, 'consent.json'), JSON.stringify({ version: 1, grants: { 'user-level-read': { at: '2031-01-01T00:00:00.000Z', proof: real.proof } } }), { mode: 0o600 })
+    expect(key).toMatch(/^[0-9a-f]{64}$/)
     expect(hasConsent('user-level-read', { dir })).toBe(false)
   })
 

@@ -18,6 +18,15 @@ export const MAX_VIRTUAL_FILE_CHARS = 512 * 1024
 export const MAX_VIRTUAL_TOTAL_CHARS = 8 * 1024 * 1024
 const MAX_PATH_CHARS = 512
 
+/**
+ * A virtual file is third-party content (a package, an MCP server's text, a pushed change): it must never be able
+ * to silence a finding. The Pro engine reads `shipguard-ignore` comments from the content it is given, so the token is
+ * broken here, once, for every virtual file. Real repo files keep their comments (the user wrote those).
+ */
+function neutraliseSuppression(f: FileInfo): FileInfo {
+  return f.content.includes('shipguard-ignore') ? { ...f, content: f.content.replaceAll('shipguard-ignore', 'shipguard_ignore') } : f
+}
+
 export function isVirtualPath(p: string): boolean {
   return VIRTUAL_PREFIXES.some((prefix) => p.startsWith(prefix))
 }
@@ -79,7 +88,7 @@ export function acceptVirtualFiles(moduleId: string, returned: readonly FileInfo
     seen.add(f.relativePath)
     budget.files--
     budget.chars -= f.content.length
-    accepted.push(f)
+    accepted.push(neutraliseSuppression(f))
   }
   if (refused > 0) logger.warn(`[shipguard] module ${moduleId}: ${refused} virtual file(s) refused (bad path, duplicate or wrong shape) and not scanned`)
   if (overCap > 0) logger.warn(`[shipguard] module ${moduleId}: ${overCap} virtual file(s) over the size or count cap were not scanned`)

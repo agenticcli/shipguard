@@ -35,6 +35,7 @@ import { collapseSameIssueFindings } from './collapse-findings.js'
 import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, lowerFakeKeyConfidence } from './tidy-findings.js'
 import { redactFindingsEvidence } from './redact.js'
 import type { ActiveModules } from '../modules/index.js'
+import { isVirtualPath } from '../modules/virtual-path.js'
 
 const CHECK_MODULES = [secretsCheck, authCheck, databaseCheck, payments, deploymentCheck]
 
@@ -305,7 +306,14 @@ export async function scan(
   // Pro rules and the module checks only: never to the legacy checks, the tree digest, the coverage or `filesScanned`.
   // No module on = no virtual file and `moduleFiles` is the very same array as `files`.
   const virtualFiles = modules ? await modules.collect({ root: cwd, mode, files }) : []
-  const moduleFiles = virtualFiles.length > 0 ? [...files, ...virtualFiles] : files
+  // A REAL repo file whose path starts with a virtual prefix (a folder named `@pkg/`) must not pass for a virtual
+  // file, or a repo could steer the rules written for collector output. Such files stay in the scan (legacy checks,
+  // digest, coverage) but are kept out of the Pro rules and module checks, with a warning.
+  const realRulable = files.some((f) => isVirtualPath(f.relativePath)) ? files.filter((f) => !isVirtualPath(f.relativePath)) : files
+  if (realRulable !== files) {
+    logger.warn(`[shipguard] ${files.length - realRulable.length} file(s) under a reserved virtual prefix (@agent-home/, @plugin/, @pkg/, @change/, @mcp-desc/) were not given to the Pro rules or module checks`)
+  }
+  const moduleFiles = virtualFiles.length > 0 ? [...realRulable, ...virtualFiles] : realRulable
 
   // Free-tier findings. Apply inline suppression  so
   // `// shipguard-ignore: <ruleId> -- <reason>` works on free findings too, not
@@ -408,7 +416,9 @@ export async function scan(
   }
 
   // Findings of the modules' own pure checks (none while every module is a stub).
-  if (modules) allFindings = [...allFindings, ...applySuppressions(modules.run(moduleFiles, policy), moduleFiles)]
+  // Inline `shipguard-ignore` comments count only in REAL repo files: a virtual file is third-party content and
+  // cannot silence a finding (applySuppressions finds no lines for a virtual path).
+  if (modules) allFindings = [...allFindings, ...applySuppressions(modules.run(moduleFiles, policy), realRulable)]
 
   // One issue = one finding. Several patterns of one rule (or several legacy secret patterns)
   // can match the same line; severity is additive in the risk score, so each extra match
@@ -430,7 +440,7 @@ export async function scan(
 
   // Tidy-up on the final list: a line for every file finding, LOW confidence for stand-in keys.
   // Before redaction: judging a key needs the matched text.
-  fillMissingLines(allFindings, moduleFiles)
+  fillMissingLines(allFindings, virtualFiles.length > 0 ? [...files, ...virtualFiles] : files)
   ignoredTestValues += dropTestValueFindings(allFindings)
   dropTestPathInjectionNoise(allFindings)
   lowerFakeKeyConfidence(allFindings)

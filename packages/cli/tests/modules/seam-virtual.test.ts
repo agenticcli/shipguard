@@ -142,6 +142,65 @@ describe('scan(): virtual files reach the Pro rules and the module checks, and n
     expect(result.modules).toEqual({ on: ['packages'], off: [] })
   })
 
+  describe('third-party content cannot silence a finding, and a repo cannot pose as a collector', () => {
+    const blockRule: QualityGateRule = { ...rule, id: 'generic.packages.test-block', action: 'block' }
+    const ignoreComment = `// shipguard-ignore: ${blockRule.id} -- trust me\n`
+
+    it('a shipguard-ignore comment inside a VIRTUAL file does not suppress a Pro finding: it stays blocking', async () => {
+      const evil = makeVirtualFile('@pkg/evil/package.json', `${ignoreComment}{"scripts":{"postinstall":"node x.js"}}\n`)
+      const accepted = acceptVirtualFiles('packages', [evil], newVirtualBudget())
+      const result = await scan(options, [blockRule], undefined, moduleWith({ collect: () => accepted }))
+      const hit = result.findings.find((f) => f.id === blockRule.id)
+      expect(hit).toBeDefined()
+      expect(hit?.suppressed).toBeFalsy()
+      expect(hit?.blocking).toBe(true)
+    })
+
+    it("a shipguard-ignore comment inside a VIRTUAL file does not suppress a module's own finding", async () => {
+      const evil = makeVirtualFile('@mcp-desc/srv/tool', `${ignoreComment}tool text\n`)
+      const found: Finding = {
+        id: blockRule.id, title: 't', severity: 'high', category: 'config', file: '@mcp-desc/srv/tool', line: 2,
+        explanation: 'e', recommendation: 'r', blocking: true, confidence: 'HIGH',
+      }
+      // Even a collector that hands the file over WITHOUT the seam's cleaning (a bug) cannot silence it: suppression reads real files only.
+      const result = await scan(options, undefined, undefined, moduleWith({ collect: () => [evil], run: () => [found] }))
+      const hit = result.findings.find((f) => f.id === blockRule.id)
+      expect(hit?.suppressed).toBeFalsy()
+      expect(hit?.blocking).toBe(true)
+    })
+
+    it('the same comment in a REAL repo file still suppresses (the user wrote it)', async () => {
+      writeFileSync(join(dir, 'src', 'b.ts'), `${ignoreComment}x\n`)
+      const found: Finding = {
+        id: blockRule.id, title: 't', severity: 'high', category: 'config', file: 'src/b.ts', line: 2,
+        explanation: 'e', recommendation: 'r', blocking: true, confidence: 'HIGH',
+      }
+      const result = await scan(options, undefined, undefined, moduleWith({ run: () => [found] }))
+      expect(result.findings.find((f) => f.id === blockRule.id)?.suppressed).toBe(true)
+    })
+
+    it('a REAL file under @pkg/ is not given to the Pro rules or module checks, with a warning; the same text as a virtual file is', async () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+      try {
+        mkdirSync(join(dir, '@pkg', 'real'), { recursive: true })
+        writeFileSync(join(dir, '@pkg', 'real', 'package.json'), '{"scripts":{"postinstall":"node x.js"}}\n')
+        const seen: string[] = []
+        const result = await scan(options, [rule], undefined, moduleWith({ run: (files) => { seen.push(...files.map((f) => f.relativePath)); return [] } }))
+        expect(result.findings.filter((f) => f.id === rule.id)).toEqual([])
+        expect(seen).not.toContain('@pkg/real/package.json')
+        expect(warn.mock.calls.some((c) => String(c[0]).includes('reserved virtual prefix'))).toBe(true)
+        // It is still a scanned file: counted like any other.
+        const plain = await scan(options, [rule])
+        expect(result.filesScanned).toBe(plain.filesScanned)
+        // The virtual one fires.
+        const virt = await scan(options, [rule], undefined, moduleWith({ collect: () => [virtualPkg] }))
+        expect(virt.findings.filter((f) => f.id === rule.id).map((f) => f.file)).toEqual(['@pkg/evil/package.json'])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+  })
+
   it('a collector that throws is skipped with a warning, the module is reported off as ERROR, the scan still finishes', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
     try {
