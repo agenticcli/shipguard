@@ -69,10 +69,14 @@ export const GATE_MIN_VERSION = '0.13'
 // Injected by tsup `define` from package.json at build time. Under vitest (no define) the same
 // package.json is read from the source tree. Never hand-typed, so every release pins itself.
 declare const __SHIPGUARD_VERSION__: string | undefined
+const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/
 function cliVersion(): string {
-  if (typeof __SHIPGUARD_VERSION__ !== 'undefined') return __SHIPGUARD_VERSION__
-  const v = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8')) as { version?: unknown }).version
-  if (typeof v !== 'string' || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v)) throw new Error('hook-templates: cannot read the exact CLI version from package.json')
+  const v =
+    typeof __SHIPGUARD_VERSION__ !== 'undefined'
+      ? __SHIPGUARD_VERSION__
+      : (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8')) as { version?: unknown }).version
+  // The value goes into a shell line in every hook: it must be a plain version, whichever way it was read.
+  if (typeof v !== 'string' || !EXACT_VERSION.test(v)) throw new Error('hook-templates: cannot read the exact CLI version from package.json')
   return v
 }
 /** The exact version of THIS build: the gate a hook fetches is the one that wrote the hook, never a range. */

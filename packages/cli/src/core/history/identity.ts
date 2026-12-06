@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { SAFE_GIT_FLAGS } from '../git.js'
+import { gitText } from '../git.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -16,9 +15,18 @@ export interface RepoIdentity {
   remoteLabel?: string
 }
 
+/**
+ * A remote URL as a display label: never the credentials in it. A URL with a user name and password or token before the host loses that part, and so does a URL with only a user name; scp-style `user@host:path` loses `user@`.
+ */
+export function remoteDisplayLabel(url: string | undefined): string | undefined {
+  if (url === undefined) return undefined
+  const stripped = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(url) ? url.replace(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/, '$1') : url.replace(/^[^/@:]*@/, '')
+  return stripped
+}
+
 function tryGit(cwd: string, args: string[]): string | undefined {
   try {
-    return execFileSync('git', [...SAFE_GIT_FLAGS, ...args], { cwd, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+    return gitText(cwd, args, { stdio: ['pipe', 'pipe', 'pipe'] }).trim()
   } catch {
     return undefined
   }
@@ -33,7 +41,7 @@ function tryGit(cwd: string, args: string[]): string | undefined {
  */
 export function resolveRepoIdentity(cwd: string): RepoIdentity {
   const rootCommits = tryGit(cwd, ['rev-list', '--max-parents=0', 'HEAD'])
-  const remoteLabel = tryGit(cwd, ['remote', 'get-url', 'origin'])
+  const remoteLabel = remoteDisplayLabel(tryGit(cwd, ['remote', 'get-url', 'origin']))
 
   if (rootCommits) {
     // Sort + join defensively for the rare octopus-history case with multiple root commits —

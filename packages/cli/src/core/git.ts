@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, type ExecFileSyncOptions } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,10 +12,71 @@ const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' 
  * these, a core.fsmonitor command or a hooks path set there would run when git reads the folder.
  */
 export const SAFE_GIT_FLAGS: readonly string[] = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+/** For the two calls that must READ core.hooksPath (setup, uninstall): fsmonitor off, hooks path left alone. */
+const FSMONITOR_OFF: readonly string[] = ['-c', 'core.fsmonitor=false']
+
+/**
+ * Every filter driver the repository or the user's git config defines, switched off. A `.gitattributes` line
+ * (`* filter=x`) plus `filter.x.clean` / `.smudge` / `.process` in .git/config makes `status` and `diff` run
+ * `clean` and a checkout run `smudge`; empty values stop all three. Fails closed: a driver name git cannot
+ * be told about on the command line throws instead of being left running.
+ */
+function filterOverrides(cwd: string, env: NodeJS.ProcessEnv | undefined): string[] {
+  let out: string
+  try {
+    out = execFileSync('git', [...FSMONITOR_OFF, 'config', '--name-only', '-z', '--get-regexp', '^filter\\.'], {
+      cwd,
+      env: env ?? GIT_ENV,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  } catch (err) {
+    // Exit 1 = no key matches: nothing to switch off.
+    if (err && typeof err === 'object' && (err as { status?: unknown }).status === 1) return []
+    const stderr = err && typeof err === 'object' && 'stderr' in err ? String((err as { stderr?: unknown }).stderr ?? '') : ''
+    throw new GitCommandError('git config --get-regexp ^filter.', stderr || (err instanceof Error ? err.message : String(err)))
+  }
+  const names = new Set<string>()
+  for (const key of out.split('\0')) {
+    if (!key.startsWith('filter.')) continue
+    const last = key.lastIndexOf('.')
+    if (last <= 'filter.'.length - 1) continue
+    names.add(key.slice('filter.'.length, last))
+  }
+  const flags: string[] = []
+  for (const n of names) {
+    if (n === '' || n.includes('=') || n.includes('\n')) throw new GitCommandError('git filter drivers', `cannot switch off the filter driver named ${JSON.stringify(n)}`)
+    for (const v of ['clean', 'smudge', 'process']) flags.push('-c', `filter.${n}.${v}=`)
+    flags.push('-c', `filter.${n}.required=false`)
+  }
+  return flags
+}
+
+export interface GitRunOptions extends ExecFileSyncOptions {
+  /** The call reads core.hooksPath (setup, uninstall): keep that setting visible. Default false. */
+  readsHooksPath?: boolean
+}
+
+/**
+ * THE way ShipGuard runs git in a folder it does not own (a source guard test fails any other git call).
+ * Runs `git <safe flags> <args>` with cwd `cwd`. Returns the raw bytes.
+ */
+export function gitBuf(cwd: string, args: string[], opts: GitRunOptions = {}): Buffer {
+  const { readsHooksPath, ...rest } = opts
+  const base = readsHooksPath ? FSMONITOR_OFF : SAFE_GIT_FLAGS
+  const env = rest.env ?? GIT_ENV
+  const out = execFileSync('git', [...base, ...filterOverrides(cwd, env), ...args], { ...rest, cwd, env })
+  return out as Buffer
+}
+
+/** Like gitBuf, decoded as UTF-8. */
+export function gitText(cwd: string, args: string[], opts: GitRunOptions = {}): string {
+  return gitBuf(cwd, args, opts).toString('utf-8')
+}
 
 export function isGitRepo(dir: string): boolean {
   try {
-    execFileSync('git', [...SAFE_GIT_FLAGS, 'rev-parse', '--is-inside-work-tree'], { cwd: dir, stdio: 'pipe', env: GIT_ENV })
+    gitBuf(dir, ['rev-parse', '--is-inside-work-tree'], { stdio: 'pipe', env: GIT_ENV })
     return true
   } catch {
     return false
@@ -73,8 +134,7 @@ function runGit(dir: string, args: string[], warnings?: string[]): Buffer {
   try {
     // Raw bytes: git file names are bytes, not necessarily valid UTF-8. They are decoded one by one
     // (strictly) by the caller; decoding the whole output lossily would alias different files.
-    const out = execFileSync('git', [...SAFE_GIT_FLAGS, ...args], {
-      cwd: dir,
+    const out = gitBuf(dir, args, {
       stdio: ['pipe', 'pipe', errFd ?? 'pipe'],
       env: GIT_ENV,
     })

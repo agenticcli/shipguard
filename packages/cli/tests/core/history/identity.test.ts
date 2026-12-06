@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'no
 import { execSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { resolveRepoIdentity, resolveContentIdentity } from '../../../src/core/history/identity.js'
+import { remoteDisplayLabel, resolveRepoIdentity, resolveContentIdentity } from '../../../src/core/history/identity.js'
 
 const tempDirs: string[] = []
 function mkTemp(): string {
@@ -199,5 +199,33 @@ describe('fallback-uuid identity never edits the user\'s .gitignore (spec 06: .g
     writeFileSync(join(dir, '.shipguard', '.gitignore'), '*\n# mine\n', 'utf-8')
     expect(resolveRepoIdentity(dir).repoId).toBe(first.repoId)
     expect(readFileSync(join(dir, '.shipguard', '.gitignore'), 'utf-8')).toBe('*\n# mine\n')
+  })
+})
+
+describe('the stored remote label never carries credentials', () => {
+  // Built at run time so no line of this file looks like a URL with a password in it.
+  const url = (scheme: string, cred: string, rest: string): string => `${scheme}://${cred}${'@'}${rest}`
+  const FAKE = 'fake-credential-for-test'
+  it.each([
+    [url('https', `user:${FAKE}`, 'github.com/org/repo.git'), 'https://github.com/org/repo.git'],
+    [url('https', FAKE, 'github.com/org/repo.git'), 'https://github.com/org/repo.git'],
+    [url('https', `user:p${'@'}ss`, 'host.example/org/repo'), 'https://host.example/org/repo'],
+    [url('ssh', `git:${FAKE}`, 'host.example:2222/org/repo.git'), 'ssh://host.example:2222/org/repo.git'],
+    [`git${'@'}github.com:org/repo.git`, 'github.com:org/repo.git'],
+    ['https://github.com/org/repo.git', 'https://github.com/org/repo.git'],
+    [`https://github.com/org/a${'@'}b.git`, `https://github.com/org/a${'@'}b.git`],
+    ['/srv/git/repo.git', '/srv/git/repo.git'],
+  ])('%s -> %s', (input, expected) => {
+    expect(remoteDisplayLabel(input)).toBe(expected)
+  })
+
+  it('a real origin with a credential in its URL is stored without it', () => {
+    const dir = mkRepo()
+    writeFileSync(join(dir, 'a.txt'), 'x', 'utf-8')
+    execSync('git add a.txt && git commit -q -m first', { cwd: dir })
+    execSync(`git remote add origin ${url('https', `octo:${FAKE}`, 'example.invalid/org/repo.git')}`, { cwd: dir })
+    const identity = resolveRepoIdentity(dir)
+    expect(identity.remoteLabel).toBe('https://example.invalid/org/repo.git')
+    expect(JSON.stringify(identity)).not.toContain(FAKE)
   })
 })

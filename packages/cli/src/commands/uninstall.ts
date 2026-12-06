@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { execFileSync } from 'node:child_process'
+import { gitText } from '../core/git.js'
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -112,8 +112,7 @@ function unpinned(text: string): string {
 
 function gitOut(cwd: string, args: string[]): string | null {
   try {
-    // fsmonitor only: this call reads core.hooksPath / the hooks folder, so hooksPath must not be overridden
-    return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
+    return gitText(cwd, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000, readsHooksPath: true }).trim()
   } catch (err) {
     logger.debug(`uninstall: git ${args.join(' ')} failed: ${err instanceof Error ? err.message : String(err)}`)
     return null
