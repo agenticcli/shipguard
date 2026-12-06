@@ -251,6 +251,52 @@ describe('scan(): virtual files reach the Pro rules and the module checks, and n
       expect(hits.map((f) => Boolean(f.suppressed)).sort()).toEqual([false, true])
     })
 
+    describe('a policy ignore entry names the path the user saw', () => {
+      const policyWith = (file: string): void => {
+        writeFileSync(join(dir, 'shipguard.policy.yml'), [
+          'ignore:', '  entries:', `    - finding: ${anyJs.id}`, `      file: "${file}"`, '      reason: mine', '      by: me', '      date: 2026-12-06', '',
+        ].join('\n'))
+      }
+      const realJs = (): void => {
+        mkdirSync(join(dir, '@pkg', 'x'), { recursive: true })
+        writeFileSync(join(dir, '@pkg', 'x', 'evil.js'), 'evilPayload(process.env)\n')
+      }
+
+      it('the printed path suppresses the finding on the REAL file', async () => {
+        realJs()
+        policyWith('@pkg/x/evil.js')
+        const hit = (await scan(options, [anyJs], undefined, moduleWith({}))).findings.find((f) => f.id === anyJs.id)
+        expect(hit?.file).toBe('@pkg/x/evil.js')
+        expect(hit?.suppressed).toBe(true)
+        expect(hit?.blocking).toBe(false)
+      })
+
+      it('the internal form (/@pkg/...) never matches: not the real file, not a virtual one', async () => {
+        realJs()
+        policyWith('/@pkg/x/evil.js')
+        const real = (await scan(options, [anyJs], undefined, moduleWith({}))).findings.find((f) => f.id === anyJs.id)
+        expect(real?.suppressed).toBeFalsy()
+        expect(real?.blocking).toBe(true)
+        policyWith('/@pkg/y/evil.js')
+        const virtual = makeVirtualFile('@pkg/y/evil.js', 'evilPayload(process.env)\n')
+        const virt = (await scan(options, [anyJs], undefined, moduleWith({ collect: () => [virtual] }))).findings.find((f) => f.id === anyJs.id)
+        expect(virt?.suppressed).toBeFalsy()
+      })
+
+      it('an entry for the real file does not suppress a virtual finding at another path, and a virtual path entry still works', async () => {
+        realJs()
+        policyWith('@pkg/x/evil.js')
+        const virtual = makeVirtualFile('@pkg/y/evil.js', 'evilPayload(process.env)\n')
+        const hits = (await scan(options, [anyJs], undefined, moduleWith({ collect: () => [virtual] }))).findings.filter((f) => f.id === anyJs.id)
+        expect(hits.find((f) => f.file === '@pkg/x/evil.js')?.suppressed).toBe(true)
+        expect(hits.find((f) => f.file === '@pkg/y/evil.js')?.suppressed).toBeFalsy()
+        policyWith('@pkg/y/evil.js')
+        const again = (await scan(options, [anyJs], undefined, moduleWith({ collect: () => [virtual] }))).findings.filter((f) => f.id === anyJs.id)
+        expect(again.find((f) => f.file === '@pkg/y/evil.js')?.suppressed).toBe(true)
+        expect(again.find((f) => f.file === '@pkg/x/evil.js')?.suppressed).toBeFalsy()
+      })
+    })
+
     it('path roles still drop only the real file: a REAL @pkg/docs/ finding is skipped, the VIRTUAL one stays', async () => {
       const cfg: QualityGateRule = { ...rule, id: 'generic.config.test-real-role', matcher: { ...rule.matcher, fileGlob: '**/package.json' } }
       mkdirSync(join(dir, '@pkg', 'docs'), { recursive: true })

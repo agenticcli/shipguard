@@ -449,7 +449,7 @@ export async function scan(
   allFindings = collapsed.findings
 
   // Reasoned `finding` exceptions from `shipguard ignore` (policy file): suppressed like an inline comment.
-  allFindings = applyPolicyIgnores(allFindings, readIgnoreEntries(policy))
+  allFindings = applyPolicyIgnores(allFindings, readIgnoreEntries(policy), reservedReal)
 
   // Tidy-up on the final list: a line for every file finding, LOW confidence for stand-in keys.
   // Before redaction: judging a key needs the matched text.
