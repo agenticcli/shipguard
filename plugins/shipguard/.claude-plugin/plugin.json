@@ -1,0 +1,31 @@
+{
+  "name": "agenticcli-shipguard",
+  "displayName": "ShipGuard by AgenticCLI",
+  "version": "1.0.0",
+  "description": "Open source CLI that blocks pushes with leaked keys, open routes or unverified payment webhooks.",
+  "author": {
+    "name": "AgenticCLI",
+    "url": "https://agenticcli.dev"
+  },
+  "homepage": "https://agenticcli.dev/shipguard",
+  "repository": "https://github.com/agenticcli/shipguard",
+  "license": "Apache-2.0",
+  "keywords": [
+    "claude code security",
+    "claude code hooks",
+    "claude code pre-commit hook",
+    "claude code secret scanning",
+    "pre-push security scan"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://agenticcli.dev/shipguard/docs",
+  "supportUrl": "https://agenticcli.dev/contact",
+  "privacyPolicyUrl": "https://agenticcli.dev/privacy",
+  "termsOfServiceUrl": "https://agenticcli.dev/terms",
+  "engines": {
+    "claude-code": ">=2.1.295"
+  },
+  "network": {
+    "hosts": ["agenticcli.dev", "registry.npmjs.org"]
+  }
+}

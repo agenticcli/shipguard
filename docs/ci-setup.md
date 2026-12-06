@@ -1,6 +1,6 @@
 # CI and agent setup
 
-Use the full scan with `--strict` in CI: `npx --yes @agenticcli/shipguard scan --json --strict`. It scans the whole checkout and exits `1` when the verdict is blocking. Do not use `--changed` in CI: on a clean checkout nothing differs from `HEAD`, so it reads no files: the result is degraded `NO_FILES_SCANNED` with `DO_NOT_SHIP` and `--strict` exits `1` (`coverage.changed.nothingToCheck` is `true`, `filesScanned` is `0`). That is never a pass for the project.
+Use the full scan with `--strict` in CI: `npx --yes @agenticcli/shipguard@0.13.3 scan --json --strict`. It scans the whole checkout and exits `1` when the verdict is blocking. Do not use `--changed` in CI: on a clean checkout nothing differs from `HEAD`, so it reads no files: the result is degraded `NO_FILES_SCANNED` with `DO_NOT_SHIP` and `--strict` exits `1` (`coverage.changed.nothingToCheck` is `true`, `filesScanned` is `0`). That is never a pass for the project.
 
 `--strict` needs no account.
 
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npx --yes @agenticcli/shipguard scan --json --strict
+      - run: npx --yes @agenticcli/shipguard@0.13.3 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes this file to `.github/workflows/shipguard.yml`. Turn on branch protection for the check so it blocks merges. For GitHub Code Scanning, `shipguard scan --sarif` produces SARIF 2.1.0.
@@ -31,7 +31,7 @@ jobs:
 shipguard:
   image: node:20
   script:
-    - npx --yes @agenticcli/shipguard scan --json --strict
+    - npx --yes @agenticcli/shipguard@0.13.3 scan --json --strict
 ```
 
 ## Any other CI

@@ -83,7 +83,7 @@ read_changelog() {
 # Files that may pin the latest version in text.
 doc_files() {
   local f
-  for f in README.md REBUILD.md packages/cli/README.md; do [[ -f "$ROOT/$f" ]] && echo "$ROOT/$f"; done
+  for f in README.md REBUILD.md packages/cli/README.md .pre-commit-hooks.yaml; do [[ -f "$ROOT/$f" ]] && echo "$ROOT/$f"; done
   find "$ROOT/docs" "$ROOT/packages/cli/docs" -type f -name '*.md' 2>/dev/null | LC_ALL=C sort
 }
 # Pinned-version shapes, each is a full semver that must be the release version.
