@@ -740,7 +740,28 @@ const HAS_LETTER_RE = /[a-z]/i
  * Used ONLY for the generic name-based rule; provider-prefixed keys never go through it. Pure.
  */
 export function looksRandomToken(value: string): boolean {
-  return value.length >= 24 && HAS_DIGIT_RE.test(value) && HAS_LETTER_RE.test(value) && shannonEntropy(value) >= 3.3
+  if (value.length < 24) return false
+  if (HAS_DIGIT_RE.test(value) && HAS_LETTER_RE.test(value)) return shannonEntropy(value) >= 3.3
+  return looksRandomLetters(value)
+}
+
+// eslint-disable-next-line no-restricted-syntax -- classifies a short captured value
+const LETTERS_ONLY_RE = /^[A-Za-z]+$/
+// eslint-disable-next-line no-restricted-syntax
+const UPPER_RE = /[A-Z]/
+// eslint-disable-next-line no-restricted-syntax
+const LOWER_RE = /[a-z]/
+
+/**
+ * A key with no digit at all (random base-52 letters). Words run together also have no digit, so this is stricter:
+ * letters only, both cases, very high variety, and the case flips often (random: about every second letter;
+ * CamelCase words: about every fifth). Pure.
+ */
+function looksRandomLetters(value: string): boolean {
+  if (!LETTERS_ONLY_RE.test(value) || !UPPER_RE.test(value) || !LOWER_RE.test(value)) return false
+  let flips = 0
+  for (let i = 1; i < value.length; i++) if (UPPER_RE.test(value[i]) !== UPPER_RE.test(value[i - 1])) flips++
+  return flips / value.length >= 0.3 && shannonEntropy(value) >= 4.5
 }
 
 export interface SecretsResult {

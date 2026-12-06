@@ -126,4 +126,17 @@ describe('secrets precision: real leaks that must still fire', () => {
   it('tp-009: a human-chosen long secret that merely ends in digits is still reported', () => {
     expect(run(file('src/auth.ts', `const jwtSecret = "super-long-random-jwt-signing-secret-value-1234567890"`)).length).toBeGreaterThan(0)
   })
+
+  // WP-02 hole (tb-0042): the generic rule needed a digit AND a letter, so a random all-letter key was missed.
+  it('tp-010: a random key made only of letters (mixed case) after a secret name is reported', () => {
+    const KEY = 'XkQmLpZrTwNcYbHsJdFgAeVuPoIqRnMt'
+    expect(run(file('src/cfg.ts', `const apiKey = "${KEY}"`)).some((x) => x.title === 'High-Entropy Secret String')).toBe(true)
+    expect(run(file('config/prod.ts', `export const API_TOKEN = '${KEY}'`)).some((x) => x.title === 'High-Entropy Secret String')).toBe(true)
+  })
+
+  it('fp-014: an all-letter value that is words run together is still not a secret', () => {
+    for (const v of ['ThisIsAVeryLongSentenceRunTogetherNow', 'correcthorsebatterystaplecorrecthorse', 'ProductionDatabaseAccessTokenForTheApp']) {
+      expect(run(file('src/cfg.ts', `const apiKey = "${v}"`)).some((x) => x.title === 'High-Entropy Secret String'), v).toBe(false)
+    }
+  })
 })

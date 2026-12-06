@@ -77,8 +77,11 @@ function isClientSideFile(relativePath: string): boolean {
 // identical under the 'i' flag, confirmed by differential).
 // Accepted signature verifiers, on ANY receiver (`stripe.`, `stripeClient.`, `this.stripe.`): Stripe's
 // `webhooks.constructEvent(Async)`, the Python SDK's `Webhook.construct_event`, svix's `new Webhook(..).verify(..)`
-// and a hand-written constant-time compare.
-const RE_STRIPE_CONSTRUCT_EVENT = compileDetectorRegex('webhooks\\.constructEvent|construct_event|timingSafeEqual|compare_digest', 'i')
+// and a hand-written HMAC check: a constant-time compare counts ONLY together with an HMAC computed in the same text
+// (a bare `timingSafeEqual(token, secret)` compares a bearer token, it does not verify a payload signature).
+const RE_STRIPE_CONSTRUCT_EVENT = compileDetectorRegex('webhooks\\.constructEvent|construct_event', 'i')
+const RE_CONSTANT_TIME_COMPARE = compileDetectorRegex('timingSafeEqual|compare_digest', 'i')
+const RE_HMAC_COMPUTE = compileDetectorRegex('createHmac|hmac\\.new|hmac\\.digest|hash_hmac|subtle\\.(?:sign|verify)', 'i')
 const RE_SVIX_NEW_WEBHOOK = compileDetectorRegex('new\\s+Webhook\\s*\\(')
 const RE_SVIX_VERIFY = compileDetectorRegex('\\.verify\\s*\\(')
 
@@ -108,7 +111,10 @@ const RE_RAZORPAY_VALIDATE = compileDetectorRegex('validateWebhookSignature', 'i
 
 // Lines 80–83: four idempotency signals
 const RE_IDEMPOTENCY_WORD    = compileDetectorRegex('idempoten(?:cy|t)', 'i') // (cy|t) is RE2-safe
-const RE_EVENT_ID            = compileDetectorRegex('event\\.id|event_id|eventId|evt_|webhook_events|idempotency-key|upsert|on\\s+conflict|findOneAndUpdate|already\\s+(?:processed|handled|received)', 'i')
+const RE_EVENT_ID            = compileDetectorRegex('event\\.id|event_id|eventId|evt_|webhook_events|idempotency-key|already\\s+(?:processed|handled|received)', 'i')
+// An upsert / ON CONFLICT / findOneAndUpdate is duplicate-delivery handling only when it is about the EVENT (an upsert of an order or a user is not).
+const RE_DEDUPE_WRITE        = compileDetectorRegex('upsert|on\\s+conflict|findOneAndUpdate', 'i')
+const RE_EVENT_REF           = compileDetectorRegex('event\\.id|event_id|eventId|\\bevt_|webhook_?events?|processed_?events?', 'i')
 const RE_PROCESSED_EVENTS    = compileDetectorRegex('processedEvents', 'i')
 const RE_ALREADY_PROCESSED   = compileDetectorRegex('alreadyProcessed', 'i')
 
@@ -116,7 +122,10 @@ const RE_ALREADY_PROCESSED   = compileDetectorRegex('alreadyProcessed', 'i')
 const RE_TRY   = compileDetectorRegex('\\btry\\b')
 const RE_CATCH = compileDetectorRegex('\\b(?:catch|except|rescue)\\b')
 // Error handling done by a wrapper or a promise handler rather than a try block.
-const RE_ERROR_WRAPPER = compileDetectorRegex('\\.catch\\s*\\(|with\\w*(?:Handler|Errors?)\\s*\\(|asyncHandler|catchAsync|@UseFilters|@ExceptionHandler|errorHandler|handleErrors', 'i')
+const RE_ERROR_WRAPPER = compileDetectorRegex('with\\w*(?:Handler|Errors?)\\s*\\(|asyncHandler|catchAsync|@UseFilters|@ExceptionHandler|errorHandler|handleErrors', 'i')
+// `.catch(` counts only when its handler does something: `.catch(() => {})`, `.catch(function () {})` and `.catch(e => null)` swallow the error.
+const RE_CATCH_CALL = compileDetectorRegex('\\.catch\\s*\\(')
+const RE_CATCH_NOOP = compileDetectorRegex('\\.catch\\s*\\(\\s*(?:(?:async\\s*)?(?:\\(\\s*\\w*\\s*\\)|\\w+)\\s*=>\\s*(?:\\{\\s*\\}|null|undefined|void\\s+0|\\(\\s*\\))|function\\s*\\w*\\s*\\(\\s*\\w*\\s*\\)\\s*\\{\\s*\\}|noop)\\s*\\)')
 
 // Lines 199–200: client-side secret-key exposure
 const RE_STRIPE_SECRET_KEY   = compileDetectorRegex('STRIPE_SECRET_KEY', 'i')
@@ -128,7 +137,11 @@ const RE_RAZORPAY_KEY_SECRET = compileDetectorRegex('RAZORPAY_KEY_SECRET', 'i')
 
 /** Returns true when the file contains stripe.webhooks.constructEvent (any casing). */
 function hasStripeConstructEvent(content: string): boolean {
-  return RE_STRIPE_CONSTRUCT_EVENT.test(content) || (RE_SVIX_NEW_WEBHOOK.test(content) && RE_SVIX_VERIFY.test(content))
+  return (
+    RE_STRIPE_CONSTRUCT_EVENT.test(content) ||
+    (RE_CONSTANT_TIME_COMPARE.test(content) && RE_HMAC_COMPUTE.test(content)) ||
+    (RE_SVIX_NEW_WEBHOOK.test(content) && RE_SVIX_VERIFY.test(content))
+  )
 }
 
 /** Returns true when the file reads the stripe-signature header. */
@@ -150,6 +163,7 @@ function hasIdempotencyHandling(content: string): boolean {
   return (
     RE_IDEMPOTENCY_WORD.test(content) ||
     RE_EVENT_ID.test(content) ||
+    (RE_DEDUPE_WRITE.test(content) && RE_EVENT_REF.test(content)) ||
     RE_PROCESSED_EVENTS.test(content) ||
     RE_ALREADY_PROCESSED.test(content)
   )
@@ -159,7 +173,13 @@ function hasIdempotencyHandling(content: string): boolean {
  * Returns true when the file has both try and catch blocks (basic error handling).
  */
 function hasErrorHandling(content: string): boolean {
-  return (RE_TRY.test(content) && RE_CATCH.test(content)) || RE_ERROR_WRAPPER.test(content)
+  return (RE_TRY.test(content) && RE_CATCH.test(content)) || RE_ERROR_WRAPPER.test(content) || hasUsefulCatchCall(content)
+}
+
+/** True when the text has a `.catch(handler)` call whose handler is not an empty one. */
+function hasUsefulCatchCall(content: string): boolean {
+  const all = [...RE_CATCH_CALL.matchAll(content)].length
+  return all > 0 && all > [...RE_CATCH_NOOP.matchAll(content)].length
 }
 
 // ---------------------------------------------------------------------------
@@ -220,11 +240,30 @@ export const payments: CheckModule = {
       // ------------------------------------------------------------------
       if (isStripeWebhookRoute(relativePath, content)) {
         // The verifier may live in a helper this file imports or re-exports (one hop). A re-export whose target
-        // is not in the scan cannot be judged: no finding rather than a guess.
+        // is not in the scan (`--changed` lists only changed files) cannot be judged: it is shown as a LOW,
+        // non-blocking "could not check" finding, never silently passed as verified.
         const hop = oneHop(file, byPath)
         const seen = [content, ...hop.hops.map((h) => h.content)].join('\n')
         const noConstructEvent = !hasStripeConstructEvent(seen)
         const noSignatureHeader = !hasStripeSignatureHeader(seen)
+        if ((noConstructEvent || noSignatureHeader) && hop.unseenReexport) {
+          const id = 'payment_webhook_without_signature_check'
+          findings.push({
+            id,
+            title: 'Stripe webhook re-exports a handler that was not part of this scan',
+            severity: 'medium',
+            category: 'payments',
+            file: relativePath,
+            evidence: 'No signature verification in this file, and the file it re-exports was not scanned (a --changed scan lists only changed files)',
+            confidence: 'LOW',
+            explanation:
+              'This route only re-exports its handler from another file, and that file was not part of this scan, so ' +
+              'ShipGuard could not check that the handler verifies the Stripe signature. This is a "not checked", not a ' +
+              'confirmed flaw.',
+            recommendation: 'Run `shipguard scan` (without --changed) to check the handler it re-exports.',
+            blocking: false,
+          })
+        }
         // One unsigned webhook is ONE flaw: report it once, whichever of the two signals is missing.
         if ((noConstructEvent || noSignatureHeader) && !hop.unseenReexport) {
           const id = 'payment_webhook_without_signature_check'

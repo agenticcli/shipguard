@@ -52,9 +52,6 @@ export async function POST(req: Request) {
     expect(sig([route, target])).toEqual([])
   })
 
-  it('fp-004b: a re-export whose target is not in the scan cannot be judged: no finding', () => {
-    expect(sig([file('app/api/webhooks/stripe/route.ts', `export { POST } from "@/lib/missing-handler"`)])).toEqual([])
-  })
 
   it('fp-004c: a handler that calls a verifier imported from a local helper (one hop)', () => {
     const route = file('app/api/webhooks/stripe/route.ts', `import { verifyStripe } from '../../../../lib/verify'
@@ -152,6 +149,79 @@ describe('payments precision: real flaws that must still fire', () => {
     const route = file('app/api/webhooks/stripe/route.ts', `export { POST } from "@/lib/stripe-handler"`)
     const target = file('lib/stripe-handler.ts', `export async function POST(req: Request) { const e = await req.json(); await grant(e); return Response.json({}) }`)
     expect(sig([route, target]).map((x) => x.file)).toEqual(['app/api/webhooks/stripe/route.ts'])
+  })
+
+  // WP-02 holes (tb-0042): an idiom that sits near the real thing must not count as the real thing.
+  it('tp-008: timingSafeEqual that compares a bearer token (no HMAC computed) is not a signature check', () => {
+    const f = file('app/api/webhooks/stripe/route.ts', `import { timingSafeEqual } from 'crypto'
+export async function POST(req: Request) {
+  const token = req.headers.get('authorization') ?? ''
+  const unused = req.headers.get('stripe-signature')
+  if (!timingSafeEqual(Buffer.from(token), Buffer.from(process.env.HOOK_TOKEN!))) return new Response('no', { status: 401 })
+  const event = await req.json()
+  await grant(event)
+  return Response.json({})
+}`)
+    expect(sig([f])).toHaveLength(1)
+  })
+
+  it('tp-008b: Python compare_digest on a plain token (no hmac.new) is not a signature check', () => {
+    const f = file('app/api/webhooks.py', `import secrets
+def stripe_webhook(request):
+    sig = request.META['HTTP_STRIPE_SIGNATURE']
+    if not secrets.compare_digest(request.headers['X-Token'], SHARED):
+        return HttpResponse(status=401)
+    event = json.loads(request.body)
+    return HttpResponse(status=200)
+`)
+    expect(sig([f])).toHaveLength(1)
+  })
+
+  it('fp-013: a hand-written HMAC with timingSafeEqual / compare_digest is still accepted', () => {
+    const node = file('app/api/webhooks/stripe/route.ts', `import { createHmac, timingSafeEqual } from 'crypto'
+export async function POST(req: Request) {
+  const body = await req.text()
+  const sig = req.headers.get('stripe-signature')!
+  const want = createHmac('sha256', process.env.WHSEC!).update(body).digest()
+  if (!timingSafeEqual(want, Buffer.from(sig, 'hex'))) return new Response('bad', { status: 400 })
+  return Response.json({})
+}`)
+    const py = file('app/api/webhooks.py', `import hmac, hashlib
+def stripe_webhook(request):
+    sig = request.META['HTTP_STRIPE_SIGNATURE']
+    want = hmac.new(KEY, request.body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(want, sig):
+        return HttpResponse(status=400)
+`)
+    expect(sig([node])).toEqual([])
+    expect(sig([py])).toEqual([])
+  })
+
+  it('tp-009: a .catch() that swallows the error (empty handler) is not error handling', () => {
+    for (const body of [
+      'export async function POST() { await charge().catch(() => {}); return Response.json({}) }',
+      'export async function POST() { await charge().catch(function () {}); return Response.json({}) }',
+      'export async function POST() { await charge().catch((e) => null); return Response.json({}) }',
+    ]) {
+      const hit = payments.run([file('app/api/payments/route.ts', body)], POLICY).filter((x) => x.id === 'missing_error_handling')
+      expect(hit, body).toHaveLength(1)
+    }
+  })
+
+  it('tp-010: an upsert or ON CONFLICT that is not about the event id is not duplicate-delivery handling', () => {
+    const base = VERIFIED_NEXT.replace('upsertOrder(event.id)', 'noop()')
+    for (const extra of ['await prisma.order.upsert({ where: { id: session.id }, update: {}, create: {} })', 'await sql`INSERT INTO orders (id) VALUES (1) ON CONFLICT (id) DO NOTHING`', 'await User.findOneAndUpdate({ email }, { paid: true })']) {
+      expect(ids([file('app/api/webhooks/stripe/route.ts', `${base}\n${extra}`)]), extra).toContain('missing_idempotency')
+    }
+  })
+
+  it('tp-011: a re-export of a file that is not in the scan (--changed) is reported, LOW and not blocking', () => {
+    const hit = sig([file('app/api/webhooks/stripe/route.ts', `export { POST } from "@/lib/missing-handler"`)])
+    expect(hit).toHaveLength(1)
+    expect(hit[0].confidence).toBe('LOW')
+    expect(hit[0].blocking).toBe(false)
+    expect(hit[0].severity).toBe('medium')
+    expect(hit[0].title).toMatch(/re-exports/i)
   })
 
   it('tp-006: a payment route with no try/catch, wrapper or .catch is still reported (LOW)', () => {
