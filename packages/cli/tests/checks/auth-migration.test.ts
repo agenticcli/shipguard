@@ -329,7 +329,7 @@ router.post('/webhooks/stripe', (req, res) => {
 
   // ── 1d. Middleware coverage check ───────────────────────────────────────────
   describe('Next.js middleware.ts — coverage check', () => {
-    it('flags: middleware.ts that does not mention admin/dashboard/billing', () => {
+    it('does NOT flag: middleware.ts that does not mention admin/dashboard/billing (no finding of its own; ungated pages are reported on the page)', () => {
       const middleware = makeFile('middleware.ts', `import { NextResponse } from 'next/server'
 export function middleware(req: Request) {
   return NextResponse.next()
@@ -338,7 +338,8 @@ export function middleware(req: Request) {
   return <div>Admin</div>
 }`)
       const findings = authCheck.run([adminPage, middleware], POLICY)
-      expect(findings.some((x) => x.file === 'middleware.ts')).toBe(true)
+      expect(findings.some((x) => x.file === 'middleware.ts')).toBe(false)
+      expect(findings.some((x) => x.file === 'app/admin/page.tsx')).toBe(true)
     })
 
     it('does NOT flag: middleware.ts that mentions admin', () => {
@@ -523,8 +524,8 @@ export default async function AdminPage() {
         const middleware = makeFile('middleware.ts', content)
         const findings = authCheck.run([adminPage, middleware], POLICY)
         const middlewareFindings = findings.filter((x) => x.file === 'middleware.ts')
-        // If coverage found → no middleware finding; if not → middleware finding
-        expect(middlewareFindings.length > 0).toBe(!nativeShouldMatch)
+        // middleware.ts raises no finding of its own whatever it mentions (precision 2026-12)
+        expect(middlewareFindings.length).toBe(0)
       })
     }
   })

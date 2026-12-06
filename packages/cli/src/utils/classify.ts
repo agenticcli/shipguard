@@ -51,6 +51,8 @@ export interface Reading {
   text: string
   /** true when at least one NUL byte was replaced by a space (utf8 reading only). */
   nulSubstituted: boolean
+  /** true for the extra reading with invisible characters removed (see classifyFile). */
+  invisibleStripped?: true
 }
 
 export type ClassifyResult =
@@ -299,7 +301,7 @@ function withAscii(readings: Reading[], b: Uint8Array): Reading[] {
 // ---------------------------------------------------------------------------
 // classifyFile
 // ---------------------------------------------------------------------------
-export function classifyFile(buffer: Uint8Array): ClassifyResult {
+function classifyBytes(buffer: Uint8Array): ClassifyResult {
   if (buffer.length === 0) return { kind: 'text', texts: [{ encoding: 'utf8', text: '', nulSubstituted: false }], stringsOnly: false }
 
   if (!detectBinary(buffer)) {
@@ -343,4 +345,45 @@ export function classifyFile(buffer: Uint8Array): ClassifyResult {
   if (nulReading) readings.push(nulReading)
   if (readings.length === 0) return { kind: 'unknown-binary' }
   return { kind: 'text', texts: withAscii(readings, buffer), stringsOnly: false }
+}
+
+// ---------------------------------------------------------------------------
+// Invisible characters (evasion: a secret or dangerous string split by zero-width characters)
+// ---------------------------------------------------------------------------
+/**
+ * Characters that render as nothing (or only change rendering) and that an attacker can put inside a
+ * secret or a dangerous call so that a text match no longer sees it: soft hyphen, combining grapheme
+ * joiner, Arabic letter mark, Hangul and Khmer fillers, Mongolian variation selectors, zero-width space /
+ * non-joiner / joiner, LRM/RLM, bidi embeddings and overrides (U+202A-202E), word joiner and invisible
+ * operators (U+2060-2064), isolates and deprecated format controls (U+2066-206F), Hangul filler forms,
+ * variation selectors, BOM / zero-width no-break space, and the Unicode tag characters (U+E0000-E007F)
+ * and variation selectors supplement. Newlines, tabs and spaces are NOT in the set, so line numbers hold.
+ */
+const INVISIBLE_RE =
+  /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]|\uDB40[\uDC00-\uDC7F\uDD00-\uDDEF]/g
+
+/** The text with every invisible character removed (same lines, same line order). */
+export function stripInvisible(s: string): string {
+  return s.replace(INVISIBLE_RE, '')
+}
+
+/**
+ * The single content classifier. For every text reading that holds invisible characters, one more reading
+ * is added with them removed. The raw reading is kept, so rules about the invisible characters themselves
+ * (hidden instructions in agent files) and byte-accurate evidence still work; the extra reading is what lets
+ * every other rule see `AKIA<ZWSP>IOSFODNN7EXAMPLE` or `ev<ZWSP>al(` as the string it is. Findings of both
+ * readings on the same rule, file and line are merged by the scanner. A file with no such character gets no
+ * extra reading.
+ */
+export function classifyFile(buffer: Uint8Array): ClassifyResult {
+  const r = classifyBytes(buffer)
+  if (r.kind !== 'text') return r
+  const extra: Reading[] = []
+  for (const t of r.texts) {
+    const stripped = stripInvisible(t.text)
+    if (stripped === t.text) continue
+    if (r.texts.some((o) => o.text === stripped) || extra.some((o) => o.text === stripped)) continue
+    extra.push({ ...t, text: stripped, invisibleStripped: true })
+  }
+  return extra.length === 0 ? r : { ...r, texts: [...r.texts, ...extra] }
 }

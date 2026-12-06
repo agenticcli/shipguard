@@ -79,7 +79,7 @@ const FIXTURE_PAIRS = [
   },
   {
     name: 'AWS Secret Access Key (with var name)',
-    safe: `const AWS_SECRET_ACCESS_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'`,
+    safe: `const AWS_SECRET_ACCESS_KEY = 'Qm7xZk2TnB9vLr4WcYdH1sPaJ6uGf3Ae8NoVtRyE'`,
     benign: `const key = process.env.AWS_SECRET_ACCESS_KEY`,
     expectedTitle: 'AWS Secret Access Key',
   },
@@ -97,7 +97,7 @@ const FIXTURE_PAIRS = [
   },
   {
     name: 'Razorpay secret (with var name)',
-    safe: `const RAZORPAY_KEY_SECRET = 'abcdefghijklmnopqrst'`,
+    safe: `const RAZORPAY_KEY_SECRET = 'Zr8Kq2Lm9Xv4Tn7Bw3Yc'`,
     benign: `const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET`,
     expectedTitle: 'Razorpay Secret Key',
   },
@@ -205,7 +205,7 @@ const DIFFERENTIAL_INPUTS: Record<string, string[]> = {
     // (Tested separately in PART 4 dimension 2 instead.)
   ],
   'AWS Secret Access Key': [
-    `const AWS_SECRET_ACCESS_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'`,
+    `const AWS_SECRET_ACCESS_KEY = 'Qm7xZk2TnB9vLr4WcYdH1sPaJ6uGf3Ae8NoVtRyE'`,
     `const key = process.env.AWS_SECRET_ACCESS_KEY`,
   ],
   'Google API Key': [
@@ -217,7 +217,7 @@ const DIFFERENTIAL_INPUTS: Record<string, string[]> = {
     `const token = process.env.GITHUB_TOKEN`,
   ],
   'Razorpay Secret Key': [
-    `const RAZORPAY_KEY_SECRET = 'abcdefghijklmnopqrst'`,
+    `const RAZORPAY_KEY_SECRET = 'Zr8Kq2Lm9Xv4Tn7Bw3Yc'`,
     `const key = process.env.RAZORPAY_KEY_SECRET`,
   ],
   'JWT Secret': [
@@ -482,7 +482,7 @@ describe('PART 4 — Targeted mutation tests', () => {
     })
 
     it('AWS secret key captures the 40-char value (group 1)', () => {
-      const key40 = `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`
+      const key40 = `Qm7xZk2TnB9vLr4WcYdH1sPaJ6uGf3Ae8NoVtRyE`
       const file = makeFile('lib/aws.ts', `const AWS_SECRET_ACCESS_KEY = '${key40}'`)
       const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
       const f = findings.find((f) => f.title === 'AWS Secret Access Key')
