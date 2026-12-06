@@ -680,8 +680,21 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
   const findings: Finding[] = []
   let ignoredTestValues = 0
   const publicIdentifiers = new Set<string>()
+  // One file can arrive as several readings (raw, invisible-characters-stripped, UTF-16). The skip count is the
+  // first reading's; a later reading of the same path must not count the same skipped value again.
+  const countedPaths = new Set<string>()
+  let readingPath: string | undefined
+  let ignoredAtStart = 0
+  const settleReadingCounts = (): void => {
+    if (readingPath === undefined) return
+    if (countedPaths.has(readingPath)) ignoredTestValues = ignoredAtStart
+    else countedPaths.add(readingPath)
+  }
 
   for (const file of files) {
+    settleReadingCounts()
+    readingPath = file.relativePath
+    ignoredAtStart = ignoredTestValues
     const { content, relativePath } = file
 
     // 1. Detect .env files tracked in git
@@ -860,6 +873,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy): Secret
       findings.splice(envFindingIdx, 1)
     }
   }
+  settleReadingCounts()
 
   return { findings, ignoredTestValues, publicIdentifiers: publicIdentifiers.size }
 }
