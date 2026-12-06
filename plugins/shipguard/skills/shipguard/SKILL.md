@@ -1,0 +1,45 @@
+---
+name: shipguard
+description: Run a ShipGuard by AgenticCLI security scan on the current project and fix the blocking findings. Use before a push or merge, when asked to check the repo or whether the app is safe to ship, and whenever a push or merge is blocked by a "SHIPGUARD BLOCKED" message.
+---
+
+# ShipGuard by AgenticCLI
+
+ShipGuard is an open source CLI security scanner (Apache-2.0). It runs on this machine and does not upload code. It looks for leaked API keys and secrets, routes and admin pages with no auth, destructive database migrations, Stripe webhooks that do not verify signatures, and risky deploy settings.
+
+This plugin also runs the check by itself before `git push`, `git merge` and `gh pr merge`. A blocked command prints `SHIPGUARD BLOCKED` and the findings.
+
+## When a push or merge is blocked
+
+1. Read the message. Each finding names the file, the line, the rule and the fix. A last line `shipguard-gate: code=... agentAction=...` says what to do next.
+2. `agentAction=fix_and_rerun`: fix every blocking finding in the code. Move a leaked key into an environment variable and tell the user to rotate it, because it was committed. Add the missing auth check or the webhook signature check.
+3. Commit the fix. The gate scans the commit, not the working tree, so an uncommitted fix does not count.
+4. Run the same push or merge command again.
+5. `agentAction=ask_human` or `stop`: do not retry or work around it. Tell the user what the message says.
+
+Never use `--no-verify`, edit the hook, disable the plugin, or add an ignore entry to get past a block. If a finding is a false positive, tell the user and let them decide. Ignoring a critical finding needs a person at a terminal.
+
+## Run a scan yourself
+
+When the user asks to check the repo, or whether the app is safe to ship, scan from the project folder:
+
+```
+shipguard scan --strict
+```
+
+If `shipguard` is not installed, use the pinned package. Always keep the `@agenticcli` scope and the version, because the unscoped npm package named `shipguard` is a different project:
+
+```
+npx --yes @agenticcli/shipguard@0.13.3 scan --strict
+```
+
+- With `--strict`, exit 0 means the scan finished with no blocking finding, and exit 1 means a blocking finding or an unfinished scan. Exit 2 is a config error and exit 3 is a runtime error.
+- For machine-readable output add `--json` and read the `recommendation` field (`SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP`, `DO_NOT_SHIP`). Do not treat exit 0 alone as "safe" when `--strict` is off.
+- Fix blocking findings first, then re-run the scan until it passes. Report findings that do not block, without changing code for them unless asked.
+- Never run a `shipguard` program from inside the project folder (for example `./node_modules/.bin/shipguard`). Use the one on PATH or the pinned `npx` command above.
+
+## What to tell the user
+
+- The scan ran on their machine and no code was uploaded.
+- What was found, which files changed to fix it, and anything they must do themselves, such as rotating a leaked key.
+- Product usage telemetry is on by default and has no code, paths or file contents. It is turned off with `shipguard telemetry disable`, `SHIPGUARD_TELEMETRY=0` or `DO_NOT_TRACK=1`.

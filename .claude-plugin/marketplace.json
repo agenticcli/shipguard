@@ -1,0 +1,36 @@
+{
+  "name": "agenticcli",
+  "owner": {
+    "name": "AgenticCLI",
+    "url": "https://agenticcli.dev"
+  },
+  "metadata": {
+    "description": "ShipGuard by AgenticCLI: the security scanner your coding agent runs before every push."
+  },
+  "plugins": [
+    {
+      "name": "agenticcli-shipguard",
+      "source": "./plugins/shipguard",
+      "description": "Open source CLI that blocks pushes with leaked keys, open routes or unverified payment webhooks.",
+      "category": "security",
+      "tags": [
+        "security",
+        "secrets",
+        "pre-push",
+        "hooks"
+      ]
+    },
+    {
+      "name": "shipguard-by-agenticcli",
+      "source": "./plugins/shipguard-directory",
+      "description": "Skill only: the agent runs the ShipGuard security check before every push or merge and fixes blocking findings.",
+      "category": "security",
+      "tags": [
+        "security",
+        "secrets",
+        "pre-push",
+        "skill"
+      ]
+    }
+  ]
+}
