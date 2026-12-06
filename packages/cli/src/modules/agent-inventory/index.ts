@@ -1,5 +1,5 @@
 /**
- * modules/agent-inventory (WP-30): the agent inventory. Finds the settings, skills, plugins and MCP files of the project
+ * modules/agent-inventory (WP-30): the agent inventory. The REGISTERED module is a stub until the 0.15.0 stop (see below). Finds the settings, skills, plugins and MCP files of the project
  * and, only after a consent recorded from a terminal, of the user-level agent folders (modules/agent-inventory/user-level.ts).
  *
  *  - Pro switch: token `sgmod-agent-inventory`. The module runs in a scan only when `sgmod-agent-inventory.switch.on` is in
@@ -12,7 +12,7 @@
  *  - No `run`: findings come from Pro rules over the virtual files. No process, no network, nothing in telemetry.
  */
 import { homedir } from 'node:os'
-import type { ScanModule } from '../types.js'
+import { stubModule, type ScanModule } from '../types.js'
 import { hasConsent as realHasConsent } from '../consent.js'
 import { classifyRepoPaths } from './classify.js'
 import { inventoryCommand } from './command.js'
@@ -23,11 +23,17 @@ import { collectUserLevelFiles } from './user-level.js'
 export const TOKEN = 'sgmod-agent-inventory'
 
 export interface AgentInventoryDeps {
+  /**
+   * false (the default) = the registered module is a stub: not built, no token, no command, so a release before the 0.15.0
+   * stop shows nothing of it (`--help`, `modules.off` and the rulebook request are as without it). Tests build it with `true`.
+   */
+  built?: boolean
   home?: () => string
   hasConsent?: typeof realHasConsent
 }
 
 export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: ScanModule; getInventory: () => Inventory | undefined } {
+  if (!deps.built) return { module: stubModule('agent-inventory'), getInventory: () => undefined }
   const home = deps.home ?? homedir
   const consented = deps.hasConsent ?? realHasConsent
   let last: Inventory | undefined
@@ -68,6 +74,7 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: S
   return { module: mod, getInventory: () => (last ? structuredClone(last) : undefined) }
 }
 
+// The 0.15.0 stop flips this ONE line to `createAgentInventory({ built: true })` (its own PR, after the privacy text is live).
 const instance = createAgentInventory()
 export const module: ScanModule = instance.module
 export const getInventory = instance.getInventory

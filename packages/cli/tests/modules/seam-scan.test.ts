@@ -31,7 +31,7 @@ const STUB_POLICY: Policy = {
 
 vi.mock('../../src/modules/index.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/modules/index.js')>()
-  return { ...real, planModules: (o: object = {}) => real.planModules({ ...o, registry: h.registry ?? real.REGISTRY.filter((m) => !m.built) }) }
+  return { ...real, planModules: (o: object = {}) => real.planModules({ ...o, registry: h.registry ?? real.REGISTRY }) }
 })
 vi.mock('../../src/core/scanner.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/core/scanner.js')>()),

@@ -100,3 +100,15 @@ export function listRealDir(abs: string): ListState {
     return { state: 'unreadable', why: 'list failed' }
   }
 }
+
+/** What one path is, by lstat (a symlink is reported, never followed). */
+export function realDirState(abs: string): 'dir' | 'symlink' | 'missing' | 'other' {
+  try {
+    const st = lstatSync(abs)
+    return st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'other'
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') logger.debug(`agent-inventory: cannot stat a folder (${code ?? 'error'})`)
+    return 'missing'
+  }
+}

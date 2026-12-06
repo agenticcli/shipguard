@@ -19,10 +19,8 @@ describe('module registry', () => {
     for (const id of MODULE_IDS) expect(existsSync(join(MODULES_DIR, id, 'index.ts')), id).toBe(true)
   })
 
-  it('every module not yet built is a stub: not built, no token, no collector, no check, no command', () => {
-    // Built modules (replace their stub file in their own WP) are listed here; their own tests cover them.
-    const BUILT = ['agent-inventory']
-    for (const m of REGISTRY.filter((x) => !BUILT.includes(x.id))) {
+  it('every module is a stub today: not built, no token, no collector, no check, no command', () => {
+    for (const m of REGISTRY) {
       expect(m.built, m.id).toBe(false)
       expect(m.token, m.id).toBeUndefined()
       expect(m.collect, m.id).toBeUndefined()
@@ -35,7 +33,7 @@ describe('module registry', () => {
 
 describe('all stubs: the seam changes nothing', () => {
   it('plans no candidate, sends no token (the same frameworks array comes back), and reports nothing', async () => {
-    const plan = planModules({ env: {}, registry: REGISTRY.filter((m) => !m.built) })
+    const plan = planModules({ env: {} })
     expect(plan.candidates).toEqual([])
     const frameworks = ['nextjs', 'react']
     expect(requestFrameworks(plan, frameworks)).toBe(frameworks)

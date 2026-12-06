@@ -41,13 +41,13 @@ const ctx = (files: FileInfo[] = [], mode: 'full' | 'changed' = 'full') => ({ ro
 
 describe('the Pro switch', () => {
   it('has the token sgmod-agent-inventory and it is sent in the rulebook request', () => {
-    const { module: mod } = createAgentInventory({ home: () => home, hasConsent: () => true })
+    const { module: mod } = createAgentInventory({ built: true, home: () => home, hasConsent: () => true })
     expect(mod.token).toBe('sgmod-agent-inventory')
     expect(requestFrameworks(planModules({ env: {}, registry: [mod] }), ['nextjs'])).toEqual(['nextjs', 'sgmod-agent-inventory'])
   })
 
   it('is off without the switch rule (NO_SWITCH_RULE) and with SHIPGUARD_OFF; it reads nothing', async () => {
-    const { module: mod } = createAgentInventory({ home: () => home, hasConsent: () => true })
+    const { module: mod } = createAgentInventory({ built: true, home: () => home, hasConsent: () => true })
     const cases: Array<[NodeJS.ProcessEnv, Array<{ id: string }> | undefined]> = [[{}, undefined], [{}, [{ id: 'generic.secrets.a' }]], [{ SHIPGUARD_OFF: 'agent-inventory' }, SWITCH]]
     for (const [env, rules] of cases) {
       const active = settleModules(planModules({ env, registry: [mod] }), rules, { hasConsent: () => true })
@@ -59,7 +59,7 @@ describe('the Pro switch', () => {
   })
 
   it('is on with the switch rule in the verified rules, and its user-level files pass the seam checks', async () => {
-    const { module: mod } = createAgentInventory({ home: () => home, hasConsent: () => true })
+    const { module: mod } = createAgentInventory({ built: true, home: () => home, hasConsent: () => true })
     const active = settleModules(planModules({ env: {}, registry: [mod] }), SWITCH, { hasConsent: () => true })
     expect(active.on.map((m) => m.id)).toEqual(['agent-inventory'])
     const files = await active.collect(ctx())
@@ -70,7 +70,7 @@ describe('the Pro switch', () => {
 
 describe('0 reads outside the scan root before consent (fs spy)', () => {
   it('without consent the module touches no path at all, and the seam says so', async () => {
-    const { module: mod } = createAgentInventory({ home: () => home, hasConsent: () => false })
+    const { module: mod } = createAgentInventory({ built: true, home: () => home, hasConsent: () => false })
     const active = settleModules(planModules({ env: {}, registry: [mod] }), SWITCH, { hasConsent: () => false })
     const files = await active.collect(ctx([file('.mcp.json', '{"mcpServers":{"a":{}}}')]))
     expect(files).toEqual([])
@@ -80,20 +80,20 @@ describe('0 reads outside the scan root before consent (fs spy)', () => {
   })
 
   it('a direct call to the user-level reader without consent returns nothing and reads nothing (it checks the consent itself)', () => {
-    const { module: mod } = createAgentInventory({ home: () => home, hasConsent: () => false })
+    const { module: mod } = createAgentInventory({ built: true, home: () => home, hasConsent: () => false })
     expect(mod.collectUserLevel!(ctx())).toEqual([])
     expect(reads.paths).toEqual([])
   })
 
   it('after consent the reads happen, and all of them are under the home folder', async () => {
-    const { module: mod } = createAgentInventory({ home: () => home, hasConsent: () => true })
+    const { module: mod } = createAgentInventory({ built: true, home: () => home, hasConsent: () => true })
     await mod.collectUserLevel!(ctx())
     expect(reads.paths.length).toBeGreaterThan(0)
     expect(reads.paths.every((p) => p.startsWith(home))).toBe(true)
   })
 
   it('the project part reads nothing: it counts the files the scan already has', () => {
-    const { module: mod, getInventory } = createAgentInventory({ home: () => home, hasConsent: () => false })
+    const { module: mod, getInventory } = createAgentInventory({ built: true, home: () => home, hasConsent: () => false })
     const out = mod.collect!(ctx([file('.claude/skills/x/SKILL.md', '# x'), file('.mcp.json', '{"mcpServers":{"a":{},"b":{}}}'), file('src/a.ts', 'x')]))
     expect(out).toEqual([])
     expect(reads.paths).toEqual([])
@@ -103,7 +103,7 @@ describe('0 reads outside the scan root before consent (fs spy)', () => {
 
 describe('inventory state (the numbers the agent card reads)', () => {
   it('a changed-files scan is marked partial; user-level counts appear only after the user-level read', async () => {
-    const { module: mod, getInventory } = createAgentInventory({ home: () => home, hasConsent: () => true })
+    const { module: mod, getInventory } = createAgentInventory({ built: true, home: () => home, hasConsent: () => true })
     mod.collect!(ctx([file('.claude/settings.json', '{}')], 'changed'))
     expect(getInventory()).toMatchObject({ project: { settings: 1, partial: true }, userState: 'not-read', user: null })
     await mod.collectUserLevel!(ctx())
@@ -111,7 +111,7 @@ describe('inventory state (the numbers the agent card reads)', () => {
   })
 
   it('the copy handed out cannot change the module state', () => {
-    const { module: mod, getInventory } = createAgentInventory({ home: () => home, hasConsent: () => true })
+    const { module: mod, getInventory } = createAgentInventory({ built: true, home: () => home, hasConsent: () => true })
     mod.collect!(ctx([file('.mcp.json', '{}')]))
     getInventory()!.project.mcpFiles = 99
     expect(getInventory()!.project.mcpFiles).toBe(1)

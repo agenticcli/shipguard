@@ -16,8 +16,8 @@ import { logger } from '../../utils/logger.js'
 import { makeVirtualFile } from '../virtual-path.js'
 import { countServers, type ItemKind } from './classify.js'
 import { emptyCounts, emptySkipped, type Counts, type NpmrcFacts, type Skipped } from './inventory.js'
-import { claudeJsonSummary, maskText, npmrcSummary } from './mask.js'
-import { listRealDir, MAX_CLAUDE_JSON_BYTES, MAX_ITEM_BYTES, MAX_NPMRC_BYTES, readRegularFile } from './read.js'
+import { claudeJsonSummary, maskFile, npmrcSummary } from './mask.js'
+import { listRealDir, MAX_CLAUDE_JSON_BYTES, MAX_ITEM_BYTES, MAX_NPMRC_BYTES, readRegularFile, realDirState } from './read.js'
 
 /** Per kind: items beyond this are counted, not handed to the rules. */
 export const MAX_ITEMS_PER_KIND = 300
@@ -83,12 +83,22 @@ export function collectUserLevelFiles(home: string): UserLevelResult {
       return
     }
     countKind(kind)
+    let countedUnparsed = false
     if (kind === 'mcp-json' || kind === 'settings-toml') {
       const c = countServers(kind, rel, read.text)
       counts.mcpServers += c.servers
-      if (c.unparsed) skipped.unparsed++
+      if (c.unparsed) {
+        skipped.unparsed++
+        countedUnparsed = true
+      }
     }
-    emit(kind, maskText(read.text, home))
+    const masked = maskFile(read.text, kind === 'settings-toml' ? 'toml' : kind === 'skill-md' ? 'md' : 'json', home)
+    if (masked === null) {
+      // A JSON file that does not parse is never handed to the rules (its text could not be masked safely).
+      if (!countedUnparsed) skipped.unparsed++
+      return
+    }
+    emit(kind, masked)
   }
   const countKind = (kind: ItemKind): void => {
     if (kind === 'skill-md') counts.skills++
@@ -136,8 +146,12 @@ export function collectUserLevelFiles(home: string): UserLevelResult {
     visit(pluginsDir, 0)
   }
 
+  // `~/.config` itself must be a real folder, or none of the `~/.config/<vendor>` roots is looked at.
+  const configState = realDirState(join(home, '.config'))
+  if (configState === 'symlink') skipped.symlinks++
   for (const { names, layout } of VENDORS) {
     for (const name of names) {
+      if (name.startsWith('.config/') && configState !== 'dir') continue
       const root = join(home, name)
       const rootState = listRealDir(root)
       if (rootState.state === 'missing') continue
