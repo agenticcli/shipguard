@@ -213,7 +213,7 @@ export function getChangedFilesDetailed(dir: string): ChangedFiles {
   // fresh repo: fall back to nothing, without masking a REAL git failure.
   let diffOutput: Buffer
   try {
-    diffOutput = runGit(dir, ['-c', 'diff.relative=false', 'diff', '--name-only', '-z', 'HEAD'])
+    diffOutput = runGit(dir, ['-c', 'diff.relative=false', 'diff', '--ignore-submodules=all', '--name-only', '-z', 'HEAD'])
   } catch (err) {
     if (err instanceof GitCommandError && /unknown revision|ambiguous argument|bad revision/i.test(err.stderr)) {
       diffOutput = Buffer.alloc(0)
@@ -222,7 +222,7 @@ export function getChangedFilesDetailed(dir: string): ChangedFiles {
     }
   }
 
-  const stagedOutput = runGit(dir, ['-c', 'diff.relative=false', 'diff', '--cached', '--name-only', '-z'])
+  const stagedOutput = runGit(dir, ['-c', 'diff.relative=false', 'diff', '--ignore-submodules=all', '--cached', '--name-only', '-z'])
   const gitWarnings: string[] = []
   const untrackedOutput = runGit(dir, ['ls-files', '--others', '--exclude-standard', '--full-name', '-z'], gitWarnings)
   // git can exit 0 and still leave a folder out ("warning: could not open directory 'locked/':

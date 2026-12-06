@@ -114,7 +114,7 @@ export interface WorkingTreeOptions {
 
 /** Files that differ from HEAD (plus untracked ones when asked), never `.shipguard/`. null = git could not say: unknown, never "clean". */
 export function uncommittedFiles(dir: string, opts: WorkingTreeOptions = {}): string[] | null {
-  const out = gitRaw(dir, ['status', '--porcelain=v1', '-z', `--untracked-files=${opts.untracked ? 'normal' : 'no'}`])
+  const out = gitRaw(dir, ['status', '--ignore-submodules=all', '--porcelain=v1', '-z', `--untracked-files=${opts.untracked ? 'normal' : 'no'}`])
   if (out === null) return null
   if (!out) return []
   const entries = out.split('\0')

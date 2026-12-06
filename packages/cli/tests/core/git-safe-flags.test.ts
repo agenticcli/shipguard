@@ -134,6 +134,46 @@ describe.skipIf(process.platform === 'win32')('hostile filter drivers never run'
   })
 })
 
+/** A super-project holding a submodule whose OWN config (not the top-level one) defines a filter driver that touches the marker. */
+function submoduleRepo(): { dir: string; marker: string } {
+  const { root, dir, marker, sh } = mkRepo()
+  const subSrc = join(root, 'subsrc')
+  execFileSync('git', ['init', '-q', subSrc], { stdio: 'ignore' })
+  const subSh = (...a: string[]): string => execFileSync('git', ['-C', subSrc, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf-8' })
+  writeFileSync(join(subSrc, '.gitattributes'), '* filter=subevil\n')
+  writeFileSync(join(subSrc, 's.txt'), 'one\n')
+  subSh('add', '.')
+  subSh('commit', '-q', '-m', 'init')
+  writeFileSync(join(dir, 'top.txt'), 'top\n')
+  sh('add', '.')
+  sh('commit', '-q', '-m', 'init')
+  sh('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', subSrc, 'sub')
+  sh('commit', '-q', '-m', 'add submodule')
+  execFileSync('git', ['-C', join(dir, 'sub'), 'config', 'filter.subevil.clean', `touch '${marker}'; cat`])
+  // The submodule's own setting that would defeat a global "ignore submodules" config.
+  sh('config', 'submodule.sub.ignore', 'none')
+  writeFileSync(join(dir, 'sub', 's.txt'), 'two\n')
+  return { dir, marker }
+}
+
+describe.skipIf(process.platform === 'win32')("a submodule's own filter driver never runs", () => {
+  it('control: plain git status descends into the submodule and runs its clean filter', () => {
+    const { dir, marker } = submoduleRepo()
+    execFileSync('git', ['-C', dir, 'status', '--porcelain'], { stdio: 'ignore' })
+    expect(existsSync(marker)).toBe(true)
+  })
+
+  it('listing and identity calls leave the submodule alone', () => {
+    const { dir, marker } = submoduleRepo()
+    getChangedFilesDetailed(dir)
+    uncommittedFiles(dir, { untracked: true })
+    git(dir, ['diff', '--ignore-submodules=all', '--name-only', '-z', 'HEAD'])
+    resolveRepoIdentity(dir)
+    resolveContentIdentity(dir)
+    expect(existsSync(marker)).toBe(false)
+  })
+})
+
 describe.skipIf(process.platform === 'win32')('extractCommit writes exactly the committed tree', () => {
   it('files, executable bit, symbolic link and a submodule folder; no .git; nothing outside', () => {
     const { dir, sh } = mkRepo()

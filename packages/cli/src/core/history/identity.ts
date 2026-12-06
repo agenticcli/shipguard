@@ -119,7 +119,7 @@ export function resolveContentIdentity(cwd: string, excludePrefixes: string[] = 
   const headSha = tryGit(cwd, ['rev-parse', 'HEAD'])
   if (!headSha) return undefined
   // `-z` → NUL-separated records, so a path containing spaces/newlines is never mis-split.
-  const raw = tryGit(cwd, ['status', '--porcelain', '-z']) ?? ''
+  const raw = tryGit(cwd, ['status', '--ignore-submodules=all', '--porcelain', '-z']) ?? ''
   const normalizedExcludes = excludePrefixes
     .map((p) => p.replace(/\\/g, '/').replace(/^\.\//, ''))
     .filter(Boolean)
