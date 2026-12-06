@@ -133,10 +133,25 @@ describe('the go binds to the build: check-preflight.sh --expect-sha256', () => 
     writeFileSync(join(bin, 'runs.json'), JSON.stringify({ workflow_runs: [] }))
     expect(run([...ARGS, TARBALL_SHA], bin).code).toBe(1)
   })
-  it('rejects a malformed sha256 with exit 2 and makes no call', () => {
+  it('rejects a malformed or EMPTY sha256 with exit 2 and makes no call (an empty go is never "no binding")', () => {
     const bin = fakeGh(SHA)
-    for (const bad of ['abc', 'A'.repeat(64), `${TARBALL_SHA}0`]) expect(run([...ARGS, bad], bin).code).toBe(2)
+    for (const bad of ['', 'abc', 'A'.repeat(64), `${TARBALL_SHA}0`]) expect(run([...ARGS, bad], bin).code, `'${bad}'`).toBe(2)
     expect(existsSync(join(bin, 'calls'))).toBe(false)
+  })
+  it('a trailing --expect-sha256 with no value also fails', () => {
+    expect(run([SHA, '--expect-sha256'], fakeGh(SHA)).code).not.toBe(0)
+  })
+  it('release-tag.yml refuses an empty or malformed tarball_sha256 before it calls the script', () => {
+    const w = parse(read('.github/workflows/release-tag.yml')) as { jobs: { tag: { steps: { name?: string; run?: string; env?: Record<string, string> }[] } } }
+    const steps = w.jobs.tag.steps
+    const v = steps.findIndex((s) => s.env?.GO_SHA256 && !s.run?.includes('check-preflight'))
+    const c = steps.findIndex((s) => s.run?.includes('check-preflight'))
+    expect(v).toBeGreaterThanOrEqual(0)
+    expect(v).toBeLessThan(c)
+    for (const [input, ok] of [['', false], ['abc', false], ['A'.repeat(64), false], [TARBALL_SHA, true]] as const) {
+      const r = spawnSync('bash', ['-c', steps[v].run!], { env: { ...process.env, GO_SHA256: input }, encoding: 'utf-8' })
+      expect(r.status === 0, `'${input}'`).toBe(ok)
+    }
   })
   it('without the flag no artifact is downloaded (release.yml)', () => {
     const bin = fakeGh(SHA)

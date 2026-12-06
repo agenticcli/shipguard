@@ -48,6 +48,13 @@ jobs:
           printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
             || { echo "::error::version '$VERSION' is not X.Y.Z or X.Y.Z-pre (no leading v)"; exit 1; }
 
+      - name: Go sha256 must be 64 hex (the owner go names the build; empty is refused)
+        env:
+          GO_SHA256: ${{ inputs.tarball_sha256 }}
+        run: |
+          printf '%s' "$GO_SHA256" | grep -Eq '^[0-9a-f]{64}$' \
+            || { echo "::error::tarball_sha256 must be the 64 lowercase hex sha256 named in the owner go (got '$GO_SHA256')"; exit 1; }
+
       - name: package.json version must equal the request
         env:
           VERSION: ${{ inputs.version }}

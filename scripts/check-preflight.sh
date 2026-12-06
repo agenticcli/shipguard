@@ -24,16 +24,18 @@ shift
 REPO="${GITHUB_REPOSITORY:-}"
 REQUIRE_HEAD=0
 EXPECT_SHA256=""
+EXPECT_SET=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo) REPO="${2:-}"; shift 2 ;;
-    --expect-sha256) EXPECT_SHA256="${2:-}"; shift 2 ;;
+    --expect-sha256) EXPECT_SHA256="${2:-}"; EXPECT_SET=1; shift 2 ;;
     --require-main-head) REQUIRE_HEAD=1; shift ;;
     *) echo "check-preflight: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "check-preflight: sha must be 40 lowercase hex characters" >&2; exit 2; }
-[[ -z "$EXPECT_SHA256" || "$EXPECT_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "check-preflight: --expect-sha256 must be 64 lowercase hex characters" >&2; exit 2; }
+# A given --expect-sha256 must be 64 hex: an empty value is an error, never "no binding" (fail closed).
+[[ "$EXPECT_SET" == "0" || "$EXPECT_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "check-preflight: --expect-sha256 must be 64 lowercase hex characters (got '${EXPECT_SHA256}')" >&2; exit 2; }
 [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "check-preflight: --repo OWNER/REPO (or GITHUB_REPOSITORY) is required" >&2; exit 2; }
 
 RUNS="$(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?head_sha=$SHA&branch=main&status=success&per_page=100")" \
@@ -52,7 +54,7 @@ MATCH="$(printf '%s' "$RUNS" | node -e '
 
 [[ -n "$MATCH" ]] || die "no green $WORKFLOW run for $SHA on main. Run the release-preflight workflow on main first (see RELEASING.md); a tag must never be created before it passes."
 RUN_ID="${MATCH%% *}"; MATCH="${MATCH#* }"
-if [[ -n "$EXPECT_SHA256" ]]; then
+if [[ "$EXPECT_SET" == "1" ]]; then
   [[ "$RUN_ID" =~ ^[0-9]+$ ]] || die "preflight run id '$RUN_ID' is not a number"
   TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
   gh run download "$RUN_ID" --repo "$REPO" --name release-preflight-tarball --dir "$TMP" \
