@@ -134,6 +134,14 @@ describe('secrets precision: real leaks that must still fire', () => {
     expect(run(file('config/prod.ts', `export const API_TOKEN = '${KEY}'`)).some((x) => x.title === 'High-Entropy Secret String')).toBe(true)
   })
 
+  it('fp-015: the same skipped line read twice (raw + invisible-stripped reading of one file) is counted once', () => {
+    const body = `const token = "${RANDOM_JWT}"`
+    const once = checkSecretsWithStats([file('tests/h.ts', body)], POLICY).skippedByPathRole
+    const twice = checkSecretsWithStats([file('tests/h.ts', body), file('tests/h.ts', body)], POLICY).skippedByPathRole
+    expect(once.test).toBe(1)
+    expect(twice.test).toBe(1)
+  })
+
   it('fp-014: an all-letter value that is words run together is still not a secret', () => {
     for (const v of ['ThisIsAVeryLongSentenceRunTogetherNow', 'correcthorsebatterystaplecorrecthorse', 'ProductionDatabaseAccessTokenForTheApp']) {
       expect(run(file('src/cfg.ts', `const apiKey = "${v}"`)).some((x) => x.title === 'High-Entropy Secret String'), v).toBe(false)

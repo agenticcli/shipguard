@@ -782,7 +782,9 @@ function checkSecrets(files: FileInfo[], policy: Policy): Finding[] {
 export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: { includeTests?: boolean } = {}): SecretsResult {
   const findings: Finding[] = []
   let ignoredTestValues = 0
-  const skippedByPathRole = { test: 0, example: 0, docs: 0 }
+  // Keyed by file, line and value: one file can arrive as several readings (raw, invisible-characters-stripped,
+  // UTF-16) and the same skipped line must be counted once, not once per reading.
+  const roleSkips = new Set<string>()
   const publicIdentifiers = new Set<string>()
 
   for (const file of files) {
@@ -935,7 +937,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             // name, so a stand-in value or a test/example/docs file is not a leak. A provider-prefixed key never gets here.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
             if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { skippedByPathRole[role]++; continue }
+            if (role !== null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
           }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.
@@ -976,6 +978,8 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     }
   }
 
+  const skippedByPathRole = { test: 0, example: 0, docs: 0 }
+  for (const k of roleSkips) skippedByPathRole[k.slice(0, k.indexOf('\0')) as keyof typeof skippedByPathRole]++
   return { findings, ignoredTestValues, publicIdentifiers: publicIdentifiers.size, skippedByPathRole }
 }
 
