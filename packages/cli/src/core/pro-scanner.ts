@@ -352,11 +352,11 @@ export async function fetchProRules(
   try {
     const { parseStrictNoDup: parseStrict } = await import('@agenticcli/matcher-contract')
     responseJson = parseStrict(rawText)
-  } catch (parseErr: unknown) {
-    const msg = parseErr instanceof Error ? parseErr.message : String(parseErr)
+  } catch {
+    // The parser's message can quote the start of the response body: fixed wording and a code only.
     throw new ProFetchError(
       'BUNDLE_INVALID',
-      `Rule fetch response rejected — duplicate-key or malformed JSON detected: ${msg}`,
+      'Rule fetch response rejected — duplicate-key or malformed JSON detected (RESPONSE_NOT_VALID_JSON)',
     )
   }
 
@@ -553,6 +553,20 @@ function validateBundleCompile(
   rules: QualityGateRule[],
 ): { ok: true } | { ok: false; reason: string } {
   for (const rule of rules) {
+    // A file-relationship rule's requiresPattern is compiled later by the frozen executor, which logs the expression
+    // when it does not compile. Compile it here first (same engine, no flags) so a bad one degrades the bundle with
+    // the rule id and a code only, and never reaches the executor's logger.
+    if (rule.matcher.type === 'file-relationship') {
+      const req = rule.matcher.context?.requiresPattern
+      if (req !== undefined) {
+        try {
+          compileCached(req, 0)
+        } catch {
+          return { ok: false, reason: matcherError(rule.id, 'MATCHER_REQUIRES_PATTERN_INVALID') }
+        }
+      }
+    }
+
     const rawFlags = rule.matcher.flags ?? ''
 
     // 1. Validate the flag string via the contract's strict enum validator.

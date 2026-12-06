@@ -67,12 +67,22 @@ describe('invalid matcher: rule id + error code only', () => {
     expect(logged.join('\n')).toContain('generic.test.requires-bad')
   })
 
-  it('a file-relationship rule whose executor evidence quotes requiresPattern is scrubbed', () => {
+  it('a bad requiresPattern on a file-relationship rule never reaches the executor: rule id + code, stderr has no expression', () => {
     const fr = rule({ type: 'file-relationship', fileGlob: '**/*.ts', patterns: [], antiPatterns: [], context: { requiresPattern: 'NEEDLE_REQ(open' } }, 'generic.test.fr')
+    expect(validateBundleCompile([fr])).toEqual({ ok: false, reason: 'Rule generic.test.fr: MATCHER_REQUIRES_PATTERN_INVALID' })
     const f = runProRules([fr], [file('a.ts', 'no companion here')], POLICY)
-    expect(f.length).toBeGreaterThan(0)
-    expect(f[0].evidence).toContain('fail closed')
-    expect(JSON.stringify(f)).not.toContain('NEEDLE_REQ')
+    expect(f).toEqual([])
+    const res = runProRulesWithDispatch([fr], [file('a.ts', 'x')], POLICY)
+    expect(res.degraded).toBe(true)
+    const all = [...logged, ...res.warnings, JSON.stringify(f)].join('\n')
+    expect(all).not.toContain('NEEDLE_REQ')
+    expect(all).toContain('generic.test.fr')
+    expect(all).toContain('MATCHER_REQUIRES_PATTERN_INVALID')
+  })
+
+  it('a valid requiresPattern on a file-relationship rule still compiles', () => {
+    const fr = rule({ type: 'file-relationship', fileGlob: '**/*.ts', patterns: [], antiPatterns: [], context: { requiresPattern: 'strict' } })
+    expect(validateBundleCompile([fr])).toEqual({ ok: true })
   })
 
   it('an unsupported matcher type is shown only through safe-text', () => {
@@ -121,6 +131,25 @@ describe('server error text is safe', () => {
   it('a non-string error field becomes the fixed fallback, not "[object Object]"', async () => {
     const m = await message(resp(422, { error: { a: 1 } }))
     expect(m).not.toContain('[object Object]')
+  })
+  it('a non-JSON response body is never quoted in the error', async () => {
+    const r = { status: 200, ok: true, statusText: 'OK', headers: { get: () => null }, text: async () => 'SECRETPAT_not_json {' } as unknown as Response
+    globalThis.fetch = vi.fn().mockResolvedValue(r)
+    const { fetchProRules } = await import('../../src/core/pro-scanner.js')
+    const err = await fetchProRules(['nextjs'], undefined, API_URL).catch((e: unknown) => e) as Error & { code?: string }
+    expect(err.code).toBe('BUNDLE_INVALID')
+    expect(err.message).not.toContain('SECRETPAT')
+    expect(err.message).toContain('RESPONSE_NOT_VALID_JSON')
+  })
+  it('a malformed signed component is never quoted in the verifier reason', async () => {
+    const { verifyBundleResponse } = await import('../../src/core/release-verify.js')
+    const res = await verifyBundleResponse(
+      { fullManifest: 'SECRETPAT_x{', corpusAttestation: '{}', freshnessTok: '{}', selectedRules: '[]', bundleEnvelope: '{}' } as never,
+      { scanId: 's', frameworks: [], options: {}, isPro: true, categories: null } as never,
+      '/nonexistent/floor.json',
+    )
+    expect(res.ok).toBe(false)
+    if (!res.ok) { expect(res.reason).not.toContain('SECRETPAT'); expect(res.reason).toBe('parse-failure: BUNDLE_PARSE_FAILED') }
   })
   it('normal wording is kept', async () => {
     expect(await message(resp(503, { error: 'no active release', code: 'NO_ACTIVE_RELEASE' }))).toBe('no active release')
