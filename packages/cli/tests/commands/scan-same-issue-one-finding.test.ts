@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * One issue, one finding — on the REAL binary .
  *
@@ -115,8 +116,8 @@ describe('--json: the whole finding list has no (rule, file, line) repeated', ()
   it('holds for a file that trips several rules and several patterns of one rule', () => {
     const dir = mkFixture({
       'api.ts': CORS_FILE,
-      'client.ts': "const client = new OpenAI({ apiKey: 'sk-proj-abc1234XYZabcXYZabc12345' })\n",
-      'pay.ts': "const stripeKey = 'sk_live_abcdefghijklmnopqrstuvwx1234'\n",
+      'client.ts': "const client = new OpenAI({ apiKey: 'sk" + "-proj-abc1234XYZabcXYZabc12345' })\n",
+      'pay.ts': "const stripeKey = 'sk" + "_live_abcdefghijklmnopqrstuvwx1234'\n",
     })
     const json = scanJson(dir)
     const counts = new Map<string, number>()

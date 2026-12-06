@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Receipt fields + run-scoped reports.
  *
@@ -86,7 +87,7 @@ describe('#8 — the JSON carries a receipt', () => {
     const b = JSON.parse((await runCli(['scan', same, '--json'])).stdout)
     expect(a.treeDigest).toBe(b.treeDigest)
 
-    const otherDir = mkFixture("const k = 'AKIAIOSFODNN7EXAMPLX'\n")
+    const otherDir = mkFixture("const k = 'AK" + "IAIOSFODNN7EXAMPLX'\n")
     await runCli(['scan', otherDir, '--json'])
     const other = JSON.parse((await runCli(['scan', otherDir, '--json'])).stdout)
     expect(other.treeDigest).not.toBe(a.treeDigest)

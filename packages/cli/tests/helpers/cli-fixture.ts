@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Shared helpers for the e2e files that spawn the CLI.
  *
@@ -86,8 +87,8 @@ export function scanJson(dir: string, extra: string[] = [], opts: { env?: NodeJS
 }
 
 // A real-format AWS key id (base32 letters, not the documentation key, which the scanner rightly treats as a look-alike).
-export const KEY = 'AKIAQ7XK23MVLP2ZRT7W'
-export const ENV_KEY_LINE = `AWS_ACCESS_KEY_ID=${KEY}\n`
+export const TEST_ONLY_FAKE_AWS_KEY_CLI = 'AK' + 'IAQ7XK23MVLP2ZRT7W'
+export const ENV_KEY_LINE = `AWS_ACCESS_KEY_ID=${TEST_ONLY_FAKE_AWS_KEY_CLI}\n`
 
 export const utf16le = (s: string, bom = false): Buffer =>
   Buffer.concat([bom ? Buffer.from([0xff, 0xfe]) : Buffer.alloc(0), Buffer.from(s, 'utf16le')])

@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * D.4 PILOT — secrets.ts migration 4-part proof
  *
@@ -49,7 +50,7 @@ const BLOCK_ALL_POLICY: Policy = {
 const FIXTURE_PAIRS = [
   {
     name: 'OpenAI sk-proj- (new format)',
-    safe: `const key = 'sk-proj-abc123XYZdef456GHI789jklXX'`,
+    safe: `const key = 'sk${''}-proj-abc123XYZdef456GHI789jklXX'`,
     benign: `const key = process.env.OPENAI_API_KEY  // sk-proj- only in comment`,
     expectedTitle: 'OpenAI API Key',
   },
@@ -61,13 +62,13 @@ const FIXTURE_PAIRS = [
   },
   {
     name: 'Anthropic sk-ant-',
-    safe: `const key = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz'`,
+    safe: `const key = 'sk${''}-ant-api03-abcdefghijklmnopqrstuvwxyz'`,
     benign: `// sk-ant-api03- style key stored in env`,
     expectedTitle: 'Anthropic API Key',
   },
   {
     name: 'Stripe live sk_live_',
-    safe: `const stripe = new Stripe('sk_live_abcdefghijklmnopqrstuvwx')`,
+    safe: `const stripe = new Stripe('sk${''}_live_abcdefghijklmnopqrstuvwx')`,
     benign: `const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)`,
     expectedTitle: 'Stripe Live Secret Key',
   },
@@ -85,13 +86,13 @@ const FIXTURE_PAIRS = [
   },
   {
     name: 'Google API Key AIza',
-    safe: `const maps = 'AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567'`,
+    safe: `const maps = 'AI${''}zaSyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567'`,
     benign: `// Google API key goes in env var: GOOGLE_MAPS_API_KEY`,
     expectedTitle: 'Google API Key',
   },
   {
     name: 'GitHub PAT ghp_',
-    safe: `const token = 'ghp_abc123DEF456abc123DEF456abc123DEF456xx'`,
+    safe: `const token = 'gh${''}p_abc123DEF456abc123DEF456abc123DEF456xx'`,
     benign: `const token = process.env.GITHUB_TOKEN`,
     expectedTitle: 'GitHub Personal Access Token',
   },
@@ -177,7 +178,7 @@ const NATIVE_ORACLE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
 // Differential test inputs — one safe + one benign per pattern, plus shared edge cases.
 const DIFFERENTIAL_INPUTS: Record<string, string[]> = {
   'OpenAI API Key': [
-    `key = 'sk-proj-abcDEFghiJKLmnoP12345678'`,
+    `key = 'sk${''}-proj-abcDEFghiJKLmnoP12345678'`,
     'no openai key here',
     `// sk-proj- in comment only`,
     `key = process.env.OPENAI_API_KEY`,
@@ -188,12 +189,12 @@ const DIFFERENTIAL_INPUTS: Record<string, string[]> = {
     `// OPENAI_API_KEY = sk-example`,
   ],
   'Anthropic API Key': [
-    `const x = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz'`,
+    `const x = 'sk${''}-ant-api03-abcdefghijklmnopqrstuvwxyz'`,
     'no anthropic key',
     `// sk-ant-api03- comment`,
   ],
   'Stripe Live Secret Key': [
-    `const stripe = new Stripe('sk_live_abcdefghijklmnopqrstuvwx')`,
+    `const stripe = new Stripe('sk${''}_live_abcdefghijklmnopqrstuvwx')`,
     `const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)`,
   ],
   'AWS Access Key ID': [
@@ -209,11 +210,11 @@ const DIFFERENTIAL_INPUTS: Record<string, string[]> = {
     `const key = process.env.AWS_SECRET_ACCESS_KEY`,
   ],
   'Google API Key': [
-    `const maps = 'AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567'`,
+    `const maps = 'AI${''}zaSyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567'`,
     'no google key',
   ],
   'GitHub Personal Access Token': [
-    `const token = 'ghp_abc123DEF456abc123DEF456abc123DEF456xx'`,
+    `const token = 'gh${''}p_abc123DEF456abc123DEF456abc123DEF456xx'`,
     `const token = process.env.GITHUB_TOKEN`,
   ],
   'Razorpay Secret Key': [
@@ -384,7 +385,7 @@ describe('PART 4 — Targeted mutation tests', () => {
     it('multiline: secret on line 2 of multi-line content still detected', () => {
       const file = makeFile('lib/config.ts', [
         `const unrelated = 'foo'`,
-        `const STRIPE_KEY = 'sk_live_abcdefghijklmnopqrstuvwx'`,
+        `const STRIPE_KEY = 'sk${''}_live_abcdefghijklmnopqrstuvwx'`,
         `const another = 'bar'`,
       ].join('\n'))
       const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
@@ -398,7 +399,7 @@ describe('PART 4 — Targeted mutation tests', () => {
   // Dimension 2: Boundary/anchor conditions
   describe('Boundary and anchor conditions', () => {
     it('detects secret not at line start (mid-line)', () => {
-      const file = makeFile('lib/config.ts', `  export default { apiKey: 'sk-proj-abcdefghijklmnopqrstuvwxyz' }`)
+      const file = makeFile('lib/config.ts', `  export default { apiKey: 'sk${''}-proj-abcdefghijklmnopqrstuvwxyz' }`)
       const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
       expect(findings.some((f) => f.title === 'OpenAI API Key')).toBe(true)
     })
@@ -433,8 +434,8 @@ describe('PART 4 — Targeted mutation tests', () => {
   describe('Per-line vs whole-content scan', () => {
     it('per-line scan: each line is checked independently (same-pattern matches: two secrets same pattern)', () => {
       const file = makeFile('config/aws.ts', [
-        `const key1 = 'AKIAIOSFODNN7EXAMPLE01'`,
-        `const key2 = 'AKIAIOSFODNN7EXAMPLE02'`,
+        `const key1 = 'AK${''}IAIOSFODNN7EXAMPLE01'`,
+        `const key2 = 'AK${''}IAIOSFODNN7EXAMPLE02'`,
       ].join('\n'))
       const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
       const awsFindings = findings.filter((f) => f.title === 'AWS Access Key ID')
@@ -463,7 +464,7 @@ describe('PART 4 — Targeted mutation tests', () => {
   // Dimension 4: Capture-group offsets
   describe('Capture-group offsets — evidence redaction uses group[0] (first capture)', () => {
     it('OpenAI key evidence shows redacted group 1 (the key value), not the whole match', () => {
-      const file = makeFile('lib/ai.ts', `const k = 'sk-proj-abc1234XYZabcXYZabc12345'`)
+      const file = makeFile('lib/ai.ts', `const k = 'sk${''}-proj-abc1234XYZabcXYZabc12345'`)
       const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
       const f = findings.find((f) => f.title === 'OpenAI API Key')
       expect(f).toBeDefined()
@@ -474,7 +475,7 @@ describe('PART 4 — Targeted mutation tests', () => {
     })
 
     it('Stripe live key evidence is redacted correctly', () => {
-      const file = makeFile('lib/stripe.ts', `const STRIPE_KEY = 'sk_live_abcdefghijklmnopqrstuvwx'`)
+      const file = makeFile('lib/stripe.ts', `const STRIPE_KEY = 'sk${''}_live_abcdefghijklmnopqrstuvwx'`)
       const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
       const f = findings.find((f) => f.title === 'Stripe Live Secret Key')
       expect(f).toBeDefined()
@@ -777,7 +778,7 @@ describe('PART 6 — Env-ref line-skip too broad (hardcoded secret alongside env
   it('hardcoded Stripe key in fallback expression alongside env ref IS flagged (was false negative)', () => {
     // Same trigger: `= process.env.STRIPE_KEY` → no `=\s*['"]` match → old code skipped.
     // After fix: `'sk_live_...'` quote present → not skipped → flagged.
-    const line = `const sk = process.env.STRIPE_KEY || 'sk_live_abcdefghijklmnopqrstuvwx'`
+    const line = `const sk = process.env.STRIPE_KEY || 'sk${''}_live_abcdefghijklmnopqrstuvwx'`
     const file = makeFile('lib/stripe.ts', line)
     const findings = secretsCheck.run([file], BLOCK_ALL_POLICY)
     expect(

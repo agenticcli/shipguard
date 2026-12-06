@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * QA — CLI Check Modules
  * Covers: SEC-001..SEC-008, AUTH-001..AUTH-004, DB-001..DB-003,
@@ -49,7 +50,7 @@ const MIDDLEWARE_STUB = file(
 
 describe('SEC-001: OpenAI new-style key (sk-proj-) detected', () => {
   it('finds hardcoded_secret for sk-proj- prefix key', () => {
-    const f = file('test.js', `const key = "sk-proj-Abc123XYZ0000000000000000000000000000000000000"`)
+    const f = file('test.js', `const key = "sk${''}-proj-Abc123XYZ0000000000000000000000000000000000000"`)
     const findings = secretsCheck.run([f], DEFAULT_POLICY)
     const match = findings.filter(x => x.id === 'hardcoded_secret')
     expect(match.length).toBeGreaterThan(0)
@@ -70,8 +71,8 @@ describe('SEC-002: all same-pattern matches reported (same-pattern matches — b
     // Previously the inner `break` caused only the first line to be reported per pattern.
     // After removing the break, all matching lines within a pattern are reported.
     const content = [
-      `const key1 = "sk-proj-First000000000000000000000000000000000000000"`,
-      `const key2 = "sk-proj-Second00000000000000000000000000000000000000"`,
+      `const key1 = "sk${''}-proj-First000000000000000000000000000000000000000"`,
+      `const key2 = "sk${''}-proj-Second00000000000000000000000000000000000000"`,
     ].join('\n')
     const f = file('lib/ai.ts', content)
     const findings = secretsCheck.run([f], DEFAULT_POLICY)
@@ -85,11 +86,11 @@ describe('SEC-002: all same-pattern matches reported (same-pattern matches — b
   it('different-pattern secrets (OpenAI + Stripe live) in same file → BOTH reported', () => {
     // OpenAI and Stripe live keys match DIFFERENT outer-loop pattern entries → both reported
     const content = [
-      `const openaiKey = "sk-proj-OpenAI000000000000000000000000000000000000"`,
+      `const openaiKey = "sk${''}-proj-OpenAI000000000000000000000000000000000000"`,
       `// some code`,
       `// more code`,
       `// more code`,
-      `const stripeKey = "sk_live_abcdefghijklmnopqrstuvwx"`,
+      `const stripeKey = "sk${''}_live_abcdefghijklmnopqrstuvwx"`,
     ].join('\n')
     const f = file('lib/keys.ts', content)
     const findings = secretsCheck.run([f], DEFAULT_POLICY)
@@ -177,7 +178,7 @@ describe('SEC-006: NEXT_PUBLIC_ secret exposure', () => {
     // Rule matches literal env-file-style assignment, not process.env references
     const f = file(
       'app/config.ts',
-      `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk_live_mypublickeyleak1234`
+      `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_mypublickeyleak1234`
     )
     const findings = secretsCheck.run([f], DEFAULT_POLICY)
     const nextPublicFinding = findings.find(x => x.title === 'Secret exposed via NEXT_PUBLIC_ prefix')
@@ -224,7 +225,7 @@ describe('SEC-008: shipguard-ignore suppression comment', () => {
     // This is a pro-tier / scanner feature per architecture docs.
     const content = [
       `// shipguard-ignore: secrets.openai-api-key -- intentional`,
-      `const key = "sk-proj-SuppressMe0000000000000000000000000000000000"`,
+      `const key = "sk${''}-proj-SuppressMe0000000000000000000000000000000000"`,
     ].join('\n')
     const f = file('lib/ai.ts', content)
     const findings = secretsCheck.run([f], DEFAULT_POLICY)
@@ -500,9 +501,9 @@ describe('EDGE-001: Multi-secret file — all findings per pattern reported', ()
     // OpenAI (sk-proj-), Stripe live (sk_live_), and GitHub PAT (ghp_) are
     // THREE different outer-loop patterns — all are reported (same-pattern matches break removed)
     const content = [
-      `const openaiKey = "sk-proj-OpenAIKey000000000000000000000000000000000"`,
-      `const stripeKey = "sk_live_abcdefghijklmnopqrstuvwx"`,
-      `const githubToken = "ghp_16C7e42F292c6912E169D"`,
+      `const openaiKey = "sk${''}-proj-OpenAIKey000000000000000000000000000000000"`,
+      `const stripeKey = "sk${''}_live_abcdefghijklmnopqrstuvwx"`,
+      `const githubToken = "gh${''}p_16C7e42F292c6912E169D"`,
     ].join('\n')
     const f = file('lib/all-secrets.ts', content)
     const findings = secretsCheck.run([f], DEFAULT_POLICY)
@@ -515,8 +516,8 @@ describe('EDGE-001: Multi-secret file — all findings per pattern reported', ()
     // FIXED (same-pattern matches): break removed — all same-pattern matches on separate lines are reported.
     // sk_live_ requires {24,} chars after the prefix — use values of ≥24 chars each.
     const content = [
-      `const key1 = "sk_live_firstlivekey0000000000000"`,
-      `const key2 = "sk_live_secondlivekey000000000000"`,
+      `const key1 = "sk${''}_live_firstlivekey0000000000000"`,
+      `const key2 = "sk${''}_live_secondlivekey000000000000"`,
     ].join('\n')
     const f = file('lib/stripe-double.ts', content)
     const findings = secretsCheck.run([f], DEFAULT_POLICY)

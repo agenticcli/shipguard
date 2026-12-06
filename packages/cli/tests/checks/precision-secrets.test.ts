@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Precision (Dec 2026): name-based secret matches (a variable called secret/token/password holding a long
  * string) skip stand-in values and test/example/docs files. Provider-prefixed keys are judged by VALUE only,
@@ -18,7 +19,7 @@ const POLICY = {
 
 const RANDOM_JWT = 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e'
 // AWS key ids are 4 letters + 16 base32 characters (A-Z, 2-7): a fixture with 0, 1, 8 or 9 is a look-alike.
-const RANDOM_AKIA = 'AKIAQ7XK23MVLP2ZRT7W'
+const TEST_ONLY_FAKE_AKIA_KEY = 'AK' + 'IAQ7XK23MVLP2ZRT7W'
 const run = (...f: FileInfo[]) => secretsCheck.run(f, POLICY).filter((x) => x.id === 'hardcoded_secret')
 
 describe('secrets precision: false alarms that must not fire', () => {
@@ -56,7 +57,7 @@ describe('secrets precision: false alarms that must not fire', () => {
 
   it('fp-007: a provider-shaped key that is plainly a stand-in, in a test, docs or env-template file, is LOW and does NOT block', () => {
     for (const path of ['tests/pay.ts', 'README.md', 'examples/pay.ts', '.env.example']) {
-      const f = run(file(path, `STRIPE_KEY=sk_live_abcdefghijklmnopqrstuvwx`))
+      const f = run(file(path, `STRIPE_KEY=sk${''}_live_abcdefghijklmnopqrstuvwx`))
       expect(f, path).toHaveLength(1)
       expect(f[0].confidence, path).toBe('LOW')
       expect(f[0].blocking, path).toBe(false)
@@ -64,7 +65,7 @@ describe('secrets precision: false alarms that must not fire', () => {
   })
 
   it('guard (F2): the same stand-in-looking key in ordinary source is shown at LOW and no longer blocks (a look-alike never stops a push)', () => {
-    const f = run(file('src/pay.ts', `const k = "sk_live_abcdefghijklmnopqrstuvwx"`))
+    const f = run(file('src/pay.ts', `const k = "sk${''}_live_abcdefghijklmnopqrstuvwx"`))
     expect(f).toHaveLength(1)
     expect(f[0].confidence).toBe('LOW')
     expect(f[0].blocking).toBe(false)
@@ -86,7 +87,7 @@ describe('secrets precision: false alarms that must not fire', () => {
 
 describe('secrets precision: real leaks that must still fire', () => {
   it('tp-001: a random provider key in source is high confidence and blocking', () => {
-    const f = run(file('src/server.ts', `const id = "${RANDOM_AKIA}"`))
+    const f = run(file('src/server.ts', `const id = "${TEST_ONLY_FAKE_AKIA_KEY}"`))
     expect(f).toHaveLength(1)
     expect(f[0].severity).toBe('high')
     expect(f[0].blocking).toBe(true)
@@ -94,17 +95,17 @@ describe('secrets precision: real leaks that must still fire', () => {
   })
 
   it('tp-002: a random AWS key id fires', () => {
-    expect(run(file('src/aws.ts', `const id = "${RANDOM_AKIA}"`))).toHaveLength(1)
+    expect(run(file('src/aws.ts', `const id = "${TEST_ONLY_FAKE_AKIA_KEY}"`))).toHaveLength(1)
   })
 
   it('tp-003: a random provider key in a TEST path still fires and blocks (judged by value, not path)', () => {
-    const f = run(file('tests/live.test.ts', `const k = "${RANDOM_AKIA}"`))
+    const f = run(file('tests/live.test.ts', `const k = "${TEST_ONLY_FAKE_AKIA_KEY}"`))
     expect(f).toHaveLength(1)
     expect(f[0].blocking).toBe(true)
   })
 
   it('tp-004: a random AWS key in README.md still fires', () => {
-    expect(run(file('README.md', `export AWS_ACCESS_KEY_ID=${RANDOM_AKIA}`))).toHaveLength(1)
+    expect(run(file('README.md', `export AWS_ACCESS_KEY_ID=${TEST_ONLY_FAKE_AKIA_KEY}`))).toHaveLength(1)
   })
 
   it('tp-005: a real-looking remote database URL in .env.example still fires (env templates are never skipped)', () => {

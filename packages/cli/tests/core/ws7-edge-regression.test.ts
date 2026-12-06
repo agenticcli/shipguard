@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * WS-7 — Edge Cases / Silent-Failure Hunt + Regression Tests
  *
@@ -90,9 +91,9 @@ describe('EDGE-001 — secrets.ts single-match-per-pattern-per-file (break behav
   it('reports exactly 1 finding for a given pattern even when the pattern matches 3 times', () => {
     // Three OpenAI sk-proj- keys on separate lines — all match the same pattern
     const content = [
-      `const k1 = 'sk-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
-      `const k2 = 'sk-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
-      `const k3 = 'sk-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
+      `const k1 = 'sk${''}-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
+      `const k2 = 'sk${''}-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
+      `const k3 = 'sk${''}-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
     ].join('\n')
     const files = [makeFile('src/config.ts', content)]
     const findings = secretsCheck.run(files, POLICY)
@@ -108,8 +109,8 @@ describe('EDGE-001 — secrets.ts single-match-per-pattern-per-file (break behav
   it('reports findings for DIFFERENT patterns in the same file (patterns are independent)', () => {
     // OpenAI key (pattern 1) + Stripe live key (pattern 2) — different patterns → 2 findings
     const content = [
-      `const k1 = 'sk-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
-      `const k2 = 'sk_live_abcdefghijklmnopqrstuvwxyz'`,
+      `const k1 = 'sk${''}-proj-AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJ'`,
+      `const k2 = 'sk${''}_live_abcdefghijklmnopqrstuvwxyz'`,
     ].join('\n')
     const files = [makeFile('src/config.ts', content)]
     const findings = secretsCheck.run(files, POLICY)

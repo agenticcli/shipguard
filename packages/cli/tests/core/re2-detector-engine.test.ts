@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Unit tests for src/core/re2-detector-engine.ts
  *
@@ -82,7 +83,7 @@ const SAFE_PATTERN_BATTERY = [
     flags: '',
     inputs: [
       `const k = 'sk-proj-abc123XYZ'`,
-      `key = "sk-proj-TestValue-99"`,
+      `key = "sk${''}-proj-TestValue-99"`,
       'no secret here',
     ],
   },
@@ -102,7 +103,7 @@ const SAFE_PATTERN_BATTERY = [
     flags: '',
     inputs: [
       `token = 'ghp_' + 'abc123def456abc123def456abc123def456xx'`,
-      `pat = github_pat_abc123def456abc123def456x`,
+      `pat = gi${''}thub_pat_abc123def456abc123def456x`,
       'nothing here',
     ],
   },
@@ -234,18 +235,18 @@ describe('re2-detector-engine — matchAll finds all non-overlapping matches', (
     // AKIA + exactly 16 uppercase/digit chars = 20 total chars per key
     // KEY1: AKIA + IOSFODNN7EXAMPLE (16)  = 20 chars
     // KEY2: AKIA + IOSFODNN7EXAMPLA (16)  = 20 chars
-    const input = `const key1 = 'AKIAIOSFODNN7EXAMPLE'\nconst key2 = 'AKIAIOSFODNN7EXAMPLA'`
+    const input = `const key1 = 'AKIAIOSFODNN7EXAMPLE'\nconst key2 = 'AK${''}IAIOSFODNN7EXAMPLA'`
     const helper = compileDetectorRegex(source, 'm')
     const results = helper.matchAll(input)
     expect(results.length).toBe(2)
     expect(results[0].match).toBe('AKIAIOSFODNN7EXAMPLE')
-    expect(results[1].match).toBe('AKIAIOSFODNN7EXAMPLA')
+    expect(results[1].match).toBe('AK' + 'IAIOSFODNN7EXAMPLA')
     expect(results[0].index).not.toBe(results[1].index)
   })
 
   it('captures group text in each match', () => {
     const source = `(sk_live_|sk_test_)([a-zA-Z0-9]{10,})`
-    const input = `a = 'sk_live_abcdefghij'\nb = 'sk_test_0123456789'`
+    const input = `a = 'sk${''}_live_abcdefghij'\nb = 'sk_test_0123456789'`
     const helper = compileDetectorRegex(source, 'i')
     const results = helper.matchAll(input)
     expect(results.length).toBe(2)
@@ -287,7 +288,7 @@ describe('re2-detector-engine — exec() index and group correctness', () => {
 
   it('test() returns true when match exists', () => {
     const helper = compileDetectorRegex('sk-proj-[a-z]{20,}')
-    expect(helper.test(`key = 'sk-proj-abcdefghijklmnopqrst'`)).toBe(true)
+    expect(helper.test(`key = 'sk${''}-proj-abcdefghijklmnopqrst'`)).toBe(true)
   })
 })
 

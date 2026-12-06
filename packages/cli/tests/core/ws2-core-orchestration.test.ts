@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * WS-2 Core Orchestration QA Tests
  *
@@ -115,7 +116,7 @@ describe('TC-SC-01 — scanner returns valid ScanResult shape', () => {
 describe('TC-SC-02 — scanner detects blocking finding in known-bad file', () => {
   it('secrets check fires on hardcoded key', async () => {
     const dir = mkTemp()
-    writeFileSync(join(dir, 'config.ts'), 'const key = "sk_live_abcdefghijklmnopqrstuvwx"\n', 'utf-8')
+    writeFileSync(join(dir, 'config.ts'), 'const key = "sk' + '_live_abcdefghijklmnopqrstuvwx"\n', 'utf-8')
     const orig = process.cwd()
     process.chdir(dir)
     try {

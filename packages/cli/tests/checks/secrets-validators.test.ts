@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * F2 (plan v9 WP-10): offline format validators for blocking key rules, keys in comments, no word or folder
  * overriding a proven key, and the stronger evidence winning when two rules hit one value.
@@ -109,8 +110,8 @@ describe('validateKey: offline format rules', () => {
   })
 
   it('aws: only A-Z and 2-7 after AKIA; the documentation keys are not keys', () => {
-    expect(validateKey('aws-access-key-id', 'AKIAQ7XK23MVLP2ZRT7W')).toBe('plausible')
-    for (const bad of ['AKIAQ7XK93MVLP2ZRT7W', 'AKIAQ7XK03MVLP2ZRT7W', 'AKIAQ7XK13MVLP2ZRT7W', 'AKIAQ7XK83MVLP2ZRT7W', 'AKIAIOSFODNN7EXAMPLE']) {
+    expect(validateKey('aws-access-key-id', 'AK' + 'IAQ7XK23MVLP2ZRT7W')).toBe('plausible')
+    for (const bad of ['AK' + 'IAQ7XK93MVLP2ZRT7W', 'AK' + 'IAQ7XK03MVLP2ZRT7W', 'AK' + 'IAQ7XK13MVLP2ZRT7W', 'AK' + 'IAQ7XK83MVLP2ZRT7W', 'AKIAIOSFODNN7EXAMPLE']) {
       expect(validateKey('aws-access-key-id', bad), bad).toBe('invalid')
     }
   })
@@ -122,9 +123,9 @@ describe('validateKey: offline format rules', () => {
   })
 
   it('random-token: a patterned body is a look-alike, a random one is plausible', () => {
-    expect(validateKey('random-token', 'sk-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e')).toBe('plausible')
-    expect(validateKey('random-token', 'sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaa')).toBe('invalid')
-    expect(validateKey('random-token', 'AIzaSyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBe('invalid')
+    expect(validateKey('random-token', 'sk' + '-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e')).toBe('plausible')
+    expect(validateKey('random-token', 'sk' + '-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaa')).toBe('invalid')
+    expect(validateKey('random-token', 'AI' + 'zaSyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBe('invalid')
   })
 })
 
@@ -199,7 +200,7 @@ describe('a proven key stops in any path; a look-alike never stops', () => {
   })
 
   it('AWS key id with a 0, 1, 8 or 9 and the Stripe documentation key are look-alikes in ordinary source', () => {
-    for (const line of ['const id = "AKIAQ7XK93MVLP2ZRT7W"', `const k = "${STRIPE_DOC_KEY}"`, 'const id = "AKIAIOSFODNN7EXAMPLE"']) {
+    for (const line of ['const id = "AK' + 'IAQ7XK93MVLP2ZRT7W"', `const k = "${STRIPE_DOC_KEY}"`, 'const id = "AKIAIOSFODNN7EXAMPLE"']) {
       expect(stops('src/a.ts', line), line).toBe(false)
       expect(shown('src/a.ts', line), line).toHaveLength(1)
     }
@@ -233,11 +234,11 @@ describe('a proven key stops in any path; a look-alike never stops', () => {
 describe('keys in comments', () => {
   const KEYS = {
     github: ghp('Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh'),
-    aws: 'AKIAQ7XK23MVLP2ZRT7W',
+    aws: 'AK' + 'IAQ7XK23MVLP2ZRT7W',
     stripe: STRIPE_RANDOM,
-    openai: 'sk-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e',
-    anthropic: 'sk-ant-api03-Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e',
-    google: 'AIzaSyXk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5eB',
+    openai: 'sk' + '-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e',
+    anthropic: 'sk' + '-ant-api03-Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5e',
+    google: 'AI' + 'zaSyXk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5eB',
   }
 
   it('a real-format key left in a // or # comment still stops (fail-before: comment lines were skipped)', () => {
@@ -263,20 +264,20 @@ describe('keys in comments', () => {
       '// AWS example: AKIAIOSFODNN7EXAMPLE',
       `// e.g. ${'sk_live_' + 'x'.repeat(24)}`,
       `# Stripe docs key ${STRIPE_DOC_KEY}`,
-      '// token format: ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
-      '# ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+      '// token format: gh' + 'p_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+      '# gh' + 'p_abcdefghijklmnopqrstuvwxyz0123456789',
       '// GITHUB_TOKEN=ghp_your_token_here_000000000000000000',
-      '// openai: sk-proj-your-key-goes-here-1234567890',
-      '# sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '// openai: sk' + '-proj-your-key-goes-here-1234567890',
+      '# sk' + '-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       '// matches sk_live_[a-zA-Z0-9]{24,}',
       '// regex: AKIA[0-9A-Z]{16}',
       '// commit 0123456789abcdef0123456789abcdef01234567',
-      '# AIzaXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+      '# AI' + 'zaXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
       '// key looks like AKIA followed by 16 characters',
       '# ghp_ tokens end with a 6 character checksum',
       '// sk-ant-... is the Anthropic prefix',
-      '# AKIAQ7XK93MVLP2ZRT7W has a 9 so it is not an AWS key',
-      '// GitHub example ghp_16C7e42F292c6912E7710c838347Ae178B4a',
+      '# AK' + 'IAQ7XK93MVLP2ZRT7W has a 9 so it is not an AWS key',
+      '// GitHub example gh' + 'p_16C7e42F292c6912E7710c838347Ae178B4a',
     ]
     for (const l of lines) expect(stops('src/a.ts', l), l).toBe(false)
   })
@@ -324,7 +325,7 @@ describe('G3 planted keys: real-format stopped, look-alikes not (at least 99 of 
     { name: 'github classic', real: () => ghp(pick(r, ALNUM, 30)), fake: () => { const t = ghp(pick(r, ALNUM, 30)); return t.slice(0, -1) + (t.endsWith('Q') ? 'R' : 'Q') } },
     { name: 'github fine-grained', real: () => `github_pat_${pick(r, ALNUM, 22)}_${pick(r, ALNUM, 59)}`, fake: () => `github_pat_${pick(r, 'AB', 22)}_${pick(r, 'AB', 59)}` },
     { name: 'aws access key id', real: () => `AKIA${pick(r, B32, 16)}`, fake: () => `AKIA${pick(r, B32, 8)}${pick(r, '0189', 1)}${pick(r, B32, 7)}` },
-    { name: 'stripe live', real: () => `sk_live_${pick(r, ALNUM, 24 + Math.floor(r() * 75))}`, fake: () => [STRIPE_DOC_KEY, `sk_live_${'x'.repeat(24)}`, `sk_live_${pick(r, 'ab', 30)}`, 'sk_live_abcdefghijklmnopqrstuvwx', 'sk_live_your_key_goes_here_000000'][Math.floor(r() * 5)] },
+    { name: 'stripe live', real: () => `sk_live_${pick(r, ALNUM, 24 + Math.floor(r() * 75))}`, fake: () => [STRIPE_DOC_KEY, `sk_live_${'x'.repeat(24)}`, `sk_live_${pick(r, 'ab', 30)}`, 'sk' + '_live_abcdefghijklmnopqrstuvwx', 'sk_live_your_key_goes_here_000000'][Math.floor(r() * 5)] },
     { name: 'openai project', real: () => `sk-proj-${pick(r, URLSAFE, 60 + Math.floor(r() * 90))}`, fake: () => `sk-proj-${['your-key-goes-here-1234567890', 'x'.repeat(40), 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz', 'example-key-example-key-example'][Math.floor(r() * 4)]}` },
     { name: 'anthropic', real: () => `sk-ant-api03-${pick(r, URLSAFE, 93)}AA`, fake: () => `sk-ant-api03-${['a'.repeat(40), 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'dummy-key-dummy-key-dummy-key-123'][Math.floor(r() * 3)]}` },
     { name: 'google', real: () => `AIza${pick(r, URLSAFE, 35)}`, fake: () => `AIza${['X'.repeat(35), '0'.repeat(35), 'ab'.repeat(17) + 'a'][Math.floor(r() * 3)]}` },

@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Verdict-last human output.
  *
@@ -42,7 +43,7 @@ function mkFindingFixture(): string {
   writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}', 'utf-8')
   writeFileSync(
     join(dir, 'config.js'),
-    "const k = 'AKIAIOSFODNN7EXAMPLE'\nconst s = 'sk_live_51H8xQwEXAMPLEKEYabcdefghijklmnop'\n",
+    "const k = 'AKIAIOSFODNN7EXAMPLE'\nconst s = 'sk" + "_live_51H8xQwEXAMPLEKEYabcdefghijklmnop'\n",
     'utf-8',
   )
   return dir

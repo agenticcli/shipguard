@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
  * Finding tidy-up: one flaw = one finding, every file finding has a line, obviously fake keys
  * carry LOW confidence (real-looking ones never do and are never dropped).
@@ -113,7 +114,7 @@ describe('fake-looking keys get LOW confidence; real-looking ones never do', () 
   it('looksFakeKey: real-looking values are not fake', () => {
     expect(looksFakeKey(sk('sk-proj-', 'Zq8rT2vB5nM7xK1cD4fG6hJ9lP3sW0yA8eR2uI5oQ7tY1'))).toBe(false)
     expect(looksFakeKey(sk('sk_', 'live_', '51HxYzAbCdEfGhIjKlMnOpQrStUv'))).toBe(false)
-    expect(looksFakeKey('AKIAJ7Q2XK4M9TPB3NWR')).toBe(false)
+    expect(looksFakeKey('AK' + 'IAJ7Q2XK4M9TPB3NWR')).toBe(false)
     expect(looksFakeKey('')).toBe(false)
   })
 

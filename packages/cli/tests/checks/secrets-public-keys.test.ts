@@ -1,3 +1,4 @@
+// Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 import { describe, it, expect } from 'vitest'
 import { secretsCheck, isPublicKeyValue, isPlaceholderValue } from '../../src/checks/secrets.js'
 import type { FileInfo, Policy } from '@agenticcli/shared'
@@ -86,7 +87,7 @@ describe('real secrets are still flagged', () => {
 
 describe('placeholder text is not flagged', () => {
   it('helper', () => {
-    for (const v of [SK_PLACEHOLDER, 'sk-proj-REPLACE_ME_REPLACE_ME', 'your-api-key-here', 'sk_live_your_key_here', '<your-key>']) {
+    for (const v of [SK_PLACEHOLDER, 'sk' + '-proj-REPLACE_ME_REPLACE_ME', 'your-api-key-here', 'sk_live_your_key_here', '<your-key>']) {
       expect(isPlaceholderValue(v)).toBe(true)
     }
     expect(isPlaceholderValue(SK_LIVE)).toBe(false)
@@ -97,7 +98,7 @@ describe('placeholder text is not flagged', () => {
 
   it('README and .env.local.example placeholders are not flagged', () => {
     expect(secretFindings('README.md', 'Set STRIPE_SECRET_KEY=' + SK_PLACEHOLDER + ' in .env.local\n')).toHaveLength(0)
-    expect(secretFindings('.env.local.example', 'OPENAI_API_KEY=sk-proj-REPLACE_ME_REPLACE_ME_REPLACE_ME\n')).toHaveLength(0)
+    expect(secretFindings('.env.local.example', 'OPENAI_API_KEY=sk' + '-proj-REPLACE_ME_REPLACE_ME_REPLACE_ME\n')).toHaveLength(0)
     expect(secretFindings('README.md', 'RESEND_API_KEY=re_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxx\n')).toHaveLength(0)
   })
 })
