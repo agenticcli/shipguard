@@ -24,6 +24,7 @@ import { occurrenceKey } from './gate-state.js'
 import { writeGateHandover } from './history/scan-id.js'
 import { firstSentence, type GateFinding, type NotScanned, type ScanSummary } from './gate-text.js'
 import { fixGuidance } from './fix-guidance.js'
+import { safeServerText } from './safe-text.js'
 import { secretScreenLabel } from './redact.js'
 import type { Finding } from '@agenticcli/shared'
 
@@ -486,6 +487,16 @@ function readNotScanned(j: Json): NotScanned[] {
   return out
 }
 
+/** `agentSetup` of the scan JSON: the change line and the facts, each cleaned like any text that reaches an agent; a wrong shape is no block. */
+function readAgentSetup(j: Json): ScanSummary['agentSetup'] {
+  if (!isObj(j.agentSetup)) return undefined
+  const facts = (Array.isArray(j.agentSetup.facts) ? j.agentSetup.facts : [])
+    .map((f) => safeServerText(f, 300, { keepFileNames: true }))
+    .filter((f): f is string => f !== null)
+    .slice(0, 100)
+  return { change: safeServerText(j.agentSetup.change, 600, { keepFileNames: true }), facts }
+}
+
 export interface ParsedScan {
   summary: ScanSummary
   /** `plan.server.usage.state` and the rules receipt, recorded in gate-last.json only. */
@@ -538,6 +549,7 @@ export function parseScanJson(stdout: string, measuredSeconds: number): ParsedSc
       seconds: elapsed !== null ? elapsed / 1000 : measuredSeconds,
       fallbackCode: fallback,
       proRulesReason: isObj(rules.proRules) && rules.proRules.ran === false ? str(rules.proRules.reason) : null,
+      ...(isObj(j.agentSetup) ? { agentSetup: readAgentSetup(j) } : {}),
     },
     usageState: str(usage.state),
     receipt: rules.receipt ?? null,

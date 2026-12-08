@@ -1,5 +1,5 @@
 /**
- * The memory behind the change line (modules/agent-inventory/last-setup.ts): the fact set of the last local scan, kept in
+ * The memory behind the change line (core/history/agent-setup-last.ts): the fact set of the last local scan, kept in
  * `.shipguard/agent-setup-last.json` of the REAL repo (for a hook run: the repo folder the gate handed its child, not the
  * temporary extraction). One small JSON file, so it works on every Node the package allows (no node:sqlite needed).
  */
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FactSet } from '../../../src/modules/agent-inventory/changes.js'
-import { compareAndRecord, setupTarget, SETUP_FILE } from '../../../src/modules/agent-inventory/last-setup.js'
+import { compareAndRecord, setupTarget, SETUP_FILE } from '../../../src/core/history/agent-setup-last.js'
 import { extractCommit, removeExtraction } from '../../../src/core/gate-scan.js'
 import { commitFile, cleanup, git, mkRepo } from '../../gate/gate-fixtures.js'
 
@@ -73,7 +73,7 @@ describe('compareAndRecord', () => {
     vi.doMock('node:sqlite', () => {
       throw new Error('No such built-in module: node:sqlite')
     })
-    const fresh = await import('../../../src/modules/agent-inventory/last-setup.js')
+    const fresh = await import('../../../src/core/history/agent-setup-last.js')
     const root = mk()
     fresh.compareAndRecord(root, 'c1', one)
     expect(fresh.compareAndRecord(root, 'c2', two).change).toBe(LINE)

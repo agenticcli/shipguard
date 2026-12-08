@@ -1,5 +1,5 @@
 /**
- * agent-inventory/last-setup.ts: the memory behind the change line. Keeps the agent-setup fact set of the last local scan
+ * core/history/agent-setup-last.ts: the memory behind the change line. Keeps the agent-setup fact set of the last local scan
  * in one small JSON file, `.shipguard/agent-setup-last.json`, of the REAL repo.
  *
  *  - A hook run scans a fresh temporary extraction, so its child reads and writes in the repo folder the gate handed it
@@ -18,10 +18,10 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { logger } from '../../utils/logger.js'
 import { ensureShipguardDirIgnored, refuseWrite } from '../../utils/paths.js'
-import { resolveContentIdentity, resolveListingIdentity } from '../../core/history/identity.js'
-import type { GateReuse } from '../../core/history/scan-id.js'
-import { changeLine, type FactSet } from './changes.js'
-import type { ChangeBasis } from './setup.js'
+import { resolveContentIdentity, resolveListingIdentity } from './identity.js'
+import type { GateReuse } from './scan-id.js'
+import { changeLine, type FactSet } from '../../modules/agent-inventory/changes.js'
+import type { ChangeBasis } from '../../modules/agent-inventory/setup.js'
 
 export const SETUP_FILE = '.shipguard/agent-setup-last.json'
 const MAX_BYTES = 256 * 1024

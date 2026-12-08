@@ -34,7 +34,7 @@ import type { DetectedStack, Receipt } from '../core/plan-lines.js'
 import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
-import type { ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
+import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
 import { gateReuseFor } from '../core/history/scan-id.js'
 import { gateHealthWarnings, healthWarningLine } from '../core/gate-state.js'
@@ -58,6 +58,9 @@ import type { TelemetryOutput, TelemetryVerdict } from '../core/telemetry.js'
 import type { ProFetchErrorCode } from '../core/pro-scanner.js'
 import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
 import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
+import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
+import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
+import { setupJson } from '../modules/agent-inventory/setup.js'
 
 const LEARN_MORE = `Docs ${goLink('docs')} · Site ${goLink('site')} · Pricing ${goLink('pricing')} · Issues https://github.com/agenticcli/shipguard/issues`
 
@@ -565,6 +568,7 @@ async function runScan(ctx: {
 
   const planEnv = getPlanEnv({ policy, projectDir: cwd })
   const signedInForScanId = planEnv.apiKeyMode || existsSync(join(planEnv.configDir, 'credentials.json'))
+  const gateReuse = gateReuseFor(cwd)
   const { scanId, scanIdReused } = await resolveScanId({
     cwd,
     policy,
@@ -575,7 +579,7 @@ async function runScan(ctx: {
     // dedup. An explicit --pro asks for it, and so does the signed-in default scan (unless --general).
     rulebookRequested: !opts.general && (Boolean(opts.pro) || signedInForScanId),
     frameworks: frameworkNames,
-    gate: gateReuseFor(cwd),
+    gate: gateReuse,
   })
 
   const inGitRepo = isGitRepo(cwd)
@@ -797,6 +801,22 @@ async function runScan(ctx: {
     result.coverageChanged = historyOutcome.coverageChanged
   }
 
+  // Agent setup (modules/agent-inventory): only when the module is ON (its switch rule is in the verified rulebook), so with no
+  // switch rule served nothing below runs, prints or writes. The facts come from this scan; the change line compares them with the
+  // last local scan of the REAL repo (a hook run: the repo the gate handed this child; a fresh CI checkout has none, so no line).
+  // A changed-files-only scan sees part of the setup: its facts are shown but never compared or stored.
+  let agentSetup: AgentSetupReport | undefined
+  let agentSetupLines: string[] = []
+  if (activeModules.on.some((m) => m.id === 'agent-inventory')) {
+    const setup = getAgentSetup(result.findings.map((f) => ({ id: f.id, title: f.title, file: f.file })))
+    if (setup) {
+      const target = setupTarget(cwd, gateReuse)
+      const compared = setup.partial ? { change: null, basis: 'none' as const } : compareAndRecord(target.root, target.key, setup.set)
+      agentSetup = setupJson(setup, compared.change, compared.basis)
+      agentSetupLines = setup.lines
+    }
+  }
+
   // The public JSON result. The skip/truncation counts used to be private `_skipped*` fields that
   // were deleted here, so the JSON never carried them. They now live in the public `coverage`
   // object, so there is nothing left to strip.
@@ -1007,6 +1027,7 @@ async function runScan(ctx: {
       policyUsed: result.policyUsed,
       scanIdReused,
       modules: result.modules,
+      agentSetup,
       legacy: {
         stateStatus: result.stateStatus,
         regressionCheckSkipped: result.regressionCheckSkipped,
@@ -1144,6 +1165,7 @@ async function runScan(ctx: {
         suggestionShownRecently: !setupDue,
       },
       planLines: [...pitch.lines, ...receiptOut, ...scanLines],
+      agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
       ignoredTestValues,

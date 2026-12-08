@@ -144,6 +144,11 @@ export interface ScanScreenInput {
   next?: NextContext
   /** Free-to-Pro lines already decided by screen-plan-lines.ts; printed after `Rules ran:`. */
   planLines?: readonly string[]
+  /**
+   * Agent setup (agent-inventory module, only when it is on): the change line since the last local scan goes on top of the
+   * facts lines. Absent = the module is not on, and the screen is what it was.
+   */
+  agentSetup?: { change: string | null; lines: readonly string[] }
   /** Lines from the engine modules' `facts` (modules/index.ts); empty while every module is a stub. */
   moduleLines?: readonly string[]
   /** Name of the plan for the `[<plan> rule]` tag; null = `[rulebook rule]`. */
@@ -437,6 +442,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
   }
   push(rr.line)
   for (const l of input.planLines ?? []) push(l)
+  if (input.agentSetup) {
+    if (input.agentSetup.change) push(input.agentSetup.change)
+    for (const l of input.agentSetup.lines) push(l)
+  }
   for (const l of input.moduleLines ?? []) push(l)
 
   if (input.strict && input.exitCode === 1) {

@@ -10,6 +10,7 @@
  *  - the counts of settings files, skills, plugins and MCP files.
  * Names and paths are text a repo chose, and the lines reach an agent: every one is cleaned and capped first.
  */
+import type { AgentSetupReport } from '@agenticcli/shared'
 import { safeServerText } from '../../core/safe-text.js'
 import type { FactSet, SetupCounts, SetupFact } from './changes.js'
 import { inventoryLines, type Inventory } from './inventory.js'
@@ -39,6 +40,8 @@ export interface AgentSetup {
   set: FactSet
   /** The facts lines of the human screen and of the gate text (the change line is added on top by the caller). */
   lines: string[]
+  /** true = a changed-files-only scan: the facts are a part of the setup, so they are never compared or stored. */
+  partial: boolean
 }
 
 const NAME_MAX = 40
@@ -90,20 +93,13 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
   const sortedChecks = [...checks].sort(byKey)
   for (const f of sortedChecks.slice(0, LINE_NAMES)) lines.push(`Agent setup check: ${f.text}`)
   if (sortedChecks.length > LINE_NAMES) lines.push(`+${sortedChecks.length - LINE_NAMES} more agent setup checks: see the JSON (agentSetup.facts)`)
-  return { set: { counts, facts }, lines }
+  return { set: { counts, facts }, lines, partial: c.partial }
 }
 
 /** How the change line was reached: compared with the last local scan, or no earlier scan was found (a fresh checkout, a first run). */
-export type ChangeBasis = 'last-scan' | 'none'
-
-export interface AgentSetupJson {
-  counts: SetupCounts
-  facts: string[]
-  change: string | null
-  changeBasis: ChangeBasis
-}
+export type ChangeBasis = AgentSetupReport['changeBasis']
 
 /** The `agentSetup` key of the scan JSON. */
-export function setupJson(setup: AgentSetup, change: string | null, basis: ChangeBasis): AgentSetupJson {
+export function setupJson(setup: AgentSetup, change: string | null, basis: ChangeBasis): AgentSetupReport {
   return { counts: setup.set.counts, facts: setup.set.facts.map((f) => f.text), change, changeBasis: basis }
 }
