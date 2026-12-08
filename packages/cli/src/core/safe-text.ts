@@ -73,6 +73,38 @@ export function safeServerText(value: unknown, maxLen: number, opts: { keepFileN
   return chars.slice(0, maxLen - 3).join('').trimEnd() + '...'
 }
 
+// Characters a reader (or an agent) cannot see or that move the cursor: C0 (incl. newline and ESC), DEL, C1, soft hyphen,
+// bidi controls, zero-width and invisible-operator characters, line and paragraph separators, tag characters and the
+// variation selectors of the supplement (both carry hidden text). Letters of every script, spaces and emoji are not in it.
+const HIDDEN_CHARS = new RegExp(
+  '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]',
+  'gu',
+)
+const NAMED_ESCAPES: Record<number, string> = { 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }
+
+/**
+ * Text taken from the scanned repo (a file name, the matched evidence), with every hidden character shown as a visible escape
+ * (`\n`, `\x1b`, `‮`, `\u{e0041}`): nothing is dropped, so the reader can still find the file or see WHAT was hidden.
+ * Everything else, including letters of any script, spaces and emoji, is returned unchanged.
+ * `keepLayout` leaves newline and tab as they are (evidence of a multi-line match); use it only where lines are layout.
+ */
+export function visibleEscapes(text: string, opts: { keepLayout?: boolean } = {}): string {
+  return text.replace(HIDDEN_CHARS, (ch) => {
+    const code = ch.codePointAt(0) ?? 0
+    if (opts.keepLayout && (code === 0x0a || code === 0x09)) return ch
+    const named = NAMED_ESCAPES[code]
+    if (named) return named
+    if (code < 0x100) return `\\x${code.toString(16).padStart(2, '0')}`
+    if (code <= 0xffff) return `\\u${code.toString(16).padStart(4, '0')}`
+    return `\\u{${code.toString(16)}}`
+  })
+}
+
+/** A file name from the scanned repo as it leaves the CLI (screen, JSON, SARIF, reports, gate text): the ONE path cleaner. */
+export function cleanPath(file: string): string {
+  return visibleEscapes(file)
+}
+
 /** A list of short names (stacks, areas): strings only, each capped, at most TEXT_CAPS.items. */
 export function safeServerList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
