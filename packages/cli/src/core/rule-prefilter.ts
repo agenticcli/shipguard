@@ -393,6 +393,11 @@ export function mayMatchText(pf: RulePrefilter, text: string): boolean {
     }
     hay = lastFolded
   }
+  return altsMatch(pf, hay)
+}
+
+/** True when `hay` (already folded when `pf.folded`) satisfies at least one branch of the prefilter. */
+export function altsMatch(pf: RulePrefilter, hay: string): boolean {
   for (const b of pf.alts) {
     let ok = true
     for (const r of b.runs) {
