@@ -16,12 +16,12 @@ describe('the shipped registry', () => {
   it('holds agent-inventory as a stub: not built, no token, no command, no collector, no check', () => {
     expect(REGISTRY.find((m) => m.id === 'agent-inventory')).toBe(shipped)
     expect(shipped).toEqual({ id: 'agent-inventory', built: false })
-    // agent-file-keys (F9) is core in 0.14.0: built, no token. Every other module is still a stub.
-    expect(REGISTRY.filter((m) => m.built).map((m) => m.id)).toEqual(['agent-file-keys'])
+    // agent-file-keys (F9) and packages (lockfile read) are core: built, no token. Every other module is still a stub.
+    expect(REGISTRY.filter((m) => m.built).map((m) => m.id)).toEqual(['agent-file-keys', 'packages'])
   })
 
   it('plans nothing, sends no token (the same frameworks array comes back), registers no command and reports nothing', async () => {
-    const plan = planModules({ env: {}, registry: REGISTRY.filter((m) => m.id !== 'agent-file-keys') })
+    const plan = planModules({ env: {}, registry: REGISTRY.filter((m) => m.id !== 'agent-file-keys' && m.id !== 'packages') })
     expect(plan.candidates).toEqual([])
     const frameworks = ['nextjs']
     expect(requestFrameworks(plan, frameworks)).toBe(frameworks)
