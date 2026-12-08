@@ -5,6 +5,12 @@
 import { describe, expect, it } from 'vitest'
 import { failClosedText, passText, scanBlockText, type GateTextContext, type ScanSummary } from '../../src/core/gate-text.js'
 import { cleanPath, visibleEscapes } from '../../src/core/safe-text.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { renderScanScreen } from '../../src/core/render.js'
+import { generateReport } from '../../src/core/report.js'
+import { finding, result } from '../output/_fixtures.js'
 
 // Built from code points so no invisible character sits in this source file.
 const RLO = String.fromCharCode(0x202e)
@@ -82,4 +88,31 @@ describe('forged file names in gate text', () => {
     expect(cleanPath('a\nb')).toBe('a\\nb')
     expect(cleanPath('a\u001bb')).toBe('a\\x1bb')
   })
+})
+
+// The scan screen and the report file an agent is told to open carry the same names, so they get the same care.
+describe('forged file names on the scan screen and in the report file', () => {
+  const forgedLine = (text: string): boolean => text.replace(/\u001b\[[0-9;]*m/g, '').split('\n').some((l) => /^(STOP|fake)/.test(l))
+  for (const name of NAMES) {
+    it(`no forged line from ${JSON.stringify(name)}`, async () => {
+      const r = result([finding({ file: name, title: `t ${name}`, evidence: `e ${name}` })])
+      const notScanned = { entries: [{ path: name, code: 'TOO_LARGE' as const, reason: `too large: ${name}`, fix: [`fix ${name}`] }], otherReasons: [], fileCount: 1 }
+      const screen = renderScanScreen({ elapsedMs: 1, strict: false, generalRuleCount: 1, result: r, notScanned, reportPath: '.shipguard/reports/latest.md', next: { agent: null, gate: 'none', suggestionShownRecently: false } })
+      expect(forgedLine(screen)).toBe(false)
+      for (const re of HIDDEN) expect(screen.replace(/\u001b\[[0-9;]*m/g, '')).not.toMatch(re)
+      expect(screen).toContain(visibleEscapes(name))
+
+      const dir = mkdtempSync(join(tmpdir(), 'shipguard-forged-'))
+      try {
+        const out = join(dir, 'latest.md')
+        await generateReport(r, out, undefined, { notScanned })
+        const md = readFileSync(out, 'utf-8')
+        expect(forgedLine(md)).toBe(false)
+        for (const re of HIDDEN) expect(md).not.toMatch(re)
+        expect(md).toContain(visibleEscapes(name))
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
 })

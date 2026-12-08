@@ -8,6 +8,7 @@ import { rulesRanLines } from './rules-ran.js'
 import type { RulesRan } from './rules-ran.js'
 import type { NotScannedSummary } from './not-scanned.js'
 import { assertCwdAlive } from '../utils/cwd-guard.js'
+import { cleanPath, visibleEscapes } from './safe-text.js'
 
 // ---------------------------------------------------------------------------
 // USER VIEW: .shipguard/reports/latest.md
@@ -42,8 +43,8 @@ function oneLine(s: string): string {
 
 function findingRecord(f: Finding, n: number, ctx: ReportContext, rerun: string): string[] {
   const g = fixGuidance(f, ctx.stacks)
-  const loc = f.line != null ? `${f.file}:${f.line}` : f.file
-  const lines: string[] = [`${n}. ${f.severity.toUpperCase()} ${loc}  ${g.what}   id: ${f.id}`]
+  const loc = cleanPath(f.line != null ? `${f.file}:${f.line}` : f.file)
+  const lines: string[] = [`${n}. ${f.severity.toUpperCase()} ${loc}  ${visibleEscapes(g.what)}   id: ${visibleEscapes(f.id)}`]
   if (g.why) lines.push(`   why: ${g.why}`)
   const head = [g.fixLabel, g.effort ? `effort: ${g.effort}` : null].filter((x): x is string => x !== null).join(', ')
   lines.push(`   fix${head ? ` (${head})` : ''}: ${g.summary}`)
@@ -53,7 +54,7 @@ function findingRecord(f: Finding, n: number, ctx: ReportContext, rerun: string)
   if (f.category === 'secrets') {
     lines.push(`   evidence: ${ctx.secretEvidence?.(f) ?? 'value hidden'}`)
   } else if (f.evidence) {
-    lines.push(`   evidence: ${oneLine(f.evidence)}`)
+    lines.push(`   evidence: ${visibleEscapes(oneLine(f.evidence))}`)
   }
   if (g.notAVulnerabilityIf) lines.push(`   not a vulnerability if: ${g.notAVulnerabilityIf}`)
   if (g.note) lines.push(`   ${g.note}`)
@@ -116,18 +117,18 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
   const nsCount = entries.reduce((c, e) => c + (e.path ? 1 : (e.count ?? 1)), 0)
   out.push(`## Not scanned (${nsCount})`)
   for (const e of entries) {
-    out.push(`- ${e.path ?? '(names in the JSON degradedReasons)'}  ${e.reason}   code: ${e.code}`)
-    e.fix.forEach((l, k) => out.push(k === 0 ? `  fix: ${l}` : `       ${l}`))
+    out.push(`- ${e.path ? cleanPath(e.path) : '(names in the JSON degradedReasons)'}  ${visibleEscapes(e.reason)}   code: ${e.code}`)
+    e.fix.forEach((l, k) => out.push(k === 0 ? `  fix: ${visibleEscapes(l)}` : `       ${visibleEscapes(l)}`))
   }
-  for (const r of ns?.otherReasons ?? []) out.push(`- did not run: ${r.text}   code: ${r.code}`)
+  for (const r of ns?.otherReasons ?? []) out.push(`- did not run: ${visibleEscapes(r.text)}   code: ${r.code}`)
   out.push('')
 
   const ignoredFiles = result.coverage?.ignoredByUser ?? 0
   const testValues = ctx.ignoredTestValues ?? 0
   out.push(`## Ignored (${ignoredFindings.length + ignoredFiles + testValues})`)
   for (const f of ignoredFindings) {
-    const loc = f.line != null ? `${f.file}:${f.line}` : f.file
-    out.push(`- ${f.severity} ${loc}  ${fixGuidance(f, ctx.stacks).what}   id: ${f.id}   reason: ${f.suppressionReason ? oneLine(f.suppressionReason) : 'ignored in the code (shipguard-ignore comment)'}`)
+    const loc = cleanPath(f.line != null ? `${f.file}:${f.line}` : f.file)
+    out.push(`- ${f.severity} ${loc}  ${visibleEscapes(fixGuidance(f, ctx.stacks).what)}   id: ${visibleEscapes(f.id)}   reason: ${f.suppressionReason ? visibleEscapes(oneLine(f.suppressionReason)) : 'ignored in the code (shipguard-ignore comment)'}`)
   }
   if (ignoredFiles > 0) out.push(`- ${ignoredFiles} file(s) matched ignore.paths in the policy`)
   if (testValues > 0) out.push(`- ${testValues} test value(s): placeholder and sample values, not reported`)
