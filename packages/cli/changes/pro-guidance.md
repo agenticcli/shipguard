@@ -1,0 +1,4 @@
+- Added: every finding from a Pro rule now shows its rule id, its whole title, why it matters and the whole fix. A text that does not match the signed release is dropped with one line on stderr and never stops the scan.
+- Added: every Pro finding in the push hook text has a verify line: the re-run command, and what to expect (the rule no longer listed at that file). It needs the same sign-in.
+- Added: when the Pro rules did not run (signed out, or the rulebook could not be reached with an API key), the run says "Pro rules did not run" so a Pro finding that disappears is never read as fixed.
+- Added: the "Rules ran" line says how many of the rules are Pro checks.
