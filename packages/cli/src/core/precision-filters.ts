@@ -20,7 +20,7 @@ export interface SkippedByPathRole { test: number; example: number; docs: number
 // Secrets are NOT here: a provider-prefixed key is judged by its value, and the name-based secret
 // patterns skip these paths inside the secrets check itself (where the raw value is still in hand).
 // A corpus KEY rule hit (or a built-in key finding promoted under a corpus id) in these paths is not dropped: it stays
-// in the report, counted, but does not stop (dropPathRoleFindings).
+// in the report and keeps the verdict the key judge gave it (judgeCorpusKeyFindings): the folder never changes a key verdict.
 const ROLE_SKIPPED_CATEGORIES = new Set(['payments', 'auth', 'injection', 'config', 'database', 'deployment', 'supply-chain', 'crypto'])
 // A secret KEY NAME in a client file is judged by content wherever it sits, so a leak is never hidden by a folder name.
 const ROLE_NEVER_SKIPPED_IDS = new Set(['exposed_env'])
@@ -28,7 +28,7 @@ const ROLE_NEVER_SKIPPED_IDS = new Set(['exposed_env'])
 /**
  * Remove findings of path-shaped rules (every corpus category except secrets) that sit in a test, example
  * or docs file. Counted per role (`coverage.skippedByPathRole`) so the skip is auditable, never silent.
- * A corpus key finding there is kept but made non-blocking: shown in the report file, never a stop line.
+ * A corpus key finding there is kept exactly as the key judge left it (a look-alike non-blocking, a real-format key a stop).
  * `includeTests = true` (`--include-tests`) turns it off. Mutates `findings` in place.
  */
 export function dropPathRoleFindings(findings: Finding[], includeTests: boolean): SkippedByPathRole {
@@ -41,10 +41,10 @@ export function dropPathRoleFindings(findings: Finding[], includeTests: boolean)
     if (!keyRule && !ROLE_SKIPPED_CATEGORIES.has(f.category)) continue
     const role = classifyPathRole(f.file)
     if (role === null) continue
-    if (keyRule) {
-      f.blocking = false
-      continue
-    }
+    // A corpus key hit is never changed here: judgeCorpusKeyFindings (runs before this) already made a look-alike
+    // non-blocking in every folder, and a real-format key or a value it cannot judge keeps its stop in tests,
+    // examples, docs and demo folders too (owner rule d3: the folder never hides a key).
+    if (keyRule) continue
     findings.splice(i, 1)
     skipped[role]++
   }

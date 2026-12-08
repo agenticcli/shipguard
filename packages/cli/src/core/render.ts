@@ -16,7 +16,6 @@ import { ensureSecureDir, writeSecureFileSync } from '../utils/secure-fs.js'
 import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { goLink } from './links.js'
-import { cleanPath } from './safe-text.js'
 import { isSafeMode } from './telemetry-config.js'
 import type { Finding, ScanResult, Recommendation } from '@agenticcli/shared'
 import { effectiveRecommendation, VERDICT_WORDS } from './verdict.js'
@@ -24,6 +23,7 @@ import { fixGuidance, firstSentence, orderFindings, realStacks, stackDisplayName
 import type { NotScannedSummary, NotScannedEntry } from './not-scanned.js'
 import type { GateState, NextAgent } from './screen-context.js'
 import { generalRulesText, rulesRanLines } from './rules-ran.js'
+import { cleanPath, visibleEscapes } from './safe-text.js'
 import type { RulesRan } from './rules-ran.js'
 export { rulesRanLines } from './rules-ran.js'
 export type { RulesRan } from './rules-ran.js'
@@ -368,7 +368,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push(`Fix first (${blockers.length} blocking${since}):`)
     blockers.slice(0, lim.fix).forEach((f, i) => {
       const g = fixLabelFor(f)
-      let what = g.what
+      let what = visibleEscapes(g.what)
       if (f.category === 'secrets') what += ` (${input.secretLabel?.(f) ?? 'value hidden'})`
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       const sev = f.severity.toUpperCase().padEnd(8)
@@ -392,10 +392,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     rest.slice(0, lim.also).forEach((f) => {
       const g = fixLabelFor(f)
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
-      push(`    ${locOf(f)}  ${g.what}${origin}`)
+      push(`    ${locOf(f)}  ${visibleEscapes(g.what)}${origin}`)
       if ((f as FindingWithOrigin).origin === 'rulebook') {
-        push(`      id: ${f.id}`)
-        if (f.why) push(`      why: ${f.why}`)
+        push(`      id: ${visibleEscapes(f.id)}`)
+        if (f.why) push(`      why: ${visibleEscapes(f.why)}`)
       }
       if (g.notAVulnerabilityIf) push(`      not a vulnerability if: ${dropPeriod(firstSentence(g.notAVulnerabilityIf))}`)
     })
@@ -410,12 +410,12 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     const count = entries.reduce((n, e) => n + (e.path ? 1 : (e.count ?? 1)), 0)
     if (entries.length > 0) {
       push(`Not scanned (${count}):`)
-      const pad = Math.max(0, ...shown.filter((e) => e.path).map((e) => (e.path as string).length))
+      const pad = Math.max(0, ...shown.filter((e) => e.path).map((e) => cleanPath(e.path as string).length))
       for (const e of shown) {
-        const label = e.path ? e.path.padEnd(pad) : '(names in the JSON)'
-        push(` - ${label}  ${e.reason}`)
+        const label = e.path ? cleanPath(e.path).padEnd(pad) : '(names in the JSON)'
+        push(` - ${label}  ${visibleEscapes(e.reason)}`)
         e.fix.forEach((l, i) => {
-          out.push(i === 0 ? `   fix: ${l}` : `        ${l}`)
+          out.push(i === 0 ? `   fix: ${visibleEscapes(l)}` : `        ${visibleEscapes(l)}`)
         })
       }
       if (entries.length > lim.files) push(` +${entries.length - lim.files} more in the report`)
