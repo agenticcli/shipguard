@@ -198,7 +198,7 @@ describe('path sense for every corpus category except secrets', () => {
   })
 })
 
-describe('corpus key rules: the key check verdict, and test paths report without stopping', () => {
+describe('corpus key rules: the key check verdict decides, the folder does not', () => {
   // Same file text in a spec file and in src/: only the folder differs.
   const STAND_IN = 'h' + 'f_' + 'a'.repeat(34) // repeated characters: a stand-in, not a key
   const REAL_FORMAT = 'sk' + '_live_' + 'Xk93mQ7vLp2ZrT8wNc4YbH6s' // random-looking, no checksum exists: plausible
@@ -222,33 +222,33 @@ describe('corpus key rules: the key check verdict, and test paths report without
     }
   })
 
-  it('a real-format Stripe key stops in src/; the same key in a spec file is reported but does not stop', () => {
+  it('a real-format Stripe key stops in src/ and in a spec file (path never hides a real key)', () => {
     const found = keyFindings(file('src/pay.ts', `const k = "${REAL_FORMAT}"`), file('src/pay.spec.ts', `const k = "${REAL_FORMAT}"`))
     expect(found.map((f) => f.file).sort()).toEqual(['src/pay.spec.ts', 'src/pay.ts'])
     dropPathRoleFindings(found, false)
     expect(found).toHaveLength(2) // reported in both places
     expect(at(found, 'src/pay.ts').blocking).toBe(true)
     expect(at(found, 'src/pay.ts').confidence).toBe('HIGH')
-    expect(at(found, 'src/pay.spec.ts').blocking).toBe(false) // path sense: corpus key findings in test paths never stop
+    expect(at(found, 'src/pay.spec.ts').blocking).toBe(true) // owner rule d3: a real-format key stops in any folder
   })
 
-  it('test, example and docs paths all report without stopping; src/ and a migrations folder keep the stop', () => {
-    const paths = ['tests/a.ts', 'src/a.test.ts', 'examples/app/a.ts', 'docs/setup.ts', 'src/db/migrations/a.ts', 'src/a.ts']
+  it('a real-format key stops in every path, test, example, docs and demo included', () => {
+    const paths = ['tests/a.ts', 'src/a.test.ts', 'examples/app/a.ts', 'docs/setup.ts', 'demo/server.js', 'src/db/migrations/a.ts', 'src/a.ts']
     const found = keyFindings(...paths.map((p) => file(p, `const k = "${REAL_FORMAT}"`)))
     dropPathRoleFindings(found, false)
     expect(found).toHaveLength(paths.length)
     const stops = found.filter((f) => f.blocking).map((f) => f.file).sort()
-    expect(stops).toEqual(['src/a.ts', 'src/db/migrations/a.ts'])
+    expect(stops).toEqual([...paths].sort())
   })
 
-  it('--include-tests keeps the stop on a real-format key in a spec file', () => {
+  it('--include-tests keeps the stop on a real-format key in a spec file (nothing is dropped)', () => {
     const found = keyFindings(file('src/auth.spec.ts', `const k = "${REAL_FORMAT}"`))
     expect(dropPathRoleFindings(found, true)).toEqual({ test: 0, example: 0, docs: 0 })
     expect(found).toHaveLength(1)
     expect(found[0].blocking).toBe(true)
   })
 
-  it('a value with no known provider prefix is not judged: it keeps its verdict in src/, and reports without stopping in test and docs paths', () => {
+  it('a value with no known provider prefix is not judged: it keeps its verdict in src/, test and docs paths (unjudged is not a look-alike)', () => {
     const hit = (file: string): Finding => ({
       id: 'generic.secrets.db-connection-string', title: 't', severity: 'high', category: 'secrets', file, line: 1, column: 5,
       evidence: 'postgres://app:hunter2hunter2@db.example.net/prod', confidence: 'HIGH', explanation: '', recommendation: '', blocking: true,
@@ -256,7 +256,7 @@ describe('corpus key rules: the key check verdict, and test paths report without
     const found = [hit('src/a.ts'), hit('tests/a.test.ts'), hit('docs/setup.md')]
     expect(judgeCorpusKeyFindings(found, [])).toBe(0)
     expect(dropPathRoleFindings(found, false)).toEqual({ test: 0, example: 0, docs: 0 })
-    expect(found.map((f) => [f.file, f.blocking])).toEqual([['src/a.ts', true], ['tests/a.test.ts', false], ['docs/setup.md', false]])
+    expect(found.map((f) => [f.file, f.blocking])).toEqual([['src/a.ts', true], ['tests/a.test.ts', true], ['docs/setup.md', true]])
   })
 })
 
@@ -331,7 +331,7 @@ describe('corpus key rules: characters glued onto a real key never demote it', (
     expect(r.confidence).not.toBe('LOW')
   })
 
-  it('the same glued keys in a test path are reported without stopping (path sense unchanged)', () => {
+  it('the same glued keys in a test path still stop (a real key with a word glued on is still a key)', () => {
     const found = [STRIPE + '-prod', SLACK + '-example'].flatMap((t) => {
       const files = [file('tests/a.test.ts', `const k = "${t}"`)]
       const f = runProRules(loadBundledRules(), files, POLICY).filter((x) => x.id.includes('.secrets.'))
@@ -341,7 +341,7 @@ describe('corpus key rules: characters glued onto a real key never demote it', (
     expect(found.length).toBeGreaterThan(0)
     dropPathRoleFindings(found, false)
     expect(found.length).toBeGreaterThan(0)
-    for (const f of found) expect(f.blocking).toBe(false)
+    for (const f of found) expect(f.blocking).toBe(true)
   })
 
   it('the clipped 82-character fine-grained key in src/ still stops', () => {
@@ -388,12 +388,12 @@ describe('served (Pro) rules: the category comes from the rule id, so path sense
     expect(found.map((f) => f.file)).toEqual(['src/a.ts'])
   })
 
-  it('a served secrets rule follows the key ruling: reported in a tests/ path without stopping, a stop in src/', () => {
+  it('a served secrets rule hit the key judge cannot judge keeps its stop in a tests/ path and in src/', () => {
     const rules = [served('generic.secrets.pro-internal-token', 'corp_tok_[a-z]{20}')]
     const value = 'corp_' + 'tok_' + 'qwzxkjmnbvcplhgfdsay'
     const files = [file('tests/a.test.ts', 'const t = "' + value + '"'), file('src/a.ts', 'const t = "' + value + '"')]
     const found = runProRules(rules, files, POLICY).map((f) => ({ ...f, blocking: true }))
     expect(dropPathRoleFindings(found, false)).toEqual({ test: 0, example: 0, docs: 0 })
-    expect(found.map((f) => [f.file, f.blocking])).toEqual([['tests/a.test.ts', false], ['src/a.ts', true]])
+    expect(found.map((f) => [f.file, f.blocking])).toEqual([['tests/a.test.ts', true], ['src/a.ts', true]])
   })
 })
