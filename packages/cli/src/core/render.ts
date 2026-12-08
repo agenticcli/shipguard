@@ -272,7 +272,10 @@ function nextText(input: ScanScreenInput, rerun: string, blocking: number, nonBl
   }
   if (rec === 'REVIEW_BEFORE_SHIP' || nonBlocking > 0) {
     const where = input.reportPath ?? 'the findings above'
-    return `Next: review the ${plural(nonBlocking, 'finding', 'findings')} in ${where} (nothing blocks a push), then: ${rerun}`
+    // A note-only scan (files listed as not scanned, no findings): the files are what to review.
+    if (nonBlocking === 0 && files > 0) return `Next: look at the ${plural(files, 'file', 'files')} not scanned (nothing blocks a push), then: ${rerun}`
+    const extra = files > 0 ? ` and the ${plural(files, 'file', 'files')} not scanned` : ''
+    return `Next: review the ${plural(nonBlocking, 'finding', 'findings')}${extra} in ${where} (nothing blocks a push), then: ${rerun}`
   }
   const c = input.next
   const AGENT_NAME: Record<NextAgent, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', git: 'a git repository' }
@@ -336,6 +339,9 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push('"Safe" here means no rule matched. It is not a security audit.')
   } else if (rec === 'DO_NOT_SHIP') {
     if (!input.strict) push('This scan finished (exit 0). Add --strict to exit 1 on DO NOT SHIP.')
+  } else if (ns && ns.fileCount > 0 && ns.entries.some((e) => e.class === 'note')) {
+    // REVIEW because files were not scanned (notes), not a stop: never SAFE while a file is unscanned.
+    push('Not scanned means not checked. Nothing here blocks a push. Review the files listed below.')
   } else {
     push('Nothing here blocks a push. Review the findings below.')
   }

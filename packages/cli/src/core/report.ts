@@ -75,6 +75,7 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
   const runId = result.runId ? result.runId.replace(/[^A-Za-z0-9]/g, '').slice(0, 8) : 'unknown'
   const files = result.coverage ? result.coverage.scanned : result.filesScanned
 
+  const notScannedFiles = ctx.notScanned?.fileCount ?? 0
   const activeFindings = findings.filter((f) => !f.suppressed)
   const ignoredFindings = findings.filter((f) => f.suppressed)
   const ordered = orderFindings(activeFindings)
@@ -85,7 +86,7 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
 
   const out: string[] = [
     `# ShipGuard report: ${word} (run ${runId})`,
-    `verdict: ${word}   blocking: ${riskScore.blockingCount}   findings: ${activeFindings.length}   incomplete: ${incomplete ? 'yes' : 'no'}   files: ${files}   rules: ${rulesLabel}   when: ${utcStamp(result.timestamp)}`,
+    `verdict: ${word}   blocking: ${riskScore.blockingCount}   findings: ${activeFindings.length}   incomplete: ${incomplete ? 'yes' : 'no'}${notScannedFiles > 0 ? `   not-scanned: ${notScannedFiles}` : ''}   files: ${files}   rules: ${rulesLabel}   when: ${utcStamp(result.timestamp)}`,
     `rerun: ${rerun}`,
     '',
   ]

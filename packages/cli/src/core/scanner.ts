@@ -27,6 +27,7 @@ import { authCheck } from '../checks/auth.js'
 import { databaseCheck } from '../checks/database.js'
 import { payments } from '../checks/payments.js'
 import { deploymentCheck } from '../checks/deployment.js'
+import { degradeClassOf } from '@agenticcli/shared'
 import type { FileInfo, Finding, ScanOptions, ScanResult, QualityGateRule, DegradeReason, ScanCoverage } from '@agenticcli/shared'
 import { runProRulesWithDispatch, runProRules } from './pro-scanner.js'
 import { dropPathRoleFindings, dropSqlSafeInterpolation } from './precision-filters.js'
@@ -144,6 +145,7 @@ function buildCoverage(
       binary: sortedCapped(state.skippedBinaryFiles),
       tooLarge: sortedCapped(state.skippedTooLargeFiles),
       symlink: sortedCapped(state.skippedSymlinkFiles),
+      symlinkOutside: sortedCapped(state.skippedSymlinkOutsideFiles),
       unknownBinary: sortedCapped(state.skippedUnknownBinaryFiles),
       special: sortedCapped(state.skippedSpecialFiles),
       nulSubstituted: sortedCapped(state.nulSubstitutedFiles),
@@ -516,17 +518,27 @@ export async function scan(
     })
   }
 
-  // Symlinks discovered but not followed: followSymbolicLinks:false means an entire subtree behind
-  // a symlinked directory - or a symlinked file - is never scanned. That is an INCOMPLETE-scan
-  // condition exactly like FILE_TOO_LARGE above (never silently SAFE over a tree ShipGuard never opened).
-  if (skippedSymlinks > 0) {
-    const named = skippedSymlinkFiles.slice(0, 10).join(', ')
-    const extra = skippedSymlinks > skippedSymlinkFiles.length || skippedSymlinkFiles.length > 10
-      ? ` (and others)`
-      : ''
+  // Symlinks discovered but not followed: followSymbolicLinks:false means a subtree behind a symlinked directory
+  // - or a symlinked file - is never scanned. One that stays inside the scan root is a listed note
+  // (SYMLINK_SKIPPED); one that points OUTSIDE the root (or cannot be resolved) stops the scan
+  // (SYMLINK_OUTSIDE_ROOT): never silently SAFE over a tree ShipGuard never opened. See DEGRADE_CLASS.
+  const symlinksInside = skippedSymlinks - state.skippedSymlinkOutside
+  if (symlinksInside > 0) {
+    const outsideSet = new Set(state.skippedSymlinkOutsideFiles)
+    const insideNames = skippedSymlinkFiles.filter((f) => !outsideSet.has(f))
+    const named = insideNames.slice(0, 10).join(', ')
+    const extra = symlinksInside > Math.min(10, insideNames.length) ? ` (and others)` : ''
     degradedReasons.push({
       code: 'SYMLINK_SKIPPED',
-      detail: `${skippedSymlinks} symlink(s) were not followed (privacy moat) and were not scanned: ${named}${extra}`,
+      detail: `${symlinksInside} symlink(s) pointing inside the scan folder were not followed (privacy moat) and were not scanned: ${named}${extra}`,
+    })
+  }
+  if (state.skippedSymlinkOutside > 0) {
+    const named = state.skippedSymlinkOutsideFiles.slice(0, 10).join(', ')
+    const extra = state.skippedSymlinkOutside > Math.min(10, state.skippedSymlinkOutsideFiles.length) ? ` (and others)` : ''
+    degradedReasons.push({
+      code: 'SYMLINK_OUTSIDE_ROOT',
+      detail: `${state.skippedSymlinkOutside} symlink(s) point outside the scan folder (or cannot be resolved), were not followed (privacy moat) and were not scanned: ${named}${extra}`,
     })
   }
 
@@ -598,7 +610,9 @@ export async function scan(
     })
   }
 
-  const isDegraded = degradedReasons.length > 0 || undefined
+  // `degraded` is set by a STOP reason only; a note (an unknown binary, an in-root symlink, a file over the size
+  // ceiling) is listed in degradedReasons but leaves the scan not degraded (verdict: REVIEW_BEFORE_SHIP at most).
+  const isDegraded = degradedReasons.some((r) => degradeClassOf(r.code) === 'stop') || undefined
 
   const coverage = { ...buildCoverage(state, mode, changedInfo), ignoredTestValues, skippedByPathRole, ...(publicIdentifiers > 0 ? { publicIdentifiers } : {}) }
 

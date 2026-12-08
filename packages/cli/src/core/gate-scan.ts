@@ -371,6 +371,7 @@ const REASON_WORDS: Record<string, string> = {
   FILE_UNREADABLE: 'could not be read',
   UNREADABLE_FILE: 'could not be read',
   SYMLINK_SKIPPED: 'symlink, not followed',
+  SYMLINK_OUTSIDE_ROOT: 'symlink pointing outside the folder, not followed',
   OUTPUT_TRUNCATED: 'not reached: the file or size limit stopped the scan',
   NO_FILES_SCANNED: 'nothing was scanned',
 }
@@ -422,6 +423,7 @@ function readFindings(j: Json): GateFinding[] {
       blocking: raw.blocking === true && raw.suppressed !== true,
       fix: g.certainty === 'generic' && fix === null ? null : g.summary,
       category: str(raw.category),
+      confidence: str(raw.confidence),
       occurrence: str(raw.occurrence) ?? occurrenceKey(id, file),
       secretLabel: secretLabelOf(raw),
     })
@@ -432,17 +434,20 @@ function readFindings(j: Json): GateFinding[] {
 function readNotScanned(j: Json): NotScanned[] {
   const out: NotScanned[] = []
   const seen = new Set<string>()
-  const add = (file: string | null, code: string, bytes: number | null, detail: string | null): void => {
+  const add = (file: string | null, code: string, bytes: number | null, detail: string | null, note = false): void => {
     const key = `${code}\0${file ?? ''}`
     if (seen.has(key)) return
     seen.add(key)
-    out.push({ file, code, reason: reasonFor(code, bytes, detail) })
+    out.push({ file, code, reason: reasonFor(code, bytes, detail), ...(note ? { note: true } : {}) })
   }
   const coverage = isObj(j.coverage) ? j.coverage : {}
-  // 0.13: coverage.notScanned[] (entries marked counts:false do not degrade the verdict).
+  // coverage.notScanned[]: class `stop` (and `counts: true` from 0.13) degrades the verdict; class `note` is listed and
+  // does not (0.15); `info` entries (known binaries, special files) are not listed. A 0.13/0.14 scan has no class: counts decides.
   if (Array.isArray(coverage.notScanned)) {
     for (const e of coverage.notScanned) {
-      if (isObj(e) && e.counts !== false && str(e.code)) add(str(e.file), String(e.code), num(e.bytes), null)
+      if (!isObj(e) || !str(e.code)) continue
+      if (e.class === 'note') add(str(e.file), String(e.code), num(e.bytes), null, true)
+      else if (e.class === 'stop' || (e.class === undefined && e.counts !== false)) add(str(e.file), String(e.code), num(e.bytes), null)
     }
   }
   const reasons = Array.isArray(j.degradedReasons) ? j.degradedReasons.filter(isObj) : []

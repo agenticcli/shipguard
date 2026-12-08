@@ -117,3 +117,9 @@ export function keyFoundIn(json: ScanJson | undefined, file: string): boolean {
 export function degradeCodes(json: ScanJson | undefined): string[] {
   return ((json?.degradedReasons ?? []) as Array<{ code: string }>).map((r) => r.code).sort()
 }
+
+/** Codes of the files listed as not scanned for a NOTE reason (an unknown binary, a symlink inside the folder, a file over the size ceiling), sorted and unique. Not in degradedReasons: they do not stop. */
+export function noteCodes(json: ScanJson | undefined): string[] {
+  const entries = (json?.coverage?.notScanned ?? []) as Array<{ code: string; class?: string }>
+  return [...new Set(entries.filter((e) => e.class === 'note').map((e) => e.code))].sort()
+}

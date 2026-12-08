@@ -16,6 +16,7 @@ import { parseMaskedSecret } from './redact.js'
 import { decideRecommendation, planJson, receiptNote, usageNote } from './plan-lines.js'
 import type { DetectedStack, Receipt } from './plan-lines.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
+import { degradeClassOf } from '@agenticcli/shared'
 import type { DegradeReason, Finding, ModulesReport, Recommendation, RiskScore, ScanCoverage } from '@agenticcli/shared'
 
 export const SCHEMA_VERSION = '7'
@@ -101,7 +102,7 @@ export const OUTCOMES = [
   { precedence: 2, outcome: 'same blocking occurrence for the third time or more (runs 2 or more)', exit: '0 / 1 / block', agentAction: 'ask_human', nextStep: 'review step (stop string)' },
   { precedence: 3, outcome: 'DO_NOT_SHIP, INCOMPLETE_SCAN (alone or with blockers)', exit: '0 / 1 / block', agentAction: 'ask_human when a coverage step has askUser, else fix_and_rerun', nextStep: 'coverage steps, then rerun' },
   { precedence: 4, outcome: 'DO_NOT_SHIP, BLOCKING_FINDINGS', exit: '0 / 1 / block', agentAction: 'fix_and_rerun', nextStep: 'fix steps, then rerun or commit' },
-  { precedence: 5, outcome: 'REVIEW_BEFORE_SHIP', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'review step, then rerun' },
+  { precedence: 5, outcome: 'REVIEW_BEFORE_SHIP (findings that do not block, or listed files that were not scanned: an unknown binary, a symlink inside the folder, a file over the size ceiling)', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'review step, then rerun' },
   { precedence: 6, outcome: 'SAFE_TO_SHIP', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'first nextSteps entry (setup, update_hook or rerun)' },
   { precedence: null, outcome: 'rulebook not used on a default scan or the gate (modifier)', exit: 'unchanged', agentAction: 'none: the row above decides', nextStep: 'none' },
   { precedence: null, outcome: 'Free scan with no plan data (modifier)', exit: 'unchanged', agentAction: 'none: state no plan fact', nextStep: 'none' },
@@ -133,6 +134,7 @@ const DEGRADED_INFO: Record<string, DegradedInfo> = {
   INVALID_UTF8: { fix: `find out what it is; only if the user confirms it is safe, exclude it (${IGNORE_HINT})`, askUser: true, coverageKey: 'invalidUtf8' },
   OUTPUT_TRUNCATED: { fix: 'limit reached; the remaining files were not scanned: raise limits.maxFiles or scan a subfolder', askUser: false },
   SYMLINK_SKIPPED: { fix: 'ShipGuard never follows symlinks; if this path holds real source, replace the symlink with the real file or folder', askUser: false, coverageKey: 'symlink' },
+  SYMLINK_OUTSIDE_ROOT: { fix: 'this symlink points outside the project folder and ShipGuard never follows symlinks: replace it with the real file or folder inside the project', askUser: false, coverageKey: 'symlinkOutside' },
   CODEREF_SKIPPED: { fix: 'some rulebook rules need a newer ShipGuard: update it (npm i -D @agenticcli/shipguard@latest)', askUser: false },
   PRO_RULES_UNAVAILABLE: { fix: 'the rulebook could not be downloaded: retry, or run with general rules only', askUser: false },
   COMPILE_FAILURE: { fix: 'a rulebook bundle failed to compile and was refused: retry; if it repeats: shipguard feedback', askUser: false },
@@ -333,28 +335,32 @@ export function writeLastRun(cwd: string, state: LastRunState, warn: (m: string)
 // ---------------------------------------------------------------------------
 // Coverage + degraded reasons
 // ---------------------------------------------------------------------------
-export interface NotScannedEntry { file: string | null; code: string; bytes: number | null; counts: boolean }
+/** `class`: stop = degrades the verdict (DO_NOT_SHIP), note = listed, REVIEW_BEFORE_SHIP at most, info = listed only (known binaries, special files). `counts` = class is stop. */
+export interface NotScannedEntry { file: string | null; code: string; bytes: number | null; counts: boolean; class: 'stop' | 'note' | 'info' }
 
-export function buildNotScanned(coverage: ScanCoverage | undefined, reasons: DegradeReason[]): NotScannedEntry[] {
+export function buildNotScanned(coverage: ScanCoverage | undefined, _reasons: DegradeReason[]): NotScannedEntry[] {
   const out: NotScannedEntry[] = []
   if (!coverage) return out
-  const degradedCodes = new Set(reasons.map((r) => r.code))
-  const add = (files: string[], code: string, counts: boolean): void => {
-    for (const file of files) out.push({ file, code, bytes: null, counts })
+  const add = (files: string[], code: string): void => {
+    const cls = degradeClassOf(code)
+    for (const file of files) out.push({ file, code, bytes: null, counts: cls === 'stop', class: cls })
   }
-  add(coverage.files.tooLarge, 'FILE_TOO_LARGE', true)
-  add(coverage.files.unknownBinary, 'UNSCANNED_UNKNOWN_BINARY', true)
-  add(coverage.files.symlink, 'SYMLINK_SKIPPED', degradedCodes.has('SYMLINK_SKIPPED'))
-  add(coverage.files.invalidUtf8 ?? [], 'INVALID_UTF8', true)
-  add(coverage.files.unreadable ?? [], 'UNREADABLE_FILE', true)
+  const outside = new Set(coverage.files.symlinkOutside ?? [])
+  add(coverage.files.tooLarge, 'FILE_TOO_LARGE')
+  add(coverage.files.unknownBinary, 'UNSCANNED_UNKNOWN_BINARY')
+  add(coverage.files.symlink.filter((f) => !outside.has(f)), 'SYMLINK_SKIPPED')
+  add([...outside], 'SYMLINK_OUTSIDE_ROOT')
+  add(coverage.files.invalidUtf8 ?? [], 'INVALID_UTF8')
+  add(coverage.files.unreadable ?? [], 'UNREADABLE_FILE')
   // Known binaries and special files never degrade the verdict: listed, not counted.
-  add(coverage.files.binary, 'BINARY', false)
-  add(coverage.files.special, 'SPECIAL_FILE', false)
+  for (const file of coverage.files.binary) out.push({ file, code: 'BINARY', bytes: null, counts: false, class: 'info' })
+  for (const file of coverage.files.special) out.push({ file, code: 'SPECIAL_FILE', bytes: null, counts: false, class: 'info' })
   return out
 }
 
+/** The JSON `degradedReasons`: the STOP-class reasons only, so it is non-empty exactly when `degraded` is true. Notes are in `coverage.notScanned`. */
 export function buildDegradedReasons(reasons: DegradeReason[], coverage: ScanCoverage | undefined): Array<Record<string, unknown>> {
-  return reasons.map((r) => {
+  return reasons.filter((r) => degradeClassOf(r.code) === 'stop').map((r) => {
     const code = r.code
     const info = DEGRADED_INFO[DEGRADED_CODE_RENAME[code] ?? code]
     const files = info?.coverageKey && coverage ? [...(coverage.files[info.coverageKey] ?? [])] : []
@@ -480,6 +486,16 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
       command: null, safe: false, blocking: true, askUser: Boolean(r.askUser),
     })
   }
+  // Files listed as not scanned for a note-class reason (unknown binary, in-root symlink, file over the ceiling):
+  // named, never blocking, never a question for the user.
+  const noteFiles = i.notScanned.filter((x) => x.class === 'note' && x.file)
+  for (const n of noteFiles) {
+    const info = DEGRADED_INFO[DEGRADED_CODE_RENAME[n.code] ?? n.code]
+    steps.push({
+      kind: 'coverage', file: n.file, code: n.code, label: `${n.file}: not scanned; ${info?.fix ?? 'listed in the report'}`,
+      command: null, safe: true, blocking: false, askUser: false, note: true,
+    })
+  }
 
   for (const w of i.warnings) {
     steps.push({ kind: w.code === 'HOOK_STALE' ? 'update_hook' : 'rerun_gate', label: w.message, command: w.command, safe: true, blocking: false })
@@ -495,7 +511,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
         command: i.rerunCommand, safe: true, blocking: false,
       })
     }
-    const total = i.blockingFindings.length + steps.filter((s) => s.kind === 'coverage').length
+    const total = i.blockingFindings.length + steps.filter((s) => s.kind === 'coverage' && s.blocking).length
     if (i.value === 'SAFE_TO_SHIP' && !incomplete) {
       // A clean scan's first step comes from the agent and install state.
       if (i.install?.hookStale) {
@@ -507,7 +523,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
         steps.push({ kind: 'rerun', label: 'Nothing to fix. Re-check after changes', command: i.rerunCommand, safe: true, blocking: false })
       }
     } else if (i.value === 'REVIEW_BEFORE_SHIP' && !incomplete) {
-      steps.push({ kind: 'review', label: `Read the findings in the report (${i.reportMarkdown})`, command: null, safe: true, blocking: false })
+      steps.push({ kind: 'review', label: `Read the ${noteFiles.length > 0 ? 'findings and the files not scanned' : 'findings'} in the report (${i.reportMarkdown})`, command: null, safe: true, blocking: false })
       steps.push({ kind: 'rerun', label: 'Re-run after reviewing', command: i.rerunCommand, safe: true, blocking: false, expect: 'exit 0' })
     } else {
       steps.push({
@@ -563,7 +579,9 @@ export function buildVerdictJson(i: {
       : `the scan did not finish, ${i.findingCount} findings in ${i.filesScanned} files`
     : i.blockingCount > 0
       ? `${i.blockingCount} blocking finding${i.blockingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
-      : `${i.findingCount} finding${i.findingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
+      : i.notScannedCount > 0
+        ? `${i.notScannedCount} file${i.notScannedCount === 1 ? '' : 's'} not scanned (listed; nothing blocks), ${i.findingCount} finding${i.findingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
+        : `${i.findingCount} finding${i.findingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
   return {
     value: i.value,
     reason,

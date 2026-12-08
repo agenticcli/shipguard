@@ -1,6 +1,6 @@
 import fg, { type Entry as FgEntry } from 'fast-glob'
-import { open, readFile, readdir, realpath, stat } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { open, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { FileInfo } from '@agenticcli/shared'
 import { decodeUtf8Strict } from '@agenticcli/matcher-contract'
 import { classifyFile, headLooksLikeRealBinary, HEAD_BYTES } from './classify.js'
@@ -96,9 +96,12 @@ export interface ReadFilesResult {
   /** FIFO, socket, device: hold no stored content. NORMAL, not degraded. */
   skippedSpecial: number
   skippedSpecialFiles: string[]
-  /** Symlinks not followed (privacy). DEGRADED (SYMLINK_SKIPPED). */
+  /** Symlinks not followed (privacy), all of them. Inside the root: a note (SYMLINK_SKIPPED); outside: a stop (SYMLINK_OUTSIDE_ROOT). */
   skippedSymlinks: number
   skippedSymlinkFiles: string[]
+  /** The subset of skippedSymlinks that points outside the scan root or cannot be resolved. A stop. */
+  skippedSymlinkOutside: number
+  skippedSymlinkOutsideFiles: string[]
   /** Text files over the size cap that were read in chunks (not skipped, not degraded). Never silent: SHIPGUARD_DEBUG names them. */
   chunkedFiles: number
   chunkedFileNames: string[]
@@ -167,7 +170,7 @@ export function createReadState(): ReadFilesResult {
     skippedBinary: 0, skippedBinaryFiles: [], skippedBinaryHeadOnly: 0,
     skippedUnknownBinary: 0, skippedUnknownBinaryFiles: [],
     skippedSpecial: 0, skippedSpecialFiles: [],
-    skippedSymlinks: 0, skippedSymlinkFiles: [],
+    skippedSymlinks: 0, skippedSymlinkFiles: [], skippedSymlinkOutside: 0, skippedSymlinkOutsideFiles: [],
     chunkedFiles: 0, chunkedFileNames: [], symlinksCovered: 0, symlinksCoveredFiles: [],
     nulSubstituted: 0, nulSubstitutedFiles: [],
     utf16Decoded: 0, multiReading: 0, asciiStrings: 0, binaryStringsScanned: 0, selfArtifacts: 0, selfArtifactFiles: [],
@@ -254,6 +257,31 @@ export async function symlinkTargetInRoot(rootDir: string, rel: string): Promise
   } catch (err: unknown) {
     logger.debug(`[shipguard] symlink ${rel} not resolved (kept as not scanned): ${err instanceof Error ? err.message : String(err)}`)
     return null
+  }
+}
+
+/**
+ * True when a symlink stays inside the scan root: it resolves to a path under the root, or it is dangling and its
+ * link text (readlink) resolves under the root. False when it points outside, loops, or cannot be resolved (deny by
+ * default). Only the link and its path are read, never the content of the target. A link is never followed.
+ */
+export async function symlinkStaysInRoot(rootDir: string, rel: string): Promise<boolean> {
+  const rootSep = (r: string): string => (r.endsWith(sep) ? r : r + sep)
+  try {
+    const root = await realpath(rootDir)
+    const link = join(rootDir, rel)
+    try {
+      const target = await realpath(link)
+      return target === root || target.startsWith(rootSep(root))
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      // Dangling: nothing is behind it to hide. Where the link text points decides.
+      const resolved = resolve(await realpath(dirname(link)), await readlink(link))
+      return resolved === root || resolved.startsWith(rootSep(root))
+    }
+  } catch (err: unknown) {
+    logger.debug(`[shipguard] symlink ${rel} not resolved (treated as pointing outside the root): ${err instanceof Error ? err.message : String(err)}`)
+    return false
   }
 }
 
@@ -683,7 +711,9 @@ export async function readFiles(
     const names = state.skippedSymlinkFiles.join(', ')
     const more = state.skippedSymlinks > state.skippedSymlinkFiles.length ? ' (and others)' : ''
     console.warn(
-      `[shipguard] Scan INCOMPLETE: ${state.skippedSymlinks} symlink(s) not followed (privacy protection) and NOT scanned: ${names}${more}`,
+      state.skippedSymlinkOutside > 0
+        ? `[shipguard] Scan INCOMPLETE: ${state.skippedSymlinks} symlink(s) not followed (privacy protection) and NOT scanned, ${state.skippedSymlinkOutside} of them pointing outside the folder: ${names}${more}`
+        : `[shipguard] Not scanned: ${state.skippedSymlinks} symlink(s) not followed (privacy protection): ${names}${more}`,
     )
   }
 
@@ -694,8 +724,8 @@ export async function readFiles(
  * Sort the symlinks of a scan (full or `--changed`). A link whose target lies inside the scan root AND was scanned under its own
  * path (a file that was read, or a folder with scanned files in it) hides nothing: it is counted in
  * `symlinksCovered` and leaves `discovered`, so it is neither a skip nor a degraded scan (`AGENTS.md ->
- * CLAUDE.md`, `.agents/skills -> .claude/skills`). Every other link (target outside the root, missing,
- * ignored, or not scanned) stays a skip: privacy first, never silent. Links are never followed.
+ * CLAUDE.md`, `.agents/skills -> .claude/skills`). Every other link stays a skip, never silent and never followed:
+ * a note when it stays inside the root (target ignored or not scanned), a stop when it points outside the root.
  */
 export async function settleSymlinks(rootDir: string, state: ReadFilesResult, symlinkPaths: string[]): Promise<void> {
   const scanned = new Set(state.files.map((f) => f.relativePath))
@@ -715,6 +745,11 @@ export async function settleSymlinks(rootDir: string, state: ReadFilesResult, sy
   }
   state.skippedSymlinks = kept.length
   state.skippedSymlinkFiles = kept.slice(0, MAX_SKIPPED_NAMES)
+  // A link that stays inside the root is a note; one that points outside (or cannot be resolved) stops the scan.
+  const outside: string[] = []
+  for (const p of kept) if (!(await symlinkStaysInRoot(rootDir, p))) outside.push(p)
+  state.skippedSymlinkOutside = outside.length
+  state.skippedSymlinkOutsideFiles = outside.slice(0, MAX_SKIPPED_NAMES)
 }
 
 export async function readFileContent(filePath: string): Promise<string> {

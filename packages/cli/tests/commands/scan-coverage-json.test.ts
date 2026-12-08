@@ -59,8 +59,11 @@ describe('coverage in --json', () => {
     b[3] = 0
     const mixed = await runCli(['scan', mkTree({ 'a.js': 'x\n', 'k.dat': b })])
     const text = mixed.stdout + mixed.stderr
-    expect(mixed.stdout.split('\n')[0]).toMatch(/^DO NOT SHIP · cannot clear this repo: 1 of 2 files were not scanned/)
+    // 0.15: an unknown binary is a listed note: REVIEW BEFORE SHIP (never SAFE), not a stop
+    expect(mixed.stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 0 findings · 1 file, /)
+    expect(text).toMatch(/Not scanned \(1\)/)
     expect(text).toMatch(/unknown format/i)
     expect(text).toContain('k.dat')
+    expect(text).toMatch(/Nothing here blocks a push/)
   })
 })

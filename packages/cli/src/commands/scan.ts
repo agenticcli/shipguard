@@ -309,8 +309,11 @@ Exit codes (verdict-neutral by default — ShipGuard informs, you choose the gat
      partial (see \`degraded\`/\`degradedReasons\` in --json output).
   1  Blocked — with --strict AND at least one of: a blocking finding, a scan
      that did not finish (\`degraded:true\` — an unfinished scan cannot clear
-     a hard gate: an oversized file, a symlink, an unreadable file, a truncated
-     scan, a file with unexplained binary data, or a scan that read NOTHING), or an effective \`recommendation\` of DO_NOT_SHIP (suppressed
+     a hard gate: an unreadable file, a truncated scan, a symlink pointing
+     outside the folder, text that is not valid UTF-8, rules that could not be
+     verified, or a scan that read NOTHING; an unknown binary, a symlink inside
+     the folder and a file over the size ceiling are listed as not scanned: REVIEW
+     BEFORE SHIP, never a stop), or an effective \`recommendation\` of DO_NOT_SHIP (suppressed
      findings still count toward the risk score, so a scan can cross the
      DO_NOT_SHIP threshold with zero blocking findings — the exit code always
      agrees with the printed verdict). OR with --check-regressions AND at
