@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import YAML from 'yaml'
 import { DEFAULT_POLICY_PATH, type Policy } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
+import { visibleEscapes } from '../core/safe-text.js'
 import { setExitCode } from '../utils/exit.js'
 import { createPolicyFile, DEFAULT_POLICY } from '../core/policy.js'
 import { readGateRecord } from '../core/gate-state.js'
@@ -60,7 +61,8 @@ function defaultDeps(): IgnoreDeps {
       }
     },
     now: () => new Date(),
-    say: (line) => void process.stderr.write(line + '\n'),
+    // The lines echo what the caller typed and file names of the project: hidden characters leave as visible escapes.
+    say: (line) => void process.stderr.write(visibleEscapes(line) + '\n'),
   }
 }
 

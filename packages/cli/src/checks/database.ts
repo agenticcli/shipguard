@@ -2,6 +2,7 @@
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex, type CompiledDetectorRegex } from '../core/re2-detector-engine.js'
 import { logger } from '../utils/logger.js'
+import { cleanPath } from '../core/safe-text.js'
 
 // Migration file patterns to target (path classifiers — non-content, native RegExp is fine).
 // eslint-disable-next-line no-restricted-syntax
@@ -244,10 +245,10 @@ function checkPackageJson(file: FileInfo, findings: Finding[]): void {
     // channel back to the scan result (they are pure (files, policy) =>
     // Finding[] — see CheckModule in @agenticcli/shared).
     const detail = err instanceof Error ? err.message : String(err)
-    logger.warn(`[database] Could not parse ${file.relativePath} as JSON — db-push-in-scripts check skipped for this file: ${detail}`)
+    logger.warn(`[database] Could not parse ${cleanPath(file.relativePath)} as JSON — db-push-in-scripts check skipped for this file: ${detail}`)
     findings.push({
       id: 'pkg-json-unparseable-database',
-      title: `Could not parse ${file.relativePath} — database checks skipped for this file`,
+      title: `Could not parse ${cleanPath(file.relativePath)} — database checks skipped for this file`,
       severity: 'info',
       category: 'database',
       file: file.relativePath,

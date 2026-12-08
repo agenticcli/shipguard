@@ -173,25 +173,11 @@ describe('a signed-in scan with the fake signed release', () => {
   })
 })
 
-// ---- the leak table ----------------------------------------------------------------------------------------------------
+// ---- the channels -----------------------------------------------------------------------------------------------------
 // Each group is a set of outputs; a group is checked for each kind of leak on its own, so a new kind of leak cannot hide
-// behind a known one. KNOWN says which kinds leak today. `it.fails` turns red the day a leak is fixed: then delete the entry.
-//
-// KNOWN LEAKS, product bugs, fix pending:
-//  - rule titles (server text, signed) are printed unchanged: core/pro-scanner.ts:491 `title: r.title` feeds core/outcome.ts:214
-//    (JSON `title`, and `nextSteps[].label` at :469), core/sarif.ts:57 and :58 (rule text) and :77 (result message, which
-//    also carries `explanation`), core/report.ts and core/gate-text.ts:192 (the whole title of a Pro finding). The scan
-//    screen already cleans them; core/safe-text.ts is the one function every server string should pass.
-//  - evidence of a non-secret finding keeps the matched text as is (core/redact.ts redactFindingsEvidence masks secret shapes
-//    only): a hidden-text rule's evidence is the hidden text itself, written raw to core/outcome.ts:224 (`evidence`) and :225
-//    (`evidenceInfo.text`), the JSON report files and core/report.ts:56.
-const KNOWN: Record<string, Array<Leak['kind']>> = {
-  json: ['hidden-char'],
-  sarif: ['hidden-char', 'forged-line'],
-  'report-files': ['hidden-char'],
-  'gate-claude': ['hidden-char'],
-  'gate-git': ['hidden-char'],
-}
+// behind another. A leak found later is a product bug: its test stays, marked `it.fails` with the code that causes it, until
+// it is fixed. Rule titles are cleaned once when the rulebook is read (core/pro-scanner.ts), the evidence of a non-secret finding
+// shows hidden characters as visible escapes (core/redact.ts), file names leave through core/safe-text.ts `cleanPath`.
 const KINDS: Array<Leak['kind']> = ['secret', 'hidden-char', 'forged-line']
 
 const cache = new Map<string, Promise<Leak[]>>()
@@ -239,14 +225,12 @@ const GROUPS: Record<string, () => Promise<Leak[]>> = {
 describe('every channel of a Pro scan with hostile guidance, titles and evidence: no seed', () => {
   for (const [group, compute] of Object.entries(GROUPS)) {
     for (const kind of KINDS) {
-      const known = (KNOWN[group] ?? []).includes(kind)
-      const label = `${group}: no ${kind === 'secret' ? 'seeded secret' : kind === 'hidden-char' ? 'raw hidden character' : 'forged agent line'}${known ? ' (KNOWN LEAK, see the table above)' : ''}`
+      const label = `${group}: no ${kind === 'secret' ? 'seeded secret' : kind === 'hidden-char' ? 'raw hidden character' : 'forged agent line'}`
       const body = async (): Promise<void> => {
         const leaks = (await leaksFor(group, compute)).filter((l) => l.kind === kind)
         expect(formatLeaks(leaks)).toBe('')
       }
-      if (known) it.fails(label, body)
-      else it(label, body)
+      it(label, body)
     }
   }
 })

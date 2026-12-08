@@ -30,6 +30,22 @@ export function nameCarrierFiles(): Record<string, string> {
   return Object.fromEntries(payloadSeeds().map((p) => [`src/${p.name}-${safe(p.raw)}.ts`, body]))
 }
 
+/**
+ * File names that checks repeat inside the TEXT of a finding or a warning: a malformed package.json in a folder named with a
+ * payload ("Could not parse <path>", on screen, in the JSON title, the SARIF rule text, the report and stderr), a config file
+ * with a wildcard origin and debug on ("detected in <path>"), and an admin page ("Unprotected admin/dashboard page: <path>").
+ */
+export function titleCarrierFiles(): Record<string, string> {
+  const safe = (s: string): string => s.replace(/\//g, '_')
+  const out: Record<string, string> = {}
+  for (const p of payloadSeeds()) {
+    out[`pkg-${safe(p.raw)}/package.json`] = '{ "name": "broken", \n'
+    out[`cfg-${safe(p.raw)}.config.js`] = "module.exports = { cors: { origin: '*' }, debug: true }\n"
+    out[`app/admin/${safe(p.raw)}/page.tsx`] = 'export default function Page() { return null }\n'
+  }
+  return out
+}
+
 export function seededFiles(): Record<string, string> {
   const p = payloads()
   const all = allPayloads()
