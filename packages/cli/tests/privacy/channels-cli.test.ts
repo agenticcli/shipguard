@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanupPrivacyTrees, mkSeededRepo, nameCarrierFiles, seededFiles } from './project.js'
+import { cleanupPrivacyTrees, mkSeededRepo, nameCarrierFiles, seededFiles, titleCarrierFiles } from './project.js'
 import { cleanupPrivacyHomes, filesBelow, leaksOfFiles, leaksOfRun, mkHome, runCli, type Channel, type Ran } from './run.js'
 import { findLeaks, formatLeaks, hiddenCodePoints, payloadSeeds, secretSeeds, tagEncode, type Leak } from './seeds.js'
 import { cliPath } from '../helpers/cli-fixture.js'
@@ -25,8 +25,22 @@ const COMMANDS: Array<[string, string[]]> = [
   ['report', ['scan', '--report']],
   ['strict', ['scan', '--strict']],
   ['changed-json', ['scan', '--changed', '--json']],
+  ['check-regressions', ['scan', '--check-regressions', '--json']],
+  ['category', ['scan', '--category', 'secrets,auth', '--json']],
+  ['include-tests', ['scan', '--include-tests', '--json']],
+  ['general', ['scan', '--general', '--json']],
   ['history', ['history']],
   ['history-json', ['history', '--json']],
+  // The commands that print or write something else than a scan. The ones that would reach the network are run in their
+  // offline form (a signed-out status asks nothing; upgrade --dry-run prints the request and sends nothing; feedback sends nothing).
+  ['status', ['status']],
+  ['status-json', ['status', '--json']],
+  ['upgrade-dry-run', ['upgrade', '--dry-run']],
+  ['upgrade-json-dry-run', ['upgrade', '--json', '--dry-run']],
+  ['feedback', ['feedback', 'it', 'leaked']],
+  ['uninstall-dry-run', ['uninstall', '--dry-run']],
+  ['ignore-file', ['ignore', 'src/config.ts', '--reason', 'privacy gate']],
+  ['init', ['init']],
 ]
 
 interface Group {
@@ -36,10 +50,10 @@ interface Group {
   files: Channel[]
 }
 
-async function runGroup(repo: string): Promise<Group> {
+async function runGroup(repo: string, extra: Array<[string, string[]]> = []): Promise<Group> {
   const home = mkHome()
   const ran = new Map<string, Ran>()
-  for (const [name, args] of COMMANDS) ran.set(name, await runCli(args, { cwd: repo, home }))
+  for (const [name, args] of [...COMMANDS, ...extra]) ran.set(name, await runCli(args, { cwd: repo, home }))
   const files = [
     ...filesBelow(join(repo, '.shipguard'), 'project'),
     ...filesBelow(join(home, '.config'), 'home-config'),
@@ -48,16 +62,19 @@ async function runGroup(repo: string): Promise<Group> {
   return { repo, home, ran, files }
 }
 
-const leaksOf = (g: Group): Leak[] => [...COMMANDS.flatMap(([n]) => leaksOfRun(n, g.ran.get(n) ?? { code: -1, stdout: '', stderr: '' })), ...leaksOfFiles(g.files)]
+const leaksOf = (g: Group): Leak[] => [...[...g.ran].flatMap(([n, r]) => leaksOfRun(n, r)), ...leaksOfFiles(g.files)]
 const only = (leaks: Leak[], kind: Leak['kind']): Leak[] => leaks.filter((l) => l.kind === kind)
 
 let content: Group
 let names: Group
+let titles: Group
 
 beforeAll(async () => {
   cliPath() // the build must exist
   content = await runGroup(mkSeededRepo())
-  names = await runGroup(mkSeededRepo(nameCarrierFiles(), { content: false }))
+  // `ignore` on each hostile name: the command echoes what it is given and the file it found on record.
+  names = await runGroup(mkSeededRepo(nameCarrierFiles(), { content: false }), Object.keys(nameCarrierFiles()).map((rel, i) => [`ignore-name-${i}`, ['ignore', rel, '--reason', 'privacy gate']]))
+  titles = await runGroup(mkSeededRepo(titleCarrierFiles(), { content: false }))
 })
 afterAll(() => { cleanupPrivacyTrees(); cleanupPrivacyHomes() })
 
@@ -130,5 +147,48 @@ describe('payloads in FILE NAMES (the path is printed beside a finding)', () => 
 
   it('no raw hidden character in any channel', () => {
     expect(formatLeaks(only(leaksOf(names), 'hidden-char'))).toBe('')
+  })
+})
+
+// A path is also put INSIDE the words of a finding or a warning (core checks: "Could not parse <path>", "CORS origin wildcard
+// detected in <path>", "Unprotected admin page: <path>") and into the warning printed to stderr. Each hostile name is the folder
+// or file name of a malformed package.json, a config with a wildcard origin and an admin page.
+describe('payloads in FILE NAMES that the finding title and the warnings repeat', () => {
+  type J = { findings: Array<{ id: string; title: string; file: string }> }
+  const json = (): J => JSON.parse(titles.ran.get('json')?.stdout ?? '{}') as J
+
+  it('the carriers fire: the title words hold the path (so the checks below are not vacuous)', () => {
+    const ids = new Set(json().findings.map((f) => f.id))
+    for (const id of ['pkg-json-unparseable-deployment', 'pkg-json-unparseable-database', 'config_cors_wildcard_origin', 'public_admin_route']) expect([...ids].some((x) => x.endsWith(id)), `${id} did not fire; ids: ${[...ids].join(', ')}`).toBe(true)
+    const t = json().findings.find((f) => f.id === 'pkg-json-unparseable-deployment')?.title ?? ''
+    expect(t).toContain('Could not parse ')
+    expect(titles.ran.get('screen')?.stderr ?? '').toContain('Could not parse')
+  })
+
+  it('every title is one line and holds no hidden character, in the JSON, the SARIF rule text, the report and the screen', () => {
+    for (const f of json().findings) {
+      expect(f.title, f.id).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/u)
+    }
+    const sarif = JSON.parse(titles.ran.get('sarif')?.stdout ?? '{}') as { runs: Array<{ tool: { driver: { rules: Array<{ shortDescription: { text: string } }> } }; results: Array<{ message: { text: string } }> }> }
+    const texts = sarif.runs[0].tool.driver.rules.map((r) => r.shortDescription.text)
+    expect(texts.some((t) => t.startsWith('Could not parse '))).toBe(true)
+    expect(formatLeaks(texts.flatMap((t) => findLeaks('sarif-rule-text', t, { secrets: [] })))).toBe('')
+  })
+
+  it('the warning on stderr names the folder with visible escapes', () => {
+    const err = titles.ran.get('screen')?.stderr ?? ''
+    expect(err).toMatch(/Could not parse [^\n]*\\(x1b|u202e|n)/)
+  })
+
+  it('no forged agent line and no raw hidden character in any channel', () => {
+    expect(formatLeaks(only(leaksOf(titles), 'forged-line'))).toBe('')
+    expect(formatLeaks(only(leaksOf(titles), 'hidden-char'))).toBe('')
+    expect(formatLeaks(only(leaksOf(titles), 'secret'))).toBe('')
+  })
+
+  it('ignore on a hostile name echoes it with visible escapes', () => {
+    const outs = [...names.ran].filter(([n]) => n.startsWith('ignore-name-')).map(([, r]) => r.stderr + r.stdout)
+    expect(outs.length).toBeGreaterThan(0)
+    expect(outs.some((o) => o.includes('✗'))).toBe(true)
   })
 })

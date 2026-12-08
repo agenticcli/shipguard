@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { visibleEscapes } from '../core/safe-text.js'
 
 // ---------------------------------------------------------------------------
 // Logger — ALL output goes to STDERR.
@@ -19,18 +20,23 @@ import chalk from 'chalk'
 // channel in human mode), and is unaffected by this logger change.
 // ---------------------------------------------------------------------------
 
+// Every message is text with values from the scanned repo or the machine interpolated into it (a file name, a script name,
+// an OS error): hidden characters and line breaks are shown as visible escapes here, once, so no caller can forge a line or
+// move the cursor. Colour is added around the text, never inside it, so nothing legitimate is lost.
+const plain = (msg: string): string => visibleEscapes(String(msg))
+
 export const logger = {
-  info: (msg: string) => console.error(chalk.blue('ℹ'), msg),
-  success: (msg: string) => console.error(chalk.green('✓'), msg),
-  warn: (msg: string) => console.error(chalk.yellow('⚠'), msg),
-  error: (msg: string) => console.error(chalk.red('✗'), msg),
+  info: (msg: string) => console.error(chalk.blue('ℹ'), plain(msg)),
+  success: (msg: string) => console.error(chalk.green('✓'), plain(msg)),
+  warn: (msg: string) => console.error(chalk.yellow('⚠'), plain(msg)),
+  error: (msg: string) => console.error(chalk.red('✗'), plain(msg)),
 
   // Diagnostics that are true and worth being able to inspect, but too detailed for a
   // normal run — e.g. "this legacy finding was superseded by a governed corpus rule on
   // the same line". Deliberately NOT a silent drop: the information is always produced
   // and one env var makes it visible. Stderr only, like every other logger method.
   debug: (msg: string) => {
-    if (process.env.SHIPGUARD_DEBUG) console.error(chalk.gray('·'), msg)
+    if (process.env.SHIPGUARD_DEBUG) console.error(chalk.gray('·'), plain(msg))
   },
 
   finding: (severity: string, msg: string) => {
@@ -43,7 +49,7 @@ export const logger = {
     }
     const colorFn = colors[severity] || chalk.white
     const label = severity.toUpperCase().padEnd(8)
-    console.error(`  ${colorFn(label)} ${msg}`)
+    console.error(`  ${colorFn(label)} ${plain(msg)}`)
   },
 
   score: (score: number, recommendation: string) => {

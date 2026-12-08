@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { cleanPath, visibleEscapes } from '../../src/core/safe-text.js'
 
 const cp = (...codes: number[]): string => String.fromCodePoint(...codes)
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u115f\u1160\u3164\uffa0\ufff9-\ufffb\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u
 
 describe('cleanPath: normal names stay as they are', () => {
   it.each([
@@ -51,6 +51,10 @@ describe('cleanPath: hidden characters become visible escapes, nothing is droppe
     expect(cleanPath(`a${cp(0x2028, 0x2029, 0xad)}b`)).toBe('a\\u2028\\u2029\\xadb')
   })
 
+  it('invisible fillers', () => {
+    expect(cleanPath(`a${cp(0x34f, 0x115f, 0x1160, 0x3164, 0xffa0, 0xfff9, 0xfffa, 0xfffb)}b`)).toBe('a\\u034f\\u115f\\u1160\\u3164\\uffa0\\ufff9\\ufffa\\ufffbb')
+  })
+
   it('tag characters and variation selectors that carry hidden text', () => {
     expect(cleanPath(`a${cp(0xe0041, 0xe0042)}b`)).toBe('a\\u{e0041}\\u{e0042}b')
     expect(cleanPath(`a${cp(0xe0100)}b`)).toBe('a\\u{e0100}b')
@@ -70,7 +74,7 @@ describe('cleanPath: hidden characters become visible escapes, nothing is droppe
   })
 
   it('the result never holds a hidden character, for every escaped code point', () => {
-    const all = [0, 1, 8, 9, 10, 13, 27, 31, 127, 128, 155, 159, 0xad, 0x61c, 0x200b, 0x200f, 0x2028, 0x202a, 0x202e, 0x2060, 0x2064, 0x2066, 0x2069, 0xfeff, 0xe0000, 0xe007f, 0xe0100, 0xe01ef]
+    const all = [0x34f, 0x115f, 0x1160, 0x3164, 0xffa0, 0xfff9, 0xfffb, 0, 1, 8, 9, 10, 13, 27, 31, 127, 128, 155, 159, 0xad, 0x61c, 0x200b, 0x200f, 0x2028, 0x202a, 0x202e, 0x2060, 0x2064, 0x2066, 0x2069, 0xfeff, 0xe0000, 0xe007f, 0xe0100, 0xe01ef]
     for (const c of all) expect(cleanPath(`x${cp(c)}y`), `U+${c.toString(16)}`).not.toMatch(HIDDEN)
   })
 

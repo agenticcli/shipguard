@@ -9,6 +9,7 @@
 
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { cleanPath } from '../core/safe-text.js'
 
 // ─── Path classifiers — native RegExp is fine (non-content) ──────────────────
 // These match FILE PATHS / ROUTE STRINGS, not arbitrary user-controlled content.
@@ -893,16 +894,16 @@ export const authCheck: CheckModule = {
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({
             id: 'public_admin_route',
-            title: `Unprotected admin/dashboard page: ${rp}`,
+            title: `Unprotected admin/dashboard page: ${cleanPath(rp)}`,
             severity: 'high',
             category: 'auth',
             file: rp,
             confidence: 'MEDIUM',
             explanation:
               wasRemoved
-                ? `${rp} previously had an auth call that appears to have been commented out. ` +
+                ? `${cleanPath(rp)} previously had an auth call that appears to have been commented out. ` +
                   'This page is now accessible without authentication.'
-                : `${rp} is in a sensitive route segment (admin/dashboard/billing) but contains ` +
+                : `${cleanPath(rp)} is in a sensitive route segment (admin/dashboard/billing) but contains ` +
                   'no active auth call (auth(), getServerSession(), requireAuth(), etc.). ' +
                   'Server Components must verify the session even when middleware is in place — ' +
                   'middleware is not a security boundary (see CVE-2025-29927).',
@@ -923,16 +924,16 @@ export const authCheck: CheckModule = {
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({
             id: 'auth_route_without_guard',
-            title: `Unprotected API route handler: ${rp}`,
+            title: `Unprotected API route handler: ${cleanPath(rp)}`,
             severity: 'high',
             category: 'auth',
             file: rp,
             confidence: 'MEDIUM',
             explanation:
               wasRemoved
-                ? `${rp} previously had an auth call that appears to have been commented out. ` +
+                ? `${cleanPath(rp)} previously had an auth call that appears to have been commented out. ` +
                   'This API route now responds to requests without verifying the caller.'
-                : `${rp} is an API Route Handler under a sensitive path (admin/users/billing) ` +
+                : `${cleanPath(rp)} is an API Route Handler under a sensitive path (admin/users/billing) ` +
                   'but contains no auth guard. Any caller — including unauthenticated requests — ' +
                   'can invoke it.',
             recommendation:
@@ -954,13 +955,13 @@ export const authCheck: CheckModule = {
         if (hasUnsecuredExpressRoute(content)) {
           findings.push({
             id: 'auth_route_without_guard',
-            title: `Express route exposes sensitive path without auth middleware: ${rp}`,
+            title: `Express route exposes sensitive path without auth middleware: ${cleanPath(rp)}`,
             severity: 'medium',
             category: 'auth',
             file: rp,
             confidence: 'LOW',
             explanation:
-              `${rp} registers a route on a sensitive URL segment (admin/users/billing) ` +
+              `${cleanPath(rp)} registers a route on a sensitive URL segment (admin/users/billing) ` +
               'without an apparent auth middleware guard. In Express, protect routes by passing ' +
               'auth middleware before the handler or by calling router.use(authMiddleware) above ' +
               'the sensitive routes.',

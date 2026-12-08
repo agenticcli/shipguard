@@ -207,12 +207,13 @@ export interface FindingContext {
 }
 
 export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string, unknown> {
-  const fixSummary = (f.fix ?? f.recommendation ?? '').trim()
+  const fixSummary = visibleEscapes((f.fix ?? f.recommendation ?? '').trim())
   const steps: string[] = []
   return {
     id: f.id,
     occurrence: occurrenceKey(f.id, f.file),
-    title: f.title,
+    // Check titles can hold repo text (a file name, a script name): the same cleaner as every channel, no change to clean text.
+    title: visibleEscapes(f.title),
     severity: f.severity,
     confidence: f.confidence ?? null,
     category: f.category,
@@ -226,9 +227,9 @@ export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string
     // Already cleaned by core/redact.ts; cleaned again here (same function, no change to clean text) so the field never depends on that order.
     evidence: f.evidence == null ? null : visibleEscapes(f.evidence, { keepLayout: true }),
     evidenceInfo: evidenceOf(f),
-    why: f.why ?? firstSentence(f.explanation ?? ''),
+    why: visibleEscapes(f.why ?? firstSentence(f.explanation ?? '')),
     // Additive 0.12 key (main decision, wave 2): the long prose stays beside the short `why`, so a consumer that read it keeps working.
-    explanation: f.why ?? f.explanation ?? '',
+    explanation: visibleEscapes(f.why ?? f.explanation ?? ''),
     // 0.12 shape, kept exactly: the fix text as a string. The object form is `fixInfo`.
     fix: fixSummary,
     fixInfo: {
@@ -473,7 +474,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     if (seenOcc.has(occ)) continue
     seenOcc.add(occ)
     steps.push({
-      kind: 'fix', findingId: f.id, occurrence: occ, label: f.title, file: cleanPath(f.file), line: f.line ?? null,
+      kind: 'fix', findingId: f.id, occurrence: occ, label: visibleEscapes(f.title), file: cleanPath(f.file), line: f.line ?? null,
       command: null, safe: false, blocking: true,
     })
   }

@@ -76,10 +76,10 @@ export function safeServerText(value: unknown, maxLen: number, opts: { keepFileN
 }
 
 // Characters a reader (or an agent) cannot see or that move the cursor: C0 (incl. newline and ESC), DEL, C1, soft hyphen,
-// bidi controls, zero-width and invisible-operator characters, line and paragraph separators, tag characters and the
+// invisible fillers (combining grapheme joiner, Hangul fillers, interlinear annotation marks), bidi controls, zero-width and invisible-operator characters, line and paragraph separators, tag characters and the
 // variation selectors of the supplement (both carry hidden text). Letters of every script, spaces and emoji are not in it.
 const HIDDEN_CHARS = new RegExp(
-  '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]',
+  '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\u3164\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]',
   'gu',
 )
 const NAMED_ESCAPES: Record<number, string> = { 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }

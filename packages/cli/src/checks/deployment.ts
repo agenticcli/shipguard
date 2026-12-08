@@ -4,6 +4,7 @@ import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { basename, extname } from 'node:path'
 import { compileDetectorRegex, type CompiledDetectorRegex } from '../core/re2-detector-engine.js'
 import { logger } from '../utils/logger.js'
+import { cleanPath } from '../core/safe-text.js'
 
 // ---------------------------------------------------------------------------
 // Pre-compiled patterns (re2js, ReDoS-immune)
@@ -508,10 +509,10 @@ function checkPackageJson(file: FileInfo, blocking: boolean): Finding[] {
     // used as the visibility channel (check modules are pure Finding[]
     // producers with no other output path back to the scan result).
     const detail = err instanceof Error ? err.message : String(err)
-    logger.warn(`[deployment] Could not parse ${relativePath} as JSON — NODE_ENV/DEBUG script checks skipped for this file: ${detail}`)
+    logger.warn(`[deployment] Could not parse ${cleanPath(relativePath)} as JSON — NODE_ENV/DEBUG script checks skipped for this file: ${detail}`)
     findings.push({
       id: 'pkg-json-unparseable-deployment',
-      title: `Could not parse ${relativePath} — deployment checks skipped for this file`,
+      title: `Could not parse ${cleanPath(relativePath)} — deployment checks skipped for this file`,
       severity: 'info',
       category: 'deployment',
       file: relativePath,
@@ -530,8 +531,10 @@ function checkPackageJson(file: FileInfo, blocking: boolean): Finding[] {
 
   const scriptEntries = Object.entries(scripts as Record<string, unknown>)
 
-  for (const [name, value] of scriptEntries) {
+  for (const [rawName, value] of scriptEntries) {
     if (typeof value !== 'string') continue
+    // A script name is repo text and goes into the rule id, the title and the fix words: shown with visible escapes.
+    const name = cleanPath(rawName)
 
     // NODE_ENV=development in start/build scripts
     if (RE_PKG_NODE_ENV_DEV.test(value)) {
@@ -585,7 +588,7 @@ function checkGeneralConfigs(file: FileInfo, blocking: boolean): Finding[] {
     const line = findMatchStartLine(content, corsRe)
     findings.push({
       id: makeId('config_cors_wildcard_origin'),
-      title: `CORS origin wildcard (*) detected in ${relativePath}`,
+      title: `CORS origin wildcard (*) detected in ${cleanPath(relativePath)}`,
       severity: 'high',
       category: 'deployment',
       file: relativePath,
@@ -605,7 +608,7 @@ function checkGeneralConfigs(file: FileInfo, blocking: boolean): Finding[] {
     const line = findLine(content, RE_CONFIG_DEBUG_MODE)
     findings.push({
       id: makeId('config_debug_mode'),
-      title: `Debug mode enabled in ${relativePath}`,
+      title: `Debug mode enabled in ${cleanPath(relativePath)}`,
       severity: 'high',
       category: 'deployment',
       file: relativePath,
