@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -99,5 +99,85 @@ describe('createShipguardDir', () => {
     const dir = mkTemp()
     await createShipguardDir(dir)
     await expect(createShipguardDir(dir)).resolves.toBeUndefined()
+  })
+})
+
+describe('an existing policy file with the block list of an earlier default (0.15)', () => {
+  // The whole policy file as 0.13.3 `init` wrote it (the block list is what matters).
+  const OLD = ['exposed_env', 'hardcoded_secret', 'public_admin_route', 'auth_route_without_guard', 'payment_webhook_without_signature_check', 'destructive_migration', 'unsafe_deployment_config']
+  const NEW = ['exposed_env', 'hardcoded_secret']
+  const file = (block: string[], extra = ''): string => {
+    const items = block.map((b) => `  - ${b}`).join('\n')
+    return `version: 1\nproject:\n  name: app\n  framework: auto\n  risk_profile: standard\nscan:\n  changed_files_only: true\n  generate_report: true\nblock:${block.length ? '\n' + items : ' []'}${extra}\nwarn:\n  - missing_error_handling\nignore:\n  paths:\n    - node_modules/**\n`
+  }
+  const load = async (text: string): Promise<{ block: string[]; warnings: string[] }> => {
+    vi.resetModules() // the one-line notice is printed once per process: start each case fresh
+    const { logger } = await import('../../src/utils/logger.js')
+    const warnings: string[] = []
+    const spy = vi.spyOn(logger, 'warn').mockImplementation((m: string) => { warnings.push(String(m)) })
+    const { loadPolicy: load2 } = await import('../../src/core/policy.js')
+    const dir = mkTemp()
+    writeFileSync(join(dir, 'shipguard.policy.yml'), text, 'utf-8')
+    try {
+      return { block: (await load2(dir)).block, warnings }
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it('a list exactly equal to the 0.13.3 default gets the new list and ONE line that says so and how to keep the old stops', async () => {
+    const r = await load(file(OLD))
+    expect(r.block).toEqual(NEW)
+    expect(r.warnings).toHaveLength(1)
+    expect(r.warnings[0]).toContain('0.13 and earlier')
+    expect(r.warnings[0]).toContain('# keep')
+    expect(r.warnings[0]).not.toContain('\n')
+  })
+
+  it('one id removed: honored as written, no line', async () => {
+    const r = await load(file(OLD.filter((x) => x !== 'unsafe_deployment_config')))
+    expect(r.block).toEqual(OLD.filter((x) => x !== 'unsafe_deployment_config'))
+    expect(r.warnings).toEqual([])
+  })
+
+  it('one id added: honored as written, no line', async () => {
+    const r = await load(file([...OLD, 'missing_rate_limit']))
+    expect(r.block).toEqual([...OLD, 'missing_rate_limit'])
+    expect(r.warnings).toEqual([])
+  })
+
+  it('the same ids in another order are the user\'s own list: honored', async () => {
+    const r = await load(file([...OLD].reverse()))
+    expect(r.block).toEqual([...OLD].reverse())
+    expect(r.warnings).toEqual([])
+  })
+
+  it('the old list with a "# keep" mark is kept: honored, no line', async () => {
+    for (const mark of [' # keep', ' # keep: these stops are on purpose']) {
+      const r = await load(file(OLD, '').replace('block:\n', `block:${mark}\n`))
+      expect(r.block, mark).toEqual(OLD)
+      expect(r.warnings, mark).toEqual([])
+    }
+    const onItem = file(OLD).replace('  - destructive_migration', '  - destructive_migration # keep')
+    expect((await load(onItem)).block).toEqual(OLD)
+  })
+
+  it('a "# keep" elsewhere in the file does not keep the list', async () => {
+    const r = await load(file(OLD) + '# keep\n')
+    expect(r.block).toEqual(NEW)
+  })
+
+  it('an empty list and a file without a block list are honored / defaulted as before', async () => {
+    expect((await load(file([]))).block).toEqual([])
+    expect((await load('version: 1\n')).block).toEqual(NEW)
+  })
+
+  it('the file the new init writes is never reported', async () => {
+    const dir = mkTemp()
+    await createPolicyFile(dir)
+    const text = readFileSync(join(dir, 'shipguard.policy.yml'), 'utf-8')
+    const r = await load(text)
+    expect(r.block).toEqual(NEW)
+    expect(r.warnings).toEqual([])
   })
 })
