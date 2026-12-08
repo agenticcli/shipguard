@@ -59,6 +59,11 @@ export interface FileInfo {
   path: string
   content: string
   relativePath: string
+  /**
+   * True for a piece of a text file that is over the per-file size cap (read in chunks). Only the key check reads
+   * these pieces; every other check and rule source skips them, as it skipped the whole file before chunking.
+   */
+  chunk?: true
 }
 
 export interface PolicyLimits {
