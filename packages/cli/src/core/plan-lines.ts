@@ -229,10 +229,13 @@ export function usageNoticeLines(plan: PlanBlock, c: NoticeContext): string[] {
   return lines
 }
 
-/** Update notice (server text only, never a command): same slot, same daily cap. */
+/** What changes for a user who updates (fixed text, shown under the server's update notice). */
+export const UPDATE_FINDINGS_LINE = '0.15 reports findings and stops only on a real key.'
+
+/** Update notice (the server's text, then one fixed line on what 0.15 changes; never a command): same slot, same daily cap. */
 export function updateNoticeLines(plan: PlanBlock, c: NoticeContext): string[] {
   const n = plan.server?.updateNotice
-  return n && noticeOpen(c) ? [n] : []
+  return n && noticeOpen(c) ? [n, UPDATE_FINDINGS_LINE] : []
 }
 
 export interface UsageNote { relay: boolean; reason: 'NO_USAGE' | 'STATE_OK' | 'RECENTLY_SHOWN' | 'QUIET_CONTEXT' | null }

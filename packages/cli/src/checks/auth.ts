@@ -769,6 +769,15 @@ function testsVariableThenTurnsAway(win: string, names: string[]): boolean {
   return false
 }
 
+// An admin or role check inside a handler of the page file (a server action, an exported handler) that the page
+// component does not call itself: the handler turns the caller away, so the page is not an open admin door.
+const RE2_HANDLER_ADMIN_GUARD = compileDetectorRegex(
+  `\\b(?:require|assert|ensure|check|verify)(?:Admin|Role|Permission)\\w*\\s*\\(|\\bwithAdmin\\w*\\s*\\(`,
+)
+function handlerChecksAdmin(src: string): boolean {
+  return RE2_HANDLER_ADMIN_GUARD.test(extractExecutableText(src))
+}
+
 function gatesAccess(src: string): boolean {
   const text = componentText(extractExecutableText(src))
   if (RE2_ENFORCING_CALL.test(text)) return true
@@ -864,7 +873,7 @@ export const authCheck: CheckModule = {
         // Only the page itself is judged (helpers, styles and components in the folder are not routes), and
         // it counts as protected when the page OR a layout above it checks the session.
         if (!isPageFile(rp)) continue
-        if (!gatesAccess(content) && !layoutChain(rp, filesByPath).some((l) => gatesAccess(l.content))) {
+        if (!gatesAccess(content) && !handlerChecksAdmin(content) && !layoutChain(rp, filesByPath).some((l) => gatesAccess(l.content))) {
           // Check if auth was recently removed (commented out).
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({
