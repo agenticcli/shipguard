@@ -317,7 +317,7 @@ describe('the block text', () => {
     expect(t.length).toBeLessThan(2500)
   })
 
-  it('more than 3 blockers: the top 3 are shown, then a count', async () => {
+  it('more than 3 blockers: every stop is listed (0.15: all stops, none cut)', async () => {
     const main = mkRepo()
     const many = fakeScan()
     const runScan: typeof many = async (o) => {
@@ -328,8 +328,9 @@ describe('the block text', () => {
     }
     const { deps, out } = mkDeps(main, claudeInput('git push', main), { runScan })
     await runGate({ host: 'claude' }, deps)
-    expect(out.stderr).toContain('Fix these 3 first')
-    expect(out.stderr).toContain('+2 more blocking: see the report')
+    expect(out.stderr).toContain('Fix these 5')
+    for (let i = 0; i < 5; i++) expect(out.stderr).toContain(`f${i}.ts:1`)
+    expect(out.stderr).not.toContain('more blocking')
     expect(out.stderr).toContain('5 blocking findings')
   })
 

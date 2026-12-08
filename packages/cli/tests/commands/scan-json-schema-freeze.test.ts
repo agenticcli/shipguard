@@ -209,7 +209,7 @@ describe('--json ScanResult schema freeze ', () => {
     )
     expect(Object.keys(cov.decoded).sort()).toEqual(['asciiStrings', 'binaryStringsScanned', 'multiReading', 'nulSubstituted', 'utf16'])
     expect(Object.keys(cov.files).sort()).toEqual(
-      ['binary', 'invalidUtf8', 'nulSubstituted', 'selfArtifacts', 'special', 'symlink', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),
+      ['binary', 'invalidUtf8', 'nulSubstituted', 'selfArtifacts', 'special', 'symlink', 'symlinkOutside', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),
     )
     expect(cov.mode).toBe('full')
   })

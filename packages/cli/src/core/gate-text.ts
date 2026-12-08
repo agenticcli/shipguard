@@ -294,7 +294,7 @@ export function scanBlockText(input: BlockInput): string {
   const listed = blocking
   if (listed.length > 0) {
     const detail = ctx.reportPath ? `all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''}` : scan.runId ? `run ${scan.runId}` : ''
-    out.push(`Fix ${listed.length === 1 ? 'this' : `these ${listed.length}`}${detail ? ` (${detail})` : ''}:`)
+    out.push(`Fix these ${listed.length}${detail ? ` (${detail})` : ''}:`)
     listed.forEach((f, i) => out.push(...findingLines(f, i + 1)))
     out.push('')
   }
