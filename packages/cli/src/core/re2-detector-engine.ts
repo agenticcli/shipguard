@@ -47,7 +47,7 @@
 
 import { RE2JS } from 're2js'
 import { parseFlags } from '@agenticcli/matcher-contract'
-import { buildPrefilter, mayMatchText, prefilterControl } from './rule-prefilter.js'
+import { altsMatch, buildPrefilter, mayMatchText, prefilterControl } from './rule-prefilter.js'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -74,6 +74,16 @@ export interface DetectorExecResult {
  * A single instance is compiled once and reused across many inputs.
  */
 export interface CompiledDetectorRegex {
+  /** True when the pattern has required text it can be pre-checked with (see mayMatch). */
+  readonly hasPrefilter: boolean
+
+  /**
+   * Cheap pre-check that never runs the regex: false means the pattern provably cannot match `input`;
+   * true means it might (or there is no prefilter). `foldedInput` must be foldContent(input); a caller
+   * that tests many patterns on one line folds it once and passes it to each.
+   */
+  mayMatch(input: string, foldedInput: string): boolean
+
   /**
    * Returns true if the pattern matches anywhere in the input.
    * Equivalent to native RegExp.test().
@@ -198,6 +208,15 @@ export function compileDetectorRegex(source: string, flags = ''): CompiledDetect
 
   // 4. Build the CompiledDetectorRegex wrapper.
   return {
+    get hasPrefilter(): boolean {
+      return prefilter !== undefined && prefilterControl.enabled
+    },
+
+    mayMatch(input: string, foldedInput: string): boolean {
+      if (prefilter === undefined || !prefilterControl.enabled) return true
+      return altsMatch(prefilter, prefilter.folded ? foldedInput : input)
+    },
+
     test(input: string): boolean {
       if (cannotMatch(input)) return false
       return compiled.matcher(input).find()
