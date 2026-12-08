@@ -808,7 +808,7 @@ async function runScan(ctx: {
   let agentSetup: AgentSetupReport | undefined
   let agentSetupLines: string[] = []
   if (activeModules.on.some((m) => m.id === 'agent-inventory')) {
-    const setup = getAgentSetup(result.findings.map((f) => ({ id: f.id, title: f.title, file: f.file })))
+    const setup = getAgentSetup(result.findings.filter((f) => !f.suppressed).map((f) => ({ id: f.id, title: f.title, file: f.file })))
     if (setup) {
       const target = setupTarget(cwd, gateReuse)
       const compared = setup.partial ? { change: null, basis: 'none' as const } : compareAndRecord(target.root, target.key, setup.set)
