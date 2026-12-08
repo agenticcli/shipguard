@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { occurrenceKey } from './outcome.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 import { CLI_VERSION } from './telemetry.js'
 
 // SARIF 2.1.0 — https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
@@ -57,9 +58,9 @@ function buildRules(findings: Finding[]): object[] {
 
     return {
       id: f.id,
-      shortDescription: { text: f.title },
-      fullDescription: { text: f.explanation },
-      ...(f.fix ? { help: { text: f.fix } } : {}),
+      shortDescription: { text: visibleEscapes(f.title) },
+      fullDescription: { text: escapeLines(f.explanation) },
+      ...(f.fix ? { help: { text: visibleEscapes(f.fix) } } : {}),
       properties: {
         tags,
         'security-severity': SEVERITY_TO_SCORE[f.severity],
@@ -77,11 +78,11 @@ function buildResults(findings: Finding[]): object[] {
     return {
       ruleId: f.id,
       level: SEVERITY_TO_LEVEL[f.severity],
-      message: { text: f.explanation },
+      message: { text: escapeLines(f.explanation) },
       locations: [
         {
           physicalLocation: {
-            artifactLocation: { uri: f.file },
+            artifactLocation: { uri: cleanPath(f.file) },
             region: { startLine },
           },
         },

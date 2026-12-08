@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cliPath } from '../helpers/cli-fixture.js'
-import { cleanupPrivacyTrees, git, mkSeededRepo, nameCarrierFiles } from './project.js'
+import { cleanupPrivacyTrees, git, mkSeededRepo, nameCarrierFiles, titleCarrierFiles } from './project.js'
 import { cleanupPrivacyHomes, cliEnv, filesBelow, leaksOfFiles, leaksOfRun, mkHome, mkShimBin, runCli, runProgram, type Spawned } from './run.js'
 import { formatLeaks, type Leak } from './seeds.js'
 
@@ -56,11 +56,13 @@ const only = (leaks: Leak[], kind: Leak['kind']): Leak[] => leaks.filter((l) => 
 
 let content: Hooked
 let names: Hooked
+let titles: Hooked
 
 beforeAll(async () => {
   cliPath()
   content = await hookRuns(mkSeededRepo())
   names = await hookRuns(mkSeededRepo(nameCarrierFiles(), { content: false }))
+  titles = await hookRuns(mkSeededRepo({ ...titleCarrierFiles(), ...nameCarrierFiles() }, { content: false }))
 })
 afterAll(() => { cleanupPrivacyTrees(); cleanupPrivacyHomes() })
 
@@ -103,15 +105,24 @@ describe('payloads in FILE NAMES, through the hooks', () => {
     expect(formatLeaks(only(leaksOfHooks(names), 'secret'))).toBe('')
   })
 
-  // KNOWN LEAK, product bug, fix pending (same cause as the scan screen): the gate text prints the repo's file name raw
-  // (core/gate-text.ts:183 finding line, :195 verify line, :238 and :353 the not-scanned lines), and the path reaches the
-  // report the gate copies. A name with a newline starts a forged `shipguard-gate:` line in the text an agent reads.
-  // `it.fails` turns red the day it is fixed: then change it to `it`.
-  it.fails('no forged agent line in any hook output (KNOWN LEAK: file names are printed raw)', () => {
+  // The gate text and the report the gate copies print a repo file name only through core/safe-text.ts `cleanPath`: a newline in
+  // a name cannot start a forged `shipguard-gate:` line in the text an agent reads.
+  it('no forged agent line in any hook output', () => {
     expect(formatLeaks(only(leaksOfHooks(names), 'forged-line'))).toBe('')
   })
 
-  it.fails('no raw hidden character in any hook output or file (KNOWN LEAK: file names are printed raw)', () => {
+  it('no raw hidden character in any hook output or file', () => {
     expect(formatLeaks(only(leaksOfHooks(names), 'hidden-char'))).toBe('')
+  })
+})
+
+// Paths the checks repeat inside the words of a finding (a malformed package.json in a hostile folder, a wildcard origin in a
+// hostile config file, an admin page): the gate text and the report the gate copies hold them with visible escapes only.
+describe('payloads in FILE NAMES that the finding words repeat, through the hooks', () => {
+  it('no forged agent line, no raw hidden character and no secret in any hook output or file', () => {
+    expect(titles.push.code).not.toBe(0)
+    expect(formatLeaks(only(leaksOfHooks(titles), 'forged-line'))).toBe('')
+    expect(formatLeaks(only(leaksOfHooks(titles), 'hidden-char'))).toBe('')
+    expect(formatLeaks(only(leaksOfHooks(titles), 'secret'))).toBe('')
   })
 })

@@ -13,6 +13,7 @@
  */
 
 import type { Finding } from '@agenticcli/shared'
+import { visibleEscapes } from './safe-text.js'
 
 export type Effort = 'quick' | 'small' | 'medium'
 
@@ -202,7 +203,7 @@ export function fixGuidance(f: Finding, stacks: readonly string[] | undefined): 
     // A rulebook rule that came with checked guidance (f.why) gives its whole fix text, not just the first sentence.
     const whole = f.why !== undefined ? raw.trim().replace(/\s+/g, ' ') : ''
     return {
-      what: f.title,
+      what: visibleEscapes(f.title),
       why: f.why ?? null,
       summary: whole || firstSentence(raw) || 'see the report for the fix',
       steps: [],

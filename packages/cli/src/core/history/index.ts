@@ -21,6 +21,7 @@ import type { RuleOutcome, ScanSnapshot } from './regression.js'
 import { deriveBlocking } from '../pro-scanner.js'
 import { getFindingKey } from '../redact.js'
 import { logger } from '../../utils/logger.js'
+import { cleanPath } from '../safe-text.js'
 
 export interface RecordScanHistoryInput {
   cwd: string
@@ -143,7 +144,8 @@ export async function recordScanHistory(input: RecordScanHistoryInput): Promise<
     const findingRows = result.findings.map((f) => ({
       ruleId: f.id,
       findingKey: getFindingKey(f),
-      filePath: f.file,
+      // Informational only (the finding key is the identity): stored with hidden characters as visible escapes, like every output.
+      filePath: cleanPath(f.file),
       severity: f.severity,
       blocking: Boolean(f.blocking),
       active: isActive(f),

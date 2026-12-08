@@ -14,6 +14,8 @@ export const TEXT_CAPS = {
   account: 200,
   updateNotice: 200,
   item: 40,
+  /** A rule title (Pro rulebook). */
+  title: 300,
   items: 8,
 } as const
 
@@ -83,13 +85,15 @@ const HIDDEN_CHARS = new RegExp(
 const NAMED_ESCAPES: Record<number, string> = { 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }
 
 /**
- * Text taken from the scanned repo (a file name, a branch name), with every hidden character shown as a visible escape
- * (`\n`, `\x1b`, `‮`): nothing is dropped, so the reader can still find the file or see WHAT was hidden.
+ * Text taken from the scanned repo (a file name, the matched evidence), with every hidden character shown as a visible escape
+ * (`\n`, `\x1b`, `‮`, `\u{e0041}`): nothing is dropped, so the reader can still find the file or see WHAT was hidden.
  * Everything else, including letters of any script, spaces and emoji, is returned unchanged.
+ * `keepLayout` leaves newline and tab as they are (evidence of a multi-line match); use it only where lines are layout.
  */
-export function visibleEscapes(text: string): string {
+export function visibleEscapes(text: string, opts: { keepLayout?: boolean } = {}): string {
   return text.replace(HIDDEN_CHARS, (ch) => {
     const code = ch.codePointAt(0) ?? 0
+    if (opts.keepLayout && (code === 0x0a || code === 0x09)) return ch
     const named = NAMED_ESCAPES[code]
     if (named) return named
     if (code < 0x100) return `\\x${code.toString(16).padStart(2, '0')}`
@@ -106,7 +110,7 @@ export function escapeLines(text: string): string {
   return text.split('\n').map((line) => visibleEscapes(line)).join('\n')
 }
 
-/** A file name from the scanned repo as it leaves the CLI: the ONE path cleaner. */
+/** A file name from the scanned repo as it leaves the CLI (screen, JSON, SARIF, reports, gate text): the ONE path cleaner. */
 export function cleanPath(file: string): string {
   return visibleEscapes(file)
 }

@@ -26,9 +26,21 @@ const ARGS: Array<[string, string[]]> = [
   ['scan-strict', ['scan', '--strict']],
   ['scan-changed', ['scan', '--changed', '--json']],
   ['scan-general', ['scan', '--general', '--json']],
+  ['scan-check-regressions', ['scan', '--check-regressions', '--json']],
+  ['scan-category', ['scan', '--category', 'secrets,auth', '--json']],
+  ['scan-include-tests', ['scan', '--include-tests', '--json']],
   ['history', ['history']],
   ['telemetry-status', ['telemetry', 'status']],
   ['setup-dry-run', ['setup', '--agent', 'git', '--dry-run']],
+  // Offline forms: a signed-out `status` and `upgrade` ask nothing (`upgrade --dry-run` prints the request it would send);
+  // `feedback` and `rate` print where to write and send nothing; `uninstall --dry-run` changes nothing.
+  ['status', ['status']],
+  ['status-json', ['status', '--json']],
+  ['upgrade-dry-run', ['upgrade', '--dry-run']],
+  ['feedback', ['feedback', 'it', 'leaked']],
+  ['uninstall-dry-run', ['uninstall', '--dry-run']],
+  ['ignore-file', ['ignore', 'src/config.ts', '--reason', 'privacy gate']],
+  ['init', ['init']],
 ]
 
 const ON = { SHIPGUARD_TELEMETRY: '1', DO_NOT_TRACK: '0' }
@@ -133,7 +145,7 @@ describe('telemetry on: only the usage ping, and it carries no source', () => {
 
   it('the output of these runs holds no seed (the first-run notice and the usage-ping text included)', () => {
     const leaks = runs.flatMap(([name, r]) => [...findLeaks(`${name}:stdout`, r.stdout), ...findLeaks(`${name}:stderr`, r.stderr)])
-    // File names are printed raw today; that leak is pinned in channels-cli.test.ts. Only the seeds in file content are in this project.
+    // Only the seeds in file content are in this project; the file-name carriers are in channels-cli.test.ts.
     expect(formatLeaks(leaks)).toBe('')
   })
 })

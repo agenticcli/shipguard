@@ -8,6 +8,7 @@ import { rulesRanLines } from './rules-ran.js'
 import type { RulesRan } from './rules-ran.js'
 import type { NotScannedSummary } from './not-scanned.js'
 import { assertCwdAlive } from '../utils/cwd-guard.js'
+import { cleanPath, visibleEscapes } from './safe-text.js'
 
 // ---------------------------------------------------------------------------
 // USER VIEW: .shipguard/reports/latest.md
@@ -42,7 +43,7 @@ function oneLine(s: string): string {
 
 function findingRecord(f: Finding, n: number, ctx: ReportContext, rerun: string): string[] {
   const g = fixGuidance(f, ctx.stacks)
-  const loc = f.line != null ? `${f.file}:${f.line}` : f.file
+  const loc = f.line != null ? `${cleanPath(f.file)}:${f.line}` : cleanPath(f.file)
   const lines: string[] = [`${n}. ${f.severity.toUpperCase()} ${loc}  ${g.what}   id: ${f.id}`]
   if (g.why) lines.push(`   why: ${g.why}`)
   const head = [g.fixLabel, g.effort ? `effort: ${g.effort}` : null].filter((x): x is string => x !== null).join(', ')
@@ -53,7 +54,7 @@ function findingRecord(f: Finding, n: number, ctx: ReportContext, rerun: string)
   if (f.category === 'secrets') {
     lines.push(`   evidence: ${ctx.secretEvidence?.(f) ?? 'value hidden'}`)
   } else if (f.evidence) {
-    lines.push(`   evidence: ${oneLine(f.evidence)}`)
+    lines.push(`   evidence: ${visibleEscapes(oneLine(f.evidence))}`)
   }
   if (g.notAVulnerabilityIf) lines.push(`   not a vulnerability if: ${g.notAVulnerabilityIf}`)
   if (g.note) lines.push(`   ${g.note}`)
@@ -127,7 +128,7 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
   const testValues = ctx.ignoredTestValues ?? 0
   out.push(`## Ignored (${ignoredFindings.length + ignoredFiles + testValues})`)
   for (const f of ignoredFindings) {
-    const loc = f.line != null ? `${f.file}:${f.line}` : f.file
+    const loc = f.line != null ? `${cleanPath(f.file)}:${f.line}` : cleanPath(f.file)
     out.push(`- ${f.severity} ${loc}  ${fixGuidance(f, ctx.stacks).what}   id: ${f.id}   reason: ${f.suppressionReason ? oneLine(f.suppressionReason) : 'ignored in the code (shipguard-ignore comment)'}`)
   }
   if (ignoredFiles > 0) out.push(`- ${ignoredFiles} file(s) matched ignore.paths in the policy`)
