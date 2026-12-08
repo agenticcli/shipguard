@@ -1,0 +1,105 @@
+/**
+ * agent-inventory/setup.ts: the agent-setup facts of a scan, in two forms from one source (so the screen, the JSON and the
+ * change line never disagree). Pure: the inventory counts, the project's MCP servers and the scan's findings in, a fact set
+ * and the screen lines out.
+ *
+ * Facts, project level only (nothing from the user-level folders is ever stored in a repo):
+ *  - the findings of the 5 served agent-setup rules (unsafe trust settings, MCP DNS rebinding protection off, MCP server
+ *    bound to all interfaces, invisible text in agent instruction files, a credential inline in MCP config),
+ *  - every MCP server by name, with its scope (project) and the file that declares it,
+ *  - the counts of settings files, skills, plugins and MCP files.
+ * Names and paths are text a repo chose, and the lines reach an agent: every one is cleaned and capped first.
+ */
+import type { AgentSetupReport } from '@agenticcli/shared'
+import { safeServerText } from '../../core/safe-text.js'
+import type { FactSet, SetupCounts, SetupFact } from './changes.js'
+import { inventoryLines, type Inventory } from './inventory.js'
+
+/** The five served rules whose findings are agent-setup facts (`generic.*` ids of the rulebook). */
+export const SETUP_RULE_IDS = [
+  'generic.config.claude-settings-unsafe-trust',
+  'generic.config.mcp-dns-rebinding-protection-disabled',
+  'generic.config.mcp-server-binds-all-interfaces',
+  'generic.injection.agent-instructions-hidden-unicode',
+  'generic.secrets.mcp-config-inline-credential',
+] as const
+
+export interface ProjectServer {
+  name: string
+  file: string
+}
+
+export interface SetupFinding {
+  id: string
+  title: string
+  file: string
+}
+
+export interface AgentSetup {
+  /** What is compared with the last scan and stored. */
+  set: FactSet
+  /** The facts lines of the human screen and of the gate text (the change line is added on top by the caller). */
+  lines: string[]
+  /** true = a changed-files-only scan: the facts are a part of the setup, so they are never compared or stored. */
+  partial: boolean
+}
+
+const NAME_MAX = 40
+const FILE_MAX = 100
+const TITLE_MAX = 100
+const LINE_NAMES = 5
+const SERVER_NAMES = 8
+
+/** Anything outside a small safe alphabet becomes `?`: no escape, newline or lookalike character reaches a screen or an agent. */
+const clean = (s: string, max: number): string => s.replace(/[^A-Za-z0-9 ._@/:+-]/g, '?').slice(0, max)
+
+const byKey = (a: SetupFact, b: SetupFact): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+
+export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[]): AgentSetup {
+  const wanted = new Set<string>(SETUP_RULE_IDS)
+  const byFact = new Map<string, SetupFact>()
+  const checks: SetupFact[] = []
+  for (const f of findings) {
+    if (!wanted.has(f.id) || f.file.startsWith('@')) continue
+    const file = clean(f.file, FILE_MAX)
+    const key = `finding|${f.id}|${file}`
+    if (byFact.has(key)) continue
+    const fact = { key, text: `${safeServerText(f.title, TITLE_MAX, { keepFileNames: true }) ?? f.id} (${file})` }
+    byFact.set(key, fact)
+    checks.push(fact)
+  }
+  const serverFacts: Array<SetupFact & { line: string }> = []
+  for (const s of servers) {
+    const name = clean(s.name, NAME_MAX)
+    const file = clean(s.file, FILE_MAX)
+    const key = `mcp|${file}|${name}`
+    if (byFact.has(key)) continue
+    const where = `"${name}" (project, ${file})`
+    const fact = { key, text: `MCP server ${where}`, line: where }
+    byFact.set(key, fact)
+    serverFacts.push(fact)
+  }
+  const facts = [...byFact.values()].map(({ key, text }) => ({ key, text })).sort(byKey)
+  const c = inv.project
+  const counts: SetupCounts = { settings: c.settings, skills: c.skills, plugins: c.plugins, mcpFiles: c.mcpFiles }
+
+  const lines = [...inventoryLines(inv)]
+  if (serverFacts.length > 0) {
+    const sorted = [...serverFacts].sort(byKey)
+    const shown = sorted.slice(0, SERVER_NAMES).map((s) => s.line)
+    const rest = sorted.length - shown.length
+    lines.push(`MCP servers: ${shown.join('; ')}${rest > 0 ? `; +${rest} more` : ''}`)
+  }
+  const sortedChecks = [...checks].sort(byKey)
+  for (const f of sortedChecks.slice(0, LINE_NAMES)) lines.push(`Agent setup check: ${f.text}`)
+  if (sortedChecks.length > LINE_NAMES) lines.push(`+${sortedChecks.length - LINE_NAMES} more agent setup checks: see the JSON (agentSetup.facts)`)
+  return { set: { counts, facts }, lines, partial: c.partial }
+}
+
+/** How the change line was reached: compared with the last local scan, or no earlier scan was found (a fresh checkout, a first run). */
+export type ChangeBasis = AgentSetupReport['changeBasis']
+
+/** The `agentSetup` key of the scan JSON. */
+export function setupJson(setup: AgentSetup, change: string | null, basis: ChangeBasis): AgentSetupReport {
+  return { counts: setup.set.counts, facts: setup.set.facts.map((f) => f.text), change, changeBasis: basis }
+}

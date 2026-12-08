@@ -65,6 +65,11 @@ export interface ScanSummary {
   fallbackCode: string | null
   /** `rules.proRules.reason` when the scan says the Pro rules did not run; null otherwise (or an older scan that does not say). */
   proRulesReason?: string | null
+  /**
+   * The agent-setup facts and the change line since the last local scan (scan JSON `agentSetup`, only when the agent-inventory
+   * module was on). Absent = the module was off: the text has no agent-setup lines.
+   */
+  agentSetup?: { change: string | null; facts: string[] }
 }
 
 /** What the gate checked, in words. */
@@ -209,6 +214,23 @@ function alsoFoundLines(scan: ScanSummary, ctx: GateTextContext): string[] {
   return out
 }
 
+/** How many agent-setup facts the text names; the rest are in the JSON (`agentSetup.facts`). */
+const SETUP_FACTS_CAP = 5
+
+/** The agent-setup block: the change line on top, then the facts. Empty when the module was off or has nothing to say. */
+function agentSetupLines(scan: ScanSummary): string[] {
+  const s = scan.agentSetup
+  if (!s) return []
+  const out: string[] = []
+  if (s.change) out.push(s.change)
+  if (s.facts.length > 0) {
+    const shown = s.facts.slice(0, SETUP_FACTS_CAP)
+    const rest = s.facts.length - shown.length
+    out.push(`Agent setup facts: ${shown.join('; ')}${rest > 0 ? `; +${rest} more (all in the JSON: agentSetup.facts)` : ''}`)
+  }
+  return out
+}
+
 /** The files listed as not scanned for a note-class reason, after every finding. Empty when there are none. */
 function noteLines(scan: ScanSummary): string[] {
   const notes = scan.notScanned.filter((n) => n.note)
@@ -328,6 +350,7 @@ export function scanBlockText(input: BlockInput): string {
   if (ctx.kind === 'merge' && !ctx.checked?.mergeResult) out.push('Not checked: the merged result.')
   const note = rulesNoteLine(ctx.rulesNote)
   if (note) out.push(note)
+  out.push(...agentSetupLines(scan))
   out.push('')
 
   // All stops first (every one), then proven facts, then at most OTHERS_CAP others; the rest are in the report file.
@@ -460,6 +483,7 @@ export function passText(input: PassInput): PassText {
   }
   const note = rulesNoteLine(ctx.rulesNote)
   if (note) out.push(note)
+  out.push(...agentSetupLines(scan))
   // The findings that do not stop and the files not scanned are what the agent reads next: proven facts first, then at most OTHERS_CAP others, then the notes.
   out.push(...alsoFoundLines(scan, ctx), ...noteLines(scan))
   if (input.gapLine) out.push(input.gapLine)

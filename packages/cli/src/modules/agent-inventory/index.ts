@@ -14,10 +14,11 @@
 import { homedir } from 'node:os'
 import { stubModule, type ScanModule } from '../types.js'
 import { hasConsent as realHasConsent } from '../consent.js'
-import { classifyRepoPaths } from './classify.js'
+import { classifyRepoPaths, listServers } from './classify.js'
 import { inventoryCommand } from './command.js'
 import { emptyCounts, emptySkipped, type Inventory } from './inventory.js'
 import { countProject, type RepoEntry } from './project.js'
+import { buildSetup, type AgentSetup, type ProjectServer, type SetupFinding } from './setup.js'
 import { collectUserLevelFiles } from './user-level.js'
 
 export const TOKEN = 'sgmod-agent-inventory'
@@ -32,11 +33,19 @@ export interface AgentInventoryDeps {
   hasConsent?: typeof realHasConsent
 }
 
-export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: ScanModule; getInventory: () => Inventory | undefined } {
-  if (!deps.built) return { module: stubModule('agent-inventory'), getInventory: () => undefined }
+export interface AgentInventoryHandle {
+  module: ScanModule
+  getInventory: () => Inventory | undefined
+  /** The agent-setup facts of the scan that just ran (counts, MCP servers, the findings of the five agent-setup rules); undefined when the module did not run. */
+  getSetup: (findings: readonly SetupFinding[]) => AgentSetup | undefined
+}
+
+export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInventoryHandle {
+  if (!deps.built) return { module: stubModule('agent-inventory'), getInventory: () => undefined, getSetup: () => undefined }
   const home = deps.home ?? homedir
   const consented = deps.hasConsent ?? realHasConsent
   let last: Inventory | undefined
+  let servers: ProjectServer[] = []
 
   const blank = (): Inventory => ({ project: { ...emptyCounts(), partial: false }, userState: 'not-read', user: null, skipped: emptySkipped() })
 
@@ -46,10 +55,16 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: S
     token: TOKEN,
     consent: 'user-level-read',
     collect(ctx) {
-      const wanted = new Set(classifyRepoPaths(ctx.files.map((f) => f.relativePath)).map((i) => i.rel))
+      const items = classifyRepoPaths(ctx.files.map((f) => f.relativePath))
+      const wanted = new Set(items.map((i) => i.rel))
       const entries: RepoEntry[] = ctx.files.filter((f) => wanted.has(f.relativePath)).map((f) => ({ rel: f.relativePath, text: f.content }))
       const { counts, skipped } = countProject(entries)
       last = { ...blank(), project: { ...counts, partial: ctx.mode === 'changed' }, skipped }
+      const byRel = new Map(entries.map((e) => [e.rel, e]))
+      servers = items.flatMap((item) => {
+        const text = byRel.get(item.rel)?.text
+        return text == null ? [] : listServers(item.kind, item.rel, text).names.map((name) => ({ name, file: item.rel }))
+      })
       return []
     },
     collectUserLevel() {
@@ -71,10 +86,17 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: S
     },
     command: () => inventoryCommand({ home }),
   }
-  return { module: mod, getInventory: () => (last ? structuredClone(last) : undefined) }
+  return {
+    module: mod,
+    getInventory: () => (last ? structuredClone(last) : undefined),
+    getSetup: (findings) => (last ? buildSetup(structuredClone(last), servers, findings) : undefined),
+  }
 }
 
 // The 0.15.0 stop flips this ONE line to `createAgentInventory({ built: true })` (its own PR, after the privacy text is live).
+// Everything else is wired: a built module asks for the `sgmod-agent-inventory` switch rule and turns on only when the
+// verified rulebook carries it; with no switch rule served a scan prints and writes exactly what it did before.
 const instance = createAgentInventory()
 export const module: ScanModule = instance.module
 export const getInventory = instance.getInventory
+export const getSetup = instance.getSetup

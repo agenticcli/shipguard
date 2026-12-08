@@ -1,6 +1,6 @@
 /** WP-30: the repo-level counting rules (hand count) and the MCP server counts. */
 import { describe, expect, it } from 'vitest'
-import { classifyRepoPaths, countServers } from '../../../src/modules/agent-inventory/classify.js'
+import { classifyRepoPaths, countServers, listServers } from '../../../src/modules/agent-inventory/classify.js'
 import { countProject } from '../../../src/modules/agent-inventory/project.js'
 
 const kinds = (rels: string[]) => Object.fromEntries(classifyRepoPaths(rels).map((i) => [i.rel, i.kind]))
@@ -79,5 +79,18 @@ describe('countProject', () => {
     ])
     expect(counts).toEqual({ settings: 2, skills: 2, plugins: 1, mcpFiles: 3, mcpServers: 3 })
     expect(skipped).toMatchObject({ unparsed: 1, tooLarge: 1, symlinks: 0 })
+  })
+})
+
+describe('listServers', () => {
+  it('names the servers in file order; the count is the number of names', () => {
+    expect(listServers('mcp-json', '.mcp.json', '{"mcpServers":{"b":{},"a":{}}}')).toEqual({ names: ['b', 'a'], unparsed: false })
+    expect(listServers('mcp-json', '.vscode/mcp.json', '{"servers":{"x":{}}}').names).toEqual(['x'])
+    expect(listServers('settings-toml', '.codex/config.toml', '[mcp_servers.one]\n[mcp_servers."two words"]\n[mcp_servers.one.env]').names).toEqual(['one', 'two words'])
+  })
+
+  it('a bad file has no names and is unparsed; other kinds have none', () => {
+    expect(listServers('mcp-json', '.mcp.json', '{not json')).toEqual({ names: [], unparsed: true })
+    expect(listServers('skill-md', 'a/SKILL.md', '{"mcpServers":{"a":{}}}')).toEqual({ names: [], unparsed: false })
   })
 })
