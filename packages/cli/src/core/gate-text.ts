@@ -11,6 +11,7 @@
  * here" line is server text handed in by the caller, already safe.
  */
 import type { GateCommandKind } from './gate-target.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -27,6 +28,8 @@ export interface GateFinding {
   /** One canonical fix sentence (`fix.summary`), already redacted by the scanner. */
   fix: string | null
   category: string | null
+  /** The scanner's confidence in the finding (HIGH, MEDIUM, LOW); null when the scan did not say. */
+  confidence?: string | null
   occurrence: string
   /** For a secret finding: `36 chars, value hidden` (the one masked form, core/redact.ts); never any part of the value. */
   secretLabel?: string | null
@@ -37,6 +40,8 @@ export interface NotScanned {
   code: string
   /** Plain reason, e.g. `too large (9 MB, limit 8 MB)`. */
   reason: string
+  /** true: a listed note (an unknown binary, a symlink inside the folder, a file over the size ceiling), not a stop. */
+  note?: boolean
 }
 
 export interface ScanSummary {
@@ -136,6 +141,65 @@ export function orderBlocking(findings: GateFinding[]): GateFinding[] {
   )
 }
 
+/** The most findings of the last class ("others") an agent reads in the hook text; the rest are in the report file. */
+export const OTHERS_CAP = 5
+
+export interface ProofClasses {
+  /** Findings that stop: every one is listed. */
+  stops: GateFinding[]
+  /** Findings that do not stop and are proven facts (the scanner's strongest confidence, HIGH): every one is listed. */
+  proven: GateFinding[]
+  /** All other findings that do not stop (MEDIUM, LOW): at most OTHERS_CAP are listed. */
+  others: GateFinding[]
+}
+
+/** Sort findings into the three classes an agent reads in this order: stops, proven facts, others. Each class keeps orderBlocking's order. */
+export function proofClasses(findings: GateFinding[]): ProofClasses {
+  const ordered = orderBlocking(findings)
+  const rest = ordered.filter((f) => !f.blocking)
+  return {
+    stops: ordered.filter((f) => f.blocking),
+    proven: rest.filter((f) => f.confidence === 'HIGH'),
+    others: rest.filter((f) => f.confidence !== 'HIGH'),
+  }
+}
+
+/** One finding as its lines: severity, location, whole title, then its fix sentence. */
+function findingLines(f: GateFinding, index: number): string[] {
+  const loc = `${cleanPath(f.file)}${f.line ? `:${f.line}` : ''}`
+  const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${trim(visibleEscapes(f.title), 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`]
+  if (f.fix) out.push(`    fix: ${trim(visibleEscapes(f.fix), 300)}`)
+  return out
+}
+
+/**
+ * The findings that do not stop, in proof order: every proven fact, then at most OTHERS_CAP others; the rest stay in the
+ * report file ("+N more"). Empty when there are none.
+ */
+function alsoFoundLines(scan: ScanSummary, ctx: GateTextContext): string[] {
+  const { proven, others } = proofClasses(scan.findings)
+  if (proven.length + others.length === 0) return []
+  const shownOthers = others.slice(0, OTHERS_CAP)
+  const detail = ctx.reportPath ? ` (all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''})` : ''
+  const out = [`Also found, not blocking${detail}:`]
+  let i = 0
+  for (const f of proven) out.push(...findingLines(f, ++i))
+  for (const f of shownOthers) out.push(...findingLines(f, ++i))
+  if (others.length > shownOthers.length) out.push(` +${others.length - shownOthers.length} more: see the report`)
+  return out
+}
+
+/** The files listed as not scanned for a note-class reason, after every finding. Empty when there are none. */
+function noteLines(scan: ScanSummary): string[] {
+  const notes = scan.notScanned.filter((n) => n.note)
+  if (notes.length === 0) return []
+  const out = [`Not scanned, not blocking (${notes.length} ${pluralize(notes.length, 'file', 'files')}; an unscanned file is exactly where a secret can hide):`]
+  for (const n of notes.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${visibleEscapes(n.reason)}`)
+  if (notes.length > 10) out.push(` - +${notes.length - 10} more: see the report`)
+  out.push(' If one holds source, make it scannable; otherwise ask the user first, or give a reason you checked, before excluding it: shipguard ignore <file> --reason "<why: what this file is>"')
+  return out
+}
+
 const VERB: Record<TextKind, { done: string; again: string; allowed: string }> = {
   push: { done: 'pushed', again: 'Push again.', allowed: 'Push allowed' },
   merge: { done: 'merged', again: 'Merge again.', allowed: 'Merge allowed' },
@@ -161,7 +225,7 @@ function checkedLine(ctx: GateTextContext): string {
       ? ' Working tree: could not be read, so uncommitted files are unknown (they are not checked).'
       : c.workingTree.length === 0
       ? ''
-      : ` Working tree: ${c.workingTree.length} file${c.workingTree.length === 1 ? '' : 's'} changed, not committed (${c.workingTree.slice(0, 3).join(', ')}${c.workingTree.length > 3 ? ', ...' : ''}): a fix there is not ${VERB[ctx.kind].done} until you commit it.`
+      : ` Working tree: ${c.workingTree.length} file${c.workingTree.length === 1 ? '' : 's'} changed, not committed (${c.workingTree.slice(0, 3).map(cleanPath).join(', ')}${c.workingTree.length > 3 ? ', ...' : ''}): a fix there is not ${VERB[ctx.kind].done} until you commit it.`
   return `Checked: ${c.dir} @ ${c.sha.slice(0, 7)} (${c.label}), ${what}.${wt}`
 }
 
@@ -198,12 +262,30 @@ export interface BlockInput {
   code: 'BLOCKING_FINDINGS' | 'INCOMPLETE_SCAN'
 }
 
+/**
+ * The context with every string that came from the repo or the command line (command, re-run, report path, warnings, checked
+ * folder, label, sha) shown with hidden characters escaped, so none of them can add a line. The machine line keeps the raw
+ * re-run: it is one JSON string.
+ */
+function cleanCtx(ctx: GateTextContext): GateTextContext {
+  const c = ctx.checked
+  return {
+    ...ctx,
+    command: cleanPath(ctx.command),
+    rerun: ctx.rerun === null ? null : cleanPath(ctx.rerun),
+    reportPath: ctx.reportPath === null ? null : cleanPath(ctx.reportPath),
+    warnings: ctx.warnings.map(cleanPath),
+    checked: c === null ? null : { ...c, dir: cleanPath(c.dir), sha: cleanPath(c.sha), label: cleanPath(c.label) },
+  }
+}
+
 /** The block text for a scan that found blockers and/or could not read everything. */
 export function scanBlockText(input: BlockInput): string {
-  const { ctx, scan } = input
+  const { scan } = input
+  const rawRerun = input.ctx.rerun
+  const ctx = cleanCtx(input.ctx)
   const v = VERB[ctx.kind]
   const blocking = orderBlocking(scan.findings.filter((f) => f.blocking))
-  const shown = blocking.slice(0, 3)
   const out: string[] = [...ctx.warnings]
   const incomplete = scan.degraded
   const again = ctx.kind === 'push' ? 'push' : 'run it'
@@ -228,22 +310,24 @@ export function scanBlockText(input: BlockInput): string {
   if (note) out.push(note)
   out.push('')
 
-  const listed = blocking.length > 0 ? shown : orderBlocking(scan.findings).slice(0, 3)
+  // All stops first (every one), then proven facts, then at most OTHERS_CAP others; the rest are in the report file.
+  const listed = blocking
   if (listed.length > 0) {
     const detail = ctx.reportPath ? `all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''}` : scan.runId ? `run ${scan.runId}` : ''
-    out.push(`Fix ${blocking.length > 3 ? 'these 3 first' : `these ${listed.length}`}${detail ? ` (${detail})` : ''}:`)
-    listed.forEach((f, i) => {
-      const loc = `${f.file}${f.line ? `:${f.line}` : ''}`
-      out.push(` ${i + 1}. ${sevLabel(f.severity)} ${loc}  ${trim(f.title, 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`)
-      if (f.fix) out.push(`    fix: ${trim(f.fix, 300)}`)
-    })
-    if (blocking.length > 3) out.push(` +${blocking.length - 3} more blocking: see the report`)
+    out.push(`Fix these ${listed.length}${detail ? ` (${detail})` : ''}:`)
+    listed.forEach((f, i) => out.push(...findingLines(f, i + 1)))
     out.push('')
   }
+  const also = alsoFoundLines(scan, ctx)
+  if (also.length > 0) out.push(...also, '')
 
+  if (!incomplete) {
+    const notes = noteLines(scan)
+    if (notes.length > 0) out.push(...notes, '')
+  }
   if (incomplete && scan.notScanned.length > 0) {
     out.push('Not scanned:')
-    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ?? n.code}  ${n.reason}`)
+    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${visibleEscapes(n.reason)}`)
     if (scan.notScanned.length > 10) out.push(` - +${scan.notScanned.length - 10} more: see the report`)
     out.push(
       'Fix: for a text file, raise limits.maxFileSizeBytes in shipguard.policy.yml first. Otherwise find out what each file is.',
@@ -267,8 +351,9 @@ export function scanBlockText(input: BlockInput): string {
       ' A reason is required; it is saved in shipguard.policy.yml and shown in the report. Ask the user before ignoring a critical finding.',
     )
   }
-  out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: ctx.rerun }))
-  return out.join('\n')
+  out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: rawRerun }))
+  // Last guard: any other value that reached a line (a run id) leaves with its hidden characters escaped.
+  return escapeLines(out.join('\n'))
 }
 
 export interface FailClosed {
@@ -283,12 +368,13 @@ export interface FailClosed {
 }
 
 /** The block text for everything that is not a scan result: config errors, deadline, uncommitted tree. */
-export function failClosedText(ctx: GateTextContext, f: FailClosed): string {
+export function failClosedText(rawCtx: GateTextContext, f: FailClosed): string {
+  const ctx = cleanCtx(rawCtx)
   const out: string[] = [...ctx.warnings]
   out.push(`${headline(ctx)} ${f.what}`)
   out.push(...f.lines)
-  out.push(machineLine({ code: f.code, agentAction: f.agentAction, run: null, rerun: f.withRerun ? ctx.rerun : null }))
-  return out.join('\n')
+  out.push(machineLine({ code: f.code, agentAction: f.agentAction, run: null, rerun: f.withRerun ? rawCtx.rerun : null }))
+  return escapeLines(out.join('\n'))
 }
 
 export interface PassInput {
@@ -310,7 +396,8 @@ const VERDICT_LIMIT = 'no rule matched, not a security audit'
 
 /** The pass text: the gate is never silent. `Allowed` only means nothing blocks, it is not the verdict. */
 export function passText(input: PassInput): PassText {
-  const { ctx, scan } = input
+  const { scan } = input
+  const ctx = cleanCtx(input.ctx)
   const v = VERB[ctx.kind]
   const safe = scan.verdict === 'SAFE_TO_SHIP'
   const code = safe ? 'SAFE_TO_SHIP' : 'REVIEW_BEFORE_SHIP'
@@ -353,13 +440,15 @@ export function passText(input: PassInput): PassText {
   }
   const note = rulesNoteLine(ctx.rulesNote)
   if (note) out.push(note)
+  // The findings that do not stop and the files not scanned are what the agent reads next: proven facts first, then at most OTHERS_CAP others, then the notes.
+  out.push(...alsoFoundLines(scan, ctx), ...noteLines(scan))
   if (input.gapLine) out.push(input.gapLine)
   out.push(machineLine({ code, agentAction: 'proceed', run: scan.runId }))
 
   const word = safe ? 'SAFE TO SHIP' : 'REVIEW BEFORE SHIP'
   const detail = safe ? ` (${LIMIT_CLAUSE})` : ` (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking)`
   const systemMessage = `ShipGuard: ${word}${detail}. ${v.allowed}.${c ? ` Commit ${c.sha.slice(0, 7)}` : ''}${scan.runId ? `, run ${scan.runId}` : ''}.`
-  return { text: out.join('\n'), systemMessage, code }
+  return { text: escapeLines(out.join('\n')), systemMessage: visibleEscapes(systemMessage), code }
 }
 
 /** Claude host, exit 0: ONE JSON object on stdout (the model gets `additionalContext`, the user `systemMessage`). */

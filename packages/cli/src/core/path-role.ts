@@ -5,7 +5,8 @@
 // the 0.13.2 scanner found most false alarms in exactly these places, so name-based rules (secrets named
 // by a variable, payments, auth, SQL and config checks) skip them by default (`--include-tests` turns the
 // skip off). Two things are NEVER decided by path:
-//   - a provider-prefixed secret (sk_live_, AKIA, ghp_, a PEM block) is judged by its VALUE, anywhere;
+//   - a provider-prefixed secret (sk_live_, AKIA, ghp_, a PEM block) is judged by its VALUE, anywhere. The one
+//     path effect: a corpus key-rule finding in a test, example or docs file is reported but does not stop;
 //   - `.env.example` / `.env.sample` / `.env.template` are never skipped (agents copy the real .env into them).
 //
 // Pure: (relative path) -> role | null. Path strings only, no file access, no content.

@@ -1,3 +1,4 @@
+import { degradeClassOf } from '@agenticcli/shared'
 import type { Recommendation, RiskScore, ScanResult } from '@agenticcli/shared'
 
 /** Verdict words on screen match the JSON enum one to one. */
@@ -14,6 +15,11 @@ export const VERDICT_WORDS: Record<Recommendation, string> = {
  *
  *   "`degraded: true` forces `recommendation: DO_NOT_SHIP` — verdict computed
  *    fail-closed, in one place, enum stays 2 values"
+ *
+ * 0.15: `degraded` is set by STOP-class reasons only (DEGRADE_CLASS in @agenticcli/shared: rules not compiled
+ * or verified, a code check skipped, output truncated, an unreadable file, invalid text, nothing scanned, a symlink
+ * out of the root). A NOTE-class reason (an unknown binary, an in-root symlink, a file over the size ceiling) leaves
+ * `degraded` false and gives REVIEW_BEFORE_SHIP: the file is named, never SAFE_TO_SHIP, never a stop.
  *
  * WHY (the false-safe verdict): a scan that could not read every file it was
  * asked to read has not checked the thing it is being asked about. Printing
@@ -35,8 +41,10 @@ export const VERDICT_WORDS: Record<Recommendation, string> = {
 export function computeVerdict(input: {
   /** Active (not suppressed) finding counts; only these decide the verdict. */
   riskScore: Pick<RiskScore, 'blockingCount' | 'criticalCount' | 'highCount' | 'mediumCount' | 'lowCount' | 'infoCount'>
-  /** true when ANY part of the scan did not run to completion. Fail-closed. */
+  /** true when a STOP-class reason is present (see DEGRADE_CLASS): ShipGuard failed to do its job. Fail-closed. */
   degraded?: boolean
+  /** true when a file was listed as not scanned for a NOTE-class reason: the verdict is never SAFE_TO_SHIP, never DO_NOT_SHIP because of it. */
+  notScanned?: boolean
 }): Recommendation {
   // Fail-closed FIRST — an incomplete scan can never be reported as safe, whatever
   // the findings it did manage to collect happen to score.
@@ -49,6 +57,8 @@ export function computeVerdict(input: {
   const r = input.riskScore
   if (r.blockingCount > 0) return 'DO_NOT_SHIP'
   if (r.criticalCount + r.highCount + r.mediumCount + r.lowCount + r.infoCount > 0) return 'REVIEW_BEFORE_SHIP'
+  // A listed unscanned file (a note) is never SAFE_TO_SHIP, and not a stop either.
+  if (input.notScanned === true) return 'REVIEW_BEFORE_SHIP'
   return 'SAFE_TO_SHIP'
 }
 
@@ -71,6 +81,7 @@ export function applyVerdict<T extends ScanResult>(result: T): T {
   const verdict = computeVerdict({
     riskScore: result.riskScore,
     degraded: result.degraded,
+    notScanned: (result.degradedReasons ?? []).some((r) => degradeClassOf(r.code) === 'note'),
   })
   result.recommendation = verdict
   // Deprecated mirror — see the doc comment above. Never compute this separately.

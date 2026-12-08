@@ -2,6 +2,7 @@
 // Phase D.4: migrated to re2js engine via compileDetectorRegex() (ReDoS-immune, engine-consistent).
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { foldContent } from '../core/rule-prefilter.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
@@ -272,6 +273,19 @@ const SECRET_PATTERNS: SecretPattern[] = [
     confidence: 'HIGH',
     explanation: 'Hardcoded GitHub Personal Access Token detected. This token grants access to GitHub repositories and actions under your account.',
     recommendation: 'Remove and revoke the token at github.com/settings/tokens. Use environment variables.',
+  },
+  // Hugging Face access token (`hf_` + 34 characters). The corpus has the same rule (generic.secrets.huggingface-token,
+  // already mapped to this check in core/legacy-corpus-map.ts) but only for code and env files; this one judges the
+  // value in any file, with the same verdict as every other provider key.
+  {
+    id: 'hardcoded_secret',
+    name: 'Hugging Face Access Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(hf_[a-zA-Z0-9]{34})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Hugging Face access token detected. This token grants access to private models, datasets and inference endpoints under your account.',
+    recommendation: 'Remove from source code and revoke the token at huggingface.co/settings/tokens. Use process.env.HF_TOKEN and a gitignored .env file.',
   },
   // Razorpay live secret key
   {
@@ -625,6 +639,31 @@ function judgeKey(kind: KeyKind, value: string): KeyVerdict {
   return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
 }
 
+// Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
+const RANDOM_TOKEN_PREFIXES = [
+  'sk-proj-', 'sk-ant-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-',
+  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_',
+]
+
+/** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
+function keyKindOf(value: string): KeyKind | null {
+  if (value.startsWith('ghp_')) return 'github-token'
+  if (value.startsWith('github_pat_')) return 'github-fine-grained'
+  if (value.startsWith('AKIA')) return 'aws-access-key-id'
+  if (value.startsWith('sk_live_') || value.startsWith('rk_live_')) return 'stripe-secret'
+  return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
+}
+
+/**
+ * The format verdict for a bare value a corpus rule matched, by the same rule the
+ * built-in patterns use. null when the value has no known provider prefix: it is then not judged here and its finding
+ * is left exactly as the rule that found it made it (deny by default: nothing is demoted on a guess). Pure.
+ */
+export function judgeProviderKey(value: string): KeyVerdict | null {
+  const kind = keyKindOf(value)
+  return kind === null ? null : judgeKey(kind, value)
+}
+
 /**
  * A long random key can hold the four letters `fake` by chance (about 1 key in 10,000 at 100 characters, any
  * case). In a value that is plainly random (30 characters or more and 4.2 bits of entropy per character or
@@ -864,6 +903,8 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     readingPath = file.relativePath
     ignoredAtStart = ignoredTestValues
     const { content, relativePath } = file
+    // test, example or docs file: a finding there is reported and never stops, unless a format check proved the key.
+    const role = opts.includeTests ? null : classifyPathRole(relativePath)
 
     // 1. Detect .env files tracked in git
     let envFindingIdx = -1
@@ -881,7 +922,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           'A .env file is tracked in the repository. These files often contain secrets such as API keys, database credentials, and tokens that should never be committed.',
         recommendation:
           'Add .env (and its variants like .env.local, .env.production) to .gitignore. Remove the file from git history using `git rm --cached .env`.',
-        blocking: policy.block.includes(id),
+        blocking: policy.block.includes(id) && role === null,
       })
       // Still scan content inside .env files for specific key patterns below
     }
@@ -937,6 +978,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isPublicKeyValue(assignedLiteral(line.slice(match.index)))) continue
           if (isTestValue(match.groups[0])) { ignoredTestValues++; continue }
           const id = 'exposed_env'
+          // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops
+          // outside test, example and docs files unless it is a stand-in; a proven look-alike never stops.
+          const kind = keyKindOf(match.groups[0])
+          const verdict = kind === null ? null : judgeKey(kind, match.groups[0])
+          const stops = verdict === 'valid' || (verdict !== 'invalid' && role === null && !isStandInValue(match.groups[0]))
           findings.push({
             id,
             title: 'Secret exposed via NEXT_PUBLIC_ prefix',
@@ -953,7 +999,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
                 : 'in a frontend file. NEXT_PUBLIC_ variables are bundled into client-side JavaScript and exposed to all users.'),
             recommendation:
               'Move secret API calls to a server-side route (e.g., Next.js API route or Server Action). Never use NEXT_PUBLIC_ for keys, tokens, or secrets.',
-            blocking: policy.block.includes(id),
+            blocking: policy.block.includes(id) && stops,
           })
         }
       }
@@ -968,15 +1014,23 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     // 4. Run all secret patterns against content
     //    Skip files that only contain process.env.X references (no literal assignments)
     const lines = content.split('\n')
-    const role = opts.includeTests ? null : classifyPathRole(relativePath)
     // Same-secret folding across patterns AND the Supabase JWT check: see SecretDedupe.
+    let foldedLines: string[] | undefined
     for (const pattern of SECRET_PATTERNS) {
-      // Test at the full-file level first for performance; then scan line by line for evidence
-      if (!pattern.compiled.test(content)) continue
+      // A pattern with required text is checked line by line with a plain text search: the regex runs only on a line
+      // that holds that text (a big bundle has the word "token" on a few lines, not on all of them). A pattern with
+      // no known required text is tested on the whole file once first, as before. Either way a line that cannot
+      // match never yields a finding, so the findings are the same.
+      const gated = pattern.compiled.hasPrefilter
+      if (!gated && !pattern.compiled.test(content)) continue
 
       // Scan line by line for evidence and exact line numbers
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
+        if (gated) {
+          foldedLines ??= lines.map(foldContent)
+          if (!pattern.compiled.mayMatch(line, foldedLines[i])) continue
+        }
 
         // Skip lines that are pure environment variable references with no quoted literal.
         // env-ref line-skip too broad (false negative):
@@ -1050,9 +1104,13 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             explanation: pattern.explanation,
             recommendation: pattern.recommendation,
             // A name-based stand-in (LOW confidence) in a test, example, docs or env-template file is shown but never
-            // blocks. A provider-prefixed look-alike never blocks anywhere; a provider-prefixed key that passes its
-            // format check blocks anywhere (no word or folder overrides the proof).
-            blocking: policy.block.includes(pattern.id) && !(verdict === null ? fake && (role !== null || isEnvTemplatePath(relativePath)) : fake),
+            // blocks. A provider-prefixed look-alike never blocks anywhere; a key whose format is PROVEN (checksum, key
+            // parse) blocks anywhere (no word or folder overrides the proof); a merely PLAUSIBLE key blocks outside
+            // test, example and docs files and is reported there.
+            blocking: policy.block.includes(pattern.id) && (
+              verdict === null ? !(fake && (role !== null || isEnvTemplatePath(relativePath)))
+                : verdict === 'valid' || (verdict === 'plausible' && role === null)
+            ),
           }
           stampFindingIdentity(secretFinding, secretValue)
           if (!secretDedupe.fold(findings, i, secretStart(lineMatch, secretValue), secretValue, secretFinding, evidenceRank(verdict))) {

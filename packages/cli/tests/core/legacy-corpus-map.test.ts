@@ -18,6 +18,7 @@ import {
   LEGACY_RETAINED_NO_CORPUS_EQUIVALENT,
 } from '../../src/core/legacy-corpus-map.js'
 import { bundledRuleIds } from '../../src/core/bundled-rules.js'
+import { stampFindingIdentity } from '../../src/core/redact.js'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -218,6 +219,30 @@ describe('dedupe — it can never soften BLOCK behaviour either', () => {
     expect(dedupeLegacyAgainstCorpus(l(false), c()).corpusFindings[0].blocking).toBe(false)
     const both = dedupeLegacyAgainstCorpus(l(true), [{ ...c()[0], blocking: true }])
     expect(both.notes[0].blockingPromoted).toBeUndefined()
+  })
+})
+
+describe('dedupe — the corpus twin takes the key check verdict on the same value', () => {
+  const stamp = (x: Finding, value: string): Finding => { stampFindingIdentity(x, value); return x }
+  const lookAlike = (v: string): Finding => stamp(f({ id: 'hardcoded_secret', file: 'src/a.js', line: 8, severity: 'high', confidence: 'LOW', blocking: false }), v)
+  const corpusHit = (v: string): Finding => f({ id: 'generic.secrets.github-token', file: 'src/a.js', line: 8, severity: 'high', evidence: v })
+
+  it('a look-alike built-in twin on the same value makes the corpus finding LOW and non-blocking', () => {
+    const r = dedupeLegacyAgainstCorpus([lookAlike('same-value')], [corpusHit('same-value')])
+    expect(r.corpusFindings[0].confidence).toBe('LOW')
+    expect(r.corpusFindings[0].blocking).toBe(false)
+  })
+
+  it('a look-alike on the same line but a DIFFERENT value leaves the corpus finding alone', () => {
+    const r = dedupeLegacyAgainstCorpus([lookAlike('other-value')], [corpusHit('real-value')])
+    expect(r.corpusFindings[0].confidence).toBe('HIGH')
+    expect(r.corpusFindings[0].blocking).toBe(true)
+  })
+
+  it('a blocking built-in twin still promotes (no stop is lost)', () => {
+    const legacy = stamp(f({ id: 'hardcoded_secret', file: 'src/a.js', line: 8, severity: 'high' }), 'same-value')
+    const corpus = f({ id: 'generic.secrets.github-token', file: 'src/a.js', line: 8, severity: 'high', blocking: false, evidence: 'same-value' })
+    expect(dedupeLegacyAgainstCorpus([legacy], [corpus]).corpusFindings[0].blocking).toBe(true)
   })
 })
 

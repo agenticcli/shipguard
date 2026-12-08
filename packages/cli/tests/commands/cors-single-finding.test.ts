@@ -50,15 +50,15 @@ describe('a single wildcard-CORS line yields exactly one CORS finding (legacy <-
       expect(found, JSON.stringify(found)).toHaveLength(1)
       expect(found[0].id).toBe('generic.cors.wildcard-origin')
       expect(found[0].severity).toBe('high')
-      // Behaviour preserved: the legacy check blocked, and the severity reconciliation only relabelled the
-      // corpus severity. The surviving finding must still gate a ship.
-      expect(found[0].blocking).toBe(true)
-      expect(strictExit).toBe(1)
+      // 0.15: the legacy check no longer blocks (the default stop list has no deployment entry), so the one
+      // surviving finding is reported and does not gate a ship.
+      expect(found[0].blocking).toBe(false)
+      expect(strictExit).toBe(0)
     })
   }
 })
 
-describe('wildcard CORS still blocks --strict where only the legacy check fires', () => {
+describe('wildcard CORS is reported and does not stop --strict where only the legacy check fires (0.15)', () => {
   const cases: Array<[string, string, string]> = [
     ['next.config.js headers()', 'next.config.js', "module.exports = { async headers() { return [{ source: '/(.*)', headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }] }] } }\n"],
     ['JSON header map', 'server.json', '{"Access-Control-Allow-Origin": "*"}\n'],
@@ -68,8 +68,8 @@ describe('wildcard CORS still blocks --strict where only the legacy check fires'
     it(`${label} (${file})`, async () => {
       const { cors: found, strictExit } = await corsFindings(file, content)
       expect(found.length, JSON.stringify(found)).toBeGreaterThanOrEqual(1)
-      expect(found.some((f) => f.blocking)).toBe(true)
-      expect(strictExit).toBe(1)
+      expect(found.some((f) => f.blocking)).toBe(false)
+      expect(strictExit).toBe(0)
     })
   }
 })

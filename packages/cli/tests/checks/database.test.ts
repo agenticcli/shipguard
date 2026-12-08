@@ -14,6 +14,9 @@ const POLICY: Policy = {
   report: { output: '.shipguard/reports/latest.md', format: 'markdown' },
 }
 
+// The old default stop list (0.13): the destructive-migration stop switched on in the policy.
+const STOPS: Policy = { ...POLICY, block: ['destructive_migration'] }
+
 function makeFile(relativePath: string, content: string): FileInfo {
   return { path: `/repo/${relativePath}`, relativePath, content }
 }
@@ -32,6 +35,20 @@ describe('databaseCheck module metadata', () => {
   })
 })
 
+describe('stop list', () => {
+  it('a destructive migration is reported and does not stop with the default list (0.15)', () => {
+    const files = [makeFile('prisma/migrations/20240101_init/migration.sql', 'DROP TABLE users;')]
+    const f = databaseCheck.run(files, { ...POLICY, block: ['exposed_env', 'hardcoded_secret'] }).find((x) => x.id === 'db-drop-table')
+    expect(f).toBeDefined()
+    expect(f!.severity).toBe('critical')
+    expect(f!.blocking).toBe(false)
+  })
+  it('the same migration stops when the policy lists destructive_migration', () => {
+    const files = [makeFile('prisma/migrations/20240101_init/migration.sql', 'DROP TABLE users;')]
+    expect(databaseCheck.run(files, STOPS).find((x) => x.id === 'db-drop-table')!.blocking).toBe(true)
+  })
+})
+
 // ---------------------------------------------------------------------------
 // DROP TABLE — critical
 // ---------------------------------------------------------------------------
@@ -44,7 +61,7 @@ describe('DROP TABLE', () => {
         'DROP TABLE users;\nCREATE TABLE orders (id SERIAL PRIMARY KEY);',
       ),
     ]
-    const findings = databaseCheck.run(files, POLICY)
+    const findings = databaseCheck.run(files, STOPS)
     const f = findings.find((x) => x.id === 'db-drop-table')
     expect(f).toBeDefined()
     expect(f!.severity).toBe('critical')
@@ -85,7 +102,7 @@ describe('DROP COLUMN', () => {
         'ALTER TABLE users DROP COLUMN email;',
       ),
     ]
-    const findings = databaseCheck.run(files, POLICY)
+    const findings = databaseCheck.run(files, STOPS)
     const f = findings.find((x) => x.id === 'db-drop-column')
     expect(f).toBeDefined()
     expect(f!.severity).toBe('high')
@@ -111,7 +128,7 @@ describe('DROP COLUMN', () => {
 describe('TRUNCATE', () => {
   it('triggers high finding for TRUNCATE TABLE', () => {
     const files = [makeFile('migrations/truncate.sql', 'TRUNCATE TABLE sessions;')]
-    const findings = databaseCheck.run(files, POLICY)
+    const findings = databaseCheck.run(files, STOPS)
     const f = findings.find((x) => x.id === 'db-truncate')
     expect(f).toBeDefined()
     expect(f!.severity).toBe('high')
@@ -134,7 +151,7 @@ describe('DELETE FROM', () => {
     const files = [
       makeFile('prisma/migrations/20240301/migration.sql', 'DELETE FROM users;'),
     ]
-    const findings = databaseCheck.run(files, POLICY)
+    const findings = databaseCheck.run(files, STOPS)
     const f = findings.find((x) => x.id === 'db-delete-without-where')
     expect(f).toBeDefined()
     expect(f!.severity).toBe('high')

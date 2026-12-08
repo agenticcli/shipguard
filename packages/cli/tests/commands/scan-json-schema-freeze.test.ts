@@ -192,9 +192,9 @@ beforeAll(() => {
 }, 120_000)
 
 describe('--json ScanResult schema freeze ', () => {
-  it('schemaVersion is exactly "7" (6 → 7: the 0.13 agent contract; no switch back to the 0.12 shape)', async () => {
+  it('schemaVersion is exactly "8" (7 → 8: degradedReasons lists stops only, notes are in coverage.notScanned[].class)', async () => {
     const result = (await scanJson(mkFixtureWithFinding()))
-    expect(result.schemaVersion).toBe('7')
+    expect(result.schemaVersion).toBe('8')
   })
 
   it('coverage has the exact frozen key set (including decoded.multiReading)', async () => {
@@ -209,7 +209,7 @@ describe('--json ScanResult schema freeze ', () => {
     )
     expect(Object.keys(cov.decoded).sort()).toEqual(['asciiStrings', 'binaryStringsScanned', 'multiReading', 'nulSubstituted', 'utf16'])
     expect(Object.keys(cov.files).sort()).toEqual(
-      ['binary', 'invalidUtf8', 'nulSubstituted', 'selfArtifacts', 'special', 'symlink', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),
+      ['binary', 'invalidUtf8', 'nulSubstituted', 'selfArtifacts', 'special', 'symlink', 'symlinkOutside', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),
     )
     expect(cov.mode).toBe('full')
   })

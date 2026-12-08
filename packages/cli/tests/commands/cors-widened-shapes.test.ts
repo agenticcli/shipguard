@@ -101,7 +101,7 @@ describe('shapes the corpus rule newly detects: exactly one finding, HIGH, warn-
   }
 })
 
-describe('legacy <-> corpus dedup on shapes BOTH detectors now see: one finding, still blocking', () => {
+describe('legacy <-> corpus dedup on shapes BOTH detectors now see: one finding, reported and not stopping (0.15)', () => {
   const cases: Array<[string, string, string, number]> = [
     ['JSON header map, "*" on the next line', 'config/server.json', '{\n  "Access-Control-Allow-Origin":\n    "*"\n}\n', 2],
     ['JSON header map (compact)', 'config/server.json', '{"Access-Control-Allow-Origin": "*"}\n', 1],
@@ -121,9 +121,9 @@ describe('legacy <-> corpus dedup on shapes BOTH detectors now see: one finding,
       expect(cors[0].id).toBe('generic.cors.wildcard-origin')
       expect(cors[0].severity).toBe('high')
       expect(cors[0].line).toBe(line)
-      // The legacy check blocked this shape before; dedup promotes the surviving corpus finding.
-      expect(cors[0].blocking).toBe(true)
-      expect(strictExit).toBe(1)
+      // The legacy check blocked this shape before 0.15; now neither it nor the surviving corpus finding stops.
+      expect(cors[0].blocking).toBe(false)
+      expect(strictExit).toBe(0)
     })
   }
 })

@@ -148,7 +148,7 @@ function findLineStr(content: string, literal: string): number | undefined {
 // Per-file checkers
 // ---------------------------------------------------------------------------
 
-function checkNextConfig(file: FileInfo): Finding[] {
+function checkNextConfig(file: FileInfo, blocking: boolean): Finding[] {
   const findings: Finding[] = []
   const { content, relativePath } = file
 
@@ -172,7 +172,7 @@ function checkNextConfig(file: FileInfo): Finding[] {
         'A wildcard CORS policy allows any origin to read responses from your API. Combined with credentials, this can expose user data to malicious sites.',
       recommendation:
         'Replace the wildcard with an explicit list of trusted origins in the headers() configuration.',
-      blocking: true,
+      blocking,
     })
   }
 
@@ -492,7 +492,7 @@ function checkEnvFiles(files: FileInfo[]): Finding[] {
   return findings
 }
 
-function checkPackageJson(file: FileInfo): Finding[] {
+function checkPackageJson(file: FileInfo, blocking: boolean): Finding[] {
   const findings: Finding[] = []
   const { content, relativePath } = file
 
@@ -547,7 +547,7 @@ function checkPackageJson(file: FileInfo): Finding[] {
           'Running with NODE_ENV=development in production disables performance optimisations and may enable verbose error output, leaking stack traces to end users.',
         recommendation:
           `Remove NODE_ENV=development from the "${name}" script or set NODE_ENV=production explicitly.`,
-        blocking: true,
+        blocking,
       })
     }
 
@@ -564,7 +564,7 @@ function checkPackageJson(file: FileInfo): Finding[] {
         explanation:
           'DEBUG=true or DEBUG=* enables verbose logging in many Node.js libraries, which can leak internal paths, secrets, and request details in production logs.',
         recommendation: `Remove the DEBUG flag from the "${name}" script.`,
-        blocking: true,
+        blocking,
       })
     }
   }
@@ -572,7 +572,7 @@ function checkPackageJson(file: FileInfo): Finding[] {
   return findings
 }
 
-function checkGeneralConfigs(file: FileInfo): Finding[] {
+function checkGeneralConfigs(file: FileInfo, blocking: boolean): Finding[] {
   const findings: Finding[] = []
   const { content, relativePath } = file
 
@@ -596,7 +596,7 @@ function checkGeneralConfigs(file: FileInfo): Finding[] {
         'Setting CORS origin to * allows any website to make credentialed requests to your API, bypassing Same-Origin Policy protections.',
       recommendation:
         'Replace the wildcard origin with an explicit allowlist of trusted domains.',
-      blocking: true,
+      blocking,
     })
   }
 
@@ -616,7 +616,7 @@ function checkGeneralConfigs(file: FileInfo): Finding[] {
         'Debug mode in production configs exposes verbose logs, internal stack traces, and configuration details that aid attackers.',
       recommendation:
         'Set debug: false or remove the debug flag from production configuration.',
-      blocking: true,
+      blocking,
     })
   }
 
@@ -668,15 +668,17 @@ export const deploymentCheck: CheckModule = {
   id: 'deployment',
   name: 'Deployment & Configuration',
 
-  run(files: FileInfo[], _policy: Policy): Finding[] {
+  run(files: FileInfo[], policy: Policy): Finding[] {
     const findings: Finding[] = []
+    // One list decides what stops: the same policy `block:` list as every other check (default: not this one).
+    const blocking = policy.block.includes('unsafe_deployment_config')
 
     for (const file of files) {
       const base = basename(file.relativePath)
 
       // next.config.js / next.config.mjs / next.config.ts
       if (['next.config.js', 'next.config.mjs', 'next.config.ts'].includes(base)) {
-        findings.push(...checkNextConfig(file))
+        findings.push(...checkNextConfig(file, blocking))
         continue
       }
 
@@ -706,7 +708,7 @@ export const deploymentCheck: CheckModule = {
 
       // package.json
       if (base === 'package.json') {
-        findings.push(...checkPackageJson(file))
+        findings.push(...checkPackageJson(file, blocking))
         continue
       }
 
@@ -714,7 +716,7 @@ export const deploymentCheck: CheckModule = {
       // run generic CORS/debug checks so files like config/server.config.js
       // are not silently skipped (fixes dead-code bug: dead-code fix).
       if (isConfigCandidate(file.relativePath)) {
-        findings.push(...checkGeneralConfigs(file))
+        findings.push(...checkGeneralConfigs(file, blocking))
       }
     }
 

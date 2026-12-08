@@ -179,7 +179,11 @@ describe('moment 3: usage notice and update notice', () => {
       expect(usageNoticeLines(paid(), { ...ctx, ...over }), JSON.stringify(over)).toEqual([])
       expect(updateNoticeLines(paid({ updateNotice: 'Update available.' }), { ...ctx, ...over })).toEqual([])
     }
-    expect(updateNoticeLines(paid({ updateNotice: 'ShipGuard 0.13.2 is available. Update: npm i -D @agenticcli/shipguard' }), ctx)).toEqual(['ShipGuard 0.13.2 is available. Update: npm i -D @agenticcli/shipguard'])
+    // the server's text, then the one fixed line on what 0.15 changes
+    expect(updateNoticeLines(paid({ updateNotice: 'ShipGuard 0.13.2 is available. Update: npm i -D @agenticcli/shipguard' }), ctx)).toEqual([
+      'ShipGuard 0.13.2 is available. Update: npm i -D @agenticcli/shipguard',
+      '0.15 reports findings and stops only on a real key.',
+    ])
   })
   it('usageNote for JSON: NO_USAGE, STATE_OK, QUIET_CONTEXT, RECENTLY_SHOWN, relay once per day (also for an update notice)', () => {
     expect(usageNote(unavailableBlock('NOT_FETCHED'), { quietContext: false, jsonDue: true })).toEqual({ relay: false, reason: 'NO_USAGE' })

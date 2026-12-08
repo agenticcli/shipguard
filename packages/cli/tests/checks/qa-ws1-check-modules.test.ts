@@ -407,7 +407,8 @@ describe('DEPLOY-001: Debug mode enabled in production config', () => {
     const debugFindings = findings.filter(x => x.id === 'deployment_config_debug_mode')
     expect(debugFindings.length).toBe(1)
     expect(debugFindings[0].severity).toBe('high')
-    expect(debugFindings[0].blocking).toBe(true)
+    // 0.15: reported, and the default stop list does not include unsafe_deployment_config
+    expect(debugFindings[0].blocking).toBe(false)
   })
 
   it('origin: * in non-standard config file IS caught', () => {

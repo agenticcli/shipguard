@@ -149,7 +149,7 @@ describe('spawned-binary A1 exit-code contract: verdict-neutral by default (2026
     // This is a synthetic fixture value, never a real credential.
     writeFileSync(
       join(dir, 'config.js'),
-      `const stripeKey = "sk_live_${'a'.repeat(24)}";\nmodule.exports = { stripeKey };\n`,
+      `const stripeKey = "sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6s'}";\nmodule.exports = { stripeKey };\n`,
       'utf-8',
     )
     return dir

@@ -91,7 +91,10 @@ describe('scan degrades on oversized-file skip', () => {
     // `degraded:true` (+ degradedReasons, see next test) makes the
     // incompleteness unambiguous and machine-detectable via JSON. Under A1
     // the exit code itself stays 0 — it is verdict/degradation-neutral.
-    expect(parsed.degraded).toBe(true)
+    // 0.15: a file over the size ceiling is a listed note, not a stop: degraded stays false, the verdict is REVIEW_BEFORE_SHIP.
+    expect(parsed.degraded).toBe(false)
+    expect(parsed.recommendation).toBe('REVIEW_BEFORE_SHIP')
+    expect(parsed.coverage.notScanned.some((e: { code: string; class: string }) => e.code === 'FILE_TOO_LARGE' && e.class === 'note')).toBe(true)
     expect(code).toBe(0)
   })
 
@@ -101,10 +104,10 @@ describe('scan degrades on oversized-file skip', () => {
     expect(code).toBe(0)
     // The screen must name the file so the user knows WHAT was not scanned, and why.
     expect(stdout).toMatch(/ - secret-bundle\.js {2}too large/)
-    expect(stdout.split('\n')[0]).toMatch(/^DO NOT SHIP · cannot clear this repo: 1 of \d+ files were not scanned/)
+    expect(stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 0 findings · /)
   })
 
-  it('--json: oversized-file degrade carries degradedReasons with FILE_TOO_LARGE code ', () => {
+  it('--json: an oversized file is listed in coverage.notScanned with the FILE_TOO_LARGE code and class note', () => {
     // Regression for: degraded:true in --json carried no machine-readable reason.
     // RCA: scan.ts:349-352 stripped _fields (internal metadata) but degradedReasons
     // (the WHY) was never populated — types.ts:91 had no such field.
@@ -116,23 +119,16 @@ describe('scan degrades on oversized-file skip', () => {
     const { code, stdout } = runCli(['scan', fixture, '--json'])
 
     expect(() => JSON.parse(stdout)).not.toThrow()
-    const parsed = JSON.parse(stdout) as {
-      degraded: boolean
-      degradedReasons?: Array<{ code: string; detail?: string }>
-    }
+    const parsed = JSON.parse(stdout)
 
-    // Confirm the outer degrade contract still holds (A1: exit 0, not 2 — see above)
-    expect(parsed.degraded).toBe(true)
+    expect(parsed.degraded).toBe(false)
     expect(code).toBe(0)
+    expect(parsed.degradedReasons).toEqual([])
 
-    // NEW: degradedReasons must be present and machine-readable
-    expect(Array.isArray(parsed.degradedReasons)).toBe(true)
-    expect(parsed.degradedReasons!.length).toBeGreaterThan(0)
-
-    const fileTooLarge = parsed.degradedReasons!.find((r) => r.code === 'FILE_TOO_LARGE')
-    expect(fileTooLarge, 'expected FILE_TOO_LARGE entry in degradedReasons').toBeDefined()
-    // detail must name the skipped file so agents can surface it without parsing stderr
-    expect(fileTooLarge!.detail).toMatch(/giant-bundle\.js/)
+    const entry = parsed.coverage.notScanned.find((e: { code: string }) => e.code === 'FILE_TOO_LARGE')
+    expect(entry, 'expected a FILE_TOO_LARGE entry in coverage.notScanned').toBeDefined()
+    expect(entry.class).toBe('note')
+    expect(entry.file).toBe('giant-bundle.js')
   })
 
   it('a binary-only skip does NOT degrade (binary skip is normal)', () => {
@@ -157,7 +153,7 @@ describe('scan degrades on oversized-file skip', () => {
     expect(code).toBe(0)
   })
 
-  it('a tiny NUL blob with no real-binary evidence DEGRADES (was a silent skip before)', () => {
+  it('a tiny NUL blob with no real-binary evidence is a listed note: REVIEW_BEFORE_SHIP, not degraded', () => {
     const dir = mkdtempSync(join(tmpdir(), 'shipguard-unknown-binary-'))
     tempDirs.push(dir)
     writeFileSync(join(dir, 'ok.js'), 'const z = 3\n', 'utf-8')
@@ -165,8 +161,10 @@ describe('scan degrades on oversized-file skip', () => {
 
     const { code, stdout } = runCli(['scan', dir, '--json'])
     const parsed = JSON.parse(stdout)
-    expect(parsed.degraded).toBe(true)
-    expect(parsed.degradedReasons.map((r: { code: string }) => r.code)).toContain('UNSCANNED_UNKNOWN_BINARY')
-    expect(code).toBe(0) // verdict-neutral exit code without --strict
+    // 0.15: listed as not scanned (a note): not degraded, REVIEW_BEFORE_SHIP, never SAFE_TO_SHIP
+    expect(parsed.degraded).toBe(false)
+    expect(parsed.recommendation).toBe('REVIEW_BEFORE_SHIP')
+    expect(parsed.coverage.notScanned.map((e: { code: string }) => e.code)).toContain('UNSCANNED_UNKNOWN_BINARY')
+    expect(code).toBe(0)
   })
 })

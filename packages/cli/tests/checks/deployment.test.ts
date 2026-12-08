@@ -8,7 +8,7 @@ const defaultPolicy: Policy = {
   version: 1,
   project: { name: 'test-app', framework: 'next', risk_profile: 'standard' },
   scan: { changed_files_only: false, generate_report: false },
-  block: ['exposed_env'],
+  block: ['exposed_env', 'unsafe_deployment_config'],
   warn: ['missing_error_handling'],
   ignore: { paths: [] },
   report: { output: '.shipguard/reports/latest.md', format: 'markdown' },
@@ -17,6 +17,24 @@ const defaultPolicy: Policy = {
 function makeFile(relativePath: string, content: string): FileInfo {
   return { path: `/project/${relativePath}`, relativePath, content }
 }
+
+describe('deployment check — stop list (0.15)', () => {
+  const quiet: Policy = { ...defaultPolicy, block: ['exposed_env', 'hardcoded_secret'] }
+  it('every blocking-capable deployment finding is reported and does not stop with the default list', () => {
+    const files = [
+      makeFile('next.config.js', `module.exports = { async headers() { return [{ source: '/a', headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }] }] } }`),
+      makeFile('package.json', JSON.stringify({ name: 'a', scripts: { start: 'DEBUG=true NODE_ENV=development node s.js' } })),
+      makeFile('config/server.config.js', `module.exports = { origin: '*', debug: true }`),
+    ]
+    const findings = deploymentCheck.run(files, quiet).filter((f) => f.category === 'deployment')
+    expect(findings.length).toBeGreaterThanOrEqual(5)
+    expect(findings.filter((f) => f.blocking)).toEqual([])
+  })
+  it('the same files stop when the policy lists unsafe_deployment_config', () => {
+    const files = [makeFile('config/server.config.js', `module.exports = { origin: '*', debug: true }`)]
+    expect(deploymentCheck.run(files, defaultPolicy).filter((f) => f.blocking).length).toBe(2)
+  })
+})
 
 // ─── next.config.js ───────────────────────────────────────────────────────────
 

@@ -7,13 +7,16 @@
 
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ScanResult, DegradeCode } from '@agenticcli/shared'
+import { degradeClassOf } from '@agenticcli/shared'
+import type { ScanResult, DegradeCode, DegradeClass } from '@agenticcli/shared'
 import { DEFAULT_MAX_CHUNKED_FILE_BYTES } from '../utils/fs.js'
 
 export interface NotScannedEntry {
   /** Project-relative file name; null when only a count is known. */
   path: string | null
   code: DegradeCode
+  /** `stop`: ShipGuard failed to do its job (DO_NOT_SHIP). `note`: a file that was not scanned, listed (REVIEW_BEFORE_SHIP at most). One table: DEGRADE_CLASS. */
+  class: DegradeClass
   /** Plain words, e.g. `too large (9 MB, limit 8 MB)`. */
   reason: string
   /** Fix lines (first line is the instruction; later lines continue it). */
@@ -58,6 +61,8 @@ export interface NotScannedOptions {
 export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = {}): NotScannedSummary {
   const cov = result.coverage
   const entries: NotScannedEntry[] = []
+  // Every entry carries its class from the one table; the pushes below name the code only.
+  const push = (e: Omit<NotScannedEntry, 'class'>): void => { entries.push({ ...e, class: degradeClassOf(e.code) }) }
   let fileCount = 0
 
   if (cov) {
@@ -73,7 +78,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
       // The real skip limit: a text file over the per-file cap is scanned in chunks up to 8 MB (or the cap, if higher).
       const limit = opts.maxFileSizeBytes ? `limit ${formatSize(Math.max(opts.maxFileSizeBytes, DEFAULT_MAX_CHUNKED_FILE_BYTES))}` : null
       const inner = [size, limit].filter((x): x is string => x !== null).join(', ')
-      entries.push({
+      push({
         path: p,
         code: 'FILE_TOO_LARGE',
         reason: inner ? `too large (${inner})` : 'too large',
@@ -84,24 +89,34 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
       })
     }
     for (const p of cov.files.unknownBinary) {
-      entries.push({
+      push({
         path: p,
         code: 'UNSCANNED_UNKNOWN_BINARY',
         reason: 'binary data with unknown format (NUL bytes)',
         fix: [`find out what it is. If the user confirms it is safe: ${ignoreCmd(p)}`],
       })
     }
+    const outside = new Set(cov.files.symlinkOutside ?? [])
     for (const p of cov.files.symlink) {
-      entries.push({
+      if (outside.has(p)) continue
+      push({
         path: p,
         code: 'SYMLINK_SKIPPED',
         reason: 'symlink, not followed',
         fix: ['replace the symlink with the real file or folder to have it scanned (ShipGuard never follows symlinks)'],
       })
     }
+    for (const p of outside) {
+      push({
+        path: p,
+        code: 'SYMLINK_OUTSIDE_ROOT',
+        reason: 'symlink pointing outside the scanned folder, not followed',
+        fix: ['replace the symlink with the real file or folder inside the project to have it scanned (ShipGuard never follows symlinks)'],
+      })
+    }
     const utf8Names = cov.files.invalidUtf8 ?? []
     for (const p of utf8Names) {
-      entries.push({
+      push({
         path: p,
         code: 'INVALID_UTF8',
         reason: 'not valid text (skipped on purpose so a secret split by bad bytes is not mangled)',
@@ -111,7 +126,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
     // Names are capped at 50 in coverage; the exact count stays, so a larger remainder is one count line.
     if (cov.skipped.invalidUtf8 > utf8Names.length) {
       const rest = cov.skipped.invalidUtf8 - utf8Names.length
-      entries.push({
+      push({
         path: null,
         count: rest,
         code: 'INVALID_UTF8',
@@ -121,7 +136,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
     }
     const unreadableNames = cov.files.unreadable ?? []
     for (const p of unreadableNames) {
-      entries.push({
+      push({
         path: p,
         code: 'UNREADABLE_FILE',
         reason: 'cannot be read (permission or removed during the scan)',
@@ -130,7 +145,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
     }
     if (cov.skipped.unreadable > unreadableNames.length) {
       const rest = cov.skipped.unreadable - unreadableNames.length
-      entries.push({
+      push({
         path: null,
         count: rest,
         code: 'UNREADABLE_FILE',
@@ -139,7 +154,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
       })
     }
     if (cov.truncated) {
-      entries.push({
+      push({
         path: null,
         count: cov.truncated.notReached,
         code: 'OUTPUT_TRUNCATED',
@@ -159,6 +174,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
     'FILE_TOO_LARGE',
     'UNSCANNED_UNKNOWN_BINARY',
     'SYMLINK_SKIPPED',
+    'SYMLINK_OUTSIDE_ROOT',
     'INVALID_UTF8',
     'UNREADABLE_FILE',
     'OUTPUT_TRUNCATED',

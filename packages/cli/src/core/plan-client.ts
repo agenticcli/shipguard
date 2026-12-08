@@ -26,6 +26,7 @@ import {
 } from './plan.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
 import { clearHint, writeHint } from './hint.js'
+import { SCHEMA_VERSION } from './outcome.js'
 import { isMuted, lastAccountStatus, loadNag, markMoment, momentDue, recordAccountStatus, repoKey, type NagContext, type NagData } from './nag.js'
 import { readOffer } from './offer-cache.js'
 import { buildRerunCommand } from './rerun.js'
@@ -369,7 +370,7 @@ export const generalRuleCount = (): number => bundledRulesMeta().ruleCount
 /** Header fields every plan command's `--json` envelope shares. */
 export function planEnvelope(cliVersion: string, plan: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: '7', cliVersion, runId: null, ok: true, agentAction: 'proceed',
+    schemaVersion: SCHEMA_VERSION, cliVersion, runId: null, ok: true, agentAction: 'proceed',
     exit: { code: 0, strict: null, strictWouldExit: null },
     plan, ...extra,
   }

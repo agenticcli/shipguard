@@ -1,5 +1,5 @@
 /**
- * B7: the JSON always carries `coverage`, schemaVersion is 7, internal fields never leak, SARIF has
+ * B7: the JSON always carries `coverage`, schemaVersion is 8, internal fields never leak, SARIF has
  * no `coverage`, and the human output prints the Coverage line on a clean scan too.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -12,7 +12,7 @@ describe('coverage in --json', () => {
   it('a clean scan has coverage, the invariant, schemaVersion 6 and no _skipped* keys', async () => {
     const run = await scanJson(mkTree({ 'a.js': 'const a = 1\n', 'b.js': 'const b = 2\n' }))
     const json = run.json!
-    expect(json.schemaVersion).toBe('7')
+    expect(json.schemaVersion).toBe('8')
     expect(json.coverage).toMatchObject({ discovered: 2, scanned: 2, mode: 'full', truncated: false })
     expect(json.coverage.skipped).toEqual({
       binary: 0, tooLarge: 0, symlink: 0, unknownBinary: 0, invalidUtf8: 0, unreadable: 0, special: 0, binaryHeadOnly: 0,
@@ -59,8 +59,11 @@ describe('coverage in --json', () => {
     b[3] = 0
     const mixed = await runCli(['scan', mkTree({ 'a.js': 'x\n', 'k.dat': b })])
     const text = mixed.stdout + mixed.stderr
-    expect(mixed.stdout.split('\n')[0]).toMatch(/^DO NOT SHIP · cannot clear this repo: 1 of 2 files were not scanned/)
+    // 0.15: an unknown binary is a listed note: REVIEW BEFORE SHIP (never SAFE), not a stop
+    expect(mixed.stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 0 findings · 1 file, /)
+    expect(text).toMatch(/Not scanned \(1\)/)
     expect(text).toMatch(/unknown format/i)
     expect(text).toContain('k.dat')
+    expect(text).toMatch(/Nothing here blocks a push/)
   })
 })
