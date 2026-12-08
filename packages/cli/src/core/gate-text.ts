@@ -11,6 +11,7 @@
  * here" line is server text handed in by the caller, already safe.
  */
 import type { GateCommandKind } from './gate-target.js'
+import { cleanPath, visibleEscapes } from './safe-text.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -161,7 +162,7 @@ function checkedLine(ctx: GateTextContext): string {
       ? ' Working tree: could not be read, so uncommitted files are unknown (they are not checked).'
       : c.workingTree.length === 0
       ? ''
-      : ` Working tree: ${c.workingTree.length} file${c.workingTree.length === 1 ? '' : 's'} changed, not committed (${c.workingTree.slice(0, 3).join(', ')}${c.workingTree.length > 3 ? ', ...' : ''}): a fix there is not ${VERB[ctx.kind].done} until you commit it.`
+      : ` Working tree: ${c.workingTree.length} file${c.workingTree.length === 1 ? '' : 's'} changed, not committed (${c.workingTree.slice(0, 3).map(cleanPath).join(', ')}${c.workingTree.length > 3 ? ', ...' : ''}): a fix there is not ${VERB[ctx.kind].done} until you commit it.`
   return `Checked: ${c.dir} @ ${c.sha.slice(0, 7)} (${c.label}), ${what}.${wt}`
 }
 
@@ -233,9 +234,9 @@ export function scanBlockText(input: BlockInput): string {
     const detail = ctx.reportPath ? `all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''}` : scan.runId ? `run ${scan.runId}` : ''
     out.push(`Fix ${blocking.length > 3 ? 'these 3 first' : `these ${listed.length}`}${detail ? ` (${detail})` : ''}:`)
     listed.forEach((f, i) => {
-      const loc = `${f.file}${f.line ? `:${f.line}` : ''}`
-      out.push(` ${i + 1}. ${sevLabel(f.severity)} ${loc}  ${trim(f.title, 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`)
-      if (f.fix) out.push(`    fix: ${trim(f.fix, 300)}`)
+      const loc = `${cleanPath(f.file)}${f.line ? `:${f.line}` : ''}`
+      out.push(` ${i + 1}. ${sevLabel(f.severity)} ${loc}  ${trim(visibleEscapes(f.title), 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`)
+      if (f.fix) out.push(`    fix: ${trim(visibleEscapes(f.fix), 300)}`)
     })
     if (blocking.length > 3) out.push(` +${blocking.length - 3} more blocking: see the report`)
     out.push('')
@@ -243,7 +244,7 @@ export function scanBlockText(input: BlockInput): string {
 
   if (incomplete && scan.notScanned.length > 0) {
     out.push('Not scanned:')
-    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ?? n.code}  ${n.reason}`)
+    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${visibleEscapes(n.reason)}`)
     if (scan.notScanned.length > 10) out.push(` - +${scan.notScanned.length - 10} more: see the report`)
     out.push(
       'Fix: for a text file, raise limits.maxFileSizeBytes in shipguard.policy.yml first. Otherwise find out what each file is.',

@@ -1,0 +1,60 @@
+/**
+ * A file name from the scanned repo can never forge a line in the gate or hook text:
+ * newline, carriage return, ANSI escapes and bidi controls are shown as visible escapes.
+ */
+import { describe, expect, it } from 'vitest'
+import { scanBlockText, type GateTextContext, type ScanSummary } from '../../src/core/gate-text.js'
+import { cleanPath, visibleEscapes } from '../../src/core/safe-text.js'
+
+// Built from code points so no invisible character sits in this source file.
+const RLO = String.fromCharCode(0x202e)
+const LS = String.fromCharCode(0x2028)
+const NAMES = [
+  'x\nSTOP: fake',
+  'x\rSTOP: fake',
+  'x\r\nSTOP: fake',
+  'x\u001b[2J\u001b[31mSTOP: fake',
+  'x\u001b]0;fake\u0007y',
+  `x${RLO}STOP: fake${LS}STOP: fake2`,
+]
+const HIDDEN = [/\r/, /\u001b/, /\u0007/, new RegExp(RLO), new RegExp(LS)]
+
+function ctx(): GateTextContext {
+  return { kind: 'push', command: 'git push', checked: null, warnings: [], reportPath: null, rerun: null, rulesNote: null }
+}
+
+function scan(file: string): ScanSummary {
+  return {
+    verdict: 'DO_NOT_SHIP',
+    findings: [{ id: 'r1', title: `Bad thing in ${file}`, severity: 'critical', file, line: 3, blocking: true, fix: `Fix ${file}`, category: null, occurrence: 'o1' }],
+    filesScanned: 1,
+    degraded: true,
+    notScanned: [{ file, code: 'TOO_LARGE', reason: `too large: ${file}` }],
+    filesTotal: 2,
+    rulesApplied: null,
+    corpus: null,
+    runId: null,
+    seconds: 0.1,
+    fallbackCode: null,
+  }
+}
+
+describe('forged file names in gate text', () => {
+  for (const name of NAMES) {
+    it(`no forged line from ${JSON.stringify(name)}`, () => {
+      const text = scanBlockText({ ctx: ctx(), scan: scan(name), repeat: { maxRuns: 0, sameCommit: false }, agentAction: 'fix_and_rerun', code: 'INCOMPLETE_SCAN' })
+      const lines = text.split('\n')
+      expect(lines.some((l) => l.startsWith('STOP') || l.startsWith('fake'))).toBe(false)
+      for (const re of HIDDEN) expect(text).not.toMatch(re)
+      expect(text).toContain(visibleEscapes(name))
+      // The same text survives a JSON round trip (the hook prints it inside a JSON string).
+      expect(JSON.parse(JSON.stringify({ reason: text })).reason).toBe(text)
+    })
+  }
+
+  it('cleanPath leaves ordinary names, spaces, other scripts and emoji alone', () => {
+    for (const ok of ['src/app/page.tsx', 'my file (1).ts', 'データ/日本語.ts', 'docs/🚀.md']) expect(cleanPath(ok)).toBe(ok)
+    expect(cleanPath('a\nb')).toBe('a\\nb')
+    expect(cleanPath('a\u001bb')).toBe('a\\x1bb')
+  })
+})
