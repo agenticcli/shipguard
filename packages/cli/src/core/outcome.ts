@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveProblem } from '../utils/paths.js'
 import chalk from 'chalk'
 import { parseMaskedSecret } from './redact.js'
-import { cleanPath, visibleEscapes } from './safe-text.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 import { decideRecommendation, planJson, receiptNote, usageNote } from './plan-lines.js'
 import type { DetectedStack, Receipt } from './plan-lines.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
@@ -229,7 +229,7 @@ export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string
     evidenceInfo: evidenceOf(f),
     why: visibleEscapes(f.why ?? firstSentence(f.explanation ?? '')),
     // Additive 0.12 key (main decision, wave 2): the long prose stays beside the short `why`, so a consumer that read it keeps working.
-    explanation: visibleEscapes(f.why ?? f.explanation ?? ''),
+    explanation: escapeLines(f.why ?? f.explanation ?? ''),
     // 0.12 shape, kept exactly: the fix text as a string. The object form is `fixInfo`.
     fix: fixSummary,
     fixInfo: {
@@ -487,7 +487,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     const askUser = Boolean(r?.askUser)
     namedCodes.add(n.code)
     steps.push({
-      kind: 'coverage', file: n.file, code: n.code, label: `${n.file}: ${String(r?.fix ?? 'resolve this file')}`,
+      kind: 'coverage', file: n.file, code: n.code, label: `${cleanPath(n.file ?? '')}: ${String(r?.fix ?? 'resolve this file')}`,
       command: null, safe: false, blocking: true, askUser,
     })
   }
@@ -505,7 +505,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
   for (const n of noteFiles) {
     const info = DEGRADED_INFO[DEGRADED_CODE_RENAME[n.code] ?? n.code]
     steps.push({
-      kind: 'coverage', file: n.file, code: n.code, label: `${n.file}: not scanned; ${info?.fix ?? 'listed in the report'}`,
+      kind: 'coverage', file: n.file, code: n.code, label: `${cleanPath(n.file ?? '')}: not scanned; ${info?.fix ?? 'listed in the report'}`,
       command: null, safe: true, blocking: false, askUser: false, note: true,
     })
   }

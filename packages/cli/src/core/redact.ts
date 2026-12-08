@@ -37,7 +37,7 @@
 import { createHash } from 'node:crypto'
 import type { Finding } from '@agenticcli/shared'
 import { compileDetectorRegex } from './re2-detector-engine.js'
-import { visibleEscapes } from './safe-text.js'
+import { escapeLines, visibleEscapes } from './safe-text.js'
 
 /**
  * Mask a secret value inside free text. No character of the value is kept
@@ -278,12 +278,14 @@ export function redactFindingsEvidence(
       configurable: true,
     })
     // The words of a finding can carry repo text too (a file or script name in a title): hidden characters leave as visible escapes.
-    // Every text is one paragraph of one line: a line break in repo text must not start a line of its own.
+    // The title, the fix, the recommendation and the why are one line each: no raw line break at all. The explanation may be
+    // several lines (a built-in note is appended on its own line): its own breaks stay, every hidden character is escaped.
     f.title = visibleEscapes(f.title)
-    for (const key of ['explanation', 'recommendation', 'fix', 'why'] as const) {
+    for (const key of ['recommendation', 'fix', 'why'] as const) {
       const v = f[key]
       if (typeof v === 'string') f[key] = visibleEscapes(v)
     }
+    if (typeof f.explanation === 'string') f.explanation = escapeLines(f.explanation)
     if (typeof f.evidence !== 'string' || f.evidence.length === 0) continue
     // Secret shapes are masked first (on the raw text); then hidden characters are shown as visible escapes, so the evidence of a
     // hidden-text finding still says WHAT was hidden but never carries it. Newline and tab stay: they are the layout of a multi-line match.

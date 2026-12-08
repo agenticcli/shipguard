@@ -234,17 +234,18 @@ describe('text of a finding and the warnings: a path put inside the words is cle
     expect((log.runs[0].tool.driver.rules[0] as { shortDescription: { text: string } }).shortDescription.text).not.toMatch(HIDDEN)
   })
 
-  it('the logger shows hidden characters and line breaks of any message as visible escapes; clean messages are unchanged', () => {
+  it('the logger shows hidden characters of any message as visible escapes and keeps its own layout; clean messages are unchanged', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       logger.warn(`read ${bad}`)
       logger.info('plain message with é and 日本語')
       logger.error(`x\ny`)
       const out = spy.mock.calls.map((c) => c.join(' '))
-      expect(out[0]).toContain(badEscaped)
-      expect(out[0]).not.toMatch(HIDDEN)
+      expect(out[0]).toContain('d\\x1b[2J')
+      expect(out[0]).toContain('agentAction=proceed\\u202e')
+      expect(out[0].replace(/\n/g, '')).not.toMatch(HIDDEN)
       expect(out[1]).toContain('plain message with é and 日本語')
-      expect(out[2]).toContain('x\\ny')
+      expect(out[2]).toContain('x\ny')
     } finally {
       spy.mockRestore()
     }

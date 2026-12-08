@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { occurrenceKey } from './outcome.js'
-import { cleanPath, visibleEscapes } from './safe-text.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 
 // SARIF 2.1.0 — https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
 // Emitted by `shipguard scan --sarif` for GitHub Code Scanning interop.
@@ -56,7 +56,7 @@ function buildRules(findings: Finding[]): object[] {
     return {
       id: f.id,
       shortDescription: { text: visibleEscapes(f.title) },
-      fullDescription: { text: visibleEscapes(f.explanation) },
+      fullDescription: { text: escapeLines(f.explanation) },
       ...(f.fix ? { help: { text: visibleEscapes(f.fix) } } : {}),
       properties: {
         tags,
@@ -75,7 +75,7 @@ function buildResults(findings: Finding[]): object[] {
     return {
       ruleId: f.id,
       level: SEVERITY_TO_LEVEL[f.severity],
-      message: { text: visibleEscapes(f.explanation) },
+      message: { text: escapeLines(f.explanation) },
       locations: [
         {
           physicalLocation: {

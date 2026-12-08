@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { visibleEscapes } from '../core/safe-text.js'
+import { escapeLines } from '../core/safe-text.js'
 
 // ---------------------------------------------------------------------------
 // Logger — ALL output goes to STDERR.
@@ -21,9 +21,9 @@ import { visibleEscapes } from '../core/safe-text.js'
 // ---------------------------------------------------------------------------
 
 // Every message is text with values from the scanned repo or the machine interpolated into it (a file name, a script name,
-// an OS error): hidden characters and line breaks are shown as visible escapes here, once, so no caller can forge a line or
-// move the cursor. Colour is added around the text, never inside it, so nothing legitimate is lost.
-const plain = (msg: string): string => visibleEscapes(String(msg))
+// an OS error): hidden characters are shown as visible escapes here, once, so no caller can move the cursor or change the colour.
+// The message's own line breaks stay (a value with a line break is cleaned by its caller: core/safe-text.ts `cleanPath`). Colour is added around the text, never inside it, so nothing legitimate is lost.
+const plain = (msg: string): string => escapeLines(String(msg))
 
 export const logger = {
   info: (msg: string) => console.error(chalk.blue('ℹ'), plain(msg)),
