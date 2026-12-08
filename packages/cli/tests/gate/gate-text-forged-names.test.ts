@@ -3,7 +3,7 @@
  * newline, carriage return, ANSI escapes and bidi controls are shown as visible escapes.
  */
 import { describe, expect, it } from 'vitest'
-import { scanBlockText, type GateTextContext, type ScanSummary } from '../../src/core/gate-text.js'
+import { failClosedText, passText, scanBlockText, type GateTextContext, type ScanSummary } from '../../src/core/gate-text.js'
 import { cleanPath, visibleEscapes } from '../../src/core/safe-text.js'
 
 // Built from code points so no invisible character sits in this source file.
@@ -51,6 +51,31 @@ describe('forged file names in gate text', () => {
       expect(JSON.parse(JSON.stringify({ reason: text })).reason).toBe(text)
     })
   }
+
+  it('the folder, label, command, report path, warning and re-run cannot forge a line either (block, pass, fail-closed)', () => {
+    const bad = 'x\nSTOP: fake'
+    const c: GateTextContext = {
+      kind: 'push',
+      command: `git push ${bad}`,
+      checked: { dir: bad, sha: 'abcdef1234', label: bad, workingTree: [bad, 'b\rSTOP: fake2'] },
+      warnings: [bad],
+      reportPath: bad,
+      rerun: `shipguard scan ${bad} --strict`,
+      rulesNote: null,
+    }
+    const s = scan('ok.ts')
+    const texts = [
+      scanBlockText({ ctx: c, scan: s, repeat: { maxRuns: 1, sameCommit: false }, agentAction: 'fix_and_rerun', code: 'INCOMPLETE_SCAN' }),
+      scanBlockText({ ctx: c, scan: { ...s, degraded: false }, repeat: { maxRuns: 0, sameCommit: false }, agentAction: 'fix_and_rerun', code: 'BLOCKING_FINDINGS' }),
+      passText({ ctx: c, scan: { ...s, verdict: 'REVIEW_BEFORE_SHIP', findings: [] }, gapLine: null }).text,
+      failClosedText(c, { what: 'x.', lines: [], code: 'X', agentAction: 'stop', withRerun: true }),
+    ]
+    for (const text of texts) {
+      expect(text.split('\n').some((l) => /^(STOP|fake)/.test(l))).toBe(false)
+      expect(text).not.toMatch(/\r/)
+      expect(text).toContain('x\\nSTOP: fake')
+    }
+  })
 
   it('cleanPath leaves ordinary names, spaces, other scripts and emoji alone', () => {
     for (const ok of ['src/app/page.tsx', 'my file (1).ts', 'データ/日本語.ts', 'docs/🚀.md']) expect(cleanPath(ok)).toBe(ok)

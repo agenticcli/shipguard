@@ -11,7 +11,7 @@
  * here" line is server text handed in by the caller, already safe.
  */
 import type { GateCommandKind } from './gate-target.js'
-import { cleanPath, visibleEscapes } from './safe-text.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -199,9 +199,28 @@ export interface BlockInput {
   code: 'BLOCKING_FINDINGS' | 'INCOMPLETE_SCAN'
 }
 
+/**
+ * The context with every string that came from the repo or the command line (command, re-run, report path, warnings, checked
+ * folder, label, sha) shown with hidden characters escaped, so none of them can add a line. The machine line keeps the raw
+ * re-run: it is one JSON string.
+ */
+function cleanCtx(ctx: GateTextContext): GateTextContext {
+  const c = ctx.checked
+  return {
+    ...ctx,
+    command: cleanPath(ctx.command),
+    rerun: ctx.rerun === null ? null : cleanPath(ctx.rerun),
+    reportPath: ctx.reportPath === null ? null : cleanPath(ctx.reportPath),
+    warnings: ctx.warnings.map(cleanPath),
+    checked: c === null ? null : { ...c, dir: cleanPath(c.dir), sha: cleanPath(c.sha), label: cleanPath(c.label) },
+  }
+}
+
 /** The block text for a scan that found blockers and/or could not read everything. */
 export function scanBlockText(input: BlockInput): string {
-  const { ctx, scan } = input
+  const { scan } = input
+  const rawRerun = input.ctx.rerun
+  const ctx = cleanCtx(input.ctx)
   const v = VERB[ctx.kind]
   const blocking = orderBlocking(scan.findings.filter((f) => f.blocking))
   const shown = blocking.slice(0, 3)
@@ -268,8 +287,9 @@ export function scanBlockText(input: BlockInput): string {
       ' A reason is required; it is saved in shipguard.policy.yml and shown in the report. Ask the user before ignoring a critical finding.',
     )
   }
-  out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: ctx.rerun }))
-  return out.join('\n')
+  out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: rawRerun }))
+  // Last guard: any other value that reached a line (a run id) leaves with its hidden characters escaped.
+  return escapeLines(out.join('\n'))
 }
 
 export interface FailClosed {
@@ -284,12 +304,13 @@ export interface FailClosed {
 }
 
 /** The block text for everything that is not a scan result: config errors, deadline, uncommitted tree. */
-export function failClosedText(ctx: GateTextContext, f: FailClosed): string {
+export function failClosedText(rawCtx: GateTextContext, f: FailClosed): string {
+  const ctx = cleanCtx(rawCtx)
   const out: string[] = [...ctx.warnings]
   out.push(`${headline(ctx)} ${f.what}`)
   out.push(...f.lines)
-  out.push(machineLine({ code: f.code, agentAction: f.agentAction, run: null, rerun: f.withRerun ? ctx.rerun : null }))
-  return out.join('\n')
+  out.push(machineLine({ code: f.code, agentAction: f.agentAction, run: null, rerun: f.withRerun ? rawCtx.rerun : null }))
+  return escapeLines(out.join('\n'))
 }
 
 export interface PassInput {
@@ -311,7 +332,8 @@ const VERDICT_LIMIT = 'no rule matched, not a security audit'
 
 /** The pass text: the gate is never silent. `Allowed` only means nothing blocks, it is not the verdict. */
 export function passText(input: PassInput): PassText {
-  const { ctx, scan } = input
+  const { scan } = input
+  const ctx = cleanCtx(input.ctx)
   const v = VERB[ctx.kind]
   const safe = scan.verdict === 'SAFE_TO_SHIP'
   const code = safe ? 'SAFE_TO_SHIP' : 'REVIEW_BEFORE_SHIP'
@@ -360,7 +382,7 @@ export function passText(input: PassInput): PassText {
   const word = safe ? 'SAFE TO SHIP' : 'REVIEW BEFORE SHIP'
   const detail = safe ? ` (${LIMIT_CLAUSE})` : ` (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking)`
   const systemMessage = `ShipGuard: ${word}${detail}. ${v.allowed}.${c ? ` Commit ${c.sha.slice(0, 7)}` : ''}${scan.runId ? `, run ${scan.runId}` : ''}.`
-  return { text: out.join('\n'), systemMessage, code }
+  return { text: escapeLines(out.join('\n')), systemMessage: visibleEscapes(systemMessage), code }
 }
 
 /** Claude host, exit 0: ONE JSON object on stdout (the model gets `additionalContext`, the user `systemMessage`). */

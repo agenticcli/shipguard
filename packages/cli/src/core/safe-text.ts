@@ -97,6 +97,14 @@ export function visibleEscapes(text: string): string {
   })
 }
 
+/**
+ * The same, one line at a time: the line breaks of the message itself stay, every hidden character inside a line (ESC, a bare CR,
+ * bidi, zero-width, tab) is escaped. For multi-line human text; a single-line channel uses `visibleEscapes` (no raw newline at all).
+ */
+export function escapeLines(text: string): string {
+  return text.split('\n').map((line) => visibleEscapes(line)).join('\n')
+}
+
 /** A file name from the scanned repo as it leaves the CLI: the ONE path cleaner. */
 export function cleanPath(file: string): string {
   return visibleEscapes(file)
