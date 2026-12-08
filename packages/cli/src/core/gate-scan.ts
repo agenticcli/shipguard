@@ -389,6 +389,13 @@ function fixText(f: Json): string | null {
   return rec ? firstSentence(rec) : null
 }
 
+/** The whole fix text of a finding (no first-sentence cut), for a rulebook finding whose text is the rule's own. */
+function wholeFixText(f: Json): string | null {
+  const fix = isObj(f.fixInfo) ? f.fixInfo : f.fix
+  const text = isObj(fix) ? str(fix.summary) : typeof fix === 'string' ? str(fix.trim()) : null
+  return text ? text.trim().replace(/\s+/g, ' ') : null
+}
+
 /** The detected stack names of the scan (`nextjs@16` is `nextjs`), the same input the scan screen gives fixGuidance. */
 function stackNames(j: Json): string[] {
   const stack = isObj(j.stack) ? j.stack : {}
@@ -402,6 +409,12 @@ function secretLabelOf(raw: Json): string | null {
   return secretScreenLabel(ev && ev.kind === 'secret' && typeof ev.length === 'number' ? ev.length : null)
 }
 
+/** The why of a rulebook finding, or null when it only repeats the title (a release without guidance). */
+function proWhy(raw: Json, title: string): string | null {
+  const why = str(raw.why)
+  return why !== null && why.trim() !== title.trim() ? why.trim().replace(/\s+/g, ' ') : null
+}
+
 function readFindings(j: Json): GateFinding[] {
   const list = Array.isArray(j.findings) ? j.findings : []
   const stacks = stackNames(j)
@@ -411,7 +424,8 @@ function readFindings(j: Json): GateFinding[] {
     const id = str(raw.id) ?? str(raw.ruleId) ?? 'unknown'
     const file = str(raw.file) ?? ''
     const title = str(raw.title) ?? id
-    const fix = fixText(raw)
+    const pro = raw.origin === 'rulebook'
+    const fix = pro ? wholeFixText(raw) ?? fixText(raw) : fixText(raw)
     // The same guidance the scan screen uses (core/fix-guidance.ts): current wording, not the rule's long title and old fix.
     const g = fixGuidance({ id, title, fix: fix ?? undefined, recommendation: fix ?? undefined } as unknown as Finding, stacks)
     out.push({
@@ -421,7 +435,8 @@ function readFindings(j: Json): GateFinding[] {
       file,
       line: num(raw.line),
       blocking: raw.blocking === true && raw.suppressed !== true,
-      fix: g.certainty === 'generic' && fix === null ? null : g.summary,
+      fix: pro && fix !== null ? fix : g.certainty === 'generic' && fix === null ? null : g.summary,
+      ...(pro ? { pro: true, why: proWhy(raw, title) } : {}),
       category: str(raw.category),
       confidence: str(raw.confidence),
       occurrence: str(raw.occurrence) ?? occurrenceKey(id, file),

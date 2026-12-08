@@ -11,6 +11,7 @@
  * here" line is server text handed in by the caller, already safe.
  */
 import type { GateCommandKind } from './gate-target.js'
+import { shellQuote } from './rerun.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -30,6 +31,10 @@ export interface GateFinding {
   /** The scanner's confidence in the finding (HIGH, MEDIUM, LOW); null when the scan did not say. */
   confidence?: string | null
   occurrence: string
+  /** A finding of a rulebook (Pro) rule: its line carries the id, the whole title, why, the whole fix and a verify line. */
+  pro?: boolean
+  /** Why the rule matters, from checked rulebook guidance; null or absent when there is none. */
+  why?: string | null
   /** For a secret finding: `36 chars, value hidden` (the one masked form, core/redact.ts); never any part of the value. */
   secretLabel?: string | null
 }
@@ -97,10 +102,8 @@ export function rulesNoteLine(phrase: string | null): string | null {
   return phrase ? `Rules: general only (${phrase}; not a full rulebook scan).` : null
 }
 
-/** POSIX shell quoting for one argument: left bare when it is plain, else single-quoted. */
-export function shellQuote(arg: string): string {
-  return /^[A-Za-z0-9_@%+=:,./~-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`
-}
+/** POSIX shell quoting for one argument: the one in rerun.ts, so the gate prints the very string the re-run builder does. */
+export { shellQuote }
 
 /** The one re-run builder for the gate: `shipguard scan [<target>] --strict`. */
 export function rerunCommand(target: string | null): string {
@@ -163,11 +166,21 @@ export function proofClasses(findings: GateFinding[]): ProofClasses {
   }
 }
 
-/** One finding as its lines: severity, location, whole title, then its fix sentence. */
-function findingLines(f: GateFinding, index: number): string[] {
+/** One finding as its lines: severity, location, whole title, then its fix sentence. A Pro finding adds its id, why, whole fix and verify. */
+function findingLines(f: GateFinding, index: number, rerun: string | null): string[] {
   const loc = `${f.file}${f.line ? `:${f.line}` : ''}`
+  if (f.pro) return proFindingLines(f, index, loc, rerun ?? rerunCommand(null))
   const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${trim(f.title, 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`]
   if (f.fix) out.push(`    fix: ${trim(f.fix, 300)}`)
+  return out
+}
+
+/** A Pro finding: nothing is cut. The verify command is the re-run string; it needs the same sign-in, or the Pro rules do not run. */
+function proFindingLines(f: GateFinding, index: number, loc: string, rerun: string): string[] {
+  const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${f.title}${f.secretLabel ? ` (${f.secretLabel})` : ''}  [rule ${f.id}]`]
+  if (f.why) out.push(`    why: ${f.why}`)
+  out.push(`    fix: ${f.fix ?? 'see the report for the fix'}`)
+  out.push(`    verify: ${rerun}; expect: ${f.id} no longer listed at ${f.file} (needs the same sign-in as this scan; without it the Pro rules do not run)`)
   return out
 }
 
@@ -182,8 +195,8 @@ function alsoFoundLines(scan: ScanSummary, ctx: GateTextContext): string[] {
   const detail = ctx.reportPath ? ` (all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''})` : ''
   const out = [`Also found, not blocking${detail}:`]
   let i = 0
-  for (const f of proven) out.push(...findingLines(f, ++i))
-  for (const f of shownOthers) out.push(...findingLines(f, ++i))
+  for (const f of proven) out.push(...findingLines(f, ++i, ctx.rerun))
+  for (const f of shownOthers) out.push(...findingLines(f, ++i, ctx.rerun))
   if (others.length > shownOthers.length) out.push(` +${others.length - shownOthers.length} more: see the report`)
   return out
 }
@@ -295,7 +308,7 @@ export function scanBlockText(input: BlockInput): string {
   if (listed.length > 0) {
     const detail = ctx.reportPath ? `all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''}` : scan.runId ? `run ${scan.runId}` : ''
     out.push(`Fix these ${listed.length}${detail ? ` (${detail})` : ''}:`)
-    listed.forEach((f, i) => out.push(...findingLines(f, i + 1)))
+    listed.forEach((f, i) => out.push(...findingLines(f, i + 1, ctx.rerun)))
     out.push('')
   }
   const also = alsoFoundLines(scan, ctx)

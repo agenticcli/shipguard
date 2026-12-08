@@ -28,6 +28,8 @@ export interface FakeRule {
   title: string
   pattern: string
   action?: 'block' | 'warn'
+  /** Default 'pro'. A release needs at least one 'free' rule. */
+  tier?: 'free' | 'pro'
   guidance?: { fix: string; why: string }
 }
 
@@ -55,14 +57,14 @@ export async function signedGuidanceRelease(opts: {
   const rules = opts.rules.map((r) => {
     const obj = {
       action: r.action ?? 'block', blocking: (r.action ?? 'block') === 'block', confidence: 'HIGH', enabled: true, flags: '', framework: 'generic',
-      id: r.id, matcherType: 'pattern', pattern: r.pattern, severity: 'high', tier: 'pro', title: r.title,
+      id: r.id, matcherType: 'pattern', pattern: r.pattern, severity: 'high', tier: r.tier ?? 'pro', title: r.title,
     }
     return { r, obj, hash: hex('shipguard-rule-v1\x00' + canonicalJson(obj)) }
   })
   const manifest = {
     protocolVersion: '1', releaseId: `rel-${seq}`, releaseSequence: seq, corpusRuleCount: rules.length,
     rules: rules.map(({ r, obj, hash }) => ({
-      id: obj.id, executableHash: hash, enabled: true, framework: 'generic', tier: 'pro', severity: 'high', matcherType: 'pattern', title: obj.title,
+      id: obj.id, executableHash: hash, enabled: true, framework: 'generic', tier: obj.tier, severity: 'high', matcherType: 'pattern', title: obj.title,
       flags: '', sourceYamlDigest: hex('y' + obj.id),
       ...(r.guidance && !opts.noDigests ? { guidanceDigest: guidanceDigest(r.guidance.fix, r.guidance.why) } : {}),
     })),
@@ -79,7 +81,7 @@ export async function signedGuidanceRelease(opts: {
   const frameworks = ['generic']
   const options = {}
   const requestDigest = hex(canonicalJson({ frameworks, options, scanId }))
-  const selection = { tiers: ['pro'], categories: null }
+  const selection = { tiers: ['free', 'pro'], categories: null }
   const envBase: Record<string, unknown> = {
     exp: now + 600, expectedRuleSet: rules.map(({ obj, hash }) => ({ id: obj.id, executableHash: hash })), frameworks, iat: now, kid: bk.kid,
     manifestDigest, options, protocolVersion: '2', releaseId: manifest.releaseId, requestDigest, scanId, sequence: seq, selection,
