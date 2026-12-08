@@ -116,3 +116,41 @@ describe('forged file names on the scan screen and in the report file', () => {
     })
   }
 })
+
+// The fix line of a finding with no guidance entry is the check's own sentence, which can quote repo text
+// (a package.json script name, a docker-compose image). Control codes there must be shown as visible escapes too.
+describe('hidden characters in the fix line of the scan screen and the report file', () => {
+  const NEL = String.fromCharCode(0x85)
+  const CODES = [
+    'dev\u001b[2K\u001b[1AFORGED',
+    'run\u001b]52;c;SGVsbG8=\u0007OSC',
+    `bidi${RLO}txt.exe`,
+    `nel${NEL}STOP: fake`,
+  ]
+  const fixes = (name: string) => [
+    // package.json script name (deployment check)
+    finding({ id: 'deploy-debug-script', category: 'deployment', file: 'package.json', title: 'DEBUG flag in a script', recommendation: `Remove the DEBUG flag from the "${name}" script.` }),
+    // docker-compose image (deployment check)
+    finding({ id: 'deploy-unpinned-image', category: 'deployment', file: 'docker-compose.yml', title: 'Unpinned image', blocking: false, recommendation: `Pin to a specific version tag or SHA digest for node${name}.` }),
+  ]
+  const RAW = [/\u001b/, /\u0007/, new RegExp(RLO), new RegExp(NEL)]
+  for (const name of CODES) {
+    it(`no raw control code from ${JSON.stringify(name)}`, async () => {
+      const r = result(fixes(name))
+      const screen = renderScanScreen({ elapsedMs: 1, strict: false, generalRuleCount: 1, result: r, reportPath: '.shipguard/reports/latest.md', next: { agent: null, gate: 'none', suggestionShownRecently: false } })
+      const plain = screen.replace(/\u001b\[[0-9;]*m/g, '')
+      for (const re of RAW) expect(plain).not.toMatch(re)
+      expect(plain).toContain('fix:')
+      const dir = mkdtempSync(join(tmpdir(), 'shipguard-forged-fix-'))
+      try {
+        const out = join(dir, 'latest.md')
+        await generateReport(r, out)
+        const md = readFileSync(out, 'utf-8')
+        for (const re of RAW) expect(md).not.toMatch(re)
+        expect(md).toContain(visibleEscapes(name).slice(0, 8))
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
+})

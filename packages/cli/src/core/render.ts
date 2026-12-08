@@ -362,7 +362,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       const sev = f.severity.toUpperCase().padEnd(8)
       push(`${String(i + 1).padStart(2)}. ${sevColor(f.severity, sev)} ${locOf(f)}  ${what}${origin}`)
-      push(`    fix: ${g.summary}`)
+      push(`    fix: ${visibleEscapes(g.summary)}`)
     })
     if (blockers.length > lim.fix) push(`    +${blockers.length - lim.fix} more, see report`)
   }
