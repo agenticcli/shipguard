@@ -360,6 +360,35 @@ describe('the block text', () => {
     expect(t).toContain('Ask the user before excluding any unscanned file')
     expect(lastLine(t)).toBe('shipguard-gate: code=INCOMPLETE_SCAN agentAction=ask_human run=651c826a rerun="shipguard scan --strict"')
   })
+
+  it('files listed as not scanned (notes) do not block: the push is allowed, REVIEW BEFORE SHIP, the files are named', async () => {
+    const main = mkRepo()
+    const runScan = async () => ({
+      exitCode: 0,
+      timedOut: false,
+      stderrTail: '',
+      stdout: JSON.stringify({
+        recommendation: 'REVIEW_BEFORE_SHIP',
+        verdict: { value: 'REVIEW_BEFORE_SHIP', complete: true },
+        degraded: false,
+        filesScanned: 10,
+        runId: '651c826a-0000-0000-0000-000000000000',
+        findings: [],
+        coverage: { discovered: 12, scanned: 10, notScanned: [
+          { file: 'data-dump.txt', code: 'FILE_TOO_LARGE', bytes: null, counts: false, class: 'note' },
+          { file: 'mystery.dat', code: 'UNSCANNED_UNKNOWN_BINARY', bytes: null, counts: false, class: 'note' },
+        ] },
+        degradedReasons: [],
+      }),
+    })
+    const { deps, out } = mkDeps(main, claudeInput('git push origin main', main), { runScan })
+    expect(await runGate({ host: 'claude' }, deps)).toBe(0)
+    const all = out.stdout + out.stderr
+    expect(all).toContain('REVIEW BEFORE SHIP')
+    expect(all).toContain('data-dump.txt  too large')
+    expect(all).toContain('mystery.dat  binary data, unknown format')
+    expect(all).toContain('code=REVIEW_BEFORE_SHIP agentAction=proceed')
+  })
 })
 
 describe('loop-stop: rule id + file, three runs in a row ask the human', () => {
