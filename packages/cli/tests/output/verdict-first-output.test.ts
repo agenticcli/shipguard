@@ -43,7 +43,7 @@ function mkFindingFixture(): string {
   writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}', 'utf-8')
   writeFileSync(
     join(dir, 'config.js'),
-    "const k = 'AKIAIOSFODNN7EXAMPLE'\nconst s = 'sk" + "_live_51H8xQwEXAMPLEKEYabcdefghijklmnop'\n",
+    "const k = 'AKIAIOSFODNN7EXAMPLE'\nconst s = 'sk" + "_live_51H8xQwZk93mQ7vLp2ZrT8wNc4YbH6s'\n",
     'utf-8',
   )
   return dir
