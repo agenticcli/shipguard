@@ -1,7 +1,7 @@
 // Free-tier checks. The rule source of truth is migrating to a hosted rule registry.
 // Phase D.4: migrated to re2js engine via compileDetectorRegex() (ReDoS-immune, engine-consistent).
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
-import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { compileDetectorRegex, type DetectorExecResult } from '../core/re2-detector-engine.js'
 import { foldContent } from '../core/rule-prefilter.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
@@ -99,6 +99,66 @@ function isDotEnvFile(relativePath: string): boolean {
 /** Check if a path is in a frontend directory where NEXT_PUBLIC_ rules apply */
 function isFrontendFile(relativePath: string): boolean {
   return FRONTEND_PATH_RE.test(relativePath)
+}
+
+// ---------------------------------------------------------------------------
+// High-Entropy Secret String: keyword-anchored search
+// ---------------------------------------------------------------------------
+
+// Generic assignment: VAR = "long-base64/alphanumeric string" (see the pattern entry below).
+// Exported for the tests only.
+export const HIGH_ENTROPY_RE = compileDetectorRegex(
+  `(?:api[_\\-]?key|secret|token|password|passwd|auth[_\\-]?key|access[_\\-]?key)\\s*[=:]\\s*['"]?([a-zA-Z0-9\\/+_\\-]{32,64})['"]?`,
+  'im',
+)
+
+// Every match starts with one of these words (written as foldContent writes them: lower case). Order does not matter.
+const HIGH_ENTROPY_WORDS = [
+  'api_key', 'api-key', 'apikey', 'secret', 'token', 'password', 'passwd',
+  'auth_key', 'auth-key', 'authkey', 'access_key', 'access-key', 'accesskey',
+]
+// After the word a match reads: spaces, one `=` or `:`, spaces, then at most 1 quote + 64 key characters + 1 quote.
+// A few extra characters of slack keep the window clearly longer than any match.
+const HIGH_ENTROPY_TAIL = 1 + 64 + 1 + 4
+
+// The pattern's \s is a space or a control character; skipping every character up to 0x20 is a superset, so a window
+// is never cut short.
+function skipSpace(text: string, from: number): number {
+  let i = from
+  while (i < text.length && text.charCodeAt(i) <= 0x20) i++
+  return i
+}
+
+/**
+ * Same result as HIGH_ENTROPY_RE.matchAll(line), without reading the whole line with the regex. A match must start at
+ * one of the words above, so the words are found with a plain text search on the folded line and the regex runs on a
+ * short window that starts at each one (word, spaces, `=`, spaces, quote and 64 characters). A match is kept only if it
+ * starts at the window start; any other match in the window belongs to a later word and is found from that word's own
+ * window. Words are searched even where they overlap (`secretoken`), and a word inside the previous match is skipped,
+ * as matchAll continues after the end of a match. `folded` must be foldContent(line); when folding changes the length
+ * (a capital I with a dot) positions would not line up, so the whole line is given to the regex as before.
+ */
+export function highEntropyMatches(line: string, folded: string): DetectorExecResult[] {
+  if (folded.length !== line.length) return HIGH_ENTROPY_RE.matchAll(line)
+  // position * 16 + word length, so a numeric sort orders by position
+  const hits: number[] = []
+  for (const word of HIGH_ENTROPY_WORDS) {
+    for (let at = folded.indexOf(word); at !== -1; at = folded.indexOf(word, at + 1)) hits.push(at * 16 + word.length)
+  }
+  hits.sort((a, b) => a - b)
+  const out: DetectorExecResult[] = []
+  let next = 0
+  for (const hit of hits) {
+    const start = Math.floor(hit / 16)
+    if (start < next) continue
+    const afterWord = skipSpace(line, start + (hit % 16))
+    const afterSep = skipSpace(line, afterWord + 1)
+    const found = HIGH_ENTROPY_RE.exec(line.slice(start, Math.min(line.length, afterSep + HIGH_ENTROPY_TAIL)))
+    if (found === null || found.index !== 0) continue
+    out.push({ match: found.match, index: start, groups: found.groups })
+    next = start + found.match.length
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -368,10 +428,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'High-Entropy Secret String',
     nameBased: true,
-    compiled: compileDetectorRegex(
-      `(?:api[_\\-]?key|secret|token|password|passwd|auth[_\\-]?key|access[_\\-]?key)\\s*[=:]\\s*['"]?([a-zA-Z0-9\\/+_\\-]{32,64})['"]?`,
-      'im',
-    ),
+    compiled: HIGH_ENTROPY_RE,
     severity: 'medium',
     confidence: 'MEDIUM',
     explanation: 'A variable with a secret-sounding name is assigned a long literal string that resembles an API key or token.',
@@ -1053,7 +1110,10 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
         // Iterate ALL matches on the line (not just the first) so that a later
         // genuine secret is not missed when an earlier match is excluded via
         // postExcludeFollowedBy (e.g. `'excl…' + x; 'real…'`).
-        const lineMatches = pattern.compiled.matchAll(line)
+        // The High-Entropy pattern is searched only at its keywords (see highEntropyMatches), not across a long line.
+        const lineMatches = gated && pattern.compiled === HIGH_ENTROPY_RE && foldedLines !== undefined
+          ? highEntropyMatches(line, foldedLines[i])
+          : pattern.compiled.matchAll(line)
         for (const lineMatch of lineMatches) {
           // Apply post-match exclusion (replaces negative lookahead in pattern #13)
           if (pattern.postExcludeFollowedBy !== undefined) {
