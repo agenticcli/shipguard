@@ -99,7 +99,7 @@ export function fallbackPhrase(code: string | null): string | null {
 }
 
 export function rulesNoteLine(phrase: string | null): string | null {
-  return phrase ? `Rules: general only (${phrase}; not a full rulebook scan).` : null
+  return phrase ? `Rules: general only (${phrase}; not a full rulebook scan). Pro rules did not run.` : null
 }
 
 /** POSIX shell quoting for one argument: the one in rerun.ts, so the gate prints the very string the re-run builder does. */

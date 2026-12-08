@@ -811,8 +811,8 @@ async function runScan(ctx: {
     : fb && fb.code !== 'RULEBOOK_PARTIAL'
       ? { kind: 'fallback', code: fb.code, serverText: fb.serverText }
       : rulebookRan && proRules
-        ? { kind: 'rulebook', label: step.plan.server?.label ?? null, count: proRules.length }
-        : { kind: 'general' }
+        ? { kind: 'rulebook', label: step.plan.server?.label ?? null, count: proRules.length, proCount: proRules.filter((r) => !generalIds.has(r.id)).length }
+        : { kind: 'general', ...(!step.signedIn && !opts.general ? { signedOut: true } : {}) }
   const notScannedSummary = collectNotScanned(result, { cwd, maxFileSizeBytes: policy.limits?.maxFileSizeBytes })
   const detectedStackNames = detectedFrameworks.map((f) => f.name)
   const ignoredTestValues = result.coverage?.ignoredTestValues ?? 0

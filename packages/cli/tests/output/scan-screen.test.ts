@@ -211,7 +211,7 @@ describe('Rules ran line and fallback sentences (spec 05)', () => {
   it('unreachable rulebook: says what ran, directly under the header', () => {
     const out = renderScanScreen({ ...base, result: result([]), rulesRan: { kind: 'fallback', code: 'RULEBOOK_UNREACHABLE' } })
     const lines = out.split('\n')
-    expect(lines[2]).toBe('Rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan. Retry when you are online.')
+    expect(lines[2]).toBe('Pro rules did not run: the rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan. Retry when you are online.')
     expect(lines[lines.length - 1]).toBe(`Rules ran: ${N} general rules (full rulebook not used).`)
   })
 

@@ -367,6 +367,11 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       const sev = f.severity.toUpperCase().padEnd(8)
       push(`${String(i + 1).padStart(2)}. ${sevColor(f.severity, sev)} ${locOf(f)}  ${what}${origin}`)
+      // A Pro finding also says which rule it is and, when the release carried it, why.
+      if ((f as FindingWithOrigin).origin === 'rulebook') {
+        push(`    id: ${f.id}`)
+        if (g.why) push(`    why: ${g.why}`)
+      }
       push(`    fix: ${g.summary}`)
     })
     if (blockers.length > lim.fix) push(`    +${blockers.length - lim.fix} more, see report`)
@@ -382,6 +387,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
       const g = fixLabelFor(f)
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       push(`    ${locOf(f)}  ${g.what}${origin}`)
+      if ((f as FindingWithOrigin).origin === 'rulebook') {
+        push(`      id: ${f.id}`)
+        if (f.why) push(`      why: ${f.why}`)
+      }
       if (g.notAVulnerabilityIf) push(`      not a vulnerability if: ${dropPeriod(firstSentence(g.notAVulnerabilityIf))}`)
     })
     if (rest.length > lim.also) push(`    +${rest.length - lim.also} more in the report`)
