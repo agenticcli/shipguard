@@ -19,6 +19,7 @@ import { writeGateHandover } from '../../src/core/history/scan-id.js'
 import { runGate } from '../../src/commands/gate.js'
 import type { ScanRun } from '../../src/core/gate-scan.js'
 import type { ScanModule } from '../../src/modules/index.js'
+import { RULEBOOK_BODY_KEYS } from './network-baseline.js'
 import { cleanupPrivacyTrees, git, mkSeededRepo } from './project.js'
 import { filesBelow, leaksOfFiles, type Channel } from './run.js'
 import { allPayloads, findLeaks, formatLeaks, payloadSeeds, secretSeeds, type Leak } from './seeds.js'
@@ -310,7 +311,9 @@ describe('network: only the rulebook request leaves, and it carries no source', 
       const u = new URL(c.url)
       expect(`${u.protocol}//${u.host}${u.pathname}`).toBe('https://agenticcli.dev/api/rules/fetch')
       const body = JSON.parse(c.body) as Record<string, unknown>
-      expect(Object.keys(body).sort().filter((k) => !['categories'].includes(k))).toEqual(['frameworks', 'scanId', 'wantsGuidance'])
+      expect(Object.keys(body).filter((k) => !RULEBOOK_BODY_KEYS.includes(k)), 'a field that is not in the 0.14.0 request').toEqual([])
+      expect(['frameworks', 'scanId', 'wantsGuidance'].filter((k) => !(k in body))).toEqual([])
+      expect(Object.keys(c.headers).sort(), 'request header names').toEqual(['authorization', 'content-type', 'idempotency-key', 'x-shipguard-client', 'x-shipguard-nonce'])
       // The stack names: `generic` and the agent-inventory module's token (the switch handshake); no file, no path.
       expect(body.frameworks).toEqual(['generic', 'sgmod-agent-inventory'])
     }
