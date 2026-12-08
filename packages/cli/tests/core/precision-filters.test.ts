@@ -234,12 +234,15 @@ describe('corpus key rules take the key check verdict (X8 b, c)', () => {
     expect(found).toHaveLength(1)
   })
 
-  it('a value with no known provider prefix is not judged: the rule keeps its verdict', () => {
-    const found: Finding[] = [{
-      id: 'generic.secrets.db-connection-string', title: 't', severity: 'high', category: 'secrets', file: 'src/a.ts', line: 1, column: 5,
+  it('a value with no known provider prefix is not judged: the rule keeps its verdict, but a test or docs file drops it', () => {
+    const hit = (file: string): Finding => ({
+      id: 'generic.secrets.db-connection-string', title: 't', severity: 'high', category: 'secrets', file, line: 1, column: 5,
       evidence: 'postgres://app:hunter2hunter2@db.example.net/prod', confidence: 'HIGH', explanation: '', recommendation: '', blocking: true,
-    } as Finding]
+    } as Finding)
+    const found = [hit('src/a.ts'), hit('tests/a.test.ts'), hit('docs/setup.md')]
     expect(judgeCorpusKeyFindings(found)).toBe(0)
-    expect(found[0].blocking).toBe(true)
+    expect(found.every((f) => f.blocking)).toBe(true)
+    expect(dropPathRoleFindings(found, false)).toEqual({ test: 1, example: 0, docs: 1 })
+    expect(found.map((f) => f.file)).toEqual(['src/a.ts'])
   })
 })

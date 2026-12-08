@@ -15,6 +15,7 @@ import type { FileInfo, Finding } from '@agenticcli/shared'
 import { compileDetectorRegex } from './re2-detector-engine.js'
 import { isTestValue, judgeProviderKey, looksFakeKey } from '../checks/secrets.js'
 import { classifyPathRole, isEnvTemplatePath } from './path-role.js'
+import { isBuiltinProven } from './legacy-corpus-map.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
 
 // The handler itself: Next.js route export or default export. Preferred over `.post(` calls, which
@@ -106,6 +107,20 @@ export function lowerFakeKeyConfidence(findings: Finding[]): number {
 /** A finding of a corpus key rule (`<stack>.secrets.<name>`), as opposed to the built-in `hardcoded_secret`. */
 export function isCorpusKeyFinding(f: Finding): boolean {
   return f.category === 'secrets' && f.id.includes('.secrets.')
+}
+
+/**
+ * True for a corpus key finding that path sense may drop in a test, example or docs file: a look-alike (LOW), or a
+ * shape with no format rule (a connection string, a service-account file, a bare key header) that nothing proved.
+ * Never true for a real-format key (valid or plausible by its provider rule) or one the built-in check proved and
+ * promoted: those stop in any folder. Must run BEFORE evidence redaction (it reads the matched text). Pure.
+ */
+export function isRoleDroppableKeyFinding(f: Finding): boolean {
+  if (!isCorpusKeyFinding(f)) return false
+  if (f.confidence === 'LOW') return true
+  if (isBuiltinProven(f)) return false
+  const value = (f.evidence ?? '').trim().replace(/^['"`]+|['"`]+$/g, '')
+  return f.column === undefined || /\s/.test(value) || judgeProviderKey(value) === null
 }
 
 /**

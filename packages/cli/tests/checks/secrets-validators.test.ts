@@ -362,7 +362,8 @@ describe('X8: keys 0.13.3 stopped on stop again, with the format verdict', () =>
     for (const [place, path, text] of places) expect(stopping(file(path, text)), place).toBe(true)
     // the same places with a wrong-checksum look-alike: shown at most, never a stop
     const bad = k.slice(0, -1) + (k.endsWith('A') ? 'B' : 'A')
-    for (const [place, path, text] of places) expect(stopping(file(path, text.split(k).join(bad))), `${place} look-alike`).toBe(false)
+    // (a tracked .env file stops on any value until 0.15, so the env file is left out of this half)
+    for (const [place, path, text] of places.filter((p) => p[0] !== 'env file')) expect(stopping(file(path, text.split(k).join(bad))), `${place} look-alike`).toBe(false)
   })
 
   it('a Hugging Face key stops in any file type, and a stand-in does not', () => {

@@ -10,7 +10,7 @@
 
 import type { FileInfo, Finding } from '@agenticcli/shared'
 import { classifyPathRole } from './path-role.js'
-import { isCorpusKeyFinding } from './tidy-findings.js'
+import { isRoleDroppableKeyFinding } from './tidy-findings.js'
 
 export interface SkippedByPathRole { test: number; example: number; docs: number }
 
@@ -19,14 +19,14 @@ export interface SkippedByPathRole { test: number; example: number; docs: number
 // finding in a migration folder is still reported.
 // Secrets are NOT here: a provider-prefixed key is judged by its value, and the name-based secret
 // patterns skip these paths inside the secrets check itself (where the raw value is still in hand).
-// The one secrets finding dropped here: a corpus KEY rule hit that the key check calls a look-alike (LOW).
+// The one secrets finding dropped here: a corpus KEY rule hit that is a look-alike, or has no format rule to prove it.
 const ROLE_SKIPPED_CATEGORIES = new Set(['payments', 'auth', 'injection', 'config', 'database', 'deployment', 'supply-chain', 'crypto'])
 // A secret KEY NAME in a client file is judged by content wherever it sits, so a leak is never hidden by a folder name.
 const ROLE_NEVER_SKIPPED_IDS = new Set(['exposed_env'])
 
 /**
  * Remove findings of path-shaped rules (every corpus category except secrets) that sit in a test, example
- * or docs file, and corpus key-rule look-alikes (LOW) there. A key that passes its format check is never removed.
+ * or docs file, and corpus key-rule hits there that are look-alikes or unprovable shapes. A real-format key is never removed.
  * Counted per role (`coverage.skippedByPathRole`) so the skip is auditable, never silent.
  * `includeTests = true` (`--include-tests`) turns it off. Mutates `findings` in place.
  */
@@ -36,7 +36,7 @@ export function dropPathRoleFindings(findings: Finding[], includeTests: boolean)
   for (let i = findings.length - 1; i >= 0; i--) {
     const f = findings[i]
     if (!f.file || ROLE_NEVER_SKIPPED_IDS.has(f.id)) continue
-    if (!ROLE_SKIPPED_CATEGORIES.has(f.category) && !(isCorpusKeyFinding(f) && f.confidence === 'LOW')) continue
+    if (!ROLE_SKIPPED_CATEGORIES.has(f.category) && !isRoleDroppableKeyFinding(f)) continue
     const role = classifyPathRole(f.file)
     if (role === null) continue
     findings.splice(i, 1)
