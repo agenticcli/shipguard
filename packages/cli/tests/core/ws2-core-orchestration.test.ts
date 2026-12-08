@@ -44,6 +44,7 @@ import {
   type CodeRef,
   type ChecksumManifest,
 } from '../../src/core/coderef-dispatch.js'
+import { CLI_VERSION } from '../../src/core/telemetry.js'
 import { toSarif, type SarifLog, type SarifResultEntry } from '../../src/core/sarif.js'
 import { generateReport } from '../../src/core/report.js'
 import { computeRiskScore } from '../../src/core/risk-score.js'
@@ -529,6 +530,14 @@ describe('TC-SARIF-01 — SARIF 2.1.0 envelope shape', () => {
   it('tool.driver.name is "shipguard"', () => {
     const log = toSarif(makeSarifResult())
     expect(log.runs[0].tool.driver.name).toBe('shipguard')
+  })
+
+  it('tool.driver carries the CLI version and the public project URL (SARIF 2.1.0 toolComponent.version / informationUri)', () => {
+    const driver = toSarif(makeSarifResult()).runs[0].tool.driver
+    expect(driver.version).toBe(CLI_VERSION)
+    expect(driver.version).toMatch(/^\d+\.\d+\.\d+|^0\.0\.0-dev$/)
+    expect(driver.informationUri).toBe('https://github.com/agenticcli/shipguard')
+    expect(new URL(driver.informationUri).protocol).toBe('https:')
   })
 
   it('runs[0] has both tool and results', () => {

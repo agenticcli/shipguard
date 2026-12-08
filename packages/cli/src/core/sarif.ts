@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { occurrenceKey } from './outcome.js'
+import { CLI_VERSION } from './telemetry.js'
 
 // SARIF 2.1.0 — https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
 // Emitted by `shipguard scan --sarif` for GitHub Code Scanning interop.
 
 const SARIF_SCHEMA = 'https://schemastore.azurewebsites.net/schemas/json/sarif-2.1.0.json'
 const SARIF_VERSION = '2.1.0'
+/** The public project page (same repository the CLI's issue links point to). */
+const INFORMATION_URI = 'https://github.com/agenticcli/shipguard'
 
 type SarifLevel = 'error' | 'warning' | 'note' | 'none'
 
@@ -117,7 +120,7 @@ export interface SarifLog {
   $schema: string
   version: string
   runs: Array<{
-    tool: { driver: { name: string; rules: SarifRule[] } }
+    tool: { driver: { name: string; version: string; informationUri: string; rules: SarifRule[] } }
     results: SarifResultEntry[]
     /** Only when the Pro rules did not run: one warning notification with the sentence. */
     invocations?: Array<{ executionSuccessful: boolean; toolExecutionNotifications: Array<{ level: 'warning'; message: { text: string } }> }>
@@ -139,6 +142,8 @@ export function toSarif(result: ScanResult, proRulesNotRun?: string | null): Sar
         tool: {
           driver: {
             name: 'shipguard',
+            version: CLI_VERSION,
+            informationUri: INFORMATION_URI,
             rules: buildRules(findings) as SarifRule[],
           },
         },
