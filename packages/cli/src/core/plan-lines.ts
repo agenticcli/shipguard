@@ -260,13 +260,13 @@ export type FallbackCode = 'RULEBOOK_WITHHELD' | 'RULEBOOK_UNREACHABLE' | 'RULEB
 export function fallbackMessage(code: FallbackCode, serverText: string | null): string {
   switch (code) {
     case 'RULEBOOK_WITHHELD':
-      return serverText ? `${endSentence(serverText)} This scan ran general rules only.` : 'The rulebook was not provided for this scan. This scan ran general rules only.'
+      return serverText ? `Pro rules did not run. ${endSentence(serverText)} This scan ran general rules only.` : 'Pro rules did not run. The rulebook was not provided for this scan. This scan ran general rules only.'
     case 'RULEBOOK_UNREACHABLE':
-      return 'Rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan.'
+      return 'Pro rules did not run: the rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan.'
     case 'RULEBOOK_PARTIAL':
       return 'Only part of the rulebook was provided; the verdict covers the rules that ran.'
     case 'PLAN_INACTIVE':
-      return serverText ? `${endSentence(serverText)} This scan ran general rules only.` : 'Your plan is no longer active. This scan ran general rules only.'
+      return serverText ? `Pro rules did not run. ${endSentence(serverText)} This scan ran general rules only.` : 'Pro rules did not run: your plan is no longer active. This scan ran general rules only.'
   }
 }
 

@@ -365,6 +365,23 @@ export async function lastScanHere(dir: string): Promise<LastScan | null> {
   }
 }
 
+/** An earlier scan of this folder that used the rulebook and found something: the Pro rules were expected here. Read-only; never throws. */
+export async function earlierProFindingsHere(dir: string): Promise<boolean> {
+  try {
+    const policy = await loadPolicy(dir)
+    const opened = await openHistoryStore(dir, policy, CLI_VERSION)
+    if (!opened.ok) return false
+    try {
+      return opened.store.listRecentScans(resolveRepoIdentity(dir).repoId, 50).some((r) => r.rulesLabel !== null && r.rulesLabel.startsWith('rulebook') && r.findingCount > 0)
+    } finally {
+      opened.store.close()
+    }
+  } catch (err) {
+    logger.debug(`plan-client: no earlier Pro findings read (${err instanceof Error ? err.message : String(err)})`)
+    return false
+  }
+}
+
 export const generalRuleCount = (): number => bundledRulesMeta().ruleCount
 
 /** Header fields every plan command's `--json` envelope shares. */

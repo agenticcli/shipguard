@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import { getAuthToken, RefreshUnavailableError } from './auth.js'
 import { clientHelloHeaders, newNonce, acctFromAccessToken, readAccountReply, type PlanRead } from './plan.js'
 import { safeServerText, TEXT_CAPS } from './safe-text.js'
+import { acceptGuidance, manifestGuidanceDigests } from './guidance.js'
 import { CLI_VERSION } from './telemetry.js'
 // The verifyAndDecryptBundle and verifyRuleBundle imports were removed (retired paths).
 // Both functions are permanently disabled tombstones. Any call to them throws
@@ -214,6 +215,12 @@ export interface ProFetchResult {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** `fix` and `why` of a checked guidance entry, as the keys a rule carries; nothing for a rule without one. */
+const guidanceFields = (g: { fix?: string; why?: string } | undefined): { fix?: string; why?: string } => ({
+  ...(g?.fix !== undefined ? { fix: g.fix } : {}),
+  ...(g?.why !== undefined ? { why: g.why } : {}),
+})
+
 export async function fetchProRules(
   frameworks: string[],
   categories: string[] | undefined,
@@ -262,7 +269,7 @@ export async function fetchProRules(
         ...clientHelloHeaders(CLI_VERSION, nonce),
         ...(scanId ? { 'Idempotency-Key': scanId } : {}),
       },
-      body: JSON.stringify({ frameworks, categories, ...(scanId ? { scanId } : {}) }),
+      body: JSON.stringify({ frameworks, categories, ...(scanId ? { scanId } : {}), wantsGuidance: true }),
     })
   } catch (networkErr: unknown) {
     // fetch() itself threw (DNS failure, connection refused, timeout, TLS error, etc.) —
@@ -395,6 +402,8 @@ export async function fetchProRules(
       selectedRules: unknown
       bundleEnvelope: unknown
       account?: unknown
+      /** Rule id to {fix, why}: only used when its digest equals the signed `guidanceDigest` of that manifest entry. */
+      guidance?: unknown
     }
 
     const effectiveFloorPath = floorPath ?? DEFAULT_FLOOR_PATH
@@ -436,6 +445,17 @@ export async function fetchProRules(
         `Attested bundle verification failed: ${verifyResult.reason}` +
         (verifyResult.nonSafe ? ' [non-safe exit]' : ''),
       )
+    }
+
+    // fix and why texts: each entry is checked against the digest in the signed manifest; a mismatch is dropped with one
+    // stderr line and never fails the scan. No `guidance` key (an older server) = nothing to check, nothing printed.
+    let guidanceById = new Map<string, { fix?: string; why?: string }>()
+    if (bundleResponse.guidance !== undefined) {
+      const checked = acceptGuidance(bundleResponse.guidance, manifestGuidanceDigests(bundleResponse.fullManifest))
+      guidanceById = checked.accepted
+      if (checked.dropped > 0) {
+        console.error(`[shipguard] Ignored ${checked.dropped} fix/why ${checked.dropped === 1 ? 'text' : 'texts'} that did not match the signed release; the scan is not affected.`)
+      }
     }
 
     // Map ExecutableRule[] → QualityGateRule[] for the existing scan pipeline.
@@ -506,6 +526,8 @@ export async function fetchProRules(
         },
         // Propagate the framework for routing
         framework: r.framework,
+        // The checked fix and why text of this rule, when the release carried one.
+        ...guidanceFields(guidanceById.get(r.id)),
       }
     }) as unknown as QualityGateRule[]
 
@@ -851,6 +873,7 @@ export function runProRules(
           // the real attested releaseId into the bundle response.
           // New fields from QualityGateRule
           fix: rule.fix,
+          ...(rule.why !== undefined ? { why: rule.why } : {}),
           confidence: rule.confidence as Confidence | undefined,
           aiCodeTarget: rule.aiCodeTarget,
           cwe: rule.cwe,

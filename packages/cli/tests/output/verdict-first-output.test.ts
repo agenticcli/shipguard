@@ -125,7 +125,7 @@ describe('verdict first (spec 01)', () => {
     const quiet = runCli(['scan', mkFindingFixture(), '--strict', '--quiet'])
     expect(quiet.code).toBe(1)
     expect(quiet.stdout.trimEnd().split('\n')).toHaveLength(1)
-    expect(quiet.stdout).toMatch(/^shipguard: verdict=DO_NOT_SHIP blocking=\d+ findings=\d+ incomplete=no agentAction=\S+ run=[0-9a-f]{8}/)
+    expect(quiet.stdout).toMatch(/^shipguard: verdict=DO_NOT_SHIP blocking=\d+ findings=\d+ incomplete=no proRules=not_run\(signed_out\) agentAction=\S+ run=[0-9a-f]{8}/)
     expect(quiet.stdout).not.toContain('Exit 1')
     const json = runCli(['scan', mkFindingFixture(), '--strict', '--json'])
     expect(json.stdout).not.toContain('Exit 1:')

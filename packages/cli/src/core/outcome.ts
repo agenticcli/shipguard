@@ -223,9 +223,9 @@ export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string
     // 0.12 shape, kept exactly: a string (already redacted by core/redact.ts) or null. The object form is `evidenceInfo`.
     evidence: f.evidence ?? null,
     evidenceInfo: evidenceOf(f),
-    why: firstSentence(f.explanation ?? ''),
+    why: f.why ?? firstSentence(f.explanation ?? ''),
     // Additive 0.12 key (main decision, wave 2): the long prose stays beside the short `why`, so a consumer that read it keeps working.
-    explanation: f.explanation ?? '',
+    explanation: f.why ?? f.explanation ?? '',
     // 0.12 shape, kept exactly: the fix text as a string. The object form is `fixInfo`.
     fix: fixSummary,
     fixInfo: {

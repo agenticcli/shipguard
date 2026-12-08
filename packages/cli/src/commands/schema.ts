@@ -148,6 +148,21 @@ export function buildScanJsonSchema(): Record<string, unknown> {
           noConsent: { type: 'array', items: { type: 'string' } },
         },
       },
+      rules: {
+        type: 'object',
+        // Additive in schema 8 (no new required key): whether the Pro rulebook ran, and if not, why. `message` starts "Pro rules did not run".
+        properties: {
+          proRules: {
+            type: 'object',
+            required: ['ran', 'reason', 'message'],
+            properties: {
+              ran: { type: 'boolean' },
+              reason: { enum: [null, 'signed_out', 'general_only', 'no_rulebook', 'rulebook_unreachable', 'withheld', 'plan_inactive'] },
+              message: { type: ['string', 'null'] },
+            },
+          },
+        },
+      },
       plan: {
         type: 'object',
         required: ['status', 'reason', 'command', 'link', 'server', 'recommendation', 'usageNote', 'receiptNote'],
