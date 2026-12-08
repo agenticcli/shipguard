@@ -12,7 +12,7 @@
  */
 import type { GateCommandKind } from './gate-target.js'
 import { shellQuote } from './rerun.js'
-import { cleanPath, safeServerText } from './safe-text.js'
+import { cleanPath, escapeLines, safeServerText } from './safe-text.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -205,7 +205,7 @@ function proFindingLines(f: GateFinding, index: number, loc: string, rerun: stri
   const why = f.why ? cleaned(f.why) : ''
   if (why) out.push(`    why: ${why}`)
   out.push(`    fix: ${(f.fix ? cleaned(f.fix) : '') || 'see the report for the fix'}`)
-  out.push(`    verify: ${rerun}; expect: ${cleanPath(f.id)} no longer listed at ${cleanPath(f.file)} (needs the same sign-in as this scan; without it the Pro rules do not run)`)
+  out.push(`    verify: ${cleanPath(rerun)}; expect: ${cleanPath(f.id)} no longer listed at ${cleanPath(f.file)} (needs the same sign-in as this scan; without it the Pro rules do not run)`)
   return out
 }
 
@@ -217,7 +217,7 @@ function alsoFoundLines(scan: ScanSummary, ctx: GateTextContext): string[] {
   const { proven, others } = proofClasses(scan.findings)
   if (proven.length + others.length === 0) return []
   const shownOthers = others.slice(0, OTHERS_CAP)
-  const detail = ctx.reportPath ? ` (all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''})` : ''
+  const detail = ctx.reportPath ? ` (all details: ${cleanPath(ctx.reportPath)}${scan.runId ? `, run ${scan.runId}` : ''})` : ''
   const out = [`Also found, not blocking${detail}:`]
   let i = 0
   for (const f of proven) out.push(...findingLines(f, ++i, ctx.rerun))
@@ -263,7 +263,7 @@ const VERB: Record<TextKind, { done: string; again: string; allowed: string }> =
 
 /** First sentence start of every block: names what did not run. */
 function headline(ctx: GateTextContext): string {
-  return ctx.kind === 'ci' ? 'SHIPGUARD BLOCKED: this CI run did not pass.' : `SHIPGUARD BLOCKED: \`${ctx.command}\` did not run.`
+  return ctx.kind === 'ci' ? 'SHIPGUARD BLOCKED: this CI run did not pass.' : `SHIPGUARD BLOCKED: \`${cleanPath(ctx.command)}\` did not run.`
 }
 
 function checkedLine(ctx: GateTextContext): string {
@@ -279,8 +279,8 @@ function checkedLine(ctx: GateTextContext): string {
       ? ' Working tree: could not be read, so uncommitted files are unknown (they are not checked).'
       : c.workingTree.length === 0
       ? ''
-      : ` Working tree: ${c.workingTree.length} file${c.workingTree.length === 1 ? '' : 's'} changed, not committed (${c.workingTree.slice(0, 3).join(', ')}${c.workingTree.length > 3 ? ', ...' : ''}): a fix there is not ${VERB[ctx.kind].done} until you commit it.`
-  return `Checked: ${c.dir} @ ${c.sha.slice(0, 7)} (${c.label}), ${what}.${wt}`
+      : ` Working tree: ${c.workingTree.length} file${c.workingTree.length === 1 ? '' : 's'} changed, not committed (${c.workingTree.slice(0, 3).map(cleanPath).join(', ')}${c.workingTree.length > 3 ? ', ...' : ''}): a fix there is not ${VERB[ctx.kind].done} until you commit it.`
+  return `Checked: ${cleanPath(c.dir)} @ ${cleanPath(c.sha.slice(0, 7))} (${cleanPath(c.label)}), ${what}.${wt}`
 }
 
 function pluralize(n: number, one: string, many: string): string {
@@ -303,7 +303,7 @@ export function repeatString(maxRuns: number, sameCommit: boolean, reportPath: s
   if (maxRuns === 1) {
     return sameCommit
       ? 'Same blocking result on the same commit. If you changed a file, commit it, then push.'
-      : `Same blocking result. Re-read the Verify step of this finding in the report (${reportPath ?? '.shipguard/reports/latest.md'}), then fix and re-run.`
+      : `Same blocking result. Re-read the Verify step of this finding in the report (${cleanPath(reportPath ?? '.shipguard/reports/latest.md')}), then fix and re-run.`
   }
   return null
 }
@@ -321,7 +321,7 @@ export function scanBlockText(input: BlockInput): string {
   const { ctx, scan } = input
   const v = VERB[ctx.kind]
   const blocking = orderBlocking(scan.findings.filter((f) => f.blocking))
-  const out: string[] = [...ctx.warnings]
+  const out: string[] = ctx.warnings.map(cleanPath)
   const incomplete = scan.degraded
   const again = ctx.kind === 'push' ? 'push' : 'run it'
 
@@ -349,7 +349,7 @@ export function scanBlockText(input: BlockInput): string {
   // All stops first (every one), then proven facts, then at most OTHERS_CAP others; the rest are in the report file.
   const listed = blocking
   if (listed.length > 0) {
-    const detail = ctx.reportPath ? `all details: ${ctx.reportPath}${scan.runId ? `, run ${scan.runId}` : ''}` : scan.runId ? `run ${scan.runId}` : ''
+    const detail = ctx.reportPath ? `all details: ${cleanPath(ctx.reportPath)}${scan.runId ? `, run ${scan.runId}` : ''}` : scan.runId ? `run ${scan.runId}` : ''
     out.push(`Fix these ${listed.length}${detail ? ` (${detail})` : ''}:`)
     listed.forEach((f, i) => out.push(...findingLines(f, i + 1, ctx.rerun)))
     out.push('')
@@ -370,11 +370,11 @@ export function scanBlockText(input: BlockInput): string {
       ' Ask the user before excluding any unscanned file, or give a reason you checked (for example: listed in .gitignore, generated by <script>). An unscanned file is exactly where a secret can hide.',
       '   shipguard ignore <file> --reason "<why: what this file is>"',
     )
-    if (ctx.rerun) out.push(`Check: ${ctx.rerun}   (expect: exit 0; first line is not DO NOT SHIP)`)
-    if (ctx.reportPath || scan.runId) out.push(`Report: ${ctx.reportPath ?? '(not written)'}${scan.runId ? `, run ${scan.runId}` : ''}`)
+    if (ctx.rerun) out.push(`Check: ${cleanPath(ctx.rerun)}   (expect: exit 0; first line is not DO NOT SHIP)`)
+    if (ctx.reportPath || scan.runId) out.push(`Report: ${cleanPath(ctx.reportPath ?? '(not written)')}${scan.runId ? `, run ${scan.runId}` : ''}`)
   } else {
     out.push('Then:', ' 1. Apply the fixes above.')
-    if (ctx.rerun) out.push(` 2. Check: ${ctx.rerun}   (the ${listed.length} ${pluralize(listed.length, 'finding', 'findings')} above must be gone; exit 0 once nothing else blocks)`)
+    if (ctx.rerun) out.push(` 2. Check: ${cleanPath(ctx.rerun)}   (the ${listed.length} ${pluralize(listed.length, 'finding', 'findings')} above must be gone; exit 0 once nothing else blocks)`)
     out.push(
       ' 3. Commit the fix: check git status first, then  git add <the files you changed> && git commit -m "fix: ShipGuard findings"',
       `    (never commit .env files or other unrelated work; a ${ctx.kind === 'push' ? 'push sends' : 'merge uses'} only commits, so an uncommitted fix is not scanned and not ${v.done})`,
@@ -388,7 +388,8 @@ export function scanBlockText(input: BlockInput): string {
     )
   }
   out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: ctx.rerun }))
-  return out.join('\n')
+  // Last guard: any other value that reached a line (a run id, a label) leaves with its hidden characters escaped.
+  return escapeLines(out.join('\n'))
 }
 
 export interface FailClosed {
@@ -404,11 +405,12 @@ export interface FailClosed {
 
 /** The block text for everything that is not a scan result: config errors, deadline, uncommitted tree. */
 export function failClosedText(ctx: GateTextContext, f: FailClosed): string {
-  const out: string[] = [...ctx.warnings]
+  const out: string[] = ctx.warnings.map(cleanPath)
   out.push(`${headline(ctx)} ${f.what}`)
   out.push(...f.lines)
   out.push(machineLine({ code: f.code, agentAction: f.agentAction, run: null, rerun: f.withRerun ? ctx.rerun : null }))
-  return out.join('\n')
+  // Last guard: any other value that reached a line (a run id, a label) leaves with its hidden characters escaped.
+  return escapeLines(out.join('\n'))
 }
 
 export interface PassInput {
@@ -437,14 +439,14 @@ export function passText(input: PassInput): PassText {
   const c = ctx.checked
   const rules =
     scan.rulesApplied !== null ? `, ${scan.rulesApplied} ${scan.corpus === 'general' || scan.corpus === null ? 'general rules' : 'rules'}` : ''
-  const out: string[] = [...ctx.warnings]
+  const out: string[] = ctx.warnings.map(cleanPath)
 
   if (ctx.kind === 'push' || ctx.kind === 'ci') {
-    out.push(`Checked: ${c?.dir} @ ${c?.sha.slice(0, 7)} (${c?.label}), the commit this ${ctx.kind === 'ci' ? 'run checks' : 'push sends'}: ${scan.filesScanned} files${rules}, ${scan.seconds.toFixed(1)}s.${scan.runId ? ` Run ${scan.runId}.` : ''}`)
+    out.push(`Checked: ${cleanPath(c?.dir ?? '')} @ ${cleanPath(c?.sha.slice(0, 7) ?? '')} (${cleanPath(c?.label ?? '')}), the commit this ${ctx.kind === 'ci' ? 'run checks' : 'push sends'}: ${scan.filesScanned} files${rules}, ${scan.seconds.toFixed(1)}s.${scan.runId ? ` Run ${scan.runId}.` : ''}`)
     out.push(
       safe
         ? `Verdict: SAFE TO SHIP (0 findings; ${VERDICT_LIMIT}). ${v.allowed}.`
-        : `Verdict: REVIEW BEFORE SHIP (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking; see ${ctx.reportPath ?? '.shipguard/reports/latest.md'}). ${v.allowed}: only blocking findings stop ${ctx.kind === 'ci' ? 'the check' : 'a push'}.`,
+        : `Verdict: REVIEW BEFORE SHIP (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking; see ${cleanPath(ctx.reportPath ?? '.shipguard/reports/latest.md')}). ${v.allowed}: only blocking findings stop ${ctx.kind === 'ci' ? 'the check' : 'a push'}.`,
     )
     if (ctx.kind !== 'ci') {
       const wt = c?.workingTree
@@ -458,7 +460,7 @@ export function passText(input: PassInput): PassText {
     }
   } else if (ctx.kind === 'merge') {
     const mr = c?.mergeResult === true
-    out.push(`Checked: ${c?.dir} @ ${c?.sha.slice(0, 7)} (${c?.label})${mr ? ', the merged result about to be committed:' : ' only:'} ${scan.filesScanned} files${rules}, ${scan.seconds.toFixed(1)}s.${scan.runId ? ` Run ${scan.runId}.` : ''}`)
+    out.push(`Checked: ${cleanPath(c?.dir ?? '')} @ ${cleanPath(c?.sha.slice(0, 7) ?? '')} (${cleanPath(c?.label ?? '')})${mr ? ', the merged result about to be committed:' : ' only:'} ${scan.filesScanned} files${rules}, ${scan.seconds.toFixed(1)}s.${scan.runId ? ` Run ${scan.runId}.` : ''}`)
     out.push(
       `${mr ? 'Verdict' : 'NOT checked: the merged result in your branch. Verdict for that commit'}: ${safe ? `SAFE TO SHIP (0 findings; ${VERDICT_LIMIT})` : `REVIEW BEFORE SHIP (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking)`}. ${v.allowed}.`,
     )
@@ -466,7 +468,7 @@ export function passText(input: PassInput): PassText {
     if (mr && wt && wt.length > 0) out.push(`Working tree: ${wt.length} file${wt.length === 1 ? '' : 's'} changed or new, not staged: not part of this merge and not checked.`)
     else if (mr && wt === null) out.push('Working tree: could not be read, so unstaged and untracked files are unknown (not checked).')
   } else {
-    out.push(`Checked: ${c?.dir} @ ${c?.sha.slice(0, 7)} (${c?.label}) only. NOT checked: the PR head on GitHub or the merged result; the CI check covers those.${scan.runId ? ` Run ${scan.runId}.` : ''}`)
+    out.push(`Checked: ${cleanPath(c?.dir ?? '')} @ ${cleanPath(c?.sha.slice(0, 7) ?? '')} (${cleanPath(c?.label ?? '')}) only. NOT checked: the PR head on GitHub or the merged result; the CI check covers those.${scan.runId ? ` Run ${scan.runId}.` : ''}`)
     out.push(
       `Verdict for that commit: ${safe ? `SAFE TO SHIP (0 findings; ${VERDICT_LIMIT})` : `REVIEW BEFORE SHIP (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking)`}. ${v.allowed}.`,
     )
@@ -481,8 +483,8 @@ export function passText(input: PassInput): PassText {
 
   const word = safe ? 'SAFE TO SHIP' : 'REVIEW BEFORE SHIP'
   const detail = safe ? ` (${LIMIT_CLAUSE})` : ` (${scan.findings.length} ${pluralize(scan.findings.length, 'finding', 'findings')}, 0 blocking)`
-  const systemMessage = `ShipGuard: ${word}${detail}. ${v.allowed}.${c ? ` Commit ${c.sha.slice(0, 7)}` : ''}${scan.runId ? `, run ${scan.runId}` : ''}.`
-  return { text: out.join('\n'), systemMessage, code }
+  const systemMessage = `ShipGuard: ${word}${detail}. ${v.allowed}.${c ? ` Commit ${cleanPath(c.sha.slice(0, 7))}` : ''}${scan.runId ? `, run ${cleanPath(scan.runId)}` : ''}.`
+  return { text: escapeLines(out.join('\n')), systemMessage, code }
 }
 
 /** Claude host, exit 0: ONE JSON object on stdout (the model gets `additionalContext`, the user `systemMessage`). */
