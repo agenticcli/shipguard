@@ -63,6 +63,7 @@ const providers: Array<{ name: string; key: () => string }> = [
   { name: 'anthropic', key: () => `sk-ant-api03-${pick(r, URLSAFE, 93)}AA` },
   { name: 'google', key: () => `AIza${pick(r, URLSAFE, 35)}` },
   { name: 'supabase secret', key: () => `sb_secret_${pick(r, URLSAFE, 20 + Math.floor(r() * 40))}` },
+  { name: 'hugging face', key: () => 'h' + `f_${pick(r, ALNUM, 34)}` },
 ]
 
 describe(`real-format keys are never demoted (${N} random keys per provider)`, () => {

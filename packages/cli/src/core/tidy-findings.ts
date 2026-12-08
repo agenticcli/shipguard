@@ -13,7 +13,7 @@
 
 import type { FileInfo, Finding } from '@agenticcli/shared'
 import { compileDetectorRegex } from './re2-detector-engine.js'
-import { isTestValue, looksFakeKey } from '../checks/secrets.js'
+import { isTestValue, judgeProviderKey, looksFakeKey } from '../checks/secrets.js'
 import { classifyPathRole, isEnvTemplatePath } from './path-role.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
 
@@ -98,6 +98,31 @@ export function lowerFakeKeyConfidence(findings: Finding[]): number {
     // A stand-in-looking key in a test, example, docs or env-template file is shown, not blocked on.
     // A virtual path (`@pkg/docs/...`) carries a name chosen by a package or an MCP server: its segments never demote.
     if (f.file && !isVirtualPath(f.file) && (classifyPathRole(f.file) !== null || isEnvTemplatePath(f.file))) f.blocking = false
+    lowered++
+  }
+  return lowered
+}
+
+/** A finding of a corpus key rule (`<stack>.secrets.<name>`), as opposed to the built-in `hardcoded_secret`. */
+export function isCorpusKeyFinding(f: Finding): boolean {
+  return f.category === 'secrets' && f.id.includes('.secrets.')
+}
+
+/**
+ * A corpus key rule matches by shape. The key check judges the same value by its real format (checksum, impossible
+ * characters, documentation key, stand-in words); a corpus hit on a value it calls a look-alike gets the same verdict:
+ * LOW confidence, never a stop. A real-format key (valid or plausible) is left exactly as its rule made it, so no
+ * stop is lost. A value with no known provider prefix, or a match that is more than the bare key, is not judged.
+ * Returns how many findings were lowered. Must run BEFORE evidence redaction (it reads the matched text). Mutates in place.
+ */
+export function judgeCorpusKeyFindings(findings: Finding[]): number {
+  let lowered = 0
+  for (const f of findings) {
+    if (!isCorpusKeyFinding(f) || f.column === undefined || !f.evidence || (f.confidence === 'LOW' && !f.blocking)) continue
+    const value = f.evidence.trim().replace(/^['"`]+|['"`]+$/g, '')
+    if (/\s/.test(value) || judgeProviderKey(value) !== 'invalid') continue
+    f.confidence = 'LOW'
+    f.blocking = false
     lowered++
   }
   return lowered

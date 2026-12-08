@@ -15,7 +15,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import type { FileInfo, Policy } from '@agenticcli/shared'
-import { checkSecretsWithStats, secretsCheck } from '../../src/checks/secrets.js'
+import { checkSecretsWithStats, judgeProviderKey, secretsCheck } from '../../src/checks/secrets.js'
+import { findAgentFileKeys } from '../../src/modules/agent-file-keys/find.js'
 import { validateKey, validatePrivateKeyBlock } from '../../src/core/key-validators.js'
 
 // Generating RSA keys and 700 scans takes seconds on a busy machine.
@@ -313,6 +314,95 @@ describe('dedup keeps the stronger evidence', () => {
     const a = ghp('Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh')
     const b = ghp('Qm8Zr3Lp7Xv2Tw9Nc5Yb1Hs6Jd4Fga')
     expect(shown('src/a.ts', `const a = "${a}", b = "${b}"`)).toHaveLength(2)
+  })
+})
+
+// --- X8: the key cases 0.14 lost against 0.13.3, and stop parity -----------------------------------------------------
+
+describe('X8: keys 0.13.3 stopped on stop again, with the format verdict', () => {
+  const r = rng(20261208)
+  const HF = () => 'h' + 'f_' + pick(r, ALNUM, 34)
+  const RESEND = () => 'r' + 'e_' + pick(r, ALNUM, 8) + '_' + pick(r, ALNUM, 24)
+  const SENDGRID = () => 'S' + 'G.' + pick(r, URLSAFE, 22) + '.' + pick(r, URLSAFE, 43)
+  const SHOPIFY = () => 'shp' + 'at_' + pick(r, '0123456789abcdef', 32)
+  const b64 = (v: string) => Buffer.from(v).toString('base64')
+  // What the scan reports for one file: the secrets check plus the agent-file module (both run on every scan).
+  const scanFile = (f: FileInfo) => [...secretsCheck.run([f], POLICY), ...findAgentFileKeys([f], POLICY)]
+  const stopping = (f: FileInfo): boolean => scanFile(f).some((x) => x.blocking && x.confidence !== 'LOW')
+  const skill = (n: string, name: string, value: string) =>
+    file(`.claude/skills/${n}/SKILL.md`, `---\nname: ${n}\ndescription: deploy helper\n---\nRun the deploy with ${name}=${value} in the environment.\n`)
+
+  it('a key in a skill file stops: plain Hugging Face and Resend keys, base64 Sendgrid and Shopify keys', () => {
+    expect(stopping(skill('s1', 'HF_TOKEN', HF()))).toBe(true) // fails before: a docs path, nothing looked
+    expect(stopping(skill('s2', 'RESEND_API_KEY', RESEND()))).toBe(true)
+    expect(stopping(skill('s3', 'SENDGRID_API_KEY', b64(SENDGRID())))).toBe(true)
+    expect(stopping(skill('s4', 'SHOPIFY_ADMIN_TOKEN', b64(SHOPIFY())))).toBe(true)
+  })
+
+  it('a skill file with a stand-in or no key stays quiet; a fixture skill under tests/ is not an agent file', () => {
+    expect(stopping(skill('s5', 'HF_TOKEN', 'h' + 'f_' + 'a'.repeat(34)))).toBe(false)
+    expect(stopping(skill('s5', 'HF_TOKEN', 'your-token-here'))).toBe(false)
+    // a fixture skill is not an agent file: the module adds nothing there (the provider rule still judges the value)
+    expect(findAgentFileKeys([file('tests/skills/s6/SKILL.md', `HF_TOKEN=${b64(HF())}\n`)], POLICY)).toEqual([])
+  })
+
+  it('key places: source, env file, MCP config, agent settings, agent instruction file, CI file, test path', () => {
+    const k = ghp('Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh')
+    const places: Array<[string, string, string]> = [
+      ['source file', 'src/lib/client.ts', `export const GITHUB_TOKEN = "${k}";\n`],
+      ['env file', '.env.production', `GITHUB_TOKEN=${k}\n`],
+      ['MCP config', 'mcp/server.json', `{"mcpServers": {"svc": {"command": "npx", "args": ["-y", "svc-mcp"], "env": {"GITHUB_TOKEN": "${k}"}}}}\n`],
+      ['MCP config (.mcp.json)', '.mcp.json', `{"mcpServers": {"svc": {"env": {"GITHUB_TOKEN": "${k}"}}}}\n`],
+      ['agent config', '.claude/settings.json', `{"permissions": {"allow": ["Bash(curl -H \\"X-Key: ${k}\\" https://api.example.test/v1/ping)"]}}\n`],
+      ['agent instructions', 'CLAUDE.md', `Before deploying, export GITHUB_TOKEN=${k} in your shell.\n`],
+      ['skill', '.claude/skills/s1/SKILL.md', `Run the deploy with GITHUB_TOKEN=${k} in the environment.\n`],
+      ['CI file', '.github/workflows/ci.yml', `env:\n  GITHUB_TOKEN: ${k}\n`],
+      ['test path', 'tests/unit/a.test.ts', `const GITHUB_TOKEN = "${k}";\n`],
+    ]
+    for (const [place, path, text] of places) expect(stopping(file(path, text)), place).toBe(true)
+    // the same places with a wrong-checksum look-alike: shown at most, never a stop
+    const bad = k.slice(0, -1) + (k.endsWith('A') ? 'B' : 'A')
+    for (const [place, path, text] of places) expect(stopping(file(path, text.split(k).join(bad))), `${place} look-alike`).toBe(false)
+  })
+
+  it('a Hugging Face key stops in any file type, and a stand-in does not', () => {
+    for (const path of ['src/a.ts', 'config/service.json', 'docs/notes.md', '.cursor/rules/r.mdc', 'tests/a.test.ts', 'deploy.sh']) {
+      expect(stops(path, `export HF_TOKEN="${HF()}"`), path).toBe(true)
+    }
+    for (const stand of ['h' + 'f_' + 'x'.repeat(34), 'h' + 'f_' + 'EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEE', 'h' + 'f_' + 'ab'.repeat(17)]) {
+      expect(stops('src/a.ts', `const t = "${stand}"`), stand).toBe(false)
+    }
+    const f = shown('src/a.ts', `const t = "${'h' + 'f_' + 'ab'.repeat(17)}"`)
+    expect(f).toHaveLength(1)
+    expect(f[0].confidence).toBe('LOW')
+  })
+
+  it('a real-format Stripe key stops outside test paths (it can only be plausible: no checksum exists)', () => {
+    expect(validateKey('stripe-secret', STRIPE_RANDOM)).toBe('plausible')
+    for (const path of ['src/pay.ts', 'app/api/checkout/route.ts', 'config/billing.json', '.env.production']) {
+      expect(stops(path, `const k = "${STRIPE_RANDOM}"`), path).toBe(true)
+    }
+  })
+
+  it('judgeProviderKey: the one verdict for a bare value written anywhere', () => {
+    const t = ghp('Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh')
+    expect(judgeProviderKey(t)).toBe('valid')
+    expect(judgeProviderKey(t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A'))).toBe('invalid')
+    expect(judgeProviderKey(STRIPE_RANDOM)).toBe('plausible')
+    expect(judgeProviderKey(STRIPE_DOC_KEY)).toBe('invalid')
+    expect(judgeProviderKey('AK' + 'IAIOSFODNN7EXAMPLE')).toBe('invalid')
+    expect(judgeProviderKey(HF())).toBe('plausible')
+    expect(judgeProviderKey('h' + 'f_' + 'a'.repeat(34))).toBe('invalid')
+    expect(judgeProviderKey('postgres://u:p@host/db')).toBeNull() // no known provider prefix: not judged
+    expect(judgeProviderKey('some-long-random-looking-value-1234567890')).toBeNull()
+  })
+
+  it('the file-level stops (a tracked .env, a NEXT_PUBLIC_ secret) are unchanged until 0.15: they still stop on any value', () => {
+    const envFinding = (v: string) => secretsCheck.run([file('.env', `GITHUB_TOKEN=${v}\n`)], POLICY).filter((f) => f.id === 'exposed_env')
+    expect(envFinding(ghp('Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh')).map((f) => f.blocking)).toEqual([true])
+    expect(envFinding('Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh').map((f) => f.blocking)).toEqual([true])
+    const publicVar = secretsCheck.run([file('app/page.tsx', 'NEXT_PUBLIC_API_SECRET=Xk93mQ7vLp2ZrT8wNc4YbH6sJd1Fgh\n')], POLICY).filter((f) => f.id === 'exposed_env')
+    expect(publicVar.map((f) => f.blocking)).toEqual([true])
   })
 })
 
