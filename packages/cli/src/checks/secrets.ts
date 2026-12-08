@@ -2,6 +2,7 @@
 // Phase D.4: migrated to re2js engine via compileDetectorRegex() (ReDoS-immune, engine-consistent).
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { foldContent } from '../core/rule-prefilter.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
@@ -210,7 +211,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'Stripe Live Secret Key',
     kindOf: () => 'stripe-secret',
-    compiled: compileDetectorRegex(`['"]?(sk_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
+    compiled: compileDetectorRegex(`['"]?((?:sk|rk)_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
     severity: 'critical',
     confidence: 'HIGH',
     explanation: 'Hardcoded Stripe live secret key detected. This key can be used to make charges, refunds, and access customer data in your live Stripe account.',
@@ -272,6 +273,19 @@ const SECRET_PATTERNS: SecretPattern[] = [
     confidence: 'HIGH',
     explanation: 'Hardcoded GitHub Personal Access Token detected. This token grants access to GitHub repositories and actions under your account.',
     recommendation: 'Remove and revoke the token at github.com/settings/tokens. Use environment variables.',
+  },
+  // Hugging Face access token (`hf_` + 34 characters). The corpus has the same rule (generic.secrets.huggingface-token,
+  // already mapped to this check in core/legacy-corpus-map.ts) but only for code and env files; this one judges the
+  // value in any file, with the same verdict as every other provider key.
+  {
+    id: 'hardcoded_secret',
+    name: 'Hugging Face Access Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(hf_[a-zA-Z0-9]{34})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Hugging Face access token detected. This token grants access to private models, datasets and inference endpoints under your account.',
+    recommendation: 'Remove from source code and revoke the token at huggingface.co/settings/tokens. Use process.env.HF_TOKEN and a gitignored .env file.',
   },
   // Razorpay live secret key
   {
@@ -625,6 +639,31 @@ function judgeKey(kind: KeyKind, value: string): KeyVerdict {
   return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
 }
 
+// Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
+const RANDOM_TOKEN_PREFIXES = [
+  'sk-proj-', 'sk-ant-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-',
+  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_', 'pypi-',
+]
+
+/** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
+function keyKindOf(value: string): KeyKind | null {
+  if (value.startsWith('ghp_')) return 'github-token'
+  if (value.startsWith('github_pat_')) return 'github-fine-grained'
+  if (value.startsWith('AKIA')) return 'aws-access-key-id'
+  if (value.startsWith('sk_live_') || value.startsWith('rk_live_')) return 'stripe-secret'
+  return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
+}
+
+/**
+ * The format verdict for a bare value a corpus rule matched, by the same rule the
+ * built-in patterns use. null when the value has no known provider prefix: it is then not judged here and its finding
+ * is left exactly as the rule that found it made it (deny by default: nothing is demoted on a guess). Pure.
+ */
+export function judgeProviderKey(value: string): KeyVerdict | null {
+  const kind = keyKindOf(value)
+  return kind === null ? null : judgeKey(kind, value)
+}
+
 /**
  * A long random key can hold the four letters `fake` by chance (about 1 key in 10,000 at 100 characters, any
  * case). In a value that is plainly random (30 characters or more and 4.2 bits of entropy per character or
@@ -970,13 +1009,22 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     const lines = content.split('\n')
     const role = opts.includeTests ? null : classifyPathRole(relativePath)
     // Same-secret folding across patterns AND the Supabase JWT check: see SecretDedupe.
+    let foldedLines: string[] | undefined
     for (const pattern of SECRET_PATTERNS) {
-      // Test at the full-file level first for performance; then scan line by line for evidence
-      if (!pattern.compiled.test(content)) continue
+      // A pattern with required text is checked line by line with a plain text search: the regex runs only on a line
+      // that holds that text (a big bundle has the word "token" on a few lines, not on all of them). A pattern with
+      // no known required text is tested on the whole file once first, as before. Either way a line that cannot
+      // match never yields a finding, so the findings are the same.
+      const gated = pattern.compiled.hasPrefilter
+      if (!gated && !pattern.compiled.test(content)) continue
 
       // Scan line by line for evidence and exact line numbers
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
+        if (gated) {
+          foldedLines ??= lines.map(foldContent)
+          if (!pattern.compiled.mayMatch(line, foldedLines[i])) continue
+        }
 
         // Skip lines that are pure environment variable references with no quoted literal.
         // env-ref line-skip too broad (false negative):
@@ -1020,10 +1068,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
           if (pattern.nameBased) {
             // A name-based match (a variable called secret/token/password holding a long string) is decided by the
-            // name, so a stand-in value or a test/example/docs file is not a leak. A provider-prefixed key never gets here.
+            // name, so a stand-in value or a test/example/docs file is not a leak. A value with a known provider
+            // prefix (npm_, dop_v1_, shpat_, xox*, ...) is the exception: it is judged by its format below, so a
+            // test, example or docs file never hides it.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
             if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
           }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.

@@ -23,6 +23,7 @@ import { fixGuidance, firstSentence, orderFindings, realStacks, stackDisplayName
 import type { NotScannedSummary, NotScannedEntry } from './not-scanned.js'
 import type { GateState, NextAgent } from './screen-context.js'
 import { generalRulesText, rulesRanLines } from './rules-ran.js'
+import { cleanPath, visibleEscapes } from './safe-text.js'
 import type { RulesRan } from './rules-ran.js'
 export { rulesRanLines } from './rules-ran.js'
 export type { RulesRan } from './rules-ran.js'
@@ -232,7 +233,7 @@ function verdictColor(rec: Recommendation, text: string): string {
 type FindingWithOrigin = Finding & { origin?: string }
 
 function locOf(f: Finding): string {
-  return f.line != null ? `${f.file}:${f.line}` : f.file
+  return cleanPath(f.line != null ? `${f.file}:${f.line}` : f.file)
 }
 
 function dropPeriod(s: string): string {
@@ -251,7 +252,7 @@ function otherReasonPhrase(ns: NotScannedSummary | undefined, input: ScanScreenI
   if (cov && cov.scanned === 0) {
     return cov.discovered === 0 ? 'nothing was scanned (no readable files were found)' : `nothing was scanned (0 of ${cov.discovered} files could be read)`
   }
-  if (ns && ns.fileCount > 0 && cov) return `${ns.fileCount} of ${cov.scanned + ns.fileCount} files were not scanned`
+  if (ns && ns.fileCount > 0 && cov) return `${ns.fileCount} of ${cov.scanned + ns.fileCount - (ns.keysOnlyCount ?? 0)} files were not scanned`
   if (ns && ns.entries.some((e) => e.code === 'OUTPUT_TRUNCATED')) return 'the scan stopped at a limit'
   if (ns && ns.otherReasons.length > 0) return dropPeriod(ns.otherReasons[0].text)
   return 'parts of this scan did not run'
@@ -340,7 +341,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push('Nothing here blocks a push. Review the findings below.')
   }
   if (incomplete && blocking > 0 && ns && ns.fileCount > 0 && cov) {
-    push(`This scan is also incomplete: ${ns.fileCount} of ${cov.scanned + ns.fileCount} files were not scanned.`)
+    push(`This scan is also incomplete: ${ns.fileCount} of ${cov.scanned + ns.fileCount - (ns.keysOnlyCount ?? 0)} files were not scanned.`)
   }
   if (rr.runSentence) push(rr.runSentence)
 
@@ -356,12 +357,12 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push(`Fix first (${blockers.length} blocking${since}):`)
     blockers.slice(0, lim.fix).forEach((f, i) => {
       const g = fixLabelFor(f)
-      let what = g.what
+      let what = visibleEscapes(g.what)
       if (f.category === 'secrets') what += ` (${input.secretLabel?.(f) ?? 'value hidden'})`
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       const sev = f.severity.toUpperCase().padEnd(8)
       push(`${String(i + 1).padStart(2)}. ${sevColor(f.severity, sev)} ${locOf(f)}  ${what}${origin}`)
-      push(`    fix: ${g.summary}`)
+      push(`    fix: ${visibleEscapes(g.summary)}`)
     })
     if (blockers.length > lim.fix) push(`    +${blockers.length - lim.fix} more, see report`)
   }
@@ -375,7 +376,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     rest.slice(0, lim.also).forEach((f) => {
       const g = fixLabelFor(f)
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
-      push(`    ${locOf(f)}  ${g.what}${origin}`)
+      push(`    ${locOf(f)}  ${visibleEscapes(g.what)}${origin}`)
       if (g.notAVulnerabilityIf) push(`      not a vulnerability if: ${dropPeriod(firstSentence(g.notAVulnerabilityIf))}`)
     })
     if (rest.length > lim.also) push(`    +${rest.length - lim.also} more in the report`)
@@ -389,12 +390,12 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     const count = entries.reduce((n, e) => n + (e.path ? 1 : (e.count ?? 1)), 0)
     if (entries.length > 0) {
       push(`Not scanned (${count}):`)
-      const pad = Math.max(0, ...shown.filter((e) => e.path).map((e) => (e.path as string).length))
+      const pad = Math.max(0, ...shown.filter((e) => e.path).map((e) => cleanPath(e.path as string).length))
       for (const e of shown) {
-        const label = e.path ? e.path.padEnd(pad) : '(names in the JSON)'
-        push(` - ${label}  ${e.reason}`)
+        const label = e.path ? cleanPath(e.path).padEnd(pad) : '(names in the JSON)'
+        push(` - ${label}  ${visibleEscapes(e.reason)}`)
         e.fix.forEach((l, i) => {
-          out.push(i === 0 ? `   fix: ${l}` : `        ${l}`)
+          out.push(i === 0 ? `   fix: ${visibleEscapes(l)}` : `        ${visibleEscapes(l)}`)
         })
       }
       if (entries.length > lim.files) push(` +${entries.length - lim.files} more in the report`)

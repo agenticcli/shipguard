@@ -339,7 +339,7 @@ export async function readCandidate(
       case 'text': {
         for (const reading of result.texts) {
           for (const piece of oversized ? chunkText(reading.text, maxFileSizeBytes) : [reading.text]) {
-            state.files.push({ path: c.path, content: piece, relativePath: c.rel })
+            state.files.push({ path: c.path, content: piece, relativePath: c.rel, ...(oversized && { chunk: true as const }) })
           }
         }
         if (oversized) {

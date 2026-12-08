@@ -189,7 +189,8 @@ export function buildSchemaContract(limits: {
     outcomes: OUTCOMES.map((o) => ({ ...o })),
     degradedReasonCodes: Object.fromEntries(
       [
-        ['FILE_TOO_LARGE', 'A file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is scanned in chunks.'],
+        ['FILE_TOO_LARGE', 'A file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is checked for keys only (FILE_KEYS_ONLY).'],
+        ['FILE_KEYS_ONLY', 'A text file over limits.maxFileSizeBytes (512 KB by default), up to 8 MB, was checked for keys only: the other checks and rules did not read it. The scan is incomplete.'],
         ['UNSCANNED_UNKNOWN_BINARY', 'A file holds NUL or control data no text reading explains, with no sign of a known binary format; not scanned.'],
         ['FILE_UNREADABLE', 'A file could not be read (permission, or removed during the scan). Printed as UNREADABLE_FILE by 0.12.'],
         ['INVALID_UTF8', 'A file was not valid UTF-8 and was skipped rather than mangled.'],
@@ -257,6 +258,7 @@ export function buildSchemaContract(limits: {
     ],
     degradeCodes: [
       { code: 'FILE_TOO_LARGE', meaning: 'One or more files were over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and were not scanned.' },
+      { code: 'FILE_KEYS_ONLY', meaning: 'One or more text files were over limits.maxFileSizeBytes (up to 8 MB) and were checked for keys only, not fully scanned. Raise limits.maxFileSizeBytes to scan them fully.' },
       { code: 'OUTPUT_TRUNCATED', meaning: 'The file-count or total-bytes ceiling was reached; collection stopped early.' },
       { code: 'CODEREF_SKIPPED', meaning: 'One or more rulebook coderef rules need a newer CLI and were skipped.' },
       { code: 'PRO_RULES_UNAVAILABLE', meaning: 'The full rulebook could not be obtained (sign-in, rate limit, network or server).' },
@@ -280,8 +282,8 @@ export function buildSchemaContract(limits: {
         value: limits.maxFileSizeBytes,
         unit: 'bytes',
         source: src(limits.maxFileSizeBytes, DEFAULT_MAX_FILE_SIZE_BYTES),
-        behaviorAtLimit: 'A text file over this size is scanned in chunks up to 8 MB (or this value, if higher); past that the file is skipped unread and the rest of the scan continues.',
-        machineSignal: 'degraded:true + degradedReasons[].code === "FILE_TOO_LARGE" (detail names the files)',
+        behaviorAtLimit: 'A text file over this size, up to 8 MB (or this value, if higher), is checked for keys only and the scan is incomplete (FILE_KEYS_ONLY); past that the file is skipped unread (FILE_TOO_LARGE) and the rest of the scan continues.',
+        machineSignal: 'degraded:true + degradedReasons[].code === "FILE_KEYS_ONLY" or "FILE_TOO_LARGE" (detail names the files)',
         verifiedBy: null,
       },
       maxTotalBytes: {

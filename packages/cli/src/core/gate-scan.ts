@@ -366,6 +366,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 
 const REASON_WORDS: Record<string, string> = {
   FILE_TOO_LARGE: 'too large',
+  FILE_KEYS_ONLY: 'over the size cap: checked for keys only',
   UNSCANNED_UNKNOWN_BINARY: 'binary data, unknown format',
   INVALID_UTF8: 'not valid text (UTF-8)',
   FILE_UNREADABLE: 'could not be read',
@@ -450,6 +451,7 @@ function readNotScanned(j: Json): NotScanned[] {
   const files = isObj(coverage.files) ? coverage.files : {}
   const byList: Array<[string, unknown]> = [
     ['FILE_TOO_LARGE', files.tooLarge],
+    ['FILE_KEYS_ONLY', files.keysOnly],
     ['UNSCANNED_UNKNOWN_BINARY', files.unknownBinary],
     ['SYMLINK_SKIPPED', files.symlink],
   ]

@@ -33,6 +33,17 @@
 // conflict to resolve in code: keep both findings and flag it.
 
 import type { Finding } from '@agenticcli/shared'
+import { getFindingKey } from './redact.js'
+
+const BUILTIN_PROVEN_PROP = '_builtinProven'
+
+/**
+ * True for a corpus finding whose same-line built-in twin was a blocking, non-look-alike finding: the key check proved
+ * the value, so path sense must not drop it. Set by dedupeLegacyAgainstCorpus as a non-enumerable flag (never in JSON).
+ */
+export function isBuiltinProven(f: Finding): boolean {
+  return (f as unknown as Record<string, unknown>)[BUILTIN_PROVEN_PROP] === true
+}
 
 /**
  * legacy rule id -> the corpus rule ids that describe the same defect.
@@ -234,6 +245,9 @@ export function dedupeLegacyAgainstCorpus(
   }
 
   const promoted = new Map<Finding, { legacyId: string; blocking: boolean; severity?: string }>()
+  // Corpus findings whose same-value built-in twin judged the key a look-alike (LOW): they get the same verdict.
+  const lookAlike = new Set<Finding>()
+  const proven = new Set<Finding>()
   const notes: DedupNote[] = []
   const severityDisagreements: SeverityDisagreement[] = []
   const kept: Finding[] = []
@@ -288,6 +302,10 @@ export function dedupeLegacyAgainstCorpus(
     const winnerId = activeTwin
 
     const corpusFinding = atSameLine!.get(winnerId)!
+    // Same verdict for the same value: the key check called it a look-alike, so the corpus twin is one too. Matched on
+    // the value's identity key, never on the line alone: another key on the same line keeps its own verdict.
+    if (f.confidence === 'LOW' && f.blocking !== true && getFindingKey(f) === getFindingKey(corpusFinding)) lookAlike.add(corpusFinding)
+    if (f.blocking === true && f.confidence !== 'LOW') proven.add(corpusFinding)
     const legacyRank = SEVERITY_RANK[f.severity] ?? 0
     const corpusRank = SEVERITY_RANK[corpusFinding.severity] ?? 0
 
@@ -332,7 +350,7 @@ export function dedupeLegacyAgainstCorpus(
 
   const outCorpus = corpusFindings.map((cf) => {
     const p = promoted.get(cf)
-    if (p === undefined) return cf
+    if (p === undefined) return lookAlike.has(cf) ? { ...cf, confidence: 'LOW' as const, blocking: false } : cf
     const notesText: string[] = []
     if (p.severity) {
       notesText.push(
@@ -350,8 +368,12 @@ export function dedupeLegacyAgainstCorpus(
       ...cf,
       ...(p.severity ? { severity: p.severity as Finding['severity'] } : {}),
       ...(p.blocking ? { blocking: true } : {}),
+      ...(lookAlike.has(cf) && !p.blocking ? { confidence: 'LOW' as const, blocking: false } : {}),
       explanation: `${cf.explanation}\n[shipguard] ${notesText.join(' ')}`,
     }
+  })
+  corpusFindings.forEach((cf, i) => {
+    if (proven.has(cf)) Object.defineProperty(outCorpus[i], BUILTIN_PROVEN_PROP, { value: true, enumerable: false })
   })
   return { findings: kept, corpusFindings: outCorpus, notes, severityDisagreements }
 }
