@@ -1,0 +1,1 @@
+- Added: `shipguard scan --sarif` now fills in the tool's `version` and `informationUri` in the SARIF output, so code scanning dashboards show which ShipGuard version produced the results and link to the project.
