@@ -49,6 +49,27 @@ describe('loadPolicy', () => {
   })
 })
 
+describe('the 0.15 stop list', () => {
+  it('stops only on a real key: exposed_env and hardcoded_secret', () => {
+    expect(DEFAULT_POLICY.block).toEqual(['exposed_env', 'hardcoded_secret'])
+  })
+
+  it('the five ids that used to stop are reported (listed under warn) and are in no stop list', () => {
+    for (const id of ['public_admin_route', 'auth_route_without_guard', 'payment_webhook_without_signature_check', 'destructive_migration', 'unsafe_deployment_config']) {
+      expect(DEFAULT_POLICY.block).not.toContain(id)
+      expect(DEFAULT_POLICY.warn).toContain(id)
+    }
+  })
+
+  it('init and ignore write the new list: createPolicyFile writes the default block list', async () => {
+    const dir = mkTemp()
+    await createPolicyFile(dir)
+    const loaded = await loadPolicy(dir)
+    expect(loaded.block).toEqual(['exposed_env', 'hardcoded_secret'])
+    expect(readFileSync(join(dir, 'shipguard.policy.yml'), 'utf-8')).toMatch(/^block:\n {2}- exposed_env\n {2}- hardcoded_secret\nwarn:/m)
+  })
+})
+
 describe('createPolicyFile', () => {
   it('creates the policy file and returns true', async () => {
     const dir = mkTemp()

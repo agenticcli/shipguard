@@ -22,14 +22,11 @@ const DEFAULT_POLICY: Policy = {
     changed_files_only: true,
     generate_report: true,
   },
+  // 0.15: only a real key stops a push (a key the format check does not reject; test, example and docs files only report).
+  // Everything else is reported and never stops. A ShipGuard failure (an incomplete scan) stops on its own, not through this list.
   block: [
     'exposed_env',
     'hardcoded_secret',
-    'public_admin_route',
-    'auth_route_without_guard',
-    'payment_webhook_without_signature_check',
-    'destructive_migration',
-    'unsafe_deployment_config',
   ],
   warn: [
     'missing_tests_for_changed_code',
@@ -37,6 +34,11 @@ const DEFAULT_POLICY: Policy = {
     'risky_dependency_change',
     'missing_rate_limit',
     'missing_input_validation',
+    'public_admin_route',
+    'auth_route_without_guard',
+    'payment_webhook_without_signature_check',
+    'destructive_migration',
+    'unsafe_deployment_config',
   ],
   ignore: {
     paths: [
