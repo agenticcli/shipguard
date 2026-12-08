@@ -72,6 +72,44 @@ export function safeServerText(value: unknown, maxLen: number): string | null {
   return chars.slice(0, maxLen - 3).join('').trimEnd() + '...'
 }
 
+// Characters a reader (or an agent) cannot see or that move the cursor: C0 (incl. newline and ESC), DEL, C1, soft hyphen,
+// invisible fillers (combining grapheme joiner, Hangul fillers, interlinear annotation marks), bidi controls, zero-width and invisible-operator characters, line and paragraph separators, tag characters and the
+// variation selectors of the supplement (both carry hidden text). Letters of every script, spaces and emoji are not in it.
+const HIDDEN_CHARS = new RegExp(
+  '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\u3164\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]',
+  'gu',
+)
+const NAMED_ESCAPES: Record<number, string> = { 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }
+
+/**
+ * Text taken from the scanned repo (a file name, a branch name), with every hidden character shown as a visible escape
+ * (`\n`, `\x1b`, `‮`): nothing is dropped, so the reader can still find the file or see WHAT was hidden.
+ * Everything else, including letters of any script, spaces and emoji, is returned unchanged.
+ */
+export function visibleEscapes(text: string): string {
+  return text.replace(HIDDEN_CHARS, (ch) => {
+    const code = ch.codePointAt(0) ?? 0
+    const named = NAMED_ESCAPES[code]
+    if (named) return named
+    if (code < 0x100) return `\\x${code.toString(16).padStart(2, '0')}`
+    if (code <= 0xffff) return `\\u${code.toString(16).padStart(4, '0')}`
+    return `\\u{${code.toString(16)}}`
+  })
+}
+
+/**
+ * The same, one line at a time: the line breaks of the message itself stay, every hidden character inside a line (ESC, a bare CR,
+ * bidi, zero-width, tab) is escaped. For multi-line human text; a single-line channel uses `visibleEscapes` (no raw newline at all).
+ */
+export function escapeLines(text: string): string {
+  return text.split('\n').map((line) => visibleEscapes(line)).join('\n')
+}
+
+/** A file name from the scanned repo as it leaves the CLI: the ONE path cleaner. */
+export function cleanPath(file: string): string {
+  return visibleEscapes(file)
+}
+
 /** A list of short names (stacks, areas): strings only, each capped, at most TEXT_CAPS.items. */
 export function safeServerList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
