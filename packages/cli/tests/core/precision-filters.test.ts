@@ -229,7 +229,7 @@ describe('corpus key rules: the key check verdict decides, the folder does not',
     expect(found).toHaveLength(2) // reported in both places
     expect(at(found, 'src/pay.ts').blocking).toBe(true)
     expect(at(found, 'src/pay.ts').confidence).toBe('HIGH')
-    expect(at(found, 'src/pay.spec.ts').blocking).toBe(true) // owner rule d3: a real-format key stops in any folder
+    expect(at(found, 'src/pay.spec.ts').blocking).toBe(true) // a real-format key stops in any folder
   })
 
   it('a real-format key stops in every path, test, example, docs and demo included', () => {
