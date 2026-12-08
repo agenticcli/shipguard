@@ -30,8 +30,10 @@ export interface NotScannedSummary {
   entries: NotScannedEntry[]
   /** Degraded reasons that are not about files (rulebook unavailable, compile failure, ...). */
   otherReasons: Array<{ code: DegradeCode; text: string }>
-  /** Files that could not be scanned (sum of the degrading skip counters). */
+  /** Files that could not be fully scanned (sum of the degrading skip counters). */
   fileCount: number
+  /** Part of `fileCount`: files checked for keys only. They are also in `coverage.scanned`, so "N of M" totals subtract them. */
+  keysOnlyCount?: number
 }
 
 /** Quote a path for a copy-pasteable shell command. */
@@ -67,6 +69,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
   // The file name is shown with hidden characters as visible escapes; the raw name is only used below to read the file.
   const push = (e: Omit<NotScannedEntry, 'class'>): void => { entries.push({ ...e, path: e.path === null ? null : cleanPath(e.path), class: degradeClassOf(e.code) }) }
   let fileCount = 0
+  let keysOnlyCount = 0
 
   if (cov) {
     for (const p of cov.files.tooLarge) {
@@ -89,6 +92,29 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
           `it is a text file, so raise limits.maxFileSizeBytes in shipguard.policy.yml first. Or exclude it: ${ignoreCmd(p)}`,
           ASK_FIRST,
         ],
+      })
+    }
+    const keysOnlyNames = cov.files.keysOnly ?? []
+    for (const p of keysOnlyNames) {
+      push({
+        path: p,
+        code: 'FILE_KEYS_ONLY',
+        reason: 'over the size cap: checked for keys only',
+        fix: [
+          `raise limits.maxFileSizeBytes in shipguard.policy.yml (up to 8 MB) to scan it fully. Or exclude it: ${ignoreCmd(p)}`,
+          ASK_FIRST,
+        ],
+      })
+    }
+    keysOnlyCount = cov.skipped.keysOnly ?? keysOnlyNames.length
+    if (keysOnlyCount > keysOnlyNames.length) {
+      const rest = keysOnlyCount - keysOnlyNames.length
+      push({
+        path: null,
+        count: rest,
+        code: 'FILE_KEYS_ONLY',
+        reason: `${rest} more file(s) over the size cap: checked for keys only`,
+        fix: ['raise limits.maxFileSizeBytes in shipguard.policy.yml (up to 8 MB) to scan them fully'],
       })
     }
     for (const p of cov.files.unknownBinary) {
@@ -170,11 +196,13 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
       cov.skipped.unknownBinary +
       cov.skipped.symlink +
       cov.skipped.invalidUtf8 +
-      cov.skipped.unreadable
+      cov.skipped.unreadable +
+      keysOnlyCount
   }
 
   const fileCodes = new Set<DegradeCode>([
     'FILE_TOO_LARGE',
+    'FILE_KEYS_ONLY',
     'UNSCANNED_UNKNOWN_BINARY',
     'SYMLINK_SKIPPED',
     'SYMLINK_OUTSIDE_ROOT',
@@ -188,7 +216,7 @@ export function collectNotScanned(result: ScanResult, opts: NotScannedOptions = 
     if (fileCodes.has(r.code)) continue
     otherReasons.push({ code: r.code, text: r.detail ? r.detail : OTHER_REASON_TEXT[r.code] ?? 'part of this scan did not run' })
   }
-  return { entries, otherReasons, fileCount }
+  return { entries, otherReasons, fileCount, keysOnlyCount }
 }
 
 const OTHER_REASON_TEXT: Partial<Record<DegradeCode, string>> = {

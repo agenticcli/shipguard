@@ -271,7 +271,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'Stripe Live Secret Key',
     kindOf: () => 'stripe-secret',
-    compiled: compileDetectorRegex(`['"]?(sk_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
+    compiled: compileDetectorRegex(`['"]?((?:sk|rk)_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
     severity: 'critical',
     confidence: 'HIGH',
     explanation: 'Hardcoded Stripe live secret key detected. This key can be used to make charges, refunds, and access customer data in your live Stripe account.',
@@ -699,7 +699,7 @@ function judgeKey(kind: KeyKind, value: string): KeyVerdict {
 // Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
 const RANDOM_TOKEN_PREFIXES = [
   'sk-proj-', 'sk-ant-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-',
-  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_',
+  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_', 'pypi-',
 ]
 
 /** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
@@ -1134,10 +1134,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
           if (pattern.nameBased) {
             // A name-based match (a variable called secret/token/password holding a long string) is decided by the
-            // name, so a stand-in value or a test/example/docs file is not a leak. A provider-prefixed key never gets here.
+            // name, so a stand-in value or a test/example/docs file is not a leak. A value with a known provider
+            // prefix (npm_, dop_v1_, shpat_, xox*, ...) is the exception: it is judged by its format below, so a
+            // test, example or docs file never hides it.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
             if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
           }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.

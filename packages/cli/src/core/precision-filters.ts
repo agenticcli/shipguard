@@ -43,7 +43,7 @@ export function dropPathRoleFindings(findings: Finding[], includeTests: boolean)
     if (role === null) continue
     // A corpus key hit is never changed here: judgeCorpusKeyFindings (runs before this) already made a look-alike
     // non-blocking in every folder, and a real-format key or a value it cannot judge keeps its stop in tests,
-    // examples, docs and demo folders too (owner rule d3: the folder never hides a key).
+    // examples, docs and demo folders too (the folder never hides a key).
     if (keyRule) continue
     findings.splice(i, 1)
     skipped[role]++

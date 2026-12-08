@@ -222,6 +222,8 @@ export interface RiskScore {
  *                           evidence (known magic bytes AND mostly non-printable content). The
  *                           name and extension are never used. Clear a legitimate blob by adding its
  *                           path to `ignore.paths`.
+ *   FILE_KEYS_ONLY        — a text file over the per-file size cap (but under the 8 MB ceiling) was checked for
+ *                           keys only; the other checks and rules did not read it. The scan is incomplete.
  *   NO_FILES_SCANNED      — zero files were actually scanned (empty tree, everything ignored or
  *                           binary, or `--changed` on a clean checkout). A scan that read nothing
  *                           can never be SAFE_TO_SHIP.
@@ -237,6 +239,7 @@ export type DegradeCode =
   | 'SYMLINK_SKIPPED'
   | 'SYMLINK_OUTSIDE_ROOT'
   | 'UNSCANNED_UNKNOWN_BINARY'
+  | 'FILE_KEYS_ONLY'
   | 'NO_FILES_SCANNED'
 
 /**
@@ -260,6 +263,7 @@ export const DEGRADE_CLASS: Record<DegradeCode, DegradeClass> = {
   SYMLINK_SKIPPED: 'note',
   SYMLINK_OUTSIDE_ROOT: 'stop',
   UNSCANNED_UNKNOWN_BINARY: 'note',
+  FILE_KEYS_ONLY: 'stop',
   NO_FILES_SCANNED: 'stop',
 }
 
@@ -272,7 +276,7 @@ export function degradeClassOf(code: string): DegradeClass {
  * What the scan actually looked at (schemaVersion 6). Always present on a real scan, so the numbers
  * are never lost.
  *
- * Invariant: `discovered = scanned + sum(skipped.*, except binaryHeadOnly) + truncated.notReached`,
+ * Invariant: `discovered = scanned + sum(skipped.*, except binaryHeadOnly and keysOnly) + truncated.notReached`,
  * where `discovered` counts candidate files AFTER the ignore rules.
  */
 export interface ScanCoverage {
@@ -294,6 +298,8 @@ export interface ScanCoverage {
     unreadable: number
     /** FIFO, socket or device: holds no stored content. Not degraded. */
     special: number
+    /** Text files over the size cap, checked for keys only. Degraded (FILE_KEYS_ONLY). Counted in `scanned`, not in the invariant. Present only when above 0. */
+    keysOnly?: number
     /** Subset of `binary` decided from the first 4,096 bytes only (files over the size cap). */
     binaryHeadOnly: number
   }
@@ -347,6 +353,8 @@ export interface ScanCoverage {
     unreadable?: string[]
     /** The subset of `symlink` that points outside the scan root or cannot be resolved (a stop, not a note). Optional: absent before 0.15. */
     symlinkOutside?: string[]
+    /** Files checked for keys only (FILE_KEYS_ONLY). Present only when there are some. */
+    keysOnly?: string[]
   }
 }
 

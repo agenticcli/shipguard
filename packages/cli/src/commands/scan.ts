@@ -986,7 +986,7 @@ async function runScan(ctx: {
         blockingCount,
         findingCount: result.findings.filter((f) => !f.suppressed).length,
         degraded: result.degraded === true,
-        filesScanned: result.filesScanned,
+        filesScanned: result.filesScanned - (notScannedSummary.keysOnlyCount ?? 0),
         notScannedCount: notScannedSummary.fileCount,
         rulebookFallback: fb !== null && fb.code !== 'RULEBOOK_PARTIAL',
       }),

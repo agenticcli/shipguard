@@ -1,10 +1,10 @@
 /**
  * Full-scan key probe: every provider key format that stopped on the 0.13.3 baseline in a source file still stops in a
  * full `scan()` (all rule sources, the dedupe and every filter), and so does a real-format key in a test, spec, example,
- * docs or demo path (owner rule d3: the folder never hides a key). Only a look-alike there is reported without stopping.
- * This overrules the earlier path-sense ruling that a key in those paths never stops. It is the check the unit tests on
- * single functions cannot give: a real
- * key must survive the whole chain (corpus rule, key check, dedupe, key judge, path sense).
+ * docs or demo path (a folder never hides a key). Only a look-alike there is reported without stopping.
+ * It is the check the unit tests on single functions cannot give: a real key must survive the whole chain (corpus
+ * rule, key check, dedupe, key judge, path sense). That includes the formats only a variable-name pattern finds
+ * (npm, DigitalOcean, Shopify, Slack, PyPI): a known provider prefix is judged by its value, not by the folder.
  *
  * Every key is built at runtime from parts, random, never valid (rules: tests/helpers/fake-keys.ts).
  */
@@ -89,6 +89,8 @@ const TEST_PATHS: Array<(n: string, v: string) => [string, string]> = [
   (n, v) => ['examples/app/' + n + '.ts', 'export const KEY = "' + v + '";\n'],
   (n, v) => ['docs/' + n + '.ts', 'export const KEY = "' + v + '";\n'],
   (n, v) => ['demo/' + n + '.js', 'export const KEY = "' + v + '";\n'],
+  (n, v) => ['docs/' + n + '.md', 'Set it like this:\n\nKEY = "' + v + '"\n'],
+  (n, v) => ['tests/' + n + '.py', 'KEY = "' + v + '"\n'],
 ]
 
 const dirs: string[] = []
@@ -125,7 +127,7 @@ describe('full scan: every key format that stopped on 0.13.3 in a source file st
   })
 })
 
-describe('full scan: a real-format key in a test, spec, example, docs or demo path stops (owner rule d3)', () => {
+describe('full scan: a real-format key in a test, spec, example, docs or demo path stops (a folder never hides a key)', () => {
   // Fails before the fix: the corpus key hit was made non-blocking there, so a real key pushed in a fixture passed.
   it('a checksum-valid GitHub token stops in tests/, a spec file, examples/, docs/x.ts and demo/', async () => {
     const files: Array<[string, string]> = []
@@ -135,18 +137,35 @@ describe('full scan: a real-format key in a test, spec, example, docs or demo pa
     expect(missing).toEqual([])
   })
 
-  // npm, digitalocean, shopify and pypi keys are found only by name-based patterns, which skip these paths on the base branch too (not part of this fix).
-  // 0.15 only: a key whose format is merely plausible (no checksum) is reported but does not stop in these paths (secrets.ts, 0.15 item).
-  // Open question for the owner: owner rule d3 says a real-format key stops there too. Skipped here, not asserted either way.
-  const NAME_BASED_ONLY = new Set(['npm', 'digitalocean', 'shopify', 'pypi', 'anthropic', 'google-api'])
+  // 0.15 only: a key whose format is merely plausible (no checksum) is reported but does not stop in test, example and
+  // docs files (secrets.ts, 0.15 item). The first set is plausible-only in every file type, the second in markdown only.
+  // Open question for the owner: the 0.14 rule is that a real-format key stops there too. Not asserted either way here.
+  const PLAUSIBLE_ONLY = new Set(['anthropic', 'google-api'])
+  const PLAUSIBLE_ONLY_IN_MARKDOWN = new Set(['stripe-secret', 'stripe-restricted', 'openai', 'huggingface', 'github-fine-grained', 'aws-access-key'])
+  const skipped = (name: string, file: string): boolean => PLAUSIBLE_ONLY.has(slug(name)) || (file.endsWith('.md') && PLAUSIBLE_ONLY_IN_MARKDOWN.has(slug(name)))
   it('every key format a key rule judges stops in those paths, 1 random key per format', async () => {
     const files: Array<[string, string]> = []
     for (const [name, varName, build] of FORMATS) {
-      if (NAME_BASED_ONLY.has(slug(name))) continue
-      for (const make of TEST_PATHS) files.push(make(slug(name), build()).map((x, i) => (i === 1 ? x.replace('KEY', varName) : x)) as [string, string])
+      for (const make of TEST_PATHS) {
+        const f = make(slug(name), build()).map((x, i) => (i === 1 ? x.replace('KEY', varName) : x)) as [string, string]
+        if (!skipped(name, f[0])) files.push(f)
+      }
     }
     const found = await scanTree(files)
     const missing = files.filter(([file]) => !stops(found, file)).map(([file]) => file)
+    expect(missing).toEqual([])
+  })
+
+  // README.md and CLAUDE.md sit at the root (one each per tree), so each format gets its own tree.
+  it('every key format stops in README.md and in CLAUDE.md', async () => {
+    const missing: string[] = []
+    for (const [name, varName, build] of FORMATS) {
+      for (const file of ['README.md', 'CLAUDE.md']) {
+        if (skipped(name, file)) continue
+        const found = await scanTree([[file, '# Notes\n\n' + varName + ' = "' + build() + '"\n']])
+        if (!stops(found, file)) missing.push(slug(name) + ' in ' + file)
+      }
+    }
     expect(missing).toEqual([])
   })
 })
@@ -157,6 +176,22 @@ describe('full scan: a look-alike key in a test, spec, example, docs or demo pat
     const files: Array<[string, string]> = TEST_PATHS.map((make) => make('token', standIn).map((x, i) => (i === 1 ? x.replace('KEY', 'GITHUB_TOKEN') : x)) as [string, string])
     const found = await scanTree(files)
     expect(found.filter((f) => f.id.includes('.secrets.')).length).toBeGreaterThan(0)
+    expect(files.filter(([file]) => stops(found, file)).map(([file]) => file)).toEqual([])
+  })
+
+  it('a stand-in npm, DigitalOcean, Shopify and Slack token does not stop there either', async () => {
+    const standIns: Array<[string, string]> = [
+      ['NPM_TOKEN', 'np' + 'm_' + 'ab'.repeat(18)],
+      ['SHOPIFY_ADMIN_TOKEN', 'shp' + 'at_' + '0123456789abcdef0123456789abcdef'],
+
+      ['NPM_TOKEN', 'np' + 'm_' + 'a'.repeat(36)],
+      ['DIGITALOCEAN_TOKEN', 'dop' + '_v1_' + '0'.repeat(64)],
+      ['SHOPIFY_ADMIN_TOKEN', 'shp' + 'at_' + 'a'.repeat(32)],
+      ['SLACK_BOT_TOKEN', 'xo' + 'xb-' + '1'.repeat(12) + '-' + '1'.repeat(12) + '-' + 'a'.repeat(24)],
+    ]
+    const files: Array<[string, string]> = []
+    for (const [varName, v] of standIns) for (const make of TEST_PATHS) files.push(make(varName.toLowerCase(), v).map((x, idx) => (idx === 1 ? x.replace('KEY', varName) : x)) as [string, string])
+    const found = await scanTree(files)
     expect(files.filter(([file]) => stops(found, file)).map(([file]) => file)).toEqual([])
   })
 })

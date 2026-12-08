@@ -132,6 +132,10 @@ const DEGRADED_INFO: Record<string, DegradedInfo> = {
     fix: `text file: raise limits.maxFileSizeBytes in shipguard.policy.yml first; otherwise find out what it is, ask the user, and record a reason you checked (then: ${IGNORE_HINT})`,
     askUser: true, coverageKey: 'tooLarge',
   },
+  FILE_KEYS_ONLY: {
+    fix: `the file is over the size cap, so only keys were checked: raise limits.maxFileSizeBytes in shipguard.policy.yml (up to 8 MB) to scan it fully; otherwise find out what it is, ask the user, and record a reason you checked (then: ${IGNORE_HINT})`,
+    askUser: true, coverageKey: 'keysOnly',
+  },
   UNSCANNED_UNKNOWN_BINARY: {
     fix: `find out what it is; only if the user confirms it is safe, exclude it (${IGNORE_HINT})`,
     askUser: true, coverageKey: 'unknownBinary',
@@ -357,6 +361,7 @@ export function buildNotScanned(coverage: ScanCoverage | undefined, _reasons: De
   const outside = new Set(coverage.files.symlinkOutside ?? [])
   add(coverage.files.tooLarge, 'FILE_TOO_LARGE')
   add(coverage.files.unknownBinary, 'UNSCANNED_UNKNOWN_BINARY')
+  add(coverage.files.keysOnly ?? [], 'FILE_KEYS_ONLY')
   add(coverage.files.symlink.filter((f) => !outside.has(f)), 'SYMLINK_SKIPPED')
   add([...outside], 'SYMLINK_OUTSIDE_ROOT')
   add(coverage.files.invalidUtf8 ?? [], 'INVALID_UTF8')

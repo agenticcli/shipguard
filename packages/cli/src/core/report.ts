@@ -47,8 +47,8 @@ function findingRecord(f: Finding, n: number, ctx: ReportContext, rerun: string)
   const lines: string[] = [`${n}. ${f.severity.toUpperCase()} ${loc}  ${visibleEscapes(g.what)}   id: ${visibleEscapes(f.id)}`]
   if (g.why) lines.push(`   why: ${g.why}`)
   const head = [g.fixLabel, g.effort ? `effort: ${g.effort}` : null].filter((x): x is string => x !== null).join(', ')
-  lines.push(`   fix${head ? ` (${head})` : ''}: ${g.summary}`)
-  for (const step of g.steps) lines.push(`     ${step}`)
+  lines.push(`   fix${head ? ` (${head})` : ''}: ${visibleEscapes(g.summary)}`)
+  for (const step of g.steps) lines.push(`     ${visibleEscapes(step)}`)
   const manual = g.manual ? ` Manual: ${g.manual}` : ''
   lines.push(`   verify: ${rerun}   (this finding no longer appears; exit 0 only when nothing else blocks.${manual})`)
   if (f.category === 'secrets') {
