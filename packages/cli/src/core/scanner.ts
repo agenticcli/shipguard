@@ -126,6 +126,7 @@ function buildCoverage(
       unreadable: state.unreadableFiles.length,
       special: state.skippedSpecial,
       binaryHeadOnly: state.skippedBinaryHeadOnly,
+      ...(state.chunkedFiles > 0 ? { keysOnly: state.chunkedFiles } : {}),
     },
     decoded: {
       utf16: state.utf16Decoded,
@@ -150,6 +151,7 @@ function buildCoverage(
       selfArtifacts: sortedCapped(state.selfArtifactFiles),
       invalidUtf8: sortedCapped(state.invalidUtf8Files.map((f) => f.relativePath)),
       unreadable: sortedCapped(state.unreadableFiles),
+      ...(state.chunkedFiles > 0 ? { keysOnly: sortedCapped(state.chunkedFileNames) } : {}),
     },
   }
 }
@@ -507,6 +509,19 @@ export async function scan(
     degradedReasons.push({
       code: 'FILE_TOO_LARGE',
       detail: `${skippedTooLarge} file(s) exceeded the ${Math.round(Math.max(limits.maxFileSizeBytes, DEFAULT_MAX_CHUNKED_FILE_BYTES) / (1024 * 1024))} MB file size limit and were not scanned: ${named}${extra}`,
+    })
+  }
+
+  // A text file over the size cap is read in pieces that only the key check sees (speed). The other checks and the
+  // rules never read it, so it is NOT fully scanned: the scan is incomplete, as 0.13.3 was for a file this size.
+  if (state.chunkedFiles > 0) {
+    const named = state.chunkedFileNames.slice(0, 10).join(', ')
+    const extra = state.chunkedFiles > Math.min(10, state.chunkedFileNames.length) ? ' (and others)' : ''
+    degradedReasons.push({
+      code: 'FILE_KEYS_ONLY',
+      detail:
+        `${state.chunkedFiles} file(s) are over the ${Math.round(limits.maxFileSizeBytes / 1024)} KB size cap and were checked for keys only, not fully scanned: ${named}${extra}. ` +
+        `Raise limits.maxFileSizeBytes in shipguard.policy.yml to scan them fully.`,
     })
   }
 

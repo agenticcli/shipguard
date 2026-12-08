@@ -1,7 +1,8 @@
 /**
  * A text file over the 512 KB cap is read in chunks. Only the key check reads the pieces; the other checks and the
- * bundled rules skip them, as they skipped the whole file before chunking. Otherwise every rule would run once per
- * piece, and a few big bundled files made scans several times slower than 0.13.
+ * bundled rules skip them. Otherwise every rule would run once per piece, and a few big bundled files made scans
+ * several times slower than 0.13. The scan then says so: the file is listed as checked for keys only and the scan is
+ * incomplete (see tests/core/scanner-over-cap-keys-only.test.ts).
  *
  * Fail-before / pass-after: before the change the bundled rules received every piece of the 2 MB file.
  */
@@ -52,7 +53,7 @@ async function scanDir(dir: string) {
 }
 
 describe('a 2 MB text file scanned in chunks', () => {
-  it('gives the bundled rules none of its pieces, and the key check still finds a key in it', async () => {
+  it('gives the bundled rules none of its pieces, the key check still finds a key in it, and the scan is incomplete', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sg-perf-chunk-'))
     dirs.push(dir)
     writeFileSync(join(dir, 'middleware.ts'), 'export function middleware() {}\n', 'utf-8')
@@ -72,5 +73,8 @@ describe('a 2 MB text file scanned in chunks', () => {
     for (const files of ruleInputs) expect(files.filter((f) => f.relativePath === 'big.ts')).toHaveLength(0)
     // The key check still reads the pieces.
     expect(result.findings.some((f) => f.id === 'hardcoded_secret' && f.file === 'big.ts')).toBe(true)
+    // The scan names the file as checked for keys only and is incomplete.
+    expect(result.degraded).toBe(true)
+    expect(result.coverage?.files.keysOnly).toEqual(['big.ts'])
   })
 })

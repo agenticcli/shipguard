@@ -252,7 +252,7 @@ function otherReasonPhrase(ns: NotScannedSummary | undefined, input: ScanScreenI
   if (cov && cov.scanned === 0) {
     return cov.discovered === 0 ? 'nothing was scanned (no readable files were found)' : `nothing was scanned (0 of ${cov.discovered} files could be read)`
   }
-  if (ns && ns.fileCount > 0 && cov) return `${ns.fileCount} of ${cov.scanned + ns.fileCount} files were not scanned`
+  if (ns && ns.fileCount > 0 && cov) return `${ns.fileCount} of ${cov.scanned + ns.fileCount - (ns.keysOnlyCount ?? 0)} files were not scanned`
   if (ns && ns.entries.some((e) => e.code === 'OUTPUT_TRUNCATED')) return 'the scan stopped at a limit'
   if (ns && ns.otherReasons.length > 0) return dropPeriod(ns.otherReasons[0].text)
   return 'parts of this scan did not run'
@@ -341,7 +341,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push('Nothing here blocks a push. Review the findings below.')
   }
   if (incomplete && blocking > 0 && ns && ns.fileCount > 0 && cov) {
-    push(`This scan is also incomplete: ${ns.fileCount} of ${cov.scanned + ns.fileCount} files were not scanned.`)
+    push(`This scan is also incomplete: ${ns.fileCount} of ${cov.scanned + ns.fileCount - (ns.keysOnlyCount ?? 0)} files were not scanned.`)
   }
   if (rr.runSentence) push(rr.runSentence)
 
