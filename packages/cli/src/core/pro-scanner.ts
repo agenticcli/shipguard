@@ -3,7 +3,8 @@ import * as os from 'node:os'
 
 import { getAuthToken, RefreshUnavailableError } from './auth.js'
 import { clientHelloHeaders, newNonce, acctFromAccessToken, readAccountReply, type PlanRead } from './plan.js'
-import { safeServerText, TEXT_CAPS } from './safe-text.js'
+import { cleanPath, safeServerText, TEXT_CAPS } from './safe-text.js'
+import { logger } from '../utils/logger.js'
 import { acceptGuidance, manifestGuidanceDigests } from './guidance.js'
 import { CLI_VERSION } from './telemetry.js'
 // The verifyAndDecryptBundle and verifyRuleBundle imports were removed (retired paths).
@@ -148,6 +149,17 @@ function parseCreditsRemaining(headers: Headers): number | undefined {
   if (raw === null || raw.trim() === '') return undefined
   const credits = Number(raw.trim())
   return Number.isFinite(credits) ? credits : undefined
+}
+
+/**
+ * A rule title from the signed rulebook, through safe-text once, here, so every channel (screen, JSON, SARIF, report, gate text)
+ * gets the clean form. A title with nothing printable left falls back to the rule id, and says so.
+ */
+function cleanRuleTitle(id: string, title: unknown): string {
+  const clean = safeServerText(title, TEXT_CAPS.title, { keepFileNames: true })
+  if (clean !== null) return clean
+  logger.warn(`[shipguard] Rule ${cleanPath(id)} has no printable title; its id is shown instead.`)
+  return cleanPath(id)
 }
 
 /**
@@ -488,10 +500,11 @@ export async function fetchProRules(
 
       return {
         id: r.id,
-        title: r.title,
+        // Server wording: cleaned once here, so the JSON, SARIF, report and gate text all get the clean form.
+        title: cleanRuleTitle(r.id, r.title),
         severity: r.severity as 'critical' | 'high' | 'medium' | 'low' | 'info',
         category: (r.categories?.[0] ?? categoryFromRuleId(r.id) ?? 'security') as QualityGateRule['category'],
-        explanation: r.title,
+        explanation: cleanRuleTitle(r.id, r.title),
         recommendation: '',
         action: action as QualityGateRule['action'],
         // Per-rule confidence (hardcoded-confidence fix): carry the rule's REAL signed confidence.

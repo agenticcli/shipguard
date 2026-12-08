@@ -37,6 +37,7 @@
 import { createHash } from 'node:crypto'
 import type { Finding } from '@agenticcli/shared'
 import { compileDetectorRegex } from './re2-detector-engine.js'
+import { visibleEscapes } from './safe-text.js'
 
 /**
  * Mask a secret value inside free text. No character of the value is kept
@@ -277,8 +278,10 @@ export function redactFindingsEvidence(
       configurable: true,
     })
     if (typeof f.evidence !== 'string' || f.evidence.length === 0) continue
-    if (alreadyRedacted.has(f)) continue
-    f.evidence = redactEvidence(f.evidence, f.category, f.id)
+    // Secret shapes are masked first (on the raw text); then hidden characters are shown as visible escapes, so the evidence of a
+    // hidden-text finding still says WHAT was hidden but never carries it. Newline and tab stay: they are the layout of a multi-line match.
+    const masked = alreadyRedacted.has(f) ? f.evidence : redactEvidence(f.evidence, f.category, f.id)
+    f.evidence = visibleEscapes(masked, { keepLayout: true })
   }
   return findings
 }

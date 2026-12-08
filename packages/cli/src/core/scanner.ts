@@ -40,6 +40,7 @@ import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, ju
 import { getFindingKey, redactFindingsEvidence } from './redact.js'
 import type { ActiveModules } from '../modules/index.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
+import { cleanPath } from './safe-text.js'
 
 const CHECK_MODULES = [secretsCheck, authCheck, databaseCheck, payments, deploymentCheck]
 
@@ -420,7 +421,7 @@ export async function scan(
     })
   for (const n of dedupNotes) {
     logger.debug(
-      `[shipguard] ${n.file}:${n.line} — legacy finding "${n.legacyId}" superseded by governed ` +
+      `[shipguard] ${cleanPath(n.file)}:${n.line} — legacy finding "${n.legacyId}" superseded by governed ` +
       `corpus rule "${n.corpusId}" (same line, same defect).` +
       (n.blockingPromoted
         ? ` The legacy finding was blocking, so the corpus finding is reported as blocking to keep the gate behaviour.`
@@ -433,7 +434,7 @@ export async function scan(
   // severity, and a silent resolution is how a `critical` quietly becomes a `high`.
   for (const d of severityDisagreements) {
     logger.warn(
-      `[shipguard] ${d.file}:${d.line} — "${d.legacyId}" (${d.legacySeverity}) and ` +
+      `[shipguard] ${cleanPath(d.file)}:${d.line} — "${d.legacyId}" (${d.legacySeverity}) and ` +
       `"${d.corpusId}" (${d.corpusSeverity}) describe the same defect with different severities. ` +
       `They are folded into one finding at the higher severity.`,
     )
@@ -478,7 +479,7 @@ export async function scan(
   const collapsed = collapseSameIssueFindings(allFindings)
   for (const n of collapsed.notes) {
     logger.debug(
-      `[shipguard] ${n.file}:${n.line} — "${n.id}" matched more than once (columns ` +
+      `[shipguard] ${cleanPath(n.file)}:${n.line} — "${n.id}" matched more than once (columns ` +
       `${n.keptColumn ?? '?'} and ${n.droppedColumn ?? '?'}); reported as one finding.`,
     )
   }

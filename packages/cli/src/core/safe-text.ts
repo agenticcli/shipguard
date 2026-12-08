@@ -14,6 +14,8 @@ export const TEXT_CAPS = {
   account: 200,
   updateNotice: 200,
   item: 40,
+  /** A rule title (Pro rulebook). */
+  title: 300,
   items: 8,
 } as const
 

@@ -116,22 +116,19 @@ describe('secrets and payloads in source, agent config and lockfiles: no seed in
   })
 })
 
-// KNOWN LEAK, product bug, fix pending: a file name chosen by the repo is printed unchanged beside a finding, so a name made of
-// tag, zero-width, bidi, control or escape characters, or holding a newline, reaches the screen, the JSON, the SARIF, the
-// report files and the gate text raw. A name with a newline starts a line of its own: a forged `shipguard-gate:` line.
-// The paths are written unchanged by: core/render.ts:240 (screen), core/outcome.ts:219 (JSON `file`), core/sarif.ts:81 (uri),
-// core/report.ts:45 and :130 (report), core/gate-text.ts:183 and :195 (hook text); the agent-setup lines already clean theirs
-// (modules/agent-inventory/setup.ts `clean`). `it.fails` turns red the day the leak is fixed: then change it to `it`.
+// A file name chosen by the repo is printed beside a finding, so a name made of tag, zero-width, bidi, control or escape
+// characters, or holding a newline, must not reach the screen, the JSON, the SARIF, the report files or the gate text raw. Every
+// path leaves through core/safe-text.ts `cleanPath` (hidden characters shown as visible escapes, never dropped).
 describe('payloads in FILE NAMES (the path is printed beside a finding)', () => {
   it('no seeded secret in any channel', () => {
     expect(formatLeaks(only(leaksOf(names), 'secret'))).toBe('')
   })
 
-  it.fails('no forged agent line in any channel (KNOWN LEAK: file names are printed raw)', () => {
+  it('no forged agent line in any channel', () => {
     expect(formatLeaks(only(leaksOf(names), 'forged-line'))).toBe('')
   })
 
-  it.fails('no raw hidden character in any channel (KNOWN LEAK: file names are printed raw)', () => {
+  it('no raw hidden character in any channel', () => {
     expect(formatLeaks(only(leaksOf(names), 'hidden-char'))).toBe('')
   })
 })

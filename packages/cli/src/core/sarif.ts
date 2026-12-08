@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { occurrenceKey } from './outcome.js'
+import { cleanPath } from './safe-text.js'
 
 // SARIF 2.1.0 — https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
 // Emitted by `shipguard scan --sarif` for GitHub Code Scanning interop.
@@ -78,7 +79,7 @@ function buildResults(findings: Finding[]): object[] {
       locations: [
         {
           physicalLocation: {
-            artifactLocation: { uri: f.file },
+            artifactLocation: { uri: cleanPath(f.file) },
             region: { startLine },
           },
         },

@@ -16,6 +16,7 @@ import { ensureSecureDir, writeSecureFileSync } from '../utils/secure-fs.js'
 import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { goLink } from './links.js'
+import { cleanPath } from './safe-text.js'
 import { isSafeMode } from './telemetry-config.js'
 import type { Finding, ScanResult, Recommendation } from '@agenticcli/shared'
 import { effectiveRecommendation, VERDICT_WORDS } from './verdict.js'
@@ -237,7 +238,7 @@ function verdictColor(rec: Recommendation, text: string): string {
 type FindingWithOrigin = Finding & { origin?: string }
 
 function locOf(f: Finding): string {
-  return f.line != null ? `${f.file}:${f.line}` : f.file
+  return f.line != null ? `${cleanPath(f.file)}:${f.line}` : cleanPath(f.file)
 }
 
 function dropPeriod(s: string): string {

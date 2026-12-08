@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveProblem } from '../utils/paths.js'
 import chalk from 'chalk'
 import { parseMaskedSecret } from './redact.js'
+import { cleanPath, visibleEscapes } from './safe-text.js'
 import { decideRecommendation, planJson, receiptNote, usageNote } from './plan-lines.js'
 import type { DetectedStack, Receipt } from './plan-lines.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
@@ -190,7 +191,7 @@ export function evidenceOf(f: Finding): EvidenceJson {
     const masked = f.evidence ? parseMaskedSecret(f.evidence) : undefined
     return { kind: 'secret', secretType: masked?.secretType ?? secretTypeOf(f), length: masked?.length ?? secretLengthOf(f), valueHidden: true }
   }
-  return f.evidence ? { kind: 'text', text: f.evidence } : null
+  return f.evidence ? { kind: 'text', text: visibleEscapes(f.evidence, { keepLayout: true }) } : null
 }
 
 function firstSentence(text: string, cap = 200): string {
@@ -216,12 +217,14 @@ export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string
     confidence: f.confidence ?? null,
     category: f.category,
     blocking: f.blocking,
-    file: f.file,
+    // A file name is repo text: hidden characters leave as visible escapes (core/safe-text.ts), the same cleaner as every channel.
+    file: cleanPath(f.file),
     line: f.line ?? null,
     endLine: null,
     column: f.column ?? null,
     // 0.12 shape, kept exactly: a string (already redacted by core/redact.ts) or null. The object form is `evidenceInfo`.
-    evidence: f.evidence ?? null,
+    // Already cleaned by core/redact.ts; cleaned again here (same function, no change to clean text) so the field never depends on that order.
+    evidence: f.evidence == null ? null : visibleEscapes(f.evidence, { keepLayout: true }),
     evidenceInfo: evidenceOf(f),
     why: f.why ?? firstSentence(f.explanation ?? ''),
     // Additive 0.12 key (main decision, wave 2): the long prose stays beside the short `why`, so a consumer that read it keeps working.
@@ -348,7 +351,7 @@ export function buildNotScanned(coverage: ScanCoverage | undefined, _reasons: De
   if (!coverage) return out
   const add = (files: string[], code: string): void => {
     const cls = degradeClassOf(code)
-    for (const file of files) out.push({ file, code, bytes: null, counts: cls === 'stop', class: cls })
+    for (const file of files) out.push({ file: cleanPath(file), code, bytes: null, counts: cls === 'stop', class: cls })
   }
   const outside = new Set(coverage.files.symlinkOutside ?? [])
   add(coverage.files.tooLarge, 'FILE_TOO_LARGE')
@@ -358,8 +361,8 @@ export function buildNotScanned(coverage: ScanCoverage | undefined, _reasons: De
   add(coverage.files.invalidUtf8 ?? [], 'INVALID_UTF8')
   add(coverage.files.unreadable ?? [], 'UNREADABLE_FILE')
   // Known binaries and special files never degrade the verdict: listed, not counted.
-  for (const file of coverage.files.binary) out.push({ file, code: 'BINARY', bytes: null, counts: false, class: 'info' })
-  for (const file of coverage.files.special) out.push({ file, code: 'SPECIAL_FILE', bytes: null, counts: false, class: 'info' })
+  for (const file of coverage.files.binary) out.push({ file: cleanPath(file), code: 'BINARY', bytes: null, counts: false, class: 'info' })
+  for (const file of coverage.files.special) out.push({ file: cleanPath(file), code: 'SPECIAL_FILE', bytes: null, counts: false, class: 'info' })
   return out
 }
 
@@ -368,7 +371,7 @@ export function buildDegradedReasons(reasons: DegradeReason[], coverage: ScanCov
   return reasons.filter((r) => degradeClassOf(r.code) === 'stop').map((r) => {
     const code = r.code
     const info = DEGRADED_INFO[DEGRADED_CODE_RENAME[code] ?? code]
-    const files = info?.coverageKey && coverage ? [...(coverage.files[info.coverageKey] ?? [])] : []
+    const files = info?.coverageKey && coverage ? (coverage.files[info.coverageKey] ?? []).map(cleanPath) : []
     return {
       code,
       files,
@@ -388,8 +391,12 @@ export function buildCoverageJson(
 ): Record<string, unknown> {
   // Every 0.12 `coverage` key keeps its name, type and meaning (counts, decoded, files, ignoredByDefault as
   // objects, ignoredByUser as a count); the 0.13 keys are added beside them.
+  // `files` holds file names from the repo: each list leaves with its hidden characters shown as visible escapes.
+  const named = coverage
+    ? { ...coverage, files: Object.fromEntries(Object.entries(coverage.files).map(([k, list]) => [k, Array.isArray(list) ? list.map(cleanPath) : list])) }
+    : { discovered: filesScanned, scanned: filesScanned, truncated: false, mode: 'full' }
   return {
-    ...(coverage ?? { discovered: filesScanned, scanned: filesScanned, truncated: false, mode: 'full' }),
+    ...named,
     complete: reasons.length === 0,
     notScanned: buildNotScanned(coverage, reasons),
     ignoredTestValues,
@@ -466,7 +473,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     if (seenOcc.has(occ)) continue
     seenOcc.add(occ)
     steps.push({
-      kind: 'fix', findingId: f.id, occurrence: occ, label: f.title, file: f.file, line: f.line ?? null,
+      kind: 'fix', findingId: f.id, occurrence: occ, label: f.title, file: cleanPath(f.file), line: f.line ?? null,
       command: null, safe: false, blocking: true,
     })
   }

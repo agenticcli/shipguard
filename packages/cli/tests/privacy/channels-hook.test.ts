@@ -103,15 +103,13 @@ describe('payloads in FILE NAMES, through the hooks', () => {
     expect(formatLeaks(only(leaksOfHooks(names), 'secret'))).toBe('')
   })
 
-  // KNOWN LEAK, product bug, fix pending (same cause as the scan screen): the gate text prints the repo's file name raw
-  // (core/gate-text.ts:183 finding line, :195 verify line, :238 and :353 the not-scanned lines), and the path reaches the
-  // report the gate copies. A name with a newline starts a forged `shipguard-gate:` line in the text an agent reads.
-  // `it.fails` turns red the day it is fixed: then change it to `it`.
-  it.fails('no forged agent line in any hook output (KNOWN LEAK: file names are printed raw)', () => {
+  // The gate text and the report the gate copies print a repo file name only through core/safe-text.ts `cleanPath`: a newline in
+  // a name cannot start a forged `shipguard-gate:` line in the text an agent reads.
+  it('no forged agent line in any hook output', () => {
     expect(formatLeaks(only(leaksOfHooks(names), 'forged-line'))).toBe('')
   })
 
-  it.fails('no raw hidden character in any hook output or file (KNOWN LEAK: file names are printed raw)', () => {
+  it('no raw hidden character in any hook output or file', () => {
     expect(formatLeaks(only(leaksOfHooks(names), 'hidden-char'))).toBe('')
   })
 })

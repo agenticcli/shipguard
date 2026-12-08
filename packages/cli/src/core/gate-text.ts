@@ -12,6 +12,7 @@
  */
 import type { GateCommandKind } from './gate-target.js'
 import { shellQuote } from './rerun.js'
+import { cleanPath, safeServerText } from './safe-text.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -178,21 +179,33 @@ export function proofClasses(findings: GateFinding[]): ProofClasses {
   }
 }
 
+/** Longest title, why or fix text the gate prints: the same cap as the checked guidance (core/guidance.ts). */
+const GATE_TEXT_MAX = 4000
+
+/**
+ * Text the scan JSON carries (title, why, fix) is cleaned once more here, the way core/gate-scan.ts cleans the agent-setup lines:
+ * the text is what a coding agent reads, so it must not depend on the child's JSON having been clean. Empty when nothing is left.
+ */
+function cleaned(s: string): string {
+  return safeServerText(s, GATE_TEXT_MAX, { keepFileNames: true }) ?? ''
+}
+
 /** One finding as its lines: severity, location, whole title, then its fix sentence. A Pro finding adds its id, why, whole fix and verify. */
 function findingLines(f: GateFinding, index: number, rerun: string | null): string[] {
-  const loc = `${f.file}${f.line ? `:${f.line}` : ''}`
+  const loc = `${cleanPath(f.file)}${f.line ? `:${f.line}` : ''}`
   if (f.pro) return proFindingLines(f, index, loc, rerun ?? rerunCommand(null))
-  const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${trim(f.title, 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`]
-  if (f.fix) out.push(`    fix: ${trim(f.fix, 300)}`)
+  const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${trim(cleaned(f.title), 110)}${f.secretLabel ? ` (${f.secretLabel})` : ''}`]
+  if (f.fix) out.push(`    fix: ${trim(cleaned(f.fix), 300)}`)
   return out
 }
 
 /** A Pro finding: nothing is cut. The verify command is the re-run string; it needs the same sign-in, or the Pro rules do not run. */
 function proFindingLines(f: GateFinding, index: number, loc: string, rerun: string): string[] {
-  const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${f.title}${f.secretLabel ? ` (${f.secretLabel})` : ''}  [rule ${f.id}]`]
-  if (f.why) out.push(`    why: ${f.why}`)
-  out.push(`    fix: ${f.fix ?? 'see the report for the fix'}`)
-  out.push(`    verify: ${rerun}; expect: ${f.id} no longer listed at ${f.file} (needs the same sign-in as this scan; without it the Pro rules do not run)`)
+  const out = [` ${index}. ${sevLabel(f.severity)} ${loc}  ${cleaned(f.title)}${f.secretLabel ? ` (${f.secretLabel})` : ''}  [rule ${cleanPath(f.id)}]`]
+  const why = f.why ? cleaned(f.why) : ''
+  if (why) out.push(`    why: ${why}`)
+  out.push(`    fix: ${(f.fix ? cleaned(f.fix) : '') || 'see the report for the fix'}`)
+  out.push(`    verify: ${rerun}; expect: ${cleanPath(f.id)} no longer listed at ${cleanPath(f.file)} (needs the same sign-in as this scan; without it the Pro rules do not run)`)
   return out
 }
 
@@ -235,7 +248,7 @@ function noteLines(scan: ScanSummary): string[] {
   const notes = scan.notScanned.filter((n) => n.note)
   if (notes.length === 0) return []
   const out = [`Not scanned, not blocking (${notes.length} ${pluralize(notes.length, 'file', 'files')}; an unscanned file is exactly where a secret can hide):`]
-  for (const n of notes.slice(0, 10)) out.push(` - ${n.file ?? n.code}  ${n.reason}`)
+  for (const n of notes.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${n.reason}`)
   if (notes.length > 10) out.push(` - +${notes.length - 10} more: see the report`)
   out.push(' If one holds source, make it scannable; otherwise ask the user first, or give a reason you checked, before excluding it: shipguard ignore <file> --reason "<why: what this file is>"')
   return out
@@ -350,7 +363,7 @@ export function scanBlockText(input: BlockInput): string {
   }
   if (incomplete && scan.notScanned.length > 0) {
     out.push('Not scanned:')
-    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ?? n.code}  ${n.reason}`)
+    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${n.reason}`)
     if (scan.notScanned.length > 10) out.push(` - +${scan.notScanned.length - 10} more: see the report`)
     out.push(
       'Fix: for a text file, raise limits.maxFileSizeBytes in shipguard.policy.yml first. Otherwise find out what each file is.',
