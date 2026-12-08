@@ -91,6 +91,7 @@ describe('which files are agent files', () => {
       'CLAUDE.md', 'AGENTS.md', 'packages/app/CLAUDE.md', 'docs/AGENTS.md', '.cursorrules', '.mcp.json', 'sub/.mcp.json',
       '.claude/settings.json', '.claude/settings.local.json', 'x/.claude/settings.team.json', '.codex/config.toml',
       '.devcontainer/devcontainer.json', '.devcontainer/web/devcontainer.json', '.devcontainer.json', '.devcontainer/.env', '.devcontainer/dev.env',
+      '.claude/skills/deploy/SKILL.md', '.agents/skills/x/SKILL.md', 'pkg/skills/y/skill.md',
     ]) expect(isAgentFilePath(p), p).toBe(true)
   })
 
@@ -98,6 +99,7 @@ describe('which files are agent files', () => {
     for (const p of [
       'README.md', 'src/index.ts', 'package.json', '.claude/commands/x.md', '.claude/agents/a.json', 'settings.json', '.codex/notes.toml', 'codex/config.toml',
       'tests/fixtures/CLAUDE.md', 'src/__tests__/AGENTS.md', '@agent-home/claude/CLAUDE.md', '@pkg/a/AGENTS.md', '@change/CLAUDE.md', '.env', 'devcontainer.json.bak',
+      'SKILL.md', 'docs/SKILL.md', 'tests/skills/a/SKILL.md', '@pkg/skills/a/SKILL.md',
     ]) expect(isAgentFilePath(p), p).toBe(false)
   })
 })

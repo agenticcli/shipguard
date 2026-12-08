@@ -10,19 +10,25 @@
 
 import type { FileInfo, Finding } from '@agenticcli/shared'
 import { classifyPathRole } from './path-role.js'
+import { isCorpusKeyFinding } from './tidy-findings.js'
 
 export interface SkippedByPathRole { test: number; example: number; docs: number }
 
-// Rules that judge CODE SHAPE or a path word, so a hit in test, example or docs text is not actionable.
+// Rules that judge CODE SHAPE or a path word, so a hit in test, example or docs text is not actionable. Every
+// corpus category is here except secrets. Migrations are not a path role (core/path-role.ts), so a database
+// finding in a migration folder is still reported.
 // Secrets are NOT here: a provider-prefixed key is judged by its value, and the name-based secret
 // patterns skip these paths inside the secrets check itself (where the raw value is still in hand).
-const ROLE_SKIPPED_CATEGORIES = new Set(['payments', 'auth', 'injection', 'config'])
+// A corpus KEY rule hit (or a built-in key finding promoted under a corpus id) in these paths is not dropped: it stays
+// in the report, counted, but does not stop (dropPathRoleFindings).
+const ROLE_SKIPPED_CATEGORIES = new Set(['payments', 'auth', 'injection', 'config', 'database', 'deployment', 'supply-chain', 'crypto'])
 // A secret KEY NAME in a client file is judged by content wherever it sits, so a leak is never hidden by a folder name.
 const ROLE_NEVER_SKIPPED_IDS = new Set(['exposed_env'])
 
 /**
- * Remove findings of path-shaped rules (payments, auth, injection, config) that sit in a test, example
+ * Remove findings of path-shaped rules (every corpus category except secrets) that sit in a test, example
  * or docs file. Counted per role (`coverage.skippedByPathRole`) so the skip is auditable, never silent.
+ * A corpus key finding there is kept but made non-blocking: shown in the report file, never a stop line.
  * `includeTests = true` (`--include-tests`) turns it off. Mutates `findings` in place.
  */
 export function dropPathRoleFindings(findings: Finding[], includeTests: boolean): SkippedByPathRole {
@@ -30,9 +36,15 @@ export function dropPathRoleFindings(findings: Finding[], includeTests: boolean)
   if (includeTests) return skipped
   for (let i = findings.length - 1; i >= 0; i--) {
     const f = findings[i]
-    if (!f.file || !ROLE_SKIPPED_CATEGORIES.has(f.category) || ROLE_NEVER_SKIPPED_IDS.has(f.id)) continue
+    if (!f.file || ROLE_NEVER_SKIPPED_IDS.has(f.id)) continue
+    const keyRule = isCorpusKeyFinding(f)
+    if (!keyRule && !ROLE_SKIPPED_CATEGORIES.has(f.category)) continue
     const role = classifyPathRole(f.file)
     if (role === null) continue
+    if (keyRule) {
+      f.blocking = false
+      continue
+    }
     findings.splice(i, 1)
     skipped[role]++
   }
