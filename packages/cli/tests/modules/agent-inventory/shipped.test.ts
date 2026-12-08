@@ -3,6 +3,8 @@
  * release cut before that stop shows nothing of it: no command in `--help`, no `modules` key in the scan JSON, no token in
  * the rulebook request, no `NO_SWITCH_RULE` line. (The seam-scan tests check the request and the JSON through `scan`.)
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { REGISTRY, planModules, registerModuleCommands, requestFrameworks, settleModules } from '../../../src/modules/index.js'
 import { createAgentInventory, module as shipped } from '../../../src/modules/agent-inventory/index.js'
@@ -45,5 +47,15 @@ describe('the built CLI (dist)', () => {
     const scan = await runCli(['scan', '--json'], { cwd: dir })
     expect(scan.json).toBeDefined()
     expect('modules' in scan.json!).toBe(false)
+  })
+
+  it('a project with agent files: no `agentSetup` key, no agent-setup line on the screen, nothing written for a change line', async () => {
+    const dir = mkTree({ 'package.json': '{"name":"x"}', '.mcp.json': '{"mcpServers":{"a":{}}}', '.claude/settings.json': '{"model":"x"}' })
+    const json = await runCli(['scan', '--json'], { cwd: dir })
+    expect('agentSetup' in json.json!).toBe(false)
+    expect('modules' in json.json!).toBe(false)
+    const screen = await runCli(['scan'], { cwd: dir })
+    expect(screen.stdout).not.toMatch(/Agent setup/)
+    expect(existsSync(join(dir, '.shipguard', 'agent-setup-last.json'))).toBe(false)
   })
 })

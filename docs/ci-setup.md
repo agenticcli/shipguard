@@ -38,6 +38,8 @@ shipguard:
 
 Any runner with Node.js 20 or newer works. Run the same command as a step and let a non-zero exit code fail the job.
 
+One difference on a runner: the agent setup change line ("what moved since the last scan", Pro, when the agent setup check is on for your account) compares with the last scan on the same machine, kept in `.shipguard/agent-setup-last.json` (git-ignored, local only). A CI job starts from a fresh checkout, so it prints the agent setup facts and no change line. Your push hook and your own scans keep the history, so the change line shows there.
+
 ## Git hook
 
 ```bash

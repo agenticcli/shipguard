@@ -455,6 +455,19 @@ export interface ModulesReport {
   noConsent?: string[]
 }
 
+/**
+ * The `agentSetup` key of the scan JSON: present only when the agent-inventory module is on. `facts` are the plain-text
+ * facts of this scan (the findings of the agent-setup rules, each MCP server with its scope and file); `change` is the
+ * one line that says what moved since the last local scan, or null. `changeBasis` says why a null change is null:
+ * `none` = no earlier scan of this repo was found (a first run, or a fresh checkout such as CI), `last-scan` = compared.
+ */
+export interface AgentSetupReport {
+  counts: { settings: number; skills: number; plugins: number; mcpFiles: number }
+  facts: string[]
+  change: string | null
+  changeBasis: 'last-scan' | 'none'
+}
+
 export interface ScanOptions {
   changedOnly: boolean
   generateReport: boolean

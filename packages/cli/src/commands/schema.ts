@@ -148,6 +148,22 @@ export function buildScanJsonSchema(): Record<string, unknown> {
           noConsent: { type: 'array', items: { type: 'string' } },
         },
       },
+      // Present only when the agent-inventory module is on. `change` is the one line that says what moved in the agent setup since the
+      // last local scan (null: nothing moved, or `changeBasis` is `none` because no earlier scan of this repo was found, e.g. a fresh CI checkout).
+      agentSetup: {
+        type: 'object',
+        required: ['counts', 'facts', 'change', 'changeBasis'],
+        properties: {
+          counts: {
+            type: 'object',
+            required: ['settings', 'skills', 'plugins', 'mcpFiles'],
+            properties: { settings: { type: 'integer' }, skills: { type: 'integer' }, plugins: { type: 'integer' }, mcpFiles: { type: 'integer' } },
+          },
+          facts: { type: 'array', items: { type: 'string' } },
+          change: { type: ['string', 'null'] },
+          changeBasis: { enum: ['last-scan', 'none'] },
+        },
+      },
       rules: {
         type: 'object',
         // Additive in schema 8 (no new required key): whether the Pro rulebook ran, and if not, why. `message` starts "Pro rules did not run".

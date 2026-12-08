@@ -72,25 +72,38 @@ export interface ServerCount {
 
 const TOML_SERVER_TABLE = /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*("[^"\n]{0,200}"|'[^'\n]{0,200}'|[A-Za-z0-9_-]{1,200})[ \t]*\][ \t]*(?:#.*)?$/gm
 
-/** MCP servers a file declares (see the counting rules above). Pure and bounded by the file size cap. */
-export function countServers(kind: ItemKind, rel: string, text: string): ServerCount {
+export interface ServerList {
+  /** The server names the file declares, in file order (a name is repo-chosen text: clean it before it is printed). */
+  names: string[]
+  unparsed: boolean
+}
+
+/** MCP servers a file declares, by name (see the counting rules above). Pure and bounded by the file size cap. */
+export function listServers(kind: ItemKind, rel: string, text: string): ServerList {
   if (kind === 'settings-toml') {
     const names = new Set<string>()
+    // Deduped on the raw table name so the count stays what it was; the quotes of a quoted name are dropped for display.
     for (const m of text.matchAll(TOML_SERVER_TABLE)) names.add(m[1])
-    return { servers: names.size, unparsed: false }
+    return { names: [...names].map((n) => n.replace(/^(["'])(.*)\1$/, '$2')), unparsed: false }
   }
-  if (kind !== 'mcp-json') return { servers: 0, unparsed: false }
+  if (kind !== 'mcp-json') return { names: [], unparsed: false }
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { servers: 0, unparsed: true }
+    return { names: [], unparsed: true }
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { servers: 0, unparsed: true }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { names: [], unparsed: true }
   const obj = parsed as Record<string, unknown>
   const key = rel === '.vscode/mcp.json' ? 'servers' : 'mcpServers'
-  if (!Object.prototype.hasOwnProperty.call(obj, key)) return { servers: 0, unparsed: false }
+  if (!Object.prototype.hasOwnProperty.call(obj, key)) return { names: [], unparsed: false }
   const servers = obj[key]
-  if (typeof servers !== 'object' || servers === null || Array.isArray(servers)) return { servers: 0, unparsed: true }
-  return { servers: Object.keys(servers).length, unparsed: false }
+  if (typeof servers !== 'object' || servers === null || Array.isArray(servers)) return { names: [], unparsed: true }
+  return { names: Object.keys(servers), unparsed: false }
+}
+
+/** MCP servers a file declares (see the counting rules above). Pure and bounded by the file size cap. */
+export function countServers(kind: ItemKind, rel: string, text: string): ServerCount {
+  const { names, unparsed } = listServers(kind, rel, text)
+  return { servers: names.length, unparsed }
 }
