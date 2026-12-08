@@ -98,6 +98,20 @@ export function visibleEscapes(text: string): string {
 }
 
 /**
+ * A JSON string value (already `JSON.stringify`d) with every hidden character as a JSON-valid `\uXXXX` escape (a surrogate pair
+ * above U+FFFF), so the text stays parseable (RFC 8259) and still shows what was hidden. For the machine line.
+ */
+export function jsonVisibleEscapes(json: string): string {
+  return json.replace(HIDDEN_CHARS, (ch) => {
+    const code = ch.codePointAt(0) ?? 0
+    const u = (n: number): string => `\\u${n.toString(16).padStart(4, '0')}`
+    if (code <= 0xffff) return u(code)
+    const v = code - 0x10000
+    return u(0xd800 + (v >> 10)) + u(0xdc00 + (v & 0x3ff))
+  })
+}
+
+/**
  * The same, one line at a time: the line breaks of the message itself stay, every hidden character inside a line (ESC, a bare CR,
  * bidi, zero-width, tab) is escaped. For multi-line human text; a single-line channel uses `visibleEscapes` (no raw newline at all).
  */

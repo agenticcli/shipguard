@@ -11,7 +11,7 @@
  * here" line is server text handed in by the caller, already safe.
  */
 import type { GateCommandKind } from './gate-target.js'
-import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
+import { cleanPath, escapeLines, jsonVisibleEscapes, visibleEscapes } from './safe-text.js'
 
 /** The command kinds the text knows: the three hook commands, and a CI run. */
 export type TextKind = GateCommandKind | 'ci'
@@ -106,7 +106,8 @@ export function rerunCommand(target: string | null): string {
 
 export function machineLine(m: { code: string; agentAction: AgentAction; run: string | null; rerun?: string | null }): string {
   const base = `shipguard-gate: code=${m.code} agentAction=${m.agentAction} run=${m.run ?? 'none'}`
-  return m.rerun ? `${base} rerun=${JSON.stringify(m.rerun)}` : base
+  // JSON-valid escapes only: the last guard (escapeLines) then leaves this line as it is, and `rerun` still parses.
+  return m.rerun ? `${base} rerun=${jsonVisibleEscapes(JSON.stringify(m.rerun))}` : base
 }
 
 const SENTENCE_END = /(?<=[.!?])\s/
