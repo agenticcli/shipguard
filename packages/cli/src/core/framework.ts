@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { isRealDir, isRealFile, listDir, readManifest, warnOnce } from './manifest-read.js';
 import { readPythonManifests } from './python-manifest.js';
 
@@ -27,11 +26,16 @@ const add = (found: Found, name: string, version?: string) => {
   if (!found.has(name)) found.set(name, version === undefined ? { name } : { name, version });
 };
 
-function readPackageJson(dir: string, rel: string): Record<string, unknown> {
-  const text = readManifest(dir, rel);
+// `base` is a folder relative to the scan root ('' = the root); every read goes through the root so that a symbolic
+// link in any part of the path (for example a workspace folder or `supabase` that points outside) is refused.
+const at = (base: string, name: string): string => (base === '' ? name : `${base}/${name}`);
+
+function readPackageJson(root: string, base: string): Record<string, unknown> {
+  const rel = at(base, 'package.json');
+  const text = readManifest(root, rel);
   if (text === null) return {};
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
     return isObj(parsed) ? parsed : {};
   } catch (err) {
     warnOnce(`Could not read ${rel}: ${err instanceof Error ? err.message : String(err)}`);
@@ -40,7 +44,8 @@ function readPackageJson(dir: string, rel: string): Record<string, unknown> {
 }
 
 /** The JavaScript, TypeScript, Prisma, Supabase, Firebase and Postgres signals of one folder (its package.json and files). */
-function detectJsDir(dir: string, pkg: Record<string, unknown>, found: Found) {
+function detectJsDir(root: string, base: string, pkg: Record<string, unknown>, found: Found) {
+  const real = (name: string) => isRealFile(root, at(base, name));
   const deps: Record<string, unknown> = {
     ...(isObj(pkg.dependencies) ? pkg.dependencies : {}),
     ...(isObj(pkg.devDependencies) ? pkg.devDependencies : {}),
@@ -48,18 +53,18 @@ function detectJsDir(dir: string, pkg: Record<string, unknown>, found: Found) {
   if (deps['next']) add(found, 'nextjs', ver(deps['next']));
   if (deps['express']) add(found, 'express', ver(deps['express']));
   // A Prisma project without a dependency (schema only) still has a schema.prisma.
-  if (deps['prisma'] || deps['@prisma/client'] || isRealFile(join(dir, 'prisma', 'schema.prisma')) || isRealFile(join(dir, 'schema.prisma'))) {
+  if (deps['prisma'] || deps['@prisma/client'] || real('prisma/schema.prisma') || real('schema.prisma')) {
     add(found, 'prisma', ver(deps['prisma'] ?? deps['@prisma/client']));
   }
   // A Supabase project without the JS client (CLI folder only) still has supabase/config.toml or supabase/migrations/.
-  if (deps['@supabase/supabase-js'] || isRealFile(join(dir, 'supabase', 'config.toml')) || isRealDir(join(dir, 'supabase', 'migrations'))) {
+  if (deps['@supabase/supabase-js'] || real('supabase/config.toml') || isRealDir(root, at(base, 'supabase/migrations'))) {
     add(found, 'supabase', ver(deps['@supabase/supabase-js']));
   }
   if (deps['react'] || deps['react-dom']) add(found, 'react', ver(deps['react'] ?? deps['react-dom']));
   const fbDep = deps['firebase'] ?? deps['firebase-admin'] ?? deps['firebase-functions'];
   // A Firebase project without a package.json dependency (rules-only repo) still has firebase.json or firestore.rules.
-  if (fbDep || isRealFile(join(dir, 'firebase.json')) || isRealFile(join(dir, 'firestore.rules'))) add(found, 'firebase', ver(fbDep));
-  if (deps['typescript'] || isRealFile(join(dir, 'tsconfig.json'))) add(found, 'typescript-generic', ver(deps['typescript']));
+  if (fbDep || real('firebase.json') || real('firestore.rules')) add(found, 'firebase', ver(fbDep));
+  if (deps['typescript'] || real('tsconfig.json')) add(found, 'typescript-generic', ver(deps['typescript']));
   const pg = PG_JS_DEPS.find((d) => deps[d]);
   if (pg) add(found, 'postgresql', ver(deps[pg]));
 }
@@ -92,7 +97,7 @@ function workspaceDirs(root: string, pkg: Record<string, unknown>): string[] {
     const candidates = parent !== null ? listDir(root, parent).map((n) => `${parent}/${n}`) : literal !== null ? [literal] : [];
     for (const c of candidates) {
       if (c.split('/').includes('..') || c.split('/').includes('node_modules')) continue;
-      if (isRealDir(join(root, c)) && !dirs.includes(c)) dirs.push(c);
+      if (isRealDir(root, c) && !dirs.includes(c)) dirs.push(c);
       if (dirs.length >= MAX_WORKSPACE_DIRS) return dirs;
     }
   }
@@ -101,12 +106,11 @@ function workspaceDirs(root: string, pkg: Record<string, unknown>): string[] {
 
 export function detectFrameworks(projectDir: string): FrameworkDetectionResult {
   const found: Found = new Map();
-  const rootPkg = readPackageJson(projectDir, 'package.json');
-  detectJsDir(projectDir, rootPkg, found);
+  const rootPkg = readPackageJson(projectDir, '');
+  detectJsDir(projectDir, '', rootPkg, found);
 
   for (const ws of workspaceDirs(projectDir, rootPkg)) {
-    const dir = join(projectDir, ws);
-    detectJsDir(dir, readPackageJson(dir, 'package.json'), found);
+    detectJsDir(projectDir, ws, readPackageJson(projectDir, ws), found);
   }
 
   // Python stacks come only from a Python manifest: a stray .py file in a JavaScript repo says nothing.

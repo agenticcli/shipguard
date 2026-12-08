@@ -4,7 +4,6 @@
  * [tool.poetry.dependencies]), Pipfile ([packages]), setup.py (install_requires list literal). Local and read-only;
  * a malformed file adds nothing and warns once, it never throws.
  */
-import { join } from 'node:path'
 import { isRealFile, listDir, readManifest, warnOnce } from './manifest-read.js'
 
 export interface PythonManifests {
@@ -115,7 +114,7 @@ export function readPythonManifests(dir: string): PythonManifests {
   const deps = new Set<string>()
   let present = false
   const requirements = listDir(dir, '')
-    .filter((n) => /^requirements[A-Za-z0-9._-]*\.txt$/.test(n) && isRealFile(join(dir, n)))
+    .filter((n) => /^requirements[A-Za-z0-9._-]*\.txt$/.test(n) && isRealFile(dir, n))
     .slice(0, MAX_REQUIREMENTS_FILES)
   if (requirements.length > 0) present = true
   for (const rel of requirements) {
@@ -126,7 +125,7 @@ export function readPythonManifests(dir: string): PythonManifests {
     ['pyproject.toml', fromPyproject], ['Pipfile', fromPipfile], ['setup.py', fromSetupPy],
   ]
   for (const [rel, parser] of fixed) {
-    if (!isRealFile(join(dir, rel))) continue
+    if (!isRealFile(dir, rel)) continue
     present = true
     const text = readManifest(dir, rel)
     if (text !== null) parse(rel, text, parser, deps)

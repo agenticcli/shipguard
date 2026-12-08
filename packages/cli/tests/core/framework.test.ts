@@ -162,7 +162,7 @@ function fixture(files: Record<string, string>): string {
 const names = (dir: string): string[] => detectFrameworks(dir).frameworks.map((f) => f.name);
 const pkg = (o: Record<string, unknown>): string => JSON.stringify(o);
 
-describe('detectFrameworks: TypeScript, Prisma schema, Supabase folder (M3)', () => {
+describe('detectFrameworks: TypeScript, Prisma schema, Supabase folder', () => {
   it('TypeScript Node: typescript devDependency', () => {
     const dir = fixture({ 'package.json': pkg({ devDependencies: { typescript: '^5.4.0' } }) });
     expect(detectFrameworks(dir).frameworks).toEqual([{ name: 'typescript-generic', version: '5.4.0' }]);
@@ -229,6 +229,52 @@ describe('detectFrameworks: TypeScript, Prisma schema, Supabase folder (M3)', ()
     expect(names(dir)).toEqual(['generic']);
   });
 
+  it('a symlinked folder in the MIDDLE of a workspace path is not followed (evil -> outside dir)', () => {
+    const outside = fixture({ 'web/package.json': pkg({ dependencies: { next: '^15.0.0' } }) });
+    const dir = fixture({ 'package.json': pkg({ workspaces: ['evil/web'] }), 'keep/.keep': '' });
+    symlinkSync(outside, join(dir, 'evil'));
+    expect(names(dir)).toEqual(['generic']);
+  });
+
+  it('a symlinked parent of a glob workspace is not listed or followed', () => {
+    const outside = fixture({ 'web/package.json': pkg({ dependencies: { next: '^15.0.0' } }) });
+    const dir = fixture({ 'package.json': pkg({ workspaces: ['apps/*'] }) });
+    symlinkSync(outside, join(dir, 'apps'));
+    expect(names(dir)).toEqual(['generic']);
+  });
+
+  it('supabase, prisma, firebase and tsconfig files behind a symlinked folder give no stack', () => {
+    const outside = fixture({
+      'config.toml': 'project_id = "x"', 'migrations/001.sql': 'select 1;', 'schema.prisma': 'model A { id Int @id }',
+      'firestore.rules': 'x', 'tsconfig.json': '{}',
+    });
+    const dir = fixture({ 'package.json': pkg({}), 'keep/.keep': '' });
+    symlinkSync(outside, join(dir, 'supabase'));
+    symlinkSync(outside, join(dir, 'prisma'));
+    expect(names(dir)).toEqual(['generic']);
+  });
+
+  it('a symlinked supabase/migrations folder inside a real supabase folder is not followed', () => {
+    const outside = fixture({ '001.sql': 'select 1;' });
+    const dir = fixture({ 'package.json': pkg({}), 'supabase/README.md': 'notes' });
+    symlinkSync(outside, join(dir, 'supabase', 'migrations'));
+    expect(names(dir)).toEqual(['generic']);
+  });
+
+  it('a symlinked file is not followed either, and a symlink that stays inside the root is refused too (decided: no links)', () => {
+    const dir = fixture({ 'package.json': pkg({}), 'real/tsconfig.json': '{}', 'real/package.json': pkg({ dependencies: { next: '1' } }) });
+    symlinkSync(join(dir, 'real', 'tsconfig.json'), join(dir, 'tsconfig.json'));
+    expect(names(dir)).toEqual(['generic']);
+    const ws = fixture({ 'package.json': pkg({ workspaces: ['link'] }), 'real/package.json': pkg({ dependencies: { next: '1' } }) });
+    symlinkSync(join(ws, 'real'), join(ws, 'link'));
+    expect(names(ws)).toEqual(['generic']);
+  });
+
+  it('a UTF-8 byte order mark at the start of package.json is ignored', () => {
+    const dir = fixture({ 'package.json': '\uFEFF' + pkg({ dependencies: { next: '^15.0.0' } }) });
+    expect(detectFrameworks(dir).frameworks).toEqual([{ name: 'nextjs', version: '15.0.0' }]);
+  });
+
   it('existing stacks are unchanged for the current fixtures (no new name appears)', () => {
     const dir = createTempProject({
       next: '1', express: '1', '@prisma/client': '1', '@supabase/supabase-js': '1', react: '1', firebase: '1',
@@ -237,7 +283,7 @@ describe('detectFrameworks: TypeScript, Prisma schema, Supabase folder (M3)', ()
   });
 });
 
-describe('detectFrameworks: Python manifests (A3)', () => {
+describe('detectFrameworks: Python manifests', () => {
   it('requirements.txt with fastapi', () => {
     const dir = fixture({ 'requirements.txt': '# deps\nfastapi[all]==0.110.0 ; python_version >= "3.9"\nuvicorn\n-r other.txt\n' });
     expect(names(dir)).toEqual(['python-generic', 'fastapi']);
@@ -299,7 +345,7 @@ describe('detectFrameworks: Python manifests (A3)', () => {
   });
 });
 
-describe('detectFrameworks: PostgreSQL drivers (A4)', () => {
+describe('detectFrameworks: PostgreSQL drivers', () => {
   it.each(['pg', 'postgres', '@neondatabase/serverless'])('JS dependency %s emits postgresql', (dep) => {
     const dir = fixture({ 'package.json': pkg({ dependencies: { [dep]: '^1.2.3' } }) });
     expect(detectFrameworks(dir).frameworks).toEqual([{ name: 'postgresql', version: '1.2.3' }]);
@@ -341,6 +387,14 @@ describe('detectFrameworks: malformed manifests never throw', () => {
   it('package.json that is not an object, or has non-object dependencies, is tolerated', () => {
     expect(names(fixture({ 'package.json': '[]' }))).toEqual(['generic']);
     expect(names(fixture({ 'package.json': pkg({ dependencies: 'next', workspaces: 7 }) }))).toEqual(['generic']);
+  });
+
+  it('a symlinked Python manifest is not followed', () => {
+    const outside = fixture({ 'requirements.txt': 'fastapi\n', 'pyproject.toml': '[project]\ndependencies = ["fastapi"]\n' });
+    const dir = fixture({ 'package.json': pkg({}) });
+    symlinkSync(join(outside, 'requirements.txt'), join(dir, 'requirements.txt'));
+    symlinkSync(join(outside, 'pyproject.toml'), join(dir, 'pyproject.toml'));
+    expect(names(dir)).toEqual(['generic']);
   });
 
   it('garbage Python manifests do not throw', () => {
