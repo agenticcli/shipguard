@@ -57,7 +57,7 @@ function oddKeyword(r: () => number): string {
 /** One piece of a minified-looking line: junk, a keyword with no assignment, or a keyword assignment of a random shape. */
 function piece(r: () => number): string {
   const roll = r()
-  const ws = (): string => oneOf(r, ['', ' ', '  ', '\t', ' '.repeat(30), '\n'.length ? ' ' : ''])
+  const ws = (): string => oneOf(r, ['', ' ', '  ', '\t', ' '.repeat(30)])
   if (roll < 0.3) return `${pick(r, 4)}(${pick(r, 3)},${pick(r, 5)})`
   if (roll < 0.45) return `${oneOf(r, KEYWORDS)}${oneOf(r, ['(x)', '.y', ',', ' ', ''])}`
   if (roll < 0.5) return 'secretoken' + oneOf(r, ['=', ':', ' = ']) + `"${pick(r, 40)}"`
