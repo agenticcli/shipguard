@@ -69,7 +69,7 @@ describe('upgrade and status without a sign-in', () => {
     expect(r.code).toBe(0)
     expect(r.stdout).toMatch(/^Not signed in\. Rules: general rules only \(\d+ bundled, offline\)\. What a plan would add: shipguard upgrade/)
     const j = await runCli(['status', '--json'], { env: env() })
-    expect(j.json).toMatchObject({ schemaVersion: '7', ok: true, runId: null, agentAction: 'proceed', exit: { code: 0, strict: null, strictWouldExit: null } })
+    expect(j.json).toMatchObject({ schemaVersion: '8', ok: true, runId: null, agentAction: 'proceed', exit: { code: 0, strict: null, strictWouldExit: null } })
     expect(j.json?.plan.recommendation.next === null || j.json?.plan.recommendation.next.command === 'shipguard upgrade --json').toBe(true)
   })
 

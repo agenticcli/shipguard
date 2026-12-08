@@ -166,7 +166,7 @@ const PUSH_PATTERNS: CompiledDetectorRegex[] = [
   compileDetectorRegex('drizzle-kit\\s+push', 'i'),
 ]
 
-function checkSqlFile(file: FileInfo, findings: Finding[]): void {
+function checkSqlFile(file: FileInfo, findings: Finding[], blocking: boolean): void {
   const raw = file.content
   const stripped = stripSqlComments(raw)
   const statements = splitStatements(stripped)
@@ -220,7 +220,7 @@ function checkSqlFile(file: FileInfo, findings: Finding[]): void {
         confidence: pattern.confidence,
         explanation: pattern.explanation,
         recommendation: pattern.recommendation,
-        blocking: pattern.severity === 'critical' || pattern.severity === 'high',
+        blocking,
       })
     }
   }
@@ -327,12 +327,14 @@ export const databaseCheck: CheckModule = {
   id: 'database',
   name: 'Database & Migration Safety',
 
-  run(files: FileInfo[], _policy: Policy): Finding[] {
+  run(files: FileInfo[], policy: Policy): Finding[] {
     const findings: Finding[] = []
+    // One list decides what stops: the policy `block:` list (default: not this one), no longer the finding's severity.
+    const blocking = policy.block.includes('destructive_migration')
 
     for (const file of files) {
       if (isMigrationFile(file.relativePath)) {
-        checkSqlFile(file, findings)
+        checkSqlFile(file, findings, blocking)
       } else if (file.relativePath.endsWith('package.json')) {
         checkPackageJson(file, findings)
       }

@@ -3,7 +3,7 @@
  * is safe (judge R3 MAJOR 1), and binary files are counted but do not use the file cap.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { cleanupTrees, degradeCodes, TEST_ONLY_FAKE_AWS_KEY_CLI, mkTree, noise, scanJson, type FileMap } from '../helpers/cli-fixture.js'
+import { cleanupTrees, degradeCodes, noteCodes, TEST_ONLY_FAKE_AWS_KEY_CLI, mkTree, noise, scanJson, type FileMap } from '../helpers/cli-fixture.js'
 
 vi.setConfig({ testTimeout: 90_000 })
 afterAll(cleanupTrees)
@@ -52,7 +52,8 @@ describe('truncation names the cap and the count', () => {
 
   it('an over-size text file is FILE_TOO_LARGE and counted', async () => {
     const json = (await scanJson(mkTree({ 'ok.js': 'const a = 1\n', 'big.txt': 'x'.repeat(OVER) }))).json!
-    expect(degradeCodes(json)).toEqual(['FILE_TOO_LARGE'])
+    expect(noteCodes(json)).toEqual(['FILE_TOO_LARGE'])
+      expect(degradeCodes(json)).toEqual([])
     expect(json.coverage.skipped.tooLarge).toBe(1)
     expect(json.coverage.files.tooLarge).toEqual(['big.txt'])
   })
@@ -92,9 +93,10 @@ describe('head-read shortcut: real large assets are not a false degrade', () => 
     ['GZIP', mk(Buffer.from([0x1f, 0x8b, 0x08, 0x00]))],
   ]
   for (const [name, buf] of attacks) {
-    it(`attack: ${name} magic + 4 KiB of NULs + a credential later, over the cap, is FILE_TOO_LARGE (degraded)`, async () => {
+    it(`attack: ${name} magic + 4 KiB of NULs + a credential later, over the cap, is FILE_TOO_LARGE (a listed note, REVIEW_BEFORE_SHIP)`, async () => {
       const json = (await scanJson(mkTree({ 'ok.js': 'const a = 1\n', 'evil.dat': buf }), ['--strict'])).json!
-      expect(degradeCodes(json)).toEqual(['FILE_TOO_LARGE'])
+      expect(noteCodes(json)).toEqual(['FILE_TOO_LARGE'])
+      expect(degradeCodes(json)).toEqual([])
       expect(json.coverage.skipped.tooLarge).toBe(1)
       expect(json.coverage.skipped.binary).toBe(0)
     })
@@ -103,7 +105,8 @@ describe('head-read shortcut: real large assets are not a false degrade', () => 
   it('attack: an over-cap text file with a PNG header and a text head is FILE_TOO_LARGE', async () => {
     const buf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('TEST_ONLY_FAKE_AWS_KEY_CLI=value\n'.repeat(100)), Buffer.alloc(OVER, 0x78)])
     const json = (await scanJson(mkTree({ 'ok.js': 'const a = 1\n', 'evil.txt': buf }))).json!
-    expect(degradeCodes(json)).toEqual(['FILE_TOO_LARGE'])
+    expect(noteCodes(json)).toEqual(['FILE_TOO_LARGE'])
+      expect(degradeCodes(json)).toEqual([])
   })
 })
 

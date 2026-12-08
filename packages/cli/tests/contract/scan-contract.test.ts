@@ -56,7 +56,7 @@ describe('scan --json: schema 7 snapshot of every outcome', () => {
     const { run, j } = await json(blockedProject())
     expect(run.code).toBe(0)
     expect(j).toMatchObject({
-      schemaVersion: '7', ok: true,
+      schemaVersion: '8', ok: true,
       verdict: { value: 'DO_NOT_SHIP', reason: 'BLOCKING_FINDINGS', complete: true },
       exit: { code: 0, strict: false, strictWouldExit: 1 },
       agentAction: 'fix_and_rerun',
@@ -187,7 +187,7 @@ describe('errors: one template on stderr, one envelope on stdout, exit table', (
   it('PATH_NOT_FOUND: exit 2, error.command null (no real path known), fix names an example only', async () => {
     const r = await runCli(['scan', '/definitely/not/here', '--json'], { env })
     expect(r.code).toBe(2)
-    expect(r.json).toMatchObject({ schemaVersion: '7', ok: false, error: { code: 'PATH_NOT_FOUND', command: null }, agentAction: 'fix_and_rerun', exit: { code: 2 } })
+    expect(r.json).toMatchObject({ schemaVersion: '8', ok: false, error: { code: 'PATH_NOT_FOUND', command: null }, agentAction: 'fix_and_rerun', exit: { code: 2 } })
     expect(r.stderr).toMatch(/✗ PATH_NOT_FOUND: .*\n {2}Cause: .*\n {2}Fix: /)
   })
 
@@ -278,7 +278,7 @@ describe('schema --json', () => {
     const r = await runCli(['schema', '--json'], { env })
     expect(r.code).toBe(0)
     const c = r.json!
-    expect(c.schemaVersion).toBe('7')
+    expect(c.schemaVersion).toBe('8')
     expect(c.verdictValues).toEqual(['SAFE_TO_SHIP', 'REVIEW_BEFORE_SHIP', 'DO_NOT_SHIP'])
     for (const [code, e] of Object.entries(c.errorCodes as Record<string, { exit: number; cause: string; fix: string; agentAction: string }>)) {
       expect(e.cause.length, code).toBeGreaterThan(0)

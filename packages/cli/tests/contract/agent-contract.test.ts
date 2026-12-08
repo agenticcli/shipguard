@@ -66,7 +66,7 @@ describe('error code table (one table, every code has cause + fix + agent action
 
   it('the envelope carries the contract keys', () => {
     const env = buildErrorEnvelope({ code: 'PATH_NOT_FOUND', message: 'Scan path does not exist: /x', cliVersion: '0.13.0', extra: { path: '/x' } })
-    expect(env).toMatchObject({ schemaVersion: '7', ok: false, runId: null, agentAction: 'fix_and_rerun', exit: { code: 2 } })
+    expect(env).toMatchObject({ schemaVersion: '8', ok: false, runId: null, agentAction: 'fix_and_rerun', exit: { code: 2 } })
     expect(Object.keys(env.error)).toEqual(expect.arrayContaining(['code', 'message', 'cause', 'fix', 'command', 'path']))
   })
 

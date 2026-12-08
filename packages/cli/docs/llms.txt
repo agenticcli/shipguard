@@ -13,7 +13,7 @@ shipguard scan — scan project for risks
 shipguard scan --changed — scan only changed files (not for CI: a clean checkout has nothing to compare)
 shipguard scan --strict — exit code 1 on a blocking result or an unfinished scan (opt-in hard gate, free on every plan)
 shipguard scan --report — generate Markdown report
-shipguard scan --json — machine-readable output (schemaVersion 7; the `coverage` object says how many files were discovered, scanned and skipped, and why)
+shipguard scan --json — machine-readable output (schemaVersion 8; the `coverage` object says how many files were discovered, scanned and skipped, and why)
 shipguard scan --check-regressions — exit code 1 if a previously-passing rule now fails
 shipguard hook — install a git hook (--target claude or --target ci for Claude Code or GitHub Actions)
 shipguard setup — set up the gate for your agent (claude, codex, cursor, ci); --dry-run lists every file first

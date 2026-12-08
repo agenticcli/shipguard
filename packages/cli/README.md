@@ -84,7 +84,7 @@ when you want that truthful verdict to actually stop something.
 
 ### What was actually scanned
 
-Every `--json` result (schemaVersion 7) has a `coverage` object: files discovered, scanned,
+Every `--json` result (schemaVersion 8) has a `coverage` object: files discovered, scanned,
 and skipped, with the reason for each skip (real binary, too large, symlink, unknown binary,
 invalid text, unreadable, special file), plus text read as UTF-16 or with stray NUL bytes
 turned into spaces. Real binaries (images, fonts, archives) are counted and are not a

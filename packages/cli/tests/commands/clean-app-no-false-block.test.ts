@@ -125,7 +125,7 @@ describe('clean real-shaped apps are not blocked', () => {
     expect(r.code).toBe(0)
   })
 
-  it('negative control: the same Stripe app without the signature check is still blocked', async () => {
+  it('negative control: the same Stripe app without the signature check is still reported, and no longer stops (0.15)', async () => {
     const unsigned = WEBHOOK_OK.replace(
       'event = stripe.webhooks.constructEvent(body, sig, process.env.STRIPE_WEBHOOK_SECRET as string)',
       'event = JSON.parse(body) as Stripe.Event',
@@ -138,6 +138,7 @@ describe('clean real-shaped apps are not blocked', () => {
       'app/api/webhooks/stripe/route.ts': unsigned,
     })
     expect(r.json?.findings?.some((f: { id: string }) => f.id === 'payment_webhook_without_signature_check')).toBe(true)
-    expect(r.code).toBe(1)
+    expect(blockingIds(r.json)).toEqual([])
+    expect(r.code).toBe(0)
   })
 })

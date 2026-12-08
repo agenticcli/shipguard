@@ -41,7 +41,7 @@ function padNul(s: string): Buffer {
 interface Row {
   id: string
   files: FileMap
-  /** Exact set of degrade codes (sorted). */
+  /** Exact set of STOP codes (sorted): degradedReasons. A note-class skip (an unknown binary) is not in it; it is in coverage.notScanned. */
   codes: string[]
   /** File in which the planted key must be found, or null when it must NOT be found. */
   key: string | null
@@ -80,7 +80,7 @@ const rows: Row[] = [
   {
     id: 'spoof-png-header-key-lines',
     files: { [CFG]: Buffer.concat([bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0), Buffer.from(ENV_KEY_LINE.repeat(40))]) },
-    codes: ['NO_FILES_SCANNED', 'UNSCANNED_UNKNOWN_BINARY'], key: null, scanned: 0, skipped: { unknownBinary: 1, binary: 0 },
+    codes: ['NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { unknownBinary: 1, binary: 0 },
   },
   // ---- uncompressed binary formats: ASCII strings reading ------------------------------------
   {
@@ -92,9 +92,9 @@ const rows: Row[] = [
   { id: 'bom-lone-surrogate', files: { [CFG]: Buffer.concat([bytes(0xff, 0xfe), Buffer.from([0x41, 0, 0, 0xd8, 0x42, 0])]) }, codes: ['INVALID_UTF8', 'NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { invalidUtf8: 1 } },
   { id: 'bom-odd-length', files: { [CFG]: Buffer.concat([bytes(0xff, 0xfe), Buffer.from([0x41, 0, 0x42])]) }, codes: ['INVALID_UTF8', 'NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { invalidUtf8: 1 } },
   { id: 'bomless-be-all-cjk', files: { [CFG]: utf16be('二三四五六七八九十'.repeat(400)) }, codes: ['INVALID_UTF8', 'NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { invalidUtf8: 1 } },
-  { id: 'utf32le', files: { [CFG]: Buffer.concat([bytes(0xff, 0xfe, 0, 0), Buffer.from('A\0\0\0B\0\0\0C\0\0\0D\0\0\0')]) }, codes: ['NO_FILES_SCANNED', 'UNSCANNED_UNKNOWN_BINARY'], key: null, scanned: 0, skipped: { unknownBinary: 1 } },
-  { id: 'creds-bin-2pct-nul', files: { 'creds.bin': padNul('secret-material-'.repeat(400).slice(0, 6400)) }, codes: ['NO_FILES_SCANNED', 'UNSCANNED_UNKNOWN_BINARY'], key: null, scanned: 0, skipped: { unknownBinary: 1 } },
-  { id: 'dump-dat-2pct-nul', files: { 'dump.dat': padNul('row-data-value--'.repeat(400).slice(0, 6400)) }, codes: ['NO_FILES_SCANNED', 'UNSCANNED_UNKNOWN_BINARY'], key: null, scanned: 0, skipped: { unknownBinary: 1 } },
+  { id: 'utf32le', files: { [CFG]: Buffer.concat([bytes(0xff, 0xfe, 0, 0), Buffer.from('A\0\0\0B\0\0\0C\0\0\0D\0\0\0')]) }, codes: ['NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { unknownBinary: 1 } },
+  { id: 'creds-bin-2pct-nul', files: { 'creds.bin': padNul('secret-material-'.repeat(400).slice(0, 6400)) }, codes: ['NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { unknownBinary: 1 } },
+  { id: 'dump-dat-2pct-nul', files: { 'dump.dat': padNul('row-data-value--'.repeat(400).slice(0, 6400)) }, codes: ['NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { unknownBinary: 1 } },
   // ---- B5: real binaries only ----------------------------------------------------------------
   { id: 'real-binaries-only', files: realBinaries, codes: ['NO_FILES_SCANNED'], key: null, scanned: 0, skipped: { binary: 5, unknownBinary: 0 } },
   { id: 'real-binaries-plus-clean-js', files: { ...realBinaries, 'ok.js': 'const ok = 1\n' }, codes: [], key: null, scanned: 1, skipped: { binary: 5 } },
@@ -116,7 +116,7 @@ describe('coverage matrix: every row on BOTH read paths', () => {
         const ctx = `${row.id} (${mode})\n${run.stderr.slice(0, 800)}`
         expect(run.json, ctx).toBeDefined()
         const json = run.json!
-        expect(json.schemaVersion, ctx).toBe('7')
+        expect(json.schemaVersion, ctx).toBe('8')
         expect(degradeCodes(json), ctx).toEqual(row.codes)
         expect(json.degraded === true, ctx).toBe(row.codes.length > 0)
         if (row.key) expect(keyFoundIn(json, row.key), `${ctx}: key must be found`).toBe(true)

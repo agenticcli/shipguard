@@ -960,6 +960,8 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     readingPath = file.relativePath
     ignoredAtStart = ignoredTestValues
     const { content, relativePath } = file
+    // test, example or docs file: a finding there is reported and never stops, unless a format check proved the key.
+    const role = opts.includeTests ? null : classifyPathRole(relativePath)
 
     // 1. Detect .env files tracked in git
     let envFindingIdx = -1
@@ -977,7 +979,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           'A .env file is tracked in the repository. These files often contain secrets such as API keys, database credentials, and tokens that should never be committed.',
         recommendation:
           'Add .env (and its variants like .env.local, .env.production) to .gitignore. Remove the file from git history using `git rm --cached .env`.',
-        blocking: policy.block.includes(id),
+        blocking: policy.block.includes(id) && role === null,
       })
       // Still scan content inside .env files for specific key patterns below
     }
@@ -1033,6 +1035,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isPublicKeyValue(assignedLiteral(line.slice(match.index)))) continue
           if (isTestValue(match.groups[0])) { ignoredTestValues++; continue }
           const id = 'exposed_env'
+          // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops
+          // outside test, example and docs files unless it is a stand-in; a proven look-alike never stops.
+          const kind = keyKindOf(match.groups[0])
+          const verdict = kind === null ? null : judgeKey(kind, match.groups[0])
+          const stops = verdict === 'valid' || (verdict !== 'invalid' && role === null && !isStandInValue(match.groups[0]))
           findings.push({
             id,
             title: 'Secret exposed via NEXT_PUBLIC_ prefix',
@@ -1049,7 +1056,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
                 : 'in a frontend file. NEXT_PUBLIC_ variables are bundled into client-side JavaScript and exposed to all users.'),
             recommendation:
               'Move secret API calls to a server-side route (e.g., Next.js API route or Server Action). Never use NEXT_PUBLIC_ for keys, tokens, or secrets.',
-            blocking: policy.block.includes(id),
+            blocking: policy.block.includes(id) && stops,
           })
         }
       }
@@ -1064,7 +1071,6 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     // 4. Run all secret patterns against content
     //    Skip files that only contain process.env.X references (no literal assignments)
     const lines = content.split('\n')
-    const role = opts.includeTests ? null : classifyPathRole(relativePath)
     // Same-secret folding across patterns AND the Supabase JWT check: see SecretDedupe.
     let foldedLines: string[] | undefined
     for (const pattern of SECRET_PATTERNS) {
@@ -1158,9 +1164,13 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             explanation: pattern.explanation,
             recommendation: pattern.recommendation,
             // A name-based stand-in (LOW confidence) in a test, example, docs or env-template file is shown but never
-            // blocks. A provider-prefixed look-alike never blocks anywhere; a provider-prefixed key that passes its
-            // format check blocks anywhere (no word or folder overrides the proof).
-            blocking: policy.block.includes(pattern.id) && !(verdict === null ? fake && (role !== null || isEnvTemplatePath(relativePath)) : fake),
+            // blocks. A provider-prefixed look-alike never blocks anywhere; a key whose format is PROVEN (checksum, key
+            // parse) blocks anywhere (no word or folder overrides the proof); a merely PLAUSIBLE key blocks outside
+            // test, example and docs files and is reported there.
+            blocking: policy.block.includes(pattern.id) && (
+              verdict === null ? !(fake && (role !== null || isEnvTemplatePath(relativePath)))
+                : verdict === 'valid' || (verdict === 'plausible' && role === null)
+            ),
           }
           stampFindingIdentity(secretFinding, secretValue)
           if (!secretDedupe.fold(findings, i, secretStart(lineMatch, secretValue), secretValue, secretFinding, evidenceRank(verdict))) {

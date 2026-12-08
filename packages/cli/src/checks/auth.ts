@@ -615,16 +615,23 @@ function isPageFile(rp: string): boolean {
  * session only to draw a nav bar, which protects nothing.
  */
 function layoutChain(pagePath: string, byPath: Map<string, FileInfo>): FileInfo[] {
+  const out: FileInfo[] = []
+  for (const p of layoutCandidatePaths(pagePath)) {
+    const f = byPath.get(p)
+    if (f) out.push(f)
+  }
+  return out
+}
+
+/** The paths a page's gating layouts could have (same folders and order as layoutChain), whether or not they exist. */
+export function layoutCandidatePaths(pagePath: string): string[] {
   const segs = pagePath.split('/').slice(0, -1)
   const start = segs.findIndex((x) => RE2_SENSITIVE_SEGMENT.test(x))
-  const out: FileInfo[] = []
+  const out: string[] = []
   if (start === -1) return out
   for (let n = start + 1; n <= segs.length; n++) {
     const dir = segs.slice(0, n).join('/')
-    for (const ext of ['tsx', 'ts', 'jsx', 'js']) {
-      const f = byPath.get(`${dir}/layout.${ext}`)
-      if (f) out.push(f)
-    }
+    for (const ext of ['tsx', 'ts', 'jsx', 'js']) out.push(`${dir}/layout.${ext}`)
   }
   return out
 }
@@ -769,6 +776,23 @@ function testsVariableThenTurnsAway(win: string, names: string[]): boolean {
   return false
 }
 
+// An admin or role check inside a handler of the page file (a server action, an exported handler) that the page
+// component does not call itself: the handler turns the caller away. It only counts while the page component body
+// reads no data of its own: a page that lists users and has an unrelated guarded action beside it is still open.
+// The helper names are an explicit list (no wildcard: a UI helper such as checkRoleBadge() is not a guard).
+const RE2_HANDLER_ADMIN_GUARD = compileDetectorRegex(
+  `\\b(?:requireAdmin|requireRole|requirePermission|assertAdmin|assertRole|ensureAdmin|ensureRole|verifyAdmin|verifyAdminToken|withAdmin|withRole)\\s*\\(`,
+)
+// A data read or write: a database or API client call, or a fetch.
+const RE2_DATA_ACCESS = compileDetectorRegex(
+  `\\b(?:db|prisma|supabase|sql|knex|drizzle|mongoose)\\s*[.(\`]|\\.(?:findMany|findUnique|findFirst|findAll|select|insert|update|delete|query|execute)\\s*\\(|\\bfetch\\s*\\(`,
+)
+function handlerChecksAdmin(src: string): boolean {
+  const exec = extractExecutableText(src)
+  if (!RE2_HANDLER_ADMIN_GUARD.test(exec)) return false
+  return !RE2_DATA_ACCESS.test(componentText(exec))
+}
+
 function gatesAccess(src: string): boolean {
   const text = componentText(extractExecutableText(src))
   if (RE2_ENFORCING_CALL.test(text)) return true
@@ -864,7 +888,7 @@ export const authCheck: CheckModule = {
         // Only the page itself is judged (helpers, styles and components in the folder are not routes), and
         // it counts as protected when the page OR a layout above it checks the session.
         if (!isPageFile(rp)) continue
-        if (!gatesAccess(content) && !layoutChain(rp, filesByPath).some((l) => gatesAccess(l.content))) {
+        if (!gatesAccess(content) && !handlerChecksAdmin(content) && !layoutChain(rp, filesByPath).some((l) => gatesAccess(l.content))) {
           // Check if auth was recently removed (commented out).
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({
