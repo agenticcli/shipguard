@@ -1,3 +1,7 @@
+/**
+ * Tests for the Python manifest reader: which files count as a Python project (requirements*.txt, pyproject.toml,
+ * Pipfile, setup.py), how dependency names are normalised, and that malformed files add nothing and never throw.
+ */
 import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
