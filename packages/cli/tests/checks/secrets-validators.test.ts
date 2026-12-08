@@ -317,9 +317,9 @@ describe('dedup keeps the stronger evidence', () => {
   })
 })
 
-// --- X8: the key cases 0.14 lost against 0.13.3, and stop parity -----------------------------------------------------
+// --- the key cases 0.14 lost against 0.13.3, and stop parity -----------------------------------------------------
 
-describe('X8: keys 0.13.3 stopped on stop again, with the format verdict', () => {
+describe('keys 0.13.3 stopped on stop again, with the format verdict', () => {
   const r = rng(20261208)
   const HF = () => 'h' + 'f_' + pick(r, ALNUM, 34)
   const RESEND = () => 'r' + 'e_' + pick(r, ALNUM, 8) + '_' + pick(r, ALNUM, 24)

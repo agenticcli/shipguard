@@ -8,6 +8,8 @@ import { loadBundledRules } from '../../src/core/bundled-rules.js'
 import { runProRules } from '../../src/core/pro-scanner.js'
 import { dropPathRoleFindings, dropSqlSafeInterpolation } from '../../src/core/precision-filters.js'
 import { judgeCorpusKeyFindings } from '../../src/core/tidy-findings.js'
+import { dedupeLegacyAgainstCorpus, isBuiltinProven } from '../../src/core/legacy-corpus-map.js'
+import { judgeProviderKey } from '../../src/checks/secrets.js'
 import { payments } from '../../src/checks/payments.js'
 
 const file = (relativePath: string, content: string): FileInfo => ({ path: `/p/${relativePath}`, relativePath, content })
@@ -148,7 +150,7 @@ describe('path roles: payments, auth, injection and config findings skip test, e
 })
 
 // Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
-describe('path sense for every corpus category except secrets (X8 a)', () => {
+describe('path sense for every corpus category except secrets', () => {
   const finding = (category: Finding['category'], file: string, id = 'generic.test.rule'): Finding => ({
     id, title: 't', severity: 'high', category, file, line: 3, confidence: 'HIGH', explanation: '', recommendation: '', blocking: true,
   } as Finding)
@@ -196,53 +198,109 @@ describe('path sense for every corpus category except secrets (X8 a)', () => {
   })
 })
 
-describe('corpus key rules take the key check verdict (X8 b, c)', () => {
+describe('corpus key rules: the key check verdict, and test paths report without stopping', () => {
   // Same file text in a spec file and in src/: only the folder differs.
   const STAND_IN = 'h' + 'f_' + 'a'.repeat(34) // repeated characters: a stand-in, not a key
   const REAL_FORMAT = 'sk' + '_live_' + 'Xk93mQ7vLp2ZrT8wNc4YbH6s' // random-looking, no checksum exists: plausible
   const keyFindings = (...files: FileInfo[]): Finding[] => {
     const found = runProRules(loadBundledRules(), files, POLICY).filter((f) => f.id.includes('.secrets.'))
-    judgeCorpusKeyFindings(found)
+    judgeCorpusKeyFindings(found, files)
     return found
   }
+  const at = (found: Finding[], path: string): Finding => found.find((f) => f.file === path)!
 
-  it('a corpus key rule hit on a look-alike in a spec file gives no agent line', () => {
+  it('a look-alike hit is LOW and never stops, in src and in a spec file; the spec hit is kept in the report', () => {
     const files = [file('src/auth.spec.ts', `const HF_TOKEN = "${STAND_IN}"`), file('src/auth.ts', `const HF_TOKEN = "${STAND_IN}"`)]
     const found = keyFindings(...files)
     expect(found.map((f) => f.file).sort()).toEqual(['src/auth.spec.ts', 'src/auth.ts']) // the rule fires on both
     const skipped = dropPathRoleFindings(found, false)
-    expect(found.map((f) => f.file)).toEqual(['src/auth.ts']) // fails before: the spec hit stayed and stopped
-    expect(skipped.test).toBe(1)
-    expect(found[0].confidence).toBe('LOW')
-    expect(found[0].blocking).toBe(false) // outside test paths a look-alike is shown, never a stop
-  })
-
-  it('a real-format Stripe key stops outside test paths, and in a spec file too (no stop is lost)', () => {
-    const found = keyFindings(file('src/pay.ts', `const k = "${REAL_FORMAT}"`), file('src/pay.spec.ts', `const k = "${REAL_FORMAT}"`))
-    expect(found.map((f) => f.file).sort()).toEqual(['src/pay.spec.ts', 'src/pay.ts'])
-    dropPathRoleFindings(found, false)
+    expect(skipped).toEqual({ test: 0, example: 0, docs: 0 }) // kept, not skipped
     expect(found).toHaveLength(2)
     for (const f of found) {
-      expect(f.blocking, f.file).toBe(true)
-      expect(f.confidence, f.file).toBe('HIGH')
+      expect(f.confidence, f.file).toBe('LOW')
+      expect(f.blocking, f.file).toBe(false)
     }
   })
 
-  it('--include-tests keeps a look-alike in a spec file', () => {
-    const found = keyFindings(file('src/auth.spec.ts', `const HF_TOKEN = "${STAND_IN}"`))
-    expect(dropPathRoleFindings(found, true)).toEqual({ test: 0, example: 0, docs: 0 })
-    expect(found).toHaveLength(1)
+  it('a real-format Stripe key stops in src/; the same key in a spec file is reported but does not stop', () => {
+    const found = keyFindings(file('src/pay.ts', `const k = "${REAL_FORMAT}"`), file('src/pay.spec.ts', `const k = "${REAL_FORMAT}"`))
+    expect(found.map((f) => f.file).sort()).toEqual(['src/pay.spec.ts', 'src/pay.ts'])
+    dropPathRoleFindings(found, false)
+    expect(found).toHaveLength(2) // reported in both places
+    expect(at(found, 'src/pay.ts').blocking).toBe(true)
+    expect(at(found, 'src/pay.ts').confidence).toBe('HIGH')
+    expect(at(found, 'src/pay.spec.ts').blocking).toBe(false) // path sense: corpus key findings in test paths never stop
   })
 
-  it('a value with no known provider prefix is not judged: the rule keeps its verdict, but a test or docs file drops it', () => {
+  it('test, example and docs paths all report without stopping; src/ and a migrations folder keep the stop', () => {
+    const paths = ['tests/a.ts', 'src/a.test.ts', 'examples/app/a.ts', 'docs/setup.ts', 'src/db/migrations/a.ts', 'src/a.ts']
+    const found = keyFindings(...paths.map((p) => file(p, `const k = "${REAL_FORMAT}"`)))
+    dropPathRoleFindings(found, false)
+    expect(found).toHaveLength(paths.length)
+    const stops = found.filter((f) => f.blocking).map((f) => f.file).sort()
+    expect(stops).toEqual(['src/a.ts', 'src/db/migrations/a.ts'])
+  })
+
+  it('--include-tests keeps the stop on a real-format key in a spec file', () => {
+    const found = keyFindings(file('src/auth.spec.ts', `const k = "${REAL_FORMAT}"`))
+    expect(dropPathRoleFindings(found, true)).toEqual({ test: 0, example: 0, docs: 0 })
+    expect(found).toHaveLength(1)
+    expect(found[0].blocking).toBe(true)
+  })
+
+  it('a value with no known provider prefix is not judged: it keeps its verdict in src/, and reports without stopping in test and docs paths', () => {
     const hit = (file: string): Finding => ({
       id: 'generic.secrets.db-connection-string', title: 't', severity: 'high', category: 'secrets', file, line: 1, column: 5,
       evidence: 'postgres://app:hunter2hunter2@db.example.net/prod', confidence: 'HIGH', explanation: '', recommendation: '', blocking: true,
     } as Finding)
     const found = [hit('src/a.ts'), hit('tests/a.test.ts'), hit('docs/setup.md')]
-    expect(judgeCorpusKeyFindings(found)).toBe(0)
-    expect(found.every((f) => f.blocking)).toBe(true)
-    expect(dropPathRoleFindings(found, false)).toEqual({ test: 1, example: 0, docs: 1 })
-    expect(found.map((f) => f.file)).toEqual(['src/a.ts'])
+    expect(judgeCorpusKeyFindings(found, [])).toBe(0)
+    expect(dropPathRoleFindings(found, false)).toEqual({ test: 0, example: 0, docs: 0 })
+    expect(found.map((f) => [f.file, f.blocking])).toEqual([['src/a.ts', true], ['tests/a.test.ts', false], ['docs/setup.md', false]])
+  })
+})
+
+describe('corpus key rules: the length bound of a rule never makes a real key look like a look-alike', () => {
+  const body = (n: number): string => 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5eB0uVyE3tR9oQw2Ml8Pn4Vc7Hx1Zb6Ka3Ud9Sf5Gj0Ty2Re8Wi4Lo7NpA1Cq6Mv3Xz9Bh'.slice(0, n)
+  // The format is 22 + _ + 59 characters; the corpus rule stops at 80, so it clips the real key to 22 + _ + 57.
+  const REAL_FINE_GRAINED = 'github' + '_pat_' + body(22) + '_' + body(59)
+  const hit = (text: string, id = 'generic.secrets.github-token'): { f: Finding; files: FileInfo[] } => {
+    const files = [file('src/a.ts', `const t = "${text}"`)]
+    const f = runProRules(loadBundledRules(), files, POLICY).find((x) => x.id === id)!
+    return { f, files }
+  }
+
+  it('the rule clips a real fine-grained key; judging the clipped value would demote it, judging the whole token does not', () => {
+    const { f, files } = hit(REAL_FINE_GRAINED)
+    expect(f).toBeDefined()
+    expect(f.evidence!.length).toBeLessThan(REAL_FINE_GRAINED.length) // clipped by the rule's upper bound
+    expect(judgeProviderKey(f.evidence!)).toBe('invalid') // the clipped value alone is a look-alike
+    expect(judgeCorpusKeyFindings([f], files)).toBe(0)
+    expect(f.blocking).toBe(true)
+    expect(f.confidence).not.toBe('LOW')
+  })
+
+  it('a stand-in of the same shape is still demoted when it is the whole token', () => {
+    const stand = 'github' + '_pat_' + 'A'.repeat(22) + '_' + 'A'.repeat(59)
+    const { f, files } = hit(stand)
+    expect(judgeCorpusKeyFindings([f], files)).toBe(1)
+    expect(f.confidence).toBe('LOW')
+    expect(f.blocking).toBe(false)
+  })
+
+  it('a line that cannot be read back is not judged: the finding keeps its verdict', () => {
+    const { f } = hit(REAL_FINE_GRAINED)
+    expect(judgeCorpusKeyFindings([f], [])).toBe(0)
+    expect(f.blocking).toBe(true)
+  })
+
+  it('a finding the built-in check proved is never demoted, whatever value the corpus rule matched', () => {
+    const lookAlike = 'github' + '_pat_' + 'A'.repeat(22) + '_' + 'A'.repeat(59)
+    const { f, files } = hit(lookAlike)
+    const builtin = { id: 'hardcoded_secret', title: 't', severity: 'high', category: 'secrets', file: f.file, line: f.line, confidence: 'HIGH', blocking: true, explanation: '', recommendation: '' } as Finding
+    const proven = dedupeLegacyAgainstCorpus([builtin], [f]).corpusFindings
+    expect(isBuiltinProven(proven[0])).toBe(true)
+    expect(judgeCorpusKeyFindings(proven, files)).toBe(0)
+    expect(proven[0].blocking).toBe(true)
   })
 })

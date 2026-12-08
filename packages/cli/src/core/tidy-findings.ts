@@ -110,32 +110,42 @@ export function isCorpusKeyFinding(f: Finding): boolean {
 }
 
 /**
- * True for a corpus key finding that path sense may drop in a test, example or docs file: a look-alike (LOW), or a
- * shape with no format rule (a connection string, a service-account file, a bare key header) that nothing proved.
- * Never true for a real-format key (valid or plausible by its provider rule) or one the built-in check proved and
- * promoted: those stop in any folder. Must run BEFORE evidence redaction (it reads the matched text). Pure.
+ * A corpus key rule matches by shape, and its upper length bound can cut a longer real key short (the GitHub
+ * fine-grained rule stops at 80 characters, the key has 82). The value to judge is the whole token on the line:
+ * the matched text plus any token characters that follow it. null when the line cannot be read back: not judged. Pure.
  */
-export function isRoleDroppableKeyFinding(f: Finding): boolean {
-  if (!isCorpusKeyFinding(f)) return false
-  if (f.confidence === 'LOW') return true
-  if (isBuiltinProven(f)) return false
-  const value = (f.evidence ?? '').trim().replace(/^['"`]+|['"`]+$/g, '')
-  return f.column === undefined || /\s/.test(value) || judgeProviderKey(value) === null
+function wholeTokenAt(f: Finding, value: string, byPath: Map<string, FileInfo>): string | null {
+  const line = byPath.get(f.file)?.content.split('\n')[(f.line ?? 0) - 1]
+  if (line === undefined || f.column === undefined) return null
+  const start = line.indexOf(value, Math.max(0, f.column - 1))
+  if (start < 0) return null
+  let end = start + value.length
+  while (end < line.length && TOKEN_CHAR_RE.test(line[end])) end++
+  return line.slice(start, end)
 }
+const TOKEN_CHAR_RE = compileDetectorRegex('[A-Za-z0-9_-]')
 
 /**
  * A corpus key rule matches by shape. The key check judges the same value by its real format (checksum, impossible
  * characters, documentation key, stand-in words); a corpus hit on a value it calls a look-alike gets the same verdict:
- * LOW confidence, never a stop. A real-format key (valid or plausible) is left exactly as its rule made it, so no
- * stop is lost. A value with no known provider prefix, or a match that is more than the bare key, is not judged.
+ * LOW confidence, never a stop. Three things are never demoted: a real-format key (valid or plausible), a key the
+ * built-in check already proved (isBuiltinProven: the twin blocked and was not a look-alike), and a value that is not
+ * the whole token (the rule's length bound may have clipped it: the whole token on the line is judged instead, and
+ * a line that cannot be read back leaves the finding as it is). A value with no known provider prefix, or a match that
+ * is more than the bare key, is not judged. `files` = the scanned files the findings point into.
  * Returns how many findings were lowered. Must run BEFORE evidence redaction (it reads the matched text). Mutates in place.
  */
-export function judgeCorpusKeyFindings(findings: Finding[]): number {
+export function judgeCorpusKeyFindings(findings: Finding[], files: FileInfo[]): number {
+  const byPath = new Map<string, FileInfo>()
+  for (const f of files) if (!byPath.has(f.relativePath)) byPath.set(f.relativePath, f)
   let lowered = 0
   for (const f of findings) {
     if (!isCorpusKeyFinding(f) || f.column === undefined || !f.evidence || (f.confidence === 'LOW' && !f.blocking)) continue
+    if (isBuiltinProven(f)) continue
     const value = f.evidence.trim().replace(/^['"`]+|['"`]+$/g, '')
-    if (/\s/.test(value) || judgeProviderKey(value) !== 'invalid') continue
+    if (/\s/.test(value)) continue
+    const whole = wholeTokenAt(f, value, byPath)
+    if (whole === null || judgeProviderKey(whole) !== 'invalid') continue
     f.confidence = 'LOW'
     f.blocking = false
     lowered++

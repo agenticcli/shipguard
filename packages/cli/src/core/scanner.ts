@@ -469,7 +469,7 @@ export async function scan(
   }
   onRealFindings(dropTestPathInjectionNoise)
   // A corpus key rule gets the key check's verdict on the same value: a look-alike is LOW and never stops.
-  judgeCorpusKeyFindings(allFindings)
+  judgeCorpusKeyFindings(allFindings, virtualFiles.length > 0 ? [...realRulable, ...virtualFiles] : realRulable)
   // Test, example and docs files: path-shaped rules skip them (counted); `--include-tests` keeps them.
   const skippedByPathRole = onRealFindings((real) => dropPathRoleFindings(real, options.includeTests === true))
   for (const role of ['test', 'example', 'docs'] as const) skippedByPathRole[role] += secretsSkippedByRole[role]
