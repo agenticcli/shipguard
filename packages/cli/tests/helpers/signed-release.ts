@@ -27,6 +27,8 @@ export interface FakeRule {
   id: string
   title: string
   pattern: string
+  /** Default: the matcher's own default glob, which does not reach dot folders such as .claude. */
+  fileGlob?: string
   action?: 'block' | 'warn'
   /** Default 'pro'. A release needs at least one 'free' rule. */
   tier?: 'free' | 'pro'
@@ -48,6 +50,8 @@ export async function signedGuidanceRelease(opts: {
   sentGuidance?: Record<string, unknown> | null
   /** Manifest entries without any guidanceDigest (a release signed before guidance existed). */
   noDigests?: boolean
+  /** The stack names the request carried (default `['generic']`): the signed envelope is bound to them. */
+  frameworks?: string[]
 }): Promise<SignedFixture> {
   const seq = Math.floor(Math.random() * 1e6) + 100
   const scanId = opts.scanId ?? `scan-${seq}`
@@ -58,6 +62,7 @@ export async function signedGuidanceRelease(opts: {
     const obj = {
       action: r.action ?? 'block', blocking: (r.action ?? 'block') === 'block', confidence: 'HIGH', enabled: true, flags: '', framework: 'generic',
       id: r.id, matcherType: 'pattern', pattern: r.pattern, severity: 'high', tier: r.tier ?? 'pro', title: r.title,
+      ...(r.fileGlob ? { fileGlob: r.fileGlob } : {}),
     }
     return { r, obj, hash: hex('shipguard-rule-v1\x00' + canonicalJson(obj)) }
   })
@@ -78,7 +83,7 @@ export async function signedGuidanceRelease(opts: {
   const corpusAttestation = { ...attBase, signature: await ra.sign('shipguard-attestation-v1\x00' + canonicalJson(attBase)) }
   const freshBase = { expiresAt: now + 86400, issuedAt: now, kid: cf.kid, manifestDigest, protocolVersion: '1', releaseId: manifest.releaseId, sequence: seq }
   const freshnessTok = { ...freshBase, signature: await cf.sign('shipguard-freshness-v1\x00' + canonicalJson(freshBase)) }
-  const frameworks = ['generic']
+  const frameworks = opts.frameworks ?? ['generic']
   const options = {}
   const requestDigest = hex(canonicalJson({ frameworks, options, scanId }))
   const selection = { tiers: ['free', 'pro'], categories: null }
