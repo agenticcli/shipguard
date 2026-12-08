@@ -1,4 +1,4 @@
-import { lstat, realpath } from 'node:fs/promises'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { join } from 'node:path'
 import { loadPolicy } from './policy.js'
@@ -23,7 +23,7 @@ import { buildIgnoreRules, classifyIgnored, isShipguardArtifactPath, readIgnoreE
 import { logger } from '../utils/logger.js'
 import { assertCwdAlive } from '../utils/cwd-guard.js'
 import { secretsCheck, checkSecretsWithStats } from '../checks/secrets.js'
-import { authCheck } from '../checks/auth.js'
+import { authCheck, layoutCandidatePaths } from '../checks/auth.js'
 import { databaseCheck } from '../checks/database.js'
 import { payments } from '../checks/payments.js'
 import { deploymentCheck } from '../checks/deployment.js'
@@ -104,6 +104,35 @@ function dedupeAcrossReadings(findings: Finding[], files: FileInfo[]): Finding[]
     const at = keptAt.get(key)
     if (at === undefined) { keptAt.set(key, out.length); out.push(f) }
     else if (f.blocking && !out[at].blocking) out[at] = f
+  }
+  return out
+}
+
+/**
+ * `--changed` only: the layouts above a changed page that did NOT change. The auth check decides whether an admin or
+ * dashboard page is gated by reading the page and the layouts above it; with only the changed files it would call a page
+ * "unprotected" when the gating `layout.tsx` is simply unchanged. These files are read-only context for the auth check:
+ * never scanned, never counted, never a finding (findings on them are dropped by the caller). A symlink, a file over
+ * 1 MB or a file with NUL bytes is not read.
+ */
+async function unchangedLayoutContext(cwd: string, files: FileInfo[]): Promise<FileInfo[]> {
+  const have = new Set(files.map((f) => f.relativePath))
+  const wanted = new Set<string>()
+  // eslint-disable-next-line no-restricted-syntax -- path classifier, not content
+  const pageRe = /(?:^|\/)page\.[tj]sx?$/
+  for (const f of files) if (pageRe.test(f.relativePath)) for (const p of layoutCandidatePaths(f.relativePath)) if (!have.has(p)) wanted.add(p)
+  const out: FileInfo[] = []
+  for (const rel of wanted) {
+    const full = join(cwd, rel)
+    try {
+      const st = await lstat(full)
+      if (!st.isFile() || st.size > 1_000_000) continue
+      const content = await readFile(full, 'utf-8')
+      if (content.includes('\0')) continue
+      out.push({ path: full, relativePath: rel, content })
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logger.debug(`[shipguard] layout context ${rel} not read: ${err instanceof Error ? err.message : String(err)}`)
+    }
   }
   return out
 }
@@ -341,6 +370,8 @@ export async function scan(
   let ignoredTestValues = 0
   let publicIdentifiers = 0
   const secretsSkippedByRole = { test: 0, example: 0, docs: 0 }
+  // --changed: the auth check also sees the unchanged layouts above a changed page (context only, no finding on them).
+  const authContext = mode === 'changed' ? await unchangedLayoutContext(cwd, realRulable) : []
   const legacyFindings = applySuppressions(
     CHECK_MODULES.flatMap((mod) => {
       let found: Finding[]
@@ -351,6 +382,9 @@ export async function scan(
         publicIdentifiers += withStats.publicIdentifiers
         found = withStats.findings
         for (const f of found) sourceRedacted.add(f)
+      } else if (mod === authCheck && authContext.length > 0) {
+        const own = new Set(realRulable.map((f) => f.relativePath))
+        found = mod.run([...realRulable, ...authContext], policy).filter((f) => own.has(f.file))
       } else {
         found = mod.run(realRulable, policy)
       }

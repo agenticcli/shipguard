@@ -615,16 +615,23 @@ function isPageFile(rp: string): boolean {
  * session only to draw a nav bar, which protects nothing.
  */
 function layoutChain(pagePath: string, byPath: Map<string, FileInfo>): FileInfo[] {
+  const out: FileInfo[] = []
+  for (const p of layoutCandidatePaths(pagePath)) {
+    const f = byPath.get(p)
+    if (f) out.push(f)
+  }
+  return out
+}
+
+/** The paths a page's gating layouts could have (same folders and order as layoutChain), whether or not they exist. */
+export function layoutCandidatePaths(pagePath: string): string[] {
   const segs = pagePath.split('/').slice(0, -1)
   const start = segs.findIndex((x) => RE2_SENSITIVE_SEGMENT.test(x))
-  const out: FileInfo[] = []
+  const out: string[] = []
   if (start === -1) return out
   for (let n = start + 1; n <= segs.length; n++) {
     const dir = segs.slice(0, n).join('/')
-    for (const ext of ['tsx', 'ts', 'jsx', 'js']) {
-      const f = byPath.get(`${dir}/layout.${ext}`)
-      if (f) out.push(f)
-    }
+    for (const ext of ['tsx', 'ts', 'jsx', 'js']) out.push(`${dir}/layout.${ext}`)
   }
   return out
 }
