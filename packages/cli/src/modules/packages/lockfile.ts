@@ -77,21 +77,41 @@ export function parsePackageLock(text: string): string[] {
 const PNPM_NEW = /^((?:@[^/@\s]+\/)?[^/@\s]+)@(\d[^\s(_]*)/
 const PNPM_V5 = /^((?:@[^/@\s]+\/)?[^/@\s]+)\/(\d[^\s_]*)/
 
+/** A lockfile line longer than this is not a lockfile line (real keys are a few hundred chars): it is skipped, never matched. */
+const MAX_LINE_CHARS = 2000
+
+/**
+ * The key of a pnpm `packages` / `snapshots` entry line: exactly two leading spaces, then a quoted or plain key ending at a colon.
+ * No regex over the whole line (a hostile line cannot make this slow): only indexOf and slice.
+ */
+function pnpmEntryKey(line: string): string | null {
+  if (!line.startsWith('  ') || line.length < 4 || line[2] === ' ' || line[2] === '#') return null
+  const q = line[2]
+  if (q === "'" || q === '"') {
+    const end = line.indexOf(q, 3)
+    return end > 3 && line[end + 1] === ':' ? line.slice(3, end) : null
+  }
+  const colon = line.indexOf(':', 2)
+  return colon > 2 ? line.slice(2, colon) : null
+}
+
 /** pnpm-lock.yaml: only the entry keys of the `packages` and `snapshots` sections (exactly two spaces deep). */
 export function parsePnpmLock(text: string): string[] {
   const out: Out = new Set()
   let section = ''
-  for (const line of text.split('\n')) {
+  for (const raw of text.split('\n')) {
+    if (raw.length > MAX_LINE_CHARS) continue
+    const line = raw.trimEnd() // also drops the \r of a CRLF file
     const top = /^([A-Za-z][\w-]*):/.exec(line)
     if (top) {
       section = top[1]!
       continue
     }
     if (section !== 'packages' && section !== 'snapshots') continue
-    const m = /^ {2}(\S.*?):(?:\s+\{.*\})?\s*$/.exec(line)
-    if (!m) continue
-    const key = m[1]!.replace(/^(['"])(.*)\1$/, '$2').replace(/^\//, '')
-    const hit = PNPM_NEW.exec(key) ?? PNPM_V5.exec(key)
+    const key = pnpmEntryKey(line)
+    if (key === null) continue
+    const bare = key.startsWith('/') ? key.slice(1) : key
+    const hit = PNPM_NEW.exec(bare) ?? PNPM_V5.exec(bare)
     if (hit) add(out, hit[1], hit[2])
   }
   return sorted(out)
@@ -101,15 +121,21 @@ export function parsePnpmLock(text: string): string[] {
 export function parseYarnLock(text: string): string[] {
   const out: Out = new Set()
   let name: string | null = null
-  for (const line of text.split('\n')) {
+  for (const raw of text.split('\n')) {
+    if (raw.length > MAX_LINE_CHARS) {
+      name = null
+      continue
+    }
+    const line = raw.trimEnd() // also drops the \r of a CRLF file
     if (line.length > 0 && line[0] !== ' ' && line[0] !== '#' && line.endsWith(':')) {
-      const first = line.slice(0, -1).split(',')[0]!.trim().replace(/^(['"])(.*)\1$/, '$2')
+      // Quotes off first (classic quotes each descriptor, berry quotes the whole header), then the first descriptor decides the name.
+      const first = line.slice(0, -1).replaceAll('"', '').replaceAll("'", '').split(',')[0]!.trim()
       const at = first.indexOf('@', 1)
       name = at > 0 ? first.slice(0, at) : null
       continue
     }
     if (name === null) continue
-    const v = /^ {2}version:? "?([^"\s]+)"?\s*$/.exec(line)
+    const v = /^ {2}version:? "?([^"\s]+)"?$/.exec(line)
     if (v) {
       add(out, name, v[1])
       name = null

@@ -160,6 +160,57 @@ describe('parsers', () => {
   })
 })
 
+const PNPM_V6 = `lockfileVersion: '6.0'
+
+packages:
+
+  /@modelcontextprotocol/sdk@1.0.1:
+    resolution: {integrity: sha512-x}
+
+  /next@15.0.4(react-dom@19.0.0)(react@19.0.0):
+    resolution: {integrity: sha512-y}
+    dev: false
+
+  '/@anthropic-ai/sdk@0.30.1':
+    resolution: {integrity: sha512-z}
+`
+
+describe('hostile and odd input', () => {
+  const MB = 1024 * 1024
+  it('a 1 MB hostile pnpm line is skipped in well under a second, and valid entries around it still parse', () => {
+    const hostile = '  a: ' + '{a: '.repeat(MB / 4)
+    const text = `packages:\n\n  next@15.0.4:\n    resolution: {}\n${hostile}\n  '@modelcontextprotocol/sdk@1.0.1':\n    resolution: {}\n`
+    const t0 = performance.now()
+    const out = parsePnpmLock(text)
+    expect(performance.now() - t0).toBeLessThan(1000)
+    expect(out).toEqual(['@modelcontextprotocol/sdk@1.0.1', 'next@15.0.4'])
+  })
+  it('a 1 MB hostile yarn.lock line and a 1 MB hostile top-level pnpm line are skipped fast', () => {
+    const t0 = performance.now()
+    expect(parseYarnLock('next@^15.0.3, ' + 'x@1, '.repeat(MB / 5) + ':\n  version "15.0.4"\n')).toEqual([])
+    expect(parsePnpmLock('packages:\n' + 'a'.repeat(MB) + ':\n  next@15.0.4:\n')).toEqual(['next@15.0.4'])
+    expect(performance.now() - t0).toBeLessThan(1000)
+  })
+  it('pnpm v6 keys (leading slash, peer suffix, quoted scoped key)', () => {
+    expect(parsePnpmLock(PNPM_V6)).toEqual(['@anthropic-ai/sdk@0.30.1', '@modelcontextprotocol/sdk@1.0.1', 'next@15.0.4'])
+  })
+  it('yarn berry multi-descriptor header "next@npm:^15.0.0, next@npm:^15.0.3" is read', () => {
+    const berry = '__metadata:\n  version: 8\n\n"next@npm:^15.0.0, next@npm:^15.0.3":\n  version: 15.0.4\n  resolution: "next@npm:15.0.4"\n'
+    expect(parseYarnLock(berry)).toEqual(['next@15.0.4'])
+    const classic = '"@anthropic-ai/sdk@^0.30.0", "@anthropic-ai/sdk@^0.30.1":\n  version "0.30.1"\n'
+    expect(parseYarnLock(classic)).toEqual(['@anthropic-ai/sdk@0.30.1'])
+  })
+  it('CRLF line endings read the same as LF for pnpm, yarn classic and yarn berry', () => {
+    const crlf = (t: string) => t.replace(/\n/g, '\r\n')
+    expect(parsePnpmLock(crlf(PNPM_V9))).toEqual(parsePnpmLock(PNPM_V9))
+    expect(parsePnpmLock(crlf(PNPM_V5))).toEqual(parsePnpmLock(PNPM_V5))
+    expect(parsePnpmLock(crlf(PNPM_V6))).toEqual(parsePnpmLock(PNPM_V6))
+    expect(parseYarnLock(crlf(YARN_V1))).toEqual(['@anthropic-ai/sdk@0.30.1', 'next@15.0.4'])
+    expect(parseYarnLock(crlf(YARN_BERRY))).toEqual(['@modelcontextprotocol/sdk@1.0.1', 'next@15.0.4'])
+    expect(parsePackageLock(crlf(NPM_V3))).toEqual(parsePackageLock(NPM_V3))
+  })
+})
+
 describe('resolvedFromRoot', () => {
   it('reads package-lock.json at the root', () => {
     const r = root()
