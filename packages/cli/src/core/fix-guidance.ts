@@ -154,6 +154,10 @@ const STACK_DISPLAY: Record<string, string> = {
   prisma: 'Prisma',
   drizzle: 'Drizzle',
   stripe: 'Stripe',
+  'typescript-generic': 'TypeScript',
+  'python-generic': 'Python',
+  fastapi: 'FastAPI',
+  postgresql: 'PostgreSQL',
 }
 
 export function stackDisplayName(name: string): string {
