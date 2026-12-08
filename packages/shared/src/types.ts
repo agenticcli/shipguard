@@ -25,6 +25,8 @@ export interface Finding {
   recommendation: string
   blocking: boolean
   fix?: string
+  /** Why the rule matters, from the served guidance of a rulebook rule. Absent when the release carried none. */
+  why?: string
   confidence?: Confidence
   aiCodeTarget?: boolean
   suppressed?: boolean
@@ -473,6 +475,8 @@ export interface QualityGateRule {
   version?: string
   stage?: 'draft' | 'beta' | 'canary' | 'ga' | 'deprecated' | 'archived'
   fix?: string
+  /** Why the rule matters; set from the served guidance once its digest matched the signed release. */
+  why?: string
   cwe?: string[]
   owasp?: string[]
   compliance?: string[]
