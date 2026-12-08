@@ -248,7 +248,7 @@ function noteLines(scan: ScanSummary): string[] {
   const notes = scan.notScanned.filter((n) => n.note)
   if (notes.length === 0) return []
   const out = [`Not scanned, not blocking (${notes.length} ${pluralize(notes.length, 'file', 'files')}; an unscanned file is exactly where a secret can hide):`]
-  for (const n of notes.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${n.reason}`)
+  for (const n of notes.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${cleanPath(n.reason)}`)
   if (notes.length > 10) out.push(` - +${notes.length - 10} more: see the report`)
   out.push(' If one holds source, make it scannable; otherwise ask the user first, or give a reason you checked, before excluding it: shipguard ignore <file> --reason "<why: what this file is>"')
   return out
@@ -363,7 +363,7 @@ export function scanBlockText(input: BlockInput): string {
   }
   if (incomplete && scan.notScanned.length > 0) {
     out.push('Not scanned:')
-    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${n.reason}`)
+    for (const n of scan.notScanned.slice(0, 10)) out.push(` - ${n.file ? cleanPath(n.file) : n.code}  ${cleanPath(n.reason)}`)
     if (scan.notScanned.length > 10) out.push(` - +${scan.notScanned.length - 10} more: see the report`)
     out.push(
       'Fix: for a text file, raise limits.maxFileSizeBytes in shipguard.policy.yml first. Otherwise find out what each file is.',
