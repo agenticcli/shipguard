@@ -69,8 +69,9 @@ export function acceptGuidance(raw: unknown, digests: ReadonlyMap<string, string
     const why = entry['why']
     if (typeof fix !== 'string' || typeof why !== 'string' || fix.length > GUIDANCE_TEXT_MAX || why.length > GUIDANCE_TEXT_MAX) { dropped++; continue }
     if (guidanceDigest(fix, why) !== signed) { dropped++; continue }
-    const cleanFix = safeServerText(fix, GUIDANCE_TEXT_MAX)
-    const cleanWhy = safeServerText(why, GUIDANCE_TEXT_MAX)
+    // The digest matched, so this is the release's own wording: keep file names like setup.sh; still no links or control characters.
+    const cleanFix = safeServerText(fix, GUIDANCE_TEXT_MAX, { keepFileNames: true })
+    const cleanWhy = safeServerText(why, GUIDANCE_TEXT_MAX, { keepFileNames: true })
     if (cleanFix === null && cleanWhy === null) continue
     accepted.set(id, { ...(cleanFix !== null ? { fix: cleanFix } : {}), ...(cleanWhy !== null ? { why: cleanWhy } : {}) })
   }

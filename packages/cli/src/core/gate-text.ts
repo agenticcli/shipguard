@@ -62,6 +62,8 @@ export interface ScanSummary {
   runId: string | null
   seconds: number
   fallbackCode: string | null
+  /** `rules.proRules.reason` when the scan says the Pro rules did not run; null otherwise (or an older scan that does not say). */
+  proRulesReason?: string | null
 }
 
 /** What the gate checked, in words. */
@@ -96,6 +98,11 @@ const FALLBACK_PHRASES: Record<string, string> = {
 /** The fixed phrase for a fallback code, or null when it is not printed (PLAN_INACTIVE is only recorded). */
 export function fallbackPhrase(code: string | null): string | null {
   return code ? FALLBACK_PHRASES[code] ?? null : null
+}
+
+/** The phrase for the Rules note: a rulebook fallback's fixed phrase, else `not signed in` when the scan says it ran signed out. */
+export function rulesNotePhrase(scan: Pick<ScanSummary, 'fallbackCode' | 'proRulesReason'>): string | null {
+  return fallbackPhrase(scan.fallbackCode) ?? (scan.proRulesReason === 'signed_out' ? 'not signed in' : null)
 }
 
 export function rulesNoteLine(phrase: string | null): string | null {

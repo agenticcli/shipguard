@@ -22,7 +22,9 @@ import { collectNotScanned } from '../core/not-scanned.js'
 import { probeGate, detectNextAgent, detectManifest } from '../core/screen-context.js'
 import { runRulebookStep, readPublicOffer } from '../core/rulebook-step.js'
 import type { RulebookStepResult, StepError } from '../core/rulebook-step.js'
-import { getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
+import { earlierProFindingsHere, getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
+import { getCredentialsPath } from '../core/auth.js'
+import { proRulesStatus } from '../core/rules-ran.js'
 import { repoKey, markMoment, momentDue, isMuted } from '../core/nag.js'
 import { maybeFetchWeeklyOffer } from '../core/offer-cache.js'
 import { computeReceipt, overlapCheck, receiptLines, scansLeftLine, screenPitch, trialLines, usageNoticeLines, updateNoticeLines } from '../core/plan-lines.js'
@@ -768,6 +770,12 @@ async function runScan(ctx: {
   // by the CLI build (see history/index.ts).
   // ---------------------------------------------------------------------------
   const proApplied = Boolean(proRules?.length) && !degraded
+  // The human screen says "Pro rules did not run" for a signed-out scan only when Pro was expected: a login file that
+  // cannot be used, or an earlier scan of this folder that used the rulebook and found something. A plain Free user
+  // sees today's screen. The JSON, quiet, SARIF and gate channels always carry the structured answer (proStatus below).
+  const proExpected = !step.signedIn && !opts.general && !planEnv.safeMode
+    ? existsSync(getCredentialsPath()) || await earlierProFindingsHere(cwd)
+    : false
   const historyOutcome = await recordScanHistory({
     cwd,
     scanId,
@@ -812,7 +820,8 @@ async function runScan(ctx: {
       ? { kind: 'fallback', code: fb.code, serverText: fb.serverText }
       : rulebookRan && proRules
         ? { kind: 'rulebook', label: step.plan.server?.label ?? null, count: proRules.length, proCount: proRules.filter((r) => !generalIds.has(r.id)).length }
-        : { kind: 'general', ...(!step.signedIn && !opts.general ? { signedOut: true } : {}) }
+        : { kind: 'general', ...(proExpected ? { signedOut: true } : {}) }
+  const proStatus = proRulesStatus({ rulebookRan, fallbackCode: fb?.code ?? null, signedIn: step.signedIn, general: Boolean(opts.general) })
   const notScannedSummary = collectNotScanned(result, { cwd, maxFileSizeBytes: policy.limits?.maxFileSizeBytes })
   const detectedStackNames = detectedFrameworks.map((f) => f.name)
   const ignoredTestValues = result.coverage?.ignoredTestValues ?? 0
@@ -977,6 +986,7 @@ async function runScan(ctx: {
         applied: rulebookRan ? proRules!.length : generalCountN,
         localChecks: true,
         fallback: rulesFallback,
+        proRules: proStatus,
         ...(step.partial ? { tiersApplied: step.tiersApplied ?? [] } : {}),
         receipt: rulebookResult && receipt ? receipt : null,
       },
@@ -1055,7 +1065,7 @@ async function runScan(ctx: {
 
   // Machine-readable output — exactly one format emitted to stdout
   if (opts.sarif) {
-    console.log(JSON.stringify(toSarif(publicResult), null, 2))
+    console.log(JSON.stringify(toSarif(publicResult, proStatus.message), null, 2))
   } else if (scanOptions.json) {
     console.log(JSON.stringify(envelope, null, 2))
     // What this JSON read told an agent is marked as shown (its own counters: the terminal never loses its window).
@@ -1071,6 +1081,7 @@ async function runScan(ctx: {
       notScanned: notScannedSummary.fileCount,
       // PLAN_INACTIVE (a lapsed plan) is shown on a terminal only; the quiet line never carries it.
       fallbackCode: fb && fb.code !== 'PLAN_INACTIVE' ? fb.code : null,
+      proRules: proStatus,
       reportPath: reportPaths?.mdPath ?? null,
     }))
   } else {

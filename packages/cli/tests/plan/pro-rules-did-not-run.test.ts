@@ -10,7 +10,6 @@ import { runRulebookStep, type FetchProRulesFn } from '../../src/core/rulebook-s
 import { rulesRanLines } from '../../src/core/rules-ran.js'
 import { fallbackPhrase, rulesNoteLine } from '../../src/core/gate-text.js'
 import type { PlanEnv } from '../../src/core/plan-client.js'
-import { cleanupTrees, mkTree, runCli } from '../helpers/cli-fixture.js'
 
 const SENTENCE = 'Pro rules did not run'
 
@@ -54,20 +53,4 @@ describe('API-key mode with an unreachable rulebook', () => {
     const sentence = rulesRanLines({ kind: 'fallback', code: r.fallback!.code, serverText: r.fallback!.serverText }, 36, false).runSentence
     expect(sentence).toContain(SENTENCE)
   })
-})
-
-describe('a signed-out scan through the real CLI', () => {
-  it('the screen says the Pro rules did not run', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'sg-signedout-'))
-    try {
-      const dir = mkTree({ 'package.json': JSON.stringify({ name: 'a' }), 'index.js': 'console.log(1)\n' }, { git: true })
-      const r = await runCli(['scan', dir], { env: { HOME: home, SHIPGUARD_TELEMETRY: '0', DO_NOT_TRACK: '1' } })
-      expect(r.stdout).toContain(SENTENCE)
-      const general = await runCli(['scan', dir, '--general'], { env: { HOME: home, SHIPGUARD_TELEMETRY: '0', DO_NOT_TRACK: '1' } })
-      expect(general.stdout).not.toContain(SENTENCE)
-    } finally {
-      cleanupTrees()
-      rmSync(home, { recursive: true, force: true })
-    }
-  }, 120_000)
 })

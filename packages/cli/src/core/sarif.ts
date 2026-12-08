@@ -119,6 +119,8 @@ export interface SarifLog {
   runs: Array<{
     tool: { driver: { name: string; rules: SarifRule[] } }
     results: SarifResultEntry[]
+    /** Only when the Pro rules did not run: one warning notification with the sentence. */
+    invocations?: Array<{ executionSuccessful: boolean; toolExecutionNotifications: Array<{ level: 'warning'; message: { text: string } }> }>
   }>
 }
 
@@ -126,7 +128,7 @@ export interface SarifLog {
  * Convert a ScanResult to a SARIF 2.1.0 log object.
  * The caller is responsible for JSON serialization and stdout output.
  */
-export function toSarif(result: ScanResult): SarifLog {
+export function toSarif(result: ScanResult, proRulesNotRun?: string | null): SarifLog {
   const { findings } = result
 
   return {
@@ -141,6 +143,7 @@ export function toSarif(result: ScanResult): SarifLog {
           },
         },
         results: buildResults(findings) as SarifResultEntry[],
+        ...(proRulesNotRun ? { invocations: [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'warning' as const, message: { text: proRulesNotRun } }] }] } : {}),
       },
     ],
   }

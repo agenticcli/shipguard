@@ -537,6 +537,7 @@ export function parseScanJson(stdout: string, measuredSeconds: number): ParsedSc
       runId: run ? run.slice(0, 8) : null,
       seconds: elapsed !== null ? elapsed / 1000 : measuredSeconds,
       fallbackCode: fallback,
+      proRulesReason: isObj(rules.proRules) && rules.proRules.ran === false ? str(rules.proRules.reason) : null,
     },
     usageState: str(usage.state),
     receipt: rules.receipt ?? null,

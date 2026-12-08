@@ -17,7 +17,7 @@ export function rulesRanLines(r: RulesRan | undefined, generalRuleCount: number 
   const n = generalRulesText(generalRuleCount)
   if (!r || r.kind === 'general') {
     return {
-      runSentence: r?.signedOut ? 'Pro rules did not run: you are not signed in. A Pro finding that shows as gone in this run is not fixed.' : null,
+      runSentence: r?.signedOut ? PRO_RULES_MESSAGE.signed_out : null,
       line: `Rules ran: ${n} (Free).`,
     }
   }
@@ -54,3 +54,38 @@ export function rulesRanLines(r: RulesRan | undefined, generalRuleCount: number 
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Did the Pro rules run? One structured answer for every channel (JSON, --quiet, SARIF, the gate).
+// ---------------------------------------------------------------------------
+
+export type ProRulesReason = 'signed_out' | 'general_only' | 'no_rulebook' | 'rulebook_unreachable' | 'withheld' | 'plan_inactive'
+
+export interface ProRulesStatus {
+  ran: boolean
+  reason: ProRulesReason | null
+  /** The sentence, starting "Pro rules did not run"; null when they ran. */
+  message: string | null
+}
+
+export const PRO_RULES_MESSAGE: Record<ProRulesReason, string> = {
+  signed_out: 'Pro rules did not run: you are not signed in. A Pro finding that shows as gone in this run is not fixed.',
+  general_only: 'Pro rules did not run: this scan used general rules only (--general). A Pro finding that shows as gone in this run is not fixed.',
+  no_rulebook: 'Pro rules did not run: no Pro rulebook was served for this account. A Pro finding that shows as gone in this run is not fixed.',
+  rulebook_unreachable: 'Pro rules did not run: the rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan.',
+  withheld: 'Pro rules did not run: the server did not provide the rulebook for this scan. This scan ran general rules only.',
+  plan_inactive: 'Pro rules did not run: the plan is no longer active. This scan ran general rules only.',
+}
+
+/** Whether this run used the Pro rulebook, and if not, why. A partial rulebook still ran. */
+export function proRulesStatus(i: { rulebookRan: boolean; fallbackCode: string | null; signedIn: boolean; general: boolean }): ProRulesStatus {
+  const reason: ProRulesReason | null =
+    i.fallbackCode === 'RULEBOOK_UNREACHABLE' ? 'rulebook_unreachable'
+    : i.fallbackCode === 'RULEBOOK_WITHHELD' ? 'withheld'
+    : i.fallbackCode === 'PLAN_INACTIVE' ? 'plan_inactive'
+    : i.rulebookRan ? null
+    : i.general ? 'general_only'
+    : !i.signedIn ? 'signed_out'
+    : 'no_rulebook'
+  return reason === null ? { ran: true, reason: null, message: null } : { ran: false, reason, message: PRO_RULES_MESSAGE[reason] }
+}

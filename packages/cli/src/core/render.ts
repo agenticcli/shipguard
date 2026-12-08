@@ -469,13 +469,15 @@ export function renderScanScreen(input: ScanScreenInput): string {
 
 /**
  * The one quiet line: pure `key=value` pairs after the fixed prefix.
- * Key order is fixed: verdict blocking findings incomplete notScanned fallback agentAction run report.
+ * Key order is fixed: verdict blocking findings incomplete notScanned fallback proRules agentAction run report.
  */
 export function renderQuietLine(input: {
   result: ScanResult
   agentAction?: string
   notScanned?: number
   fallbackCode?: string | null
+  /** When the Pro rules did not run, the line says so: `proRules=not_run(<reason>)`. Nothing is added when they ran. */
+  proRules?: { ran: boolean; reason: string | null } | null
   reportPath?: string | null
 }): string {
   const rec = effectiveRecommendation(input.result)
@@ -489,6 +491,7 @@ export function renderQuietLine(input: {
   ]
   if (input.notScanned && input.notScanned > 0) parts.push(`notScanned=${input.notScanned}`)
   if (input.fallbackCode) parts.push(`fallback=${input.fallbackCode}`)
+  if (input.proRules && !input.proRules.ran) parts.push(`proRules=not_run(${input.proRules.reason ?? 'unknown'})`)
   parts.push(`agentAction=${input.agentAction ?? simpleAgentAction(r)}`)
   if (r.runId) parts.push(`run=${r.runId.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`)
   if (input.reportPath && !/\s/.test(input.reportPath)) parts.push(`report=${input.reportPath}`)

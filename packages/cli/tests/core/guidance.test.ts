@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { safeServerText } from '../../src/core/safe-text.js'
 import { acceptGuidance, guidanceDigest, manifestGuidanceDigests, GUIDANCE_TEXT_MAX } from '../../src/core/guidance.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -106,6 +107,17 @@ describe('acceptGuidance', () => {
     expect(got?.why).not.toMatch(/[​‮]/)
     expect(got?.why).toContain('Hidden')
     expect(out.dropped).toBe(0)
+  })
+
+  it('a digest-checked text keeps file names that look like domains; escape codes and control characters are still removed', () => {
+    const g = { fix: 'Edit setup.sh and next.config.js and deploy.to\u001b[31m now\u001b[0m,\u0007 then run it.', why: 'Keep build.sh and app.io in sync.' }
+    const out = acceptGuidance({ r: g }, fakeDigests({ r: g }))
+    expect(out.accepted.get('r')?.fix).toBe('Edit setup.sh and next.config.js and deploy.to now , then run it.')
+    expect(out.accepted.get('r')?.why).toBe('Keep build.sh and app.io in sync.')
+  })
+
+  it('an unchecked server text (any other place) still loses bare domains', () => {
+    expect(safeServerText('Edit setup.sh now', 200)).toBe('Edit now')
   })
 
   it('an empty text is kept as absent, not as a drop', () => {
