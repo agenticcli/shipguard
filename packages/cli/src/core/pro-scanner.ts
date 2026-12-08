@@ -866,7 +866,9 @@ export function runProRules(
 
         p.findings.push({
           id: rule.id,
-          title: rule.explanation.split('.')[0],
+          // A Pro rule carries its own signed title: use it whole. Only a rule with no title (the bundled
+          // corpus) falls back to its first sentence.
+          title: (rule as QualityGateRule & { title?: string }).title ?? rule.explanation.split('.')[0],
           severity: rule.severity,
           category: rule.category,
           file: file.relativePath,

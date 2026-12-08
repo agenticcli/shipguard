@@ -347,7 +347,10 @@ export async function scan(
   // Module seam (WP-01): virtual files from the modules' collectors (`@pkg/...`, `@change/...`, ...). They go to the
   // Pro rules and the module checks only: never to the legacy checks, the tree digest, the coverage or `filesScanned`.
   // No module on = no virtual file and `moduleFiles` is the very same array as `files`.
-  const virtualFiles = modules ? await modules.collect({ root: cwd, mode, files }) : []
+  // Pieces of a file over the size cap (`chunk`) go to the key check only: every other check and rule source skips such
+  // a file as it did before chunking (running them on every piece multiplied the scan time on big bundled files).
+  const wholeFiles = files.some((f) => f.chunk === true) ? files.filter((f) => f.chunk !== true) : files
+  const virtualFiles = modules ? await modules.collect({ root: cwd, mode, files: wholeFiles }) : []
   // A REAL repo file whose path starts with a virtual prefix (a folder named `@pkg/`) must not pass for a virtual
   // file, or a repo could steer the rules written for collector output (or a `shipguard-ignore` comment in the real
   // file silence a finding on a virtual file of the same name). It is never dropped (a hostile repo could hide a
@@ -356,7 +359,8 @@ export async function scan(
   // real path once the path-based steps are done. The tree digest and coverage keep reading `files`.
   const reservedReal = new Set(files.filter((f) => isVirtualPath(f.relativePath)).map((f) => `/${f.relativePath}`))
   const realRulable = reservedReal.size > 0 ? files.map((f) => (isVirtualPath(f.relativePath) ? { ...f, relativePath: `/${f.relativePath}` } : f)) : files
-  const moduleFiles = virtualFiles.length > 0 ? [...realRulable, ...virtualFiles] : realRulable
+  const ruleFiles = realRulable.some((f) => f.chunk === true) ? realRulable.filter((f) => f.chunk !== true) : realRulable
+  const moduleFiles = virtualFiles.length > 0 ? [...ruleFiles, ...virtualFiles] : ruleFiles
 
   // Free-tier findings. Apply inline suppression  so
   // `// shipguard-ignore: <ruleId> -- <reason>` works on free findings too, not
@@ -387,7 +391,7 @@ export async function scan(
         const own = new Set(realRulable.map((f) => f.relativePath))
         found = mod.run([...realRulable, ...authContext], policy).filter((f) => own.has(f.file))
       } else {
-        found = mod.run(realRulable, policy)
+        found = mod.run(ruleFiles, policy)
       }
       return found
     }),
@@ -406,7 +410,7 @@ export async function scan(
   // fewer rules than it claims. Letting it propagate maps to exit 3 in commands/scan.ts,
   // which is the honest outcome — a silently rule-less scan reporting "clean" is the
   // failure this whole change exists to remove.
-  const bundledFindings = applySuppressions(runProRules(loadBundledRules(), realRulable, policy), realRulable)
+  const bundledFindings = applySuppressions(runProRules(loadBundledRules(), ruleFiles, policy), realRulable)
 
   // Where a hand-written legacy check and a governed corpus rule both fired on the SAME
   // line, keep the corpus finding and drop the legacy duplicate. This can

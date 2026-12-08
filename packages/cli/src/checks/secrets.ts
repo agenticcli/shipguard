@@ -2,6 +2,7 @@
 // Phase D.4: migrated to re2js engine via compileDetectorRegex() (ReDoS-immune, engine-consistent).
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { foldContent } from '../core/rule-prefilter.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
@@ -1014,13 +1015,22 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     //    Skip files that only contain process.env.X references (no literal assignments)
     const lines = content.split('\n')
     // Same-secret folding across patterns AND the Supabase JWT check: see SecretDedupe.
+    let foldedLines: string[] | undefined
     for (const pattern of SECRET_PATTERNS) {
-      // Test at the full-file level first for performance; then scan line by line for evidence
-      if (!pattern.compiled.test(content)) continue
+      // A pattern with required text is checked line by line with a plain text search: the regex runs only on a line
+      // that holds that text (a big bundle has the word "token" on a few lines, not on all of them). A pattern with
+      // no known required text is tested on the whole file once first, as before. Either way a line that cannot
+      // match never yields a finding, so the findings are the same.
+      const gated = pattern.compiled.hasPrefilter
+      if (!gated && !pattern.compiled.test(content)) continue
 
       // Scan line by line for evidence and exact line numbers
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
+        if (gated) {
+          foldedLines ??= lines.map(foldContent)
+          if (!pattern.compiled.mayMatch(line, foldedLines[i])) continue
+        }
 
         // Skip lines that are pure environment variable references with no quoted literal.
         // env-ref line-skip too broad (false negative):
