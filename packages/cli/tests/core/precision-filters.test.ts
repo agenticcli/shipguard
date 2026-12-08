@@ -305,6 +305,62 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
   })
 })
 
+describe('corpus key rules: characters glued onto a real key never demote it', () => {
+  // Keys built at runtime from parts. The random part has no checksum: plausible, never a look-alike.
+  const RAND = 'Xk93mQ7vLp2ZrT8wNc4YbH6s' // 24 characters
+  const STRIPE = 'rk' + '_live_' + RAND
+  const SLACK = 'xo' + 'xb-' + '2847193650' + '-' + '5920184736' + '-' + 'Qm7ZkR3vLp9XcT2wNb4YhD8s'
+  const stops = (path: string, text: string): { blocking: boolean; confidence: string; n: number } => {
+    const files = [file(path, `const k = "${text}"`)]
+    const found = runProRules(loadBundledRules(), files, POLICY).filter((f) => f.id.includes('.secrets.'))
+    judgeCorpusKeyFindings(found, files)
+    return { blocking: found.some((f) => f.blocking), confidence: found[0]?.confidence, n: found.length }
+  }
+
+  it.each(['-x', '-prod', '_x', '-example', '_example'])('a real Stripe-shape key followed by %s still stops in src/', (suffix) => {
+    const r = stops('src/pay.ts', STRIPE + suffix)
+    expect(r.n).toBeGreaterThan(0)
+    expect(r.blocking).toBe(true)
+    expect(r.confidence).not.toBe('LOW')
+  })
+
+  it('a real Slack token followed by -example still stops in src/', () => {
+    const r = stops('src/chat.ts', SLACK + '-example')
+    expect(r.n).toBeGreaterThan(0)
+    expect(r.blocking).toBe(true)
+    expect(r.confidence).not.toBe('LOW')
+  })
+
+  it('the same glued keys in a test path are reported without stopping (path sense unchanged)', () => {
+    const found = [STRIPE + '-prod', SLACK + '-example'].flatMap((t) => {
+      const files = [file('tests/a.test.ts', `const k = "${t}"`)]
+      const f = runProRules(loadBundledRules(), files, POLICY).filter((x) => x.id.includes('.secrets.'))
+      judgeCorpusKeyFindings(f, files)
+      return f
+    })
+    expect(found.length).toBeGreaterThan(0)
+    dropPathRoleFindings(found, false)
+    expect(found.length).toBeGreaterThan(0)
+    for (const f of found) expect(f.blocking).toBe(false)
+  })
+
+  it('the clipped 82-character fine-grained key in src/ still stops', () => {
+    const b = 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5eB0uVyE3tR9oQw2Ml8Pn4Vc7Hx1Zb6Ka3Ud9Sf5Gj0Ty2Re8Wi4Lo7NpA1Cq6Mv3Xz9Bh'
+    const key = 'github' + '_pat_' + b.slice(0, 22) + '_' + b.slice(0, 59)
+    expect(stops('src/a.ts', key).blocking).toBe(true)
+  })
+
+  it('a stand-in that is invalid both as matched and as a whole token is still demoted (look-alike protection kept)', () => {
+    const standIn = 'h' + 'f_' + 'a'.repeat(34)
+    for (const text of [standIn, standIn + '-example', 'rk' + '_live_' + 'a'.repeat(24) + '-example']) {
+      const r = stops('src/a.ts', text)
+      expect(r.n, text.length.toString()).toBeGreaterThan(0)
+      expect(r.blocking, text.length.toString()).toBe(false)
+      expect(r.confidence).toBe('LOW')
+    }
+  })
+})
+
 describe('served (Pro) rules: the category comes from the rule id, so path sense applies to them like bundled rules', () => {
   // A served rule arrives without its category (the signed manifest drops it); the id's second segment carries it.
   const served = (id: string, pattern: string): QualityGateRule => ({

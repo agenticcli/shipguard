@@ -124,6 +124,8 @@ function wholeTokenAt(f: Finding, value: string, byPath: Map<string, FileInfo>):
   return line.slice(start, end)
 }
 const TOKEN_CHAR_RE = compileDetectorRegex('[A-Za-z0-9_-]')
+// One glued word at the end of a token (`-prod`, `_x`, `-example`): a separator and letters only.
+const GLUED_WORD_RE = /[-_][A-Za-z]+$/
 
 /**
  * A corpus key rule matches by shape. The key check judges the same value by its real format (checksum, impossible
@@ -132,7 +134,8 @@ const TOKEN_CHAR_RE = compileDetectorRegex('[A-Za-z0-9_-]')
  * built-in check already proved (isBuiltinProven: the twin blocked and was not a look-alike), and a value that is not
  * the whole token (the rule's length bound may have clipped it: the whole token on the line is judged instead, and
  * a line that cannot be read back leaves the finding as it is). A value with no known provider prefix, or a match that
- * is more than the bare key, is not judged. `files` = the scanned files the findings point into.
+ * is more than the bare key, is not judged. A finding is lowered only when the matched value AND the whole token are both
+ * look-alikes: characters glued onto a real key (`-prod`, `-example`) never demote it. `files` = the scanned files the findings point into.
  * Returns how many findings were lowered. Must run BEFORE evidence redaction (it reads the matched text). Mutates in place.
  */
 export function judgeCorpusKeyFindings(findings: Finding[], files: FileInfo[]): number {
@@ -144,6 +147,13 @@ export function judgeCorpusKeyFindings(findings: Finding[], files: FileInfo[]): 
     if (isBuiltinProven(f)) continue
     const value = f.evidence.trim().replace(/^['"`]+|['"`]+$/g, '')
     if (/\s/.test(value)) continue
+    // Both must be look-alikes: a real key with characters glued on (`-x`, `-prod`, `-example`) has an invalid
+    // whole token but a plausible matched value, and stays a stop. A clipped real key is invalid as matched but
+    // not as a whole token, and also stays a stop. A rule whose pattern takes dashes (Slack) matches the glued word
+    // itself, so the matched value is also judged without one trailing glued word: a real key stays a stop.
+    if (judgeProviderKey(value) !== 'invalid') continue
+    const core = judgeProviderKey(value.replace(GLUED_WORD_RE, ''))
+    if (core === 'valid' || core === 'plausible') continue
     const whole = wholeTokenAt(f, value, byPath)
     if (whole === null || judgeProviderKey(whole) !== 'invalid') continue
     f.confidence = 'LOW'
