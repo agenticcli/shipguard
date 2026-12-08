@@ -579,12 +579,8 @@ export function buildVerdictJson(i: {
 
 // ---- plan block: the verified server block  rendered once for JSON ----
 
-const STACK_DISPLAY: Record<string, string> = {
-  nextjs: 'Next.js', express: 'Express', fastify: 'Fastify', prisma: 'Prisma', drizzle: 'Drizzle', supabase: 'Supabase', react: 'React', firebase: 'Firebase',
-}
-export function stackDisplayName(name: string): string {
-  return STACK_DISPLAY[name] ?? name
-}
+// One display-name map for every output (plan lines, fix lines, JSON): it lives in fix-guidance.ts.
+export { stackDisplayName } from './fix-guidance.js'
 
 export interface PlanInput {
   plan: PlanBlock
