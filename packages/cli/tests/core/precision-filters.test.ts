@@ -3,9 +3,9 @@
  * filters run exactly as scan() runs them. fp-* fired on 0.13.x and must not now; tp-* must keep firing.
  */
 import { describe, expect, it } from 'vitest'
-import type { FileInfo, Finding, Policy } from '@agenticcli/shared'
+import type { FileInfo, Finding, Policy, QualityGateRule } from '@agenticcli/shared'
 import { loadBundledRules } from '../../src/core/bundled-rules.js'
-import { runProRules } from '../../src/core/pro-scanner.js'
+import { categoryFromRuleId, runProRules } from '../../src/core/pro-scanner.js'
 import { dropPathRoleFindings, dropSqlSafeInterpolation } from '../../src/core/precision-filters.js'
 import { judgeCorpusKeyFindings } from '../../src/core/tidy-findings.js'
 import { dedupeLegacyAgainstCorpus, isBuiltinProven } from '../../src/core/legacy-corpus-map.js'
@@ -302,5 +302,42 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
     expect(isBuiltinProven(proven[0])).toBe(true)
     expect(judgeCorpusKeyFindings(proven, files)).toBe(0)
     expect(proven[0].blocking).toBe(true)
+  })
+})
+
+describe('served (Pro) rules: the category comes from the rule id, so path sense applies to them like bundled rules', () => {
+  // A served rule arrives without its category (the signed manifest drops it); the id's second segment carries it.
+  const served = (id: string, pattern: string): QualityGateRule => ({
+    id, framework: 'generic', category: (categoryFromRuleId(id) ?? 'security') as QualityGateRule['category'], tier: 'pro', severity: 'high',
+    matcher: { type: 'pattern', fileGlob: '**/*.ts', patterns: [pattern], antiPatterns: [] }, explanation: 'e', recommendation: 'r',
+  } as QualityGateRule)
+
+  it('categoryFromRuleId: the bundle map, served-only segments, and null for an unknown segment', () => {
+    expect(categoryFromRuleId('nextjs.config.x')).toBe('config')
+    expect(categoryFromRuleId('generic.secrets.x')).toBe('secrets')
+    expect(categoryFromRuleId('supabase.rls.x')).toBe('database')
+    expect(categoryFromRuleId('generic.cors.x')).toBe('deployment')
+    expect(categoryFromRuleId('express.sqli.x')).toBe('injection')
+    expect(categoryFromRuleId('generic.jwt.x')).toBe('auth')
+    expect(categoryFromRuleId('generic.somethingnew.x')).toBeNull()
+    expect(categoryFromRuleId('toString')).toBeNull()
+  })
+
+  it('a served config rule hit in a tests/ path gives no finding and is counted; the same line in src/ is kept', () => {
+    const rules = [served('nextjs.config.pro-debug-flag', 'DEBUG_PRO_FLAG')]
+    const files = [file('tests/a.test.ts', 'const x = DEBUG_PRO_FLAG'), file('src/a.ts', 'const x = DEBUG_PRO_FLAG')]
+    const found = runProRules(rules, files, POLICY)
+    expect(found.map((f) => f.category)).toEqual(['config', 'config'])
+    expect(dropPathRoleFindings(found, false)).toEqual({ test: 1, example: 0, docs: 0 }) // fails before: category was 'security', never skipped
+    expect(found.map((f) => f.file)).toEqual(['src/a.ts'])
+  })
+
+  it('a served secrets rule follows the key ruling: reported in a tests/ path without stopping, a stop in src/', () => {
+    const rules = [served('generic.secrets.pro-internal-token', 'corp_tok_[a-z]{20}')]
+    const value = 'corp_' + 'tok_' + 'qwzxkjmnbvcplhgfdsay'
+    const files = [file('tests/a.test.ts', 'const t = "' + value + '"'), file('src/a.ts', 'const t = "' + value + '"')]
+    const found = runProRules(rules, files, POLICY).map((f) => ({ ...f, blocking: true }))
+    expect(dropPathRoleFindings(found, false)).toEqual({ test: 0, example: 0, docs: 0 })
+    expect(found.map((f) => [f.file, f.blocking])).toEqual([['tests/a.test.ts', false], ['src/a.ts', true]])
   })
 })
