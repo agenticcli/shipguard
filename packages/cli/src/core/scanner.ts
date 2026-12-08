@@ -35,7 +35,7 @@ import { applyPolicyIgnores, applySuppressions, isLineSuppressed } from './suppr
 import { loadBundledRules } from './bundled-rules.js'
 import { dedupeLegacyAgainstCorpus } from './legacy-corpus-map.js'
 import { collapseSameIssueFindings } from './collapse-findings.js'
-import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, lowerFakeKeyConfidence } from './tidy-findings.js'
+import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, judgeCorpusKeyFindings, lowerFakeKeyConfidence } from './tidy-findings.js'
 import { getFindingKey, redactFindingsEvidence } from './redact.js'
 import type { ActiveModules } from '../modules/index.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
@@ -472,6 +472,8 @@ export async function scan(
     return result
   }
   onRealFindings(dropTestPathInjectionNoise)
+  // A corpus key rule gets the key check's verdict on the same value: a look-alike is LOW and never stops.
+  judgeCorpusKeyFindings(allFindings, virtualFiles.length > 0 ? [...realRulable, ...virtualFiles] : realRulable)
   // Test, example and docs files: path-shaped rules skip them (counted); `--include-tests` keeps them.
   const skippedByPathRole = onRealFindings((real) => dropPathRoleFindings(real, options.includeTests === true))
   for (const role of ['test', 'example', 'docs'] as const) skippedByPathRole[role] += secretsSkippedByRole[role]

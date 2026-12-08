@@ -274,6 +274,19 @@ const SECRET_PATTERNS: SecretPattern[] = [
     explanation: 'Hardcoded GitHub Personal Access Token detected. This token grants access to GitHub repositories and actions under your account.',
     recommendation: 'Remove and revoke the token at github.com/settings/tokens. Use environment variables.',
   },
+  // Hugging Face access token (`hf_` + 34 characters). The corpus has the same rule (generic.secrets.huggingface-token,
+  // already mapped to this check in core/legacy-corpus-map.ts) but only for code and env files; this one judges the
+  // value in any file, with the same verdict as every other provider key.
+  {
+    id: 'hardcoded_secret',
+    name: 'Hugging Face Access Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(hf_[a-zA-Z0-9]{34})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Hugging Face access token detected. This token grants access to private models, datasets and inference endpoints under your account.',
+    recommendation: 'Remove from source code and revoke the token at huggingface.co/settings/tokens. Use process.env.HF_TOKEN and a gitignored .env file.',
+  },
   // Razorpay live secret key
   {
     id: 'hardcoded_secret',
@@ -624,6 +637,31 @@ function assignedLiteral(rest: string): string {
 function judgeKey(kind: KeyKind, value: string): KeyVerdict {
   const verdict = validateKey(kind, value)
   return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
+}
+
+// Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
+const RANDOM_TOKEN_PREFIXES = [
+  'sk-proj-', 'sk-ant-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-',
+  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_',
+]
+
+/** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
+function keyKindOf(value: string): KeyKind | null {
+  if (value.startsWith('ghp_')) return 'github-token'
+  if (value.startsWith('github_pat_')) return 'github-fine-grained'
+  if (value.startsWith('AKIA')) return 'aws-access-key-id'
+  if (value.startsWith('sk_live_') || value.startsWith('rk_live_')) return 'stripe-secret'
+  return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
+}
+
+/**
+ * The format verdict for a bare value a corpus rule matched, by the same rule the
+ * built-in patterns use. null when the value has no known provider prefix: it is then not judged here and its finding
+ * is left exactly as the rule that found it made it (deny by default: nothing is demoted on a guess). Pure.
+ */
+export function judgeProviderKey(value: string): KeyVerdict | null {
+  const kind = keyKindOf(value)
+  return kind === null ? null : judgeKey(kind, value)
 }
 
 /**

@@ -2,7 +2,7 @@
   "200": {
     "files": 221,
     "findings": 158,
-    "sha256": "5b34879c9e8f927b993ca731f493cf9081083486b531e3f121bdf0e6cc7498b2",
+    "sha256": "5e64c52f66e8cc19ed93459e5cf2c027624f21cd5a290a0bb3d3e467ec281c02",
     "byRule": {
       "generic.auth.jwt-none-algorithm": 12,
       "generic.config.debug-endpoint-env-dump": 1,
@@ -44,7 +44,7 @@
   "3000": {
     "files": 3021,
     "findings": 2008,
-    "sha256": "a32b9851b4fa2bb7e2dee1194b4d96799e60d70f2000c8d6871bf298411399de",
+    "sha256": "84a6e20c955993b4a78421db7ea3c7cfaacc03111f7c1f8c2e683a46ea9b7c25",
     "byRule": {
       "generic.auth.jwt-none-algorithm": 139,
       "generic.config.debug-endpoint-env-dump": 1,
@@ -86,7 +86,7 @@
   "11000": {
     "files": 11021,
     "findings": 7312,
-    "sha256": "41c24f76461e1de792755a9f1f972b3479926957d1bfedcb5cde0a40b2a92cba",
+    "sha256": "174e09d994a2e56a820a6440272b3a4e6d99538f4d72431214c37ef71e0bfd1a",
     "byRule": {
       "generic.auth.jwt-none-algorithm": 508,
       "generic.config.debug-endpoint-env-dump": 1,
