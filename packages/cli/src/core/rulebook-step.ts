@@ -243,7 +243,8 @@ function finishFallback(
   const applies = fallbackApplies(cause.code, status)
   // The signed "limit used up" answer is the server saying the account has a plan: it always counts as a fallback.
   // An explicit --pro (with --allow-degraded) asked for the rulebook: the run always says it did not get it.
-  const show = applies || soft === 'ALLOWANCE_USED' || i.explicitPro
+  // API-key mode has no cached plan to judge by, so a failed rulebook request there is always said out loud too.
+  const show = applies || soft === 'ALLOWANCE_USED' || i.explicitPro || i.env.apiKeyMode
   const fallback: StepFallback | null = show
     ? { code: cause.code, reason: soft, message: fallbackMessage(cause.code, cause.serverText ?? null), serverText: cause.serverText ?? null }
     : null

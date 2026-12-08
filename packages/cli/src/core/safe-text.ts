@@ -34,16 +34,16 @@ const ESCAPE_SEQUENCES = new RegExp(
 // (mailto:, javascript:, data:, ...), e-mail addresses, www.host names, and bare domains (evil.com, evil.com/x). A bare
 // domain needs a well-known top-level name, so "Next.js" and version numbers are not touched.
 const TLDS = 'com|net|org|io|dev|app|co|xyz|info|biz|ru|cn|tk|top|ly|me|sh|ai|gg|us|uk|de|fr|cc|link|click|site|online|store|shop|page|pw|ws|to|ink|club|live|tech|work|zip|mov'
-const URLS = new RegExp(
-  [
-    '\\b[a-z][a-z0-9+.-]{1,15}:\\/\\/\\S*',
-    '\\b(?:mailto|javascript|vbscript|data|file|tel|sms|blob|about):\\S*',
-    '[^\\s@]+@[^\\s@]+\\.[a-z]{2,}\\S*',
-    '\\bwww\\.\\S+',
-    `\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`,
-  ].join('|'),
-  'gi',
-)
+const URL_PARTS = [
+  '\\b[a-z][a-z0-9+.-]{1,15}:\\/\\/\\S*',
+  '\\b(?:mailto|javascript|vbscript|data|file|tel|sms|blob|about):\\S*',
+  '[^\\s@]+@[^\\s@]+\\.[a-z]{2,}\\S*',
+  '\\bwww\\.\\S+',
+]
+const BARE_DOMAIN = `\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`
+const URLS = new RegExp([...URL_PARTS, BARE_DOMAIN].join('|'), 'gi')
+// Same, without the bare-domain rule: for a text whose digest matched the signed release, where `setup.sh` is a file name.
+const URLS_KEEP_FILE_NAMES = new RegExp(URL_PARTS.join('|'), 'gi')
 
 // C0, DEL, C1, bidi controls, zero-width and tag characters.
 const UNSAFE_CHARS = new RegExp(
@@ -53,16 +53,17 @@ const UNSAFE_CHARS = new RegExp(
 
 /**
  * Returns the cleaned string, or null when the value is not a string or nothing printable is left.
+ * `keepFileNames` skips only the bare-domain rule (links with a scheme, mail addresses and www names are still removed).
  * Over the cap it is cut and ends with "..." (the result is never longer than maxLen).
  */
-export function safeServerText(value: unknown, maxLen: number): string | null {
+export function safeServerText(value: unknown, maxLen: number, opts: { keepFileNames?: boolean } = {}): string | null {
   if (typeof value !== 'string' || !Number.isInteger(maxLen) || maxLen < 4) return null
   // Bound the work on hostile input before any regex runs; the caps are far below this.
   const bounded = value.length > 8192 ? value.slice(0, 8192) : value
   const cleaned = bounded
     .normalize('NFC')
     .replace(ESCAPE_SEQUENCES, ' ')
-    .replace(URLS, ' ')
+    .replace(opts.keepFileNames ? URLS_KEEP_FILE_NAMES : URLS, ' ')
     .replace(UNSAFE_CHARS, ' ')
     .replace(/\s+/g, ' ')
     .trim()

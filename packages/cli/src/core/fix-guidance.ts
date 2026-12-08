@@ -199,10 +199,12 @@ export function fixGuidance(f: Finding, stacks: readonly string[] | undefined): 
 
   if (!data) {
     const raw = f.fix ?? f.recommendation ?? ''
+    // A rulebook rule that came with checked guidance (f.why) gives its whole fix text, not just the first sentence.
+    const whole = f.why !== undefined ? raw.trim().replace(/\s+/g, ' ') : ''
     return {
       what: f.title,
-      why: null,
-      summary: firstSentence(raw) || 'see the report for the fix',
+      why: f.why ?? null,
+      summary: whole || firstSentence(raw) || 'see the report for the fix',
       steps: [],
       certainty: 'generic',
       fixLabel: null,

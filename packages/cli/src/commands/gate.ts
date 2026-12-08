@@ -41,7 +41,7 @@ import { offLines, planModules } from '../modules/index.js'
 import {
   claudePassJson,
   failClosedText,
-  fallbackPhrase,
+  rulesNotePhrase,
   passText,
   rerunCommand,
   scanBlockText,
@@ -387,7 +387,7 @@ async function scanCommit(
 
     const scan = parsed.summary
     const reportPath = copyReports(dest, top, scan.runId) ?? null
-    const note = fallbackPhrase(scan.fallbackCode)
+    const note = rulesNotePhrase(scan)
     const ctx2: GateTextContext = { ...ctx, reportPath, rulesNote: note }
     const blockingFindings = scan.findings.filter((f) => f.blocking)
     const common: Partial<GateRecord> = {
