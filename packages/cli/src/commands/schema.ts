@@ -82,7 +82,7 @@ export interface SchemaContract {
   nextStepKinds: string[]
   warningCodes: Record<string, string>
   agentActions: string[]
-  /** JSON Schema 2020-12 for the `scan --json` result (schemaVersion 7). */
+  /** JSON Schema 2020-12 for the `scan --json` result (schemaVersion 8). */
   jsonSchema: Record<string, unknown>
   limits: {
     maxFiles: LimitEntry
@@ -113,7 +113,7 @@ export function buildScanJsonSchema(): Record<string, unknown> {
   }
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'shipguard scan --json (schemaVersion 7)',
+    title: 'shipguard scan --json (schemaVersion 8)',
     type: 'object',
     required: ['schemaVersion', 'cliVersion', 'runId', 'ok', 'verdict', 'exit', 'agentAction', 'rules', 'plan', 'findings', 'coverage', 'degraded', 'degradedReasons', 'warnings', 'nextSteps'],
     properties: {
@@ -219,7 +219,7 @@ export function buildSchemaContract(limits: {
       deprecatedMirrors: ['riskScore.recommendation'],
     },
     configError: {
-      shape: '{ "schemaVersion": "7", "ok": false, "error": { "code", "message", "cause", "fix", "command" }, "agentAction": string, "exit": { "code": number } }',
+      shape: '{ "schemaVersion": "8", "ok": false, "error": { "code", "message", "cause", "fix", "command" }, "agentAction": string, "exit": { "code": number } }',
       when: 'every error of every command with --json or --sarif (exit 2, 3 or 130): stdout is exactly this one JSON object; the same error is on stderr as the one error template.',
       codes: Object.entries(ERROR_CODES as Record<string, (typeof ERROR_CODES)[keyof typeof ERROR_CODES]>)
         .filter(([, e]) => e.exit === 2)

@@ -85,7 +85,8 @@ const KEEP_MARK_RE = /#\s*keep\b/i
 
 function hasKeepMark(text: string): boolean {
   let inBlock = false
-  for (const line of text.split(/\r?\n/)) {
+  // a leading byte-order mark is not part of the first line (same strip as the package.json reader)
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (/^block\s*:/.test(line)) { inBlock = true; if (KEEP_MARK_RE.test(line)) return true; continue }
     // the section ends at the next top-level key (a list item or comment at column 0 still belongs to it)
     if (inBlock && /^[^\s#-]/.test(line)) return false

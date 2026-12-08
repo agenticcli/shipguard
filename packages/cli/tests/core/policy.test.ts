@@ -172,6 +172,22 @@ describe('an existing policy file with the block list of an earlier default (0.1
     expect((await load('version: 1\n')).block).toEqual(NEW)
   })
 
+  it('a BOM-prefixed file byte-equal to the 0.13.3 default migrates like the plain one; a BOM does not hide a # keep mark', async () => {
+    const bom = '\uFEFF'
+    const plain = await load(file(OLD))
+    const withBom = await load(bom + file(OLD))
+    expect(withBom.block).toEqual(NEW)
+    expect(withBom.block).toEqual(plain.block)
+    expect(withBom.warnings).toHaveLength(1)
+    // block: as the very first line, with the mark on it, behind a BOM
+    const first = `${bom}block: # keep\n${OLD.map((b) => `  - ${b}`).join('\n')}\nversion: 1\n`
+    const kept = await load(first)
+    expect(kept.block).toEqual(OLD)
+    expect(kept.warnings).toEqual([])
+    // the same file without the mark migrates even when block: is the first line
+    expect((await load(`${bom}block:\n${OLD.map((b) => `  - ${b}`).join('\n')}\nversion: 1\n`)).block).toEqual(NEW)
+  })
+
   it('the file the new init writes is never reported', async () => {
     const dir = mkTemp()
     await createPolicyFile(dir)

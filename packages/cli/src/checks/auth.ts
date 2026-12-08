@@ -777,12 +777,20 @@ function testsVariableThenTurnsAway(win: string, names: string[]): boolean {
 }
 
 // An admin or role check inside a handler of the page file (a server action, an exported handler) that the page
-// component does not call itself: the handler turns the caller away, so the page is not an open admin door.
+// component does not call itself: the handler turns the caller away. It only counts while the page component body
+// reads no data of its own: a page that lists users and has an unrelated guarded action beside it is still open.
+// The helper names are an explicit list (no wildcard: a UI helper such as checkRoleBadge() is not a guard).
 const RE2_HANDLER_ADMIN_GUARD = compileDetectorRegex(
-  `\\b(?:require|assert|ensure|check|verify)(?:Admin|Role|Permission)\\w*\\s*\\(|\\bwithAdmin\\w*\\s*\\(`,
+  `\\b(?:requireAdmin|requireRole|requirePermission|assertAdmin|assertRole|ensureAdmin|ensureRole|verifyAdmin|verifyAdminToken|withAdmin|withRole)\\s*\\(`,
+)
+// A data read or write: a database or API client call, or a fetch.
+const RE2_DATA_ACCESS = compileDetectorRegex(
+  `\\b(?:db|prisma|supabase|sql|knex|drizzle|mongoose)\\s*[.(\`]|\\.(?:findMany|findUnique|findFirst|findAll|select|insert|update|delete|query|execute)\\s*\\(|\\bfetch\\s*\\(`,
 )
 function handlerChecksAdmin(src: string): boolean {
-  return RE2_HANDLER_ADMIN_GUARD.test(extractExecutableText(src))
+  const exec = extractExecutableText(src)
+  if (!RE2_HANDLER_ADMIN_GUARD.test(exec)) return false
+  return !RE2_DATA_ACCESS.test(componentText(exec))
 }
 
 function gatesAccess(src: string): boolean {

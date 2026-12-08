@@ -116,7 +116,7 @@ describe('coverage matrix: every row on BOTH read paths', () => {
         const ctx = `${row.id} (${mode})\n${run.stderr.slice(0, 800)}`
         expect(run.json, ctx).toBeDefined()
         const json = run.json!
-        expect(json.schemaVersion, ctx).toBe('7')
+        expect(json.schemaVersion, ctx).toBe('8')
         expect(degradeCodes(json), ctx).toEqual(row.codes)
         expect(json.degraded === true, ctx).toBe(row.codes.length > 0)
         if (row.key) expect(keyFoundIn(json, row.key), `${ctx}: key must be found`).toBe(true)

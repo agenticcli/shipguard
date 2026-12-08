@@ -27,14 +27,41 @@ export default function AdminPage() { return <form action={removeUser}><button>R
     expect(adminFindings(page)).toEqual([])
   })
 
-  it('a role check helper (requireRole, assertAdmin) inside an exported handler: no finding', () => {
-    for (const call of ["await requireRole('admin')", 'assertAdmin(session)', 'await verifyAdminToken(req)']) {
+  it('a role check helper from the explicit list inside an exported handler: no finding', () => {
+    for (const call of ["await requireRole('admin')", 'assertAdmin(session)', 'await verifyAdminToken(req)', 'await withAdmin(req)']) {
       const page = file('app/dashboard/page.tsx', `
 export async function POST(req: Request) { ${call}; return new Response('ok') }
 export default function Page() { return <div /> }
 `)
       expect(adminFindings(page), call).toEqual([])
     }
+  })
+
+  it('shape A: the page lists data itself while an unrelated server action calls requireAdmin(): still reported', () => {
+    const page = file('app/admin/page.tsx', `
+async function rotateKey() {
+  'use server'
+  await requireAdmin()
+}
+export default async function AdminPage() {
+  const users = await db.user.findMany()
+  return <form action={rotateKey}>{users.length}<button>Rotate</button></form>
+}
+`)
+    expect(adminFindings(page)).toHaveLength(1)
+  })
+
+  it('shape B: a UI helper with a guard-like name (checkRoleBadge) is not a guard', () => {
+    const page = file('app/admin/page.tsx', `
+function checkRoleBadge(role: string) { return role === 'admin' ? 'A' : 'U' }
+export default function AdminPage() { return <div>{checkRoleBadge('admin')}</div> }
+`)
+    expect(adminFindings(page)).toHaveLength(1)
+    const wildcard = file('app/admin/page.tsx', `
+export async function POST() { await checkAdminRoleBadge(); await verifyPermissionLabel(); return new Response('ok') }
+export default function AdminPage() { return <div /> }
+`)
+    expect(adminFindings(wildcard)).toHaveLength(1)
   })
 
   it('an unguarded admin page is still reported', () => {

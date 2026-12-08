@@ -66,7 +66,7 @@ describe('--strict on a blocked scan', () => {
   })
 })
 
-describe('clean pass (A3)', () => {
+describe('clean pass', () => {
   const clean = (next: Parameters<typeof renderScanScreen>[0]['next']) =>
     renderScanScreen({ ...base, result: result([], { filesScanned: 10 }), reportPath: '.shipguard/reports/latest.md', next, stacks: ['generic'] })
 

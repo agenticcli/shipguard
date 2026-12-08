@@ -1,5 +1,5 @@
 /**
- * 0.15 (M1 b): the agent lines of the gate text come in proof order: every stop, then every proven fact (confidence
+ * The agent lines of the gate text come in proof order: every stop, then every proven fact (confidence
  * HIGH), then at most 5 others, then the files listed as not scanned. The rest stays in the report file.
  */
 import { describe, expect, it } from 'vitest'

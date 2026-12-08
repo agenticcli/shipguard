@@ -1,5 +1,5 @@
 /**
- * The agent contract: schemaVersion "7" envelope, `agentAction`, `nextSteps`, the ONE error-code
+ * The agent contract: schemaVersion "8" envelope, `agentAction`, `nextSteps`, the ONE error-code
  * table and the ONE error template. Pure functions (no I/O except the small last-run loop-state file
  * helpers at the bottom): scan.ts, schema.ts and utils/exit.ts call these, and the tables below are the
  * single source `shipguard schema --json` is generated from.
@@ -19,7 +19,12 @@ import type { AccountStatus, PlanBlock } from './plan-types.js'
 import { degradeClassOf } from '@agenticcli/shared'
 import type { DegradeReason, Finding, ModulesReport, Recommendation, RiskScore, ScanCoverage } from '@agenticcli/shared'
 
-export const SCHEMA_VERSION = '7'
+/**
+ * "8" (0.15): `degradedReasons` lists the STOP reasons only (it is non-empty exactly when `degraded` is true); a file that was
+ * not scanned for a NOTE reason (unknown binary, symlink inside the folder, file over the size ceiling) moved to
+ * `coverage.notScanned[]` with `class: "note"`. New code SYMLINK_OUTSIDE_ROOT, new `coverage.files.symlinkOutside`.
+ */
+export const SCHEMA_VERSION = '8'
 export const CORE_LINE = 'Check code against a rulebook before you ship'
 
 export type AgentAction = 'proceed' | 'fix_and_rerun' | 'retry' | 'ask_human' | 'stop'

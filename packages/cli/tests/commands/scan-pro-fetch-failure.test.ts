@@ -192,7 +192,7 @@ describe('explicit --pro fetch-failure behavior matrix', () => {
       const { exitCode, stdoutJson } = await runProScan([])
 
       expect(exitCode).toBe(3)
-      expect(stdoutJson).toMatchObject({ schemaVersion: '7', ok: false, error: { code: publicCode }, exit: { code: 3 } })
+      expect(stdoutJson).toMatchObject({ schemaVersion: '8', ok: false, error: { code: publicCode }, exit: { code: 3 } })
       const err = (stdoutJson as { error: { message: unknown; cause: unknown; fix: unknown; retryAfterSeconds?: number } }).error
       expect(typeof err.message).toBe('string')
       expect(typeof err.cause).toBe('string')

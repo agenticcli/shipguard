@@ -1,5 +1,5 @@
 /**
- * 0.15 (M1 a3): a file that was not scanned for a reason that is not a ShipGuard failure is a listed NOTE.
+ * A file that was not scanned for a reason that is not a ShipGuard failure is a listed NOTE.
  * The verdict is REVIEW_BEFORE_SHIP (never SAFE_TO_SHIP while a file is unscanned), `degraded` stays false and
  * the exit is 0 even with --strict. A ShipGuard failure (a symlink pointing outside the folder, an unreadable or
  * invalid file, nothing scanned) is still a stop: DO_NOT_SHIP, exit 1 with --strict.
