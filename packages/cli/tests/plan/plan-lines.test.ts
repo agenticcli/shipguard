@@ -214,8 +214,8 @@ describe('moment 4: the rulebook was not used', () => {
     expect(fallbackNoticeLines('PLAN_INACTIVE', null, 36)[0]).toBe('Your plan is no longer active. This scan ran general rules only; the verdict covers those rules only.')
   })
   it('rules.fallback.message (JSON): server text then the run sentence; fixed text otherwise', () => {
-    expect(fallbackMessage('RULEBOOK_WITHHELD', 'Allowance used up.')).toBe('Allowance used up. This scan ran general rules only.')
-    expect(fallbackMessage('RULEBOOK_UNREACHABLE', null)).toBe('Rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan.')
+    expect(fallbackMessage('RULEBOOK_WITHHELD', 'Allowance used up.')).toBe('Pro rules did not run. Allowance used up. This scan ran general rules only.')
+    expect(fallbackMessage('RULEBOOK_UNREACHABLE', null)).toBe('Pro rules did not run: the rulebook could not be reached. This scan ran general rules only; it is not a full rulebook scan.')
   })
 })
 
