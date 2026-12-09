@@ -1035,11 +1035,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isPublicKeyValue(assignedLiteral(line.slice(match.index)))) continue
           if (isTestValue(match.groups[0])) { ignoredTestValues++; continue }
           const id = 'exposed_env'
-          // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops
-          // outside test, example and docs files unless it is a stand-in; a proven look-alike never stops.
+          // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops in
+          // every folder unless it is a stand-in; a proven look-alike never stops.
           const kind = keyKindOf(match.groups[0])
           const verdict = kind === null ? null : judgeKey(kind, match.groups[0])
-          const stops = verdict === 'valid' || (verdict !== 'invalid' && role === null && !isStandInValue(match.groups[0]))
+          const stops = verdict === 'valid' || (verdict !== 'invalid' && !isStandInValue(match.groups[0]))
           findings.push({
             id,
             title: 'Secret exposed via NEXT_PUBLIC_ prefix',
@@ -1167,11 +1167,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             recommendation: pattern.recommendation,
             // A name-based stand-in (LOW confidence) in a test, example, docs or env-template file is shown but never
             // blocks. A provider-prefixed look-alike never blocks anywhere; a key whose format is PROVEN (checksum, key
-            // parse) blocks anywhere (no word or folder overrides the proof); a merely PLAUSIBLE key blocks outside
-            // test, example and docs files and is reported there.
+            // parse) or merely PLAUSIBLE (not a stand-in) blocks in every folder, test, example, docs and demo included
+            // (a folder never hides a real-format key; only a look-alike there is non-blocking).
             blocking: policy.block.includes(pattern.id) && (
               verdict === null ? !(fake && (role !== null || isEnvTemplatePath(relativePath)))
-                : verdict === 'valid' || (verdict === 'plausible' && role === null)
+                : verdict === 'valid' || verdict === 'plausible'
             ),
           }
           stampFindingIdentity(secretFinding, secretValue)
