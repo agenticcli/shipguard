@@ -90,6 +90,7 @@ runs:
             const p=JSON.parse(d);
             if(!p.bin||!p.bin.shipguard){console.error('tarball lost bin.shipguard');process.exit(1)}
             if(p.repository.url!=='git+https://github.com/agenticcli/shipguard.git'){console.error('repository.url mismatch');process.exit(1)}
+            if(p.devDependencies||(p.scripts&&(p.scripts.prepack||p.scripts.postpack))){console.error('tarball still has devDependencies (prepack did not run)');process.exit(1)}
             if(JSON.stringify(p).includes('workspace:')){console.error('workspace: protocol left in tarball');process.exit(1)}
           })"
         sha="$(sha256sum "$tgz" | cut -d' ' -f1)"
