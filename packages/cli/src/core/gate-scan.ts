@@ -24,6 +24,7 @@ import { occurrenceKey } from './gate-state.js'
 import { writeGateHandover } from './history/scan-id.js'
 import { firstSentence, type GateFinding, type NotScanned, type ScanSummary } from './gate-text.js'
 import { fixGuidance } from './fix-guidance.js'
+import { safeServerText } from './safe-text.js'
 import { secretScreenLabel } from './redact.js'
 import type { Finding } from '@agenticcli/shared'
 
@@ -372,6 +373,7 @@ const REASON_WORDS: Record<string, string> = {
   FILE_UNREADABLE: 'could not be read',
   UNREADABLE_FILE: 'could not be read',
   SYMLINK_SKIPPED: 'symlink, not followed',
+  SYMLINK_OUTSIDE_ROOT: 'symlink pointing outside the folder, not followed',
   OUTPUT_TRUNCATED: 'not reached: the file or size limit stopped the scan',
   NO_FILES_SCANNED: 'nothing was scanned',
 }
@@ -389,6 +391,13 @@ function fixText(f: Json): string | null {
   return rec ? firstSentence(rec) : null
 }
 
+/** The whole fix text of a finding (no first-sentence cut), for a rulebook finding whose text is the rule's own. */
+function wholeFixText(f: Json): string | null {
+  const fix = isObj(f.fixInfo) ? f.fixInfo : f.fix
+  const text = isObj(fix) ? str(fix.summary) : typeof fix === 'string' ? str(fix.trim()) : null
+  return text ? text.trim().replace(/\s+/g, ' ') : null
+}
+
 /** The detected stack names of the scan (`nextjs@16` is `nextjs`), the same input the scan screen gives fixGuidance. */
 function stackNames(j: Json): string[] {
   const stack = isObj(j.stack) ? j.stack : {}
@@ -402,6 +411,12 @@ function secretLabelOf(raw: Json): string | null {
   return secretScreenLabel(ev && ev.kind === 'secret' && typeof ev.length === 'number' ? ev.length : null)
 }
 
+/** The why of a rulebook finding, or null when it only repeats the title (a release without guidance). */
+function proWhy(raw: Json, title: string): string | null {
+  const why = str(raw.why)
+  return why !== null && why.trim() !== title.trim() ? why.trim().replace(/\s+/g, ' ') : null
+}
+
 function readFindings(j: Json): GateFinding[] {
   const list = Array.isArray(j.findings) ? j.findings : []
   const stacks = stackNames(j)
@@ -411,7 +426,8 @@ function readFindings(j: Json): GateFinding[] {
     const id = str(raw.id) ?? str(raw.ruleId) ?? 'unknown'
     const file = str(raw.file) ?? ''
     const title = str(raw.title) ?? id
-    const fix = fixText(raw)
+    const pro = raw.origin === 'rulebook'
+    const fix = pro ? wholeFixText(raw) ?? fixText(raw) : fixText(raw)
     // The same guidance the scan screen uses (core/fix-guidance.ts): current wording, not the rule's long title and old fix.
     const g = fixGuidance({ id, title, fix: fix ?? undefined, recommendation: fix ?? undefined } as unknown as Finding, stacks)
     out.push({
@@ -421,8 +437,10 @@ function readFindings(j: Json): GateFinding[] {
       file,
       line: num(raw.line),
       blocking: raw.blocking === true && raw.suppressed !== true,
-      fix: g.certainty === 'generic' && fix === null ? null : g.summary,
+      fix: pro && fix !== null ? fix : g.certainty === 'generic' && fix === null ? null : g.summary,
+      ...(pro ? { pro: true, why: proWhy(raw, title) } : {}),
       category: str(raw.category),
+      confidence: str(raw.confidence),
       occurrence: str(raw.occurrence) ?? occurrenceKey(id, file),
       secretLabel: secretLabelOf(raw),
     })
@@ -433,17 +451,20 @@ function readFindings(j: Json): GateFinding[] {
 function readNotScanned(j: Json): NotScanned[] {
   const out: NotScanned[] = []
   const seen = new Set<string>()
-  const add = (file: string | null, code: string, bytes: number | null, detail: string | null): void => {
+  const add = (file: string | null, code: string, bytes: number | null, detail: string | null, note = false): void => {
     const key = `${code}\0${file ?? ''}`
     if (seen.has(key)) return
     seen.add(key)
-    out.push({ file, code, reason: reasonFor(code, bytes, detail) })
+    out.push({ file, code, reason: reasonFor(code, bytes, detail), ...(note ? { note: true } : {}) })
   }
   const coverage = isObj(j.coverage) ? j.coverage : {}
-  // 0.13: coverage.notScanned[] (entries marked counts:false do not degrade the verdict).
+  // coverage.notScanned[]: class `stop` (and `counts: true` from 0.13) degrades the verdict; class `note` is listed and
+  // does not (0.15); `info` entries (known binaries, special files) are not listed. A 0.13/0.14 scan has no class: counts decides.
   if (Array.isArray(coverage.notScanned)) {
     for (const e of coverage.notScanned) {
-      if (isObj(e) && e.counts !== false && str(e.code)) add(str(e.file), String(e.code), num(e.bytes), null)
+      if (!isObj(e) || !str(e.code)) continue
+      if (e.class === 'note') add(str(e.file), String(e.code), num(e.bytes), null, true)
+      else if (e.class === 'stop' || (e.class === undefined && e.counts !== false)) add(str(e.file), String(e.code), num(e.bytes), null)
     }
   }
   const reasons = Array.isArray(j.degradedReasons) ? j.degradedReasons.filter(isObj) : []
@@ -466,6 +487,25 @@ function readNotScanned(j: Json): NotScanned[] {
     else add(null, code, null, str(r.detail))
   }
   return out
+}
+
+/** `rules.checked` of the scan JSON: the two "checked" lines of a clean result, cleaned like any text that reaches an agent. Nothing when absent or malformed. */
+function readChecked(rules: Json): { checked?: { line: string; passedLine: string } } {
+  if (!isObj(rules.checked)) return {}
+  const line = safeServerText(rules.checked.line, 200)
+  const passedLine = safeServerText(rules.checked.passedLine, 60)
+  return line && passedLine ? { checked: { line, passedLine } } : {}
+}
+
+/** `agentSetup` of the scan JSON: the change line and the facts, each cleaned like any text that reaches an agent; a wrong shape is no block. */
+function readAgentSetup(j: Json): ScanSummary['agentSetup'] {
+  if (!isObj(j.agentSetup)) return undefined
+  const facts = (Array.isArray(j.agentSetup.facts) ? j.agentSetup.facts : [])
+    .map((f) => safeServerText(f, 300, { keepFileNames: true }))
+    .filter((f): f is string => f !== null)
+    .slice(0, 100)
+  const list = safeServerText(j.agentSetup.list, 300, { keepFileNames: true })
+  return { change: safeServerText(j.agentSetup.change, 600, { keepFileNames: true }), ...(list ? { list } : {}), facts }
 }
 
 export interface ParsedScan {
@@ -519,6 +559,9 @@ export function parseScanJson(stdout: string, measuredSeconds: number): ParsedSc
       runId: run ? run.slice(0, 8) : null,
       seconds: elapsed !== null ? elapsed / 1000 : measuredSeconds,
       fallbackCode: fallback,
+      proRulesReason: isObj(rules.proRules) && rules.proRules.ran === false ? str(rules.proRules.reason) : null,
+      ...(isObj(j.agentSetup) ? { agentSetup: readAgentSetup(j) } : {}),
+      ...readChecked(rules),
     },
     usageState: str(usage.state),
     receipt: rules.receipt ?? null,

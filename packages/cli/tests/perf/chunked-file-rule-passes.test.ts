@@ -17,7 +17,7 @@ const ruleInputs: FileInfo[][] = []
 
 vi.mock('../../src/core/git.js', () => ({
   listGitIgnored: vi.fn(() => null),
-  isGitRepo: vi.fn(() => false),
+  isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
   getChangedFiles: vi.fn(() => []),
 }))
 vi.mock('../../src/core/pro-scanner.js', async (importOriginal) => {
@@ -53,7 +53,7 @@ async function scanDir(dir: string) {
 }
 
 describe('a 2 MB text file scanned in chunks', () => {
-  it('gives the bundled rules none of its pieces, the key check still finds a key in it, and the scan is incomplete', async () => {
+  it('gives the bundled rules none of its pieces, the key check still finds a key in it, and the file is listed as a note', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sg-perf-chunk-'))
     dirs.push(dir)
     writeFileSync(join(dir, 'middleware.ts'), 'export function middleware() {}\n', 'utf-8')
@@ -73,8 +73,8 @@ describe('a 2 MB text file scanned in chunks', () => {
     for (const files of ruleInputs) expect(files.filter((f) => f.relativePath === 'big.ts')).toHaveLength(0)
     // The key check still reads the pieces.
     expect(result.findings.some((f) => f.id === 'hardcoded_secret' && f.file === 'big.ts')).toBe(true)
-    // The scan names the file as checked for keys only and is incomplete.
-    expect(result.degraded).toBe(true)
+    // The scan names the file as checked for keys only: a listed note, not a stop.
+    expect(result.degraded).toBeFalsy()
     expect(result.coverage?.files.keysOnly).toEqual(['big.ts'])
   })
 })

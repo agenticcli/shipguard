@@ -1,6 +1,6 @@
 /** WP-30: the repo-level counting rules (hand count) and the MCP server counts. */
 import { describe, expect, it } from 'vitest'
-import { classifyRepoPaths, countServers } from '../../../src/modules/agent-inventory/classify.js'
+import { classifyRepoPaths, countServers, listServers } from '../../../src/modules/agent-inventory/classify.js'
 import { countProject } from '../../../src/modules/agent-inventory/project.js'
 
 const kinds = (rels: string[]) => Object.fromEntries(classifyRepoPaths(rels).map((i) => [i.rel, i.kind]))
@@ -77,7 +77,48 @@ describe('countProject', () => {
       e('.claude-plugin/plugin.json', '{}'), e('.mcp.json', '{"mcpServers":{"x":{},"y":{}}}'), e('.cursor/mcp.json', '{oops'),
       e('.vscode/mcp.json', null, 'too-large'), e('.codex/config.toml', '[mcp_servers.z]'), e('README.md', '# hi'),
     ])
-    expect(counts).toEqual({ settings: 2, skills: 2, plugins: 1, mcpFiles: 3, mcpServers: 3 })
+    expect(counts).toEqual({ settings: 2, skills: 2, plugins: 1, mcpFiles: 3, mcpServers: 3, instructions: 0 })
     expect(skipped).toMatchObject({ unparsed: 1, tooLarge: 1, symlinks: 0 })
+  })
+})
+
+describe('listServers', () => {
+  it('names the servers in file order; the count is the number of names', () => {
+    expect(listServers('mcp-json', '.mcp.json', '{"mcpServers":{"b":{},"a":{}}}')).toEqual({ names: ['b', 'a'], unparsed: false })
+    expect(listServers('mcp-json', '.vscode/mcp.json', '{"servers":{"x":{}}}').names).toEqual(['x'])
+    expect(listServers('settings-toml', '.codex/config.toml', '[mcp_servers.one]\n[mcp_servers."two words"]\n[mcp_servers.one.env]').names).toEqual(['one', 'two words'])
+  })
+
+  it('a bad file has no names and is unparsed; other kinds have none', () => {
+    expect(listServers('mcp-json', '.mcp.json', '{not json')).toEqual({ names: [], unparsed: true })
+    expect(listServers('skill-md', 'a/SKILL.md', '{"mcpServers":{"a":{}}}')).toEqual({ names: [], unparsed: false })
+  })
+})
+
+describe('instruction files', () => {
+  const rels = [
+    'CLAUDE.md', 'AGENTS.md', 'CLAUDE.local.md', 'packages/web/AGENTS.md', 'apps/api/CLAUDE.md',
+    '.cursorrules', '.cursor/rules/style.mdc', '.cursor/rules/api.md', '.claude/agents/reviewer.md',
+    'README.md', 'docs/agents.md', '.cursor/rules/deep/x.mdc', '.cursor/rules/notes.txt', '.claude/agents/sub/x.md', '.claude/agents/x.txt',
+    'sub/.cursorrules', 'sub/.cursor/rules/a.mdc', 'sub/.claude/agents/a.md',
+    'node_modules/pkg/AGENTS.md', 'tests/fixtures/CLAUDE.md', 'src/__tests__/AGENTS.md', 'testdata/AGENTS.md',
+  ]
+  it('counts CLAUDE.md, CLAUDE.local.md and AGENTS.md at the root or in a sub-folder, and the Cursor and Claude agent files at the root', () => {
+    expect(Object.keys(kinds(rels)).sort()).toEqual([
+      '.claude/agents/reviewer.md', '.cursor/rules/api.md', '.cursor/rules/style.mdc', '.cursorrules',
+      'AGENTS.md', 'CLAUDE.local.md', 'CLAUDE.md', 'apps/api/CLAUDE.md', 'packages/web/AGENTS.md',
+    ])
+    expect(new Set(Object.values(kinds(rels)))).toEqual(new Set(['instruction-md']))
+  })
+  it('a repo that has only one of them has a count of 1', () => {
+    for (const only of ['CLAUDE.md', 'AGENTS.md', '.cursorrules', '.cursor/rules/a.mdc', '.claude/agents/a.md']) {
+      const { counts } = countProject([{ rel: only, text: '# x\n' }])
+      expect(counts, only).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0, instructions: 1 })
+    }
+  })
+  it('a symlinked instruction file is counted as skipped and not read, like any other item', () => {
+    const { counts, skipped } = countProject([{ rel: 'CLAUDE.md', text: null, skip: 'symlink' }])
+    expect(counts.instructions).toBe(0)
+    expect(skipped.symlinks).toBe(1)
   })
 })

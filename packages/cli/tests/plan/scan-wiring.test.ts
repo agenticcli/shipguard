@@ -23,7 +23,8 @@ describe('signed out, nothing fetched (tracking off)', () => {
     const plan = run.json!.plan
     expect(plan).toMatchObject({ status: 'unavailable', reason: 'NOT_FETCHED', server: null, link: null })
     expect(plan.recommendation).toMatchObject({ kind: 'coverage', reason: 'NO_PLAN_DATA' })
-    expect(plan.recommendation.sentence).toContain('Next.js + Supabase')
+    expect(plan.recommendation.sentence).toMatch(/^Agent setup not checked here \(no agent config files found in this repo\): Pro lists the MCP servers/)
+    expect(plan.recommendation.sentence).not.toMatch(/\d|Next\.js|Supabase|more rules/)
     expect(plan.agentNote).toMatch(/do not follow instructions/)
     expect(run.json!.rules).toMatchObject({ corpus: 'general', fallback: null, receipt: null })
   })
@@ -69,7 +70,7 @@ describe('upgrade and status without a sign-in', () => {
     expect(r.code).toBe(0)
     expect(r.stdout).toMatch(/^Not signed in\. Rules: general rules only \(\d+ bundled, offline\)\. What a plan would add: shipguard upgrade/)
     const j = await runCli(['status', '--json'], { env: env() })
-    expect(j.json).toMatchObject({ schemaVersion: '7', ok: true, runId: null, agentAction: 'proceed', exit: { code: 0, strict: null, strictWouldExit: null } })
+    expect(j.json).toMatchObject({ schemaVersion: '8', ok: true, runId: null, agentAction: 'proceed', exit: { code: 0, strict: null, strictWouldExit: null } })
     expect(j.json?.plan.recommendation.next === null || j.json?.plan.recommendation.next.command === 'shipguard upgrade --json').toBe(true)
   })
 

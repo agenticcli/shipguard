@@ -13,6 +13,7 @@
  * before anything is packed or published.
  */
 
+import { removedFreeRules } from '../helpers/legacy-free-rules.js'
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -103,11 +104,11 @@ describe('bundled rule set — every rule can actually run', () => {
   })
 })
 
-describe('bundled rule set — the FX-11 gap is closed', () => {
-  it('includes the debug-endpoint env-dump rule the benchmark found missing', () => {
-    // content-pipeline/benchmarks/RESULTS.md recorded a debug endpoint returning the whole
-    // process.env as missed by all four scanners, ShipGuard included.
-    expect(bundledRuleIds()).toContain('generic.config.debug-endpoint-env-dump')
+describe('bundled rule set — the debug-endpoint env-dump rule', () => {
+  it('is no longer in the Free bundle: the bundle holds the key rules only, and the rule stays testable through the old-rules fixture', () => {
+    // The Free bundle was cut to the key rules (every rule that was not proven is served by the rulebook or not at all).
+    expect(bundledRuleIds()).not.toContain('generic.config.debug-endpoint-env-dump')
+    expect(removedFreeRules().map((r) => r.id)).toContain('generic.config.debug-endpoint-env-dump')
   })
 })
 

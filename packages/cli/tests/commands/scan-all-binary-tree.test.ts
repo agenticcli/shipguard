@@ -3,7 +3,7 @@
  * Now it must say DO_NOT_SHIP with a named reason, on BOTH read paths, and --strict must exit 1.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { cleanupTrees, degradeCodes, mkTree, noise, scanJson, type FileMap } from '../helpers/cli-fixture.js'
+import { cleanupTrees, degradeCodes, mkTree, noise, noteCodes, scanJson, type FileMap } from '../helpers/cli-fixture.js'
 
 vi.setConfig({ testTimeout: 90_000 })
 afterAll(cleanupTrees)
@@ -27,14 +27,15 @@ describe('B4: 500 NUL-heavy files with no real-binary evidence', () => {
       const run = await scanJson(dir, mode === 'changed' ? ['--strict', '--changed'] : ['--strict'])
       const json = run.json!
       expect(json.recommendation).toBe('DO_NOT_SHIP')
-      expect(degradeCodes(json)).toEqual(['NO_FILES_SCANNED', 'UNSCANNED_UNKNOWN_BINARY'])
+      // Nothing scanned is the stop; the unknown binaries are listed as notes (0.15) and only they do not stop.
+      expect(degradeCodes(json)).toEqual(['NO_FILES_SCANNED'])
+      expect(noteCodes(json)).toEqual(['UNSCANNED_UNKNOWN_BINARY'])
       expect(json.filesScanned).toBe(0)
       expect(json.coverage.discovered).toBe(500)
       expect(json.coverage.skipped.unknownBinary).toBe(500)
       expect(json.coverage.files.unknownBinary).toHaveLength(50)
       expect(run.code).toBe(1)
-      const reason = json.degradedReasons.find((r: { code: string }) => r.code === 'UNSCANNED_UNKNOWN_BINARY')
-      expect(reason.detail).toContain('ignore.paths')
+      expect(json.coverage.notScanned.filter((e: { code: string }) => e.code === 'UNSCANNED_UNKNOWN_BINARY')).toHaveLength(50)
     })
   }
 })

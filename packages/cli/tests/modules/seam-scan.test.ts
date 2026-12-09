@@ -48,7 +48,7 @@ vi.mock('../../src/core/scanner.js', async (importOriginal) => ({
   }),
 }))
 vi.mock('../../src/core/policy.js', () => ({ loadPolicy: vi.fn().mockImplementation(async () => STUB_POLICY), DEFAULT_POLICY: STUB_POLICY }))
-vi.mock('../../src/core/git.js', () => ({ listGitIgnored: vi.fn(() => null), isGitRepo: vi.fn(() => false), getChangedFiles: vi.fn(() => []) }))
+vi.mock('../../src/core/git.js', () => ({ listGitIgnored: vi.fn(() => null), isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null), getChangedFiles: vi.fn(() => []) }))
 vi.mock('../../src/core/framework.js', () => ({ detectFrameworks: vi.fn(() => ({ frameworks: [{ name: 'generic' }] })) }))
 vi.mock('../../src/core/config-generator.js', () => ({ hasConfig: vi.fn(() => true), generateConfig: vi.fn(() => '.shipguard.yml') }))
 vi.mock('../../src/core/pro-scanner.js', async (importOriginal) => ({
@@ -133,12 +133,12 @@ async function runJson(...args: string[]): Promise<Record<string, any>> {
 }
 const sentFrameworks = (): string[] => h.fetch.mock.calls[0][0] as string[]
 
-describe('every module a stub (today): the request and the result are what main sends and prints', () => {
-  it('sends the detected frameworks and no sgmod-* token; the JSON has no `modules` key; the rulebook ran', async () => {
+describe('the shipped registry: the request and the result', () => {
+  it('sends the detected frameworks and the agent setup token; with no switch rule served the JSON says that module is off; the rulebook ran', async () => {
     served([GENERAL_A, GENERAL_B, 'generic.extra.one'])
     const json = await runJson('--pro')
-    expect(sentFrameworks()).toEqual(['generic'])
-    expect('modules' in json).toBe(false)
+    expect(sentFrameworks()).toEqual(['generic', 'sgmod-agent-inventory'])
+    expect(json.modules.off).toEqual([{ id: 'agent-inventory', reason: 'NO_SWITCH_RULE' }])
     // The rulebook RAN: no fallback, the served count is the applied count.
     expect(json.rules.corpus).toBe('rulebook')
     expect(json.rules.fallback).toBeNull()

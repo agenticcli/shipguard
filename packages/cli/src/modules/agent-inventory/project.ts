@@ -32,6 +32,7 @@ export function countProject(entries: readonly RepoEntry[]): { counts: Counts; s
     if (item.kind === 'skill-md') counts.skills++
     else if (item.kind === 'plugin-json') counts.plugins++
     else if (item.kind === 'mcp-json') counts.mcpFiles++
+    else if (item.kind === 'instruction-md') counts.instructions++
     else counts.settings++
     if (entry.skip === 'too-large') {
       skipped.tooLarge++
@@ -50,6 +51,7 @@ const PROJECT_GLOBS = [
   '**/.claude-plugin/plugin.json', '**/.cursor-plugin/plugin.json', '**/SKILL.md', '**/.mcp.json',
   '.claude/settings.json', '.claude/settings.local.json', '.codex/config.toml', '.cursor/hooks.json', '.cursor/cli.json',
   '.cursor/mcp.json', '.vscode/mcp.json',
+  '**/CLAUDE.md', '**/CLAUDE.local.md', '**/AGENTS.md', '.cursorrules', '.cursor/rules/*.md', '.cursor/rules/*.mdc', '.claude/agents/*.md',
 ]
 const MAX_PROJECT_CANDIDATES = 5000
 

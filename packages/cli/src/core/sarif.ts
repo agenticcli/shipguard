@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { occurrenceKey } from './outcome.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 import { CLI_VERSION } from './telemetry.js'
 
 // SARIF 2.1.0 — https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
@@ -57,9 +58,9 @@ function buildRules(findings: Finding[]): object[] {
 
     return {
       id: f.id,
-      shortDescription: { text: f.title },
-      fullDescription: { text: f.explanation },
-      ...(f.fix ? { help: { text: f.fix } } : {}),
+      shortDescription: { text: visibleEscapes(f.title) },
+      fullDescription: { text: escapeLines(f.explanation) },
+      ...(f.fix ? { help: { text: visibleEscapes(f.fix) } } : {}),
       properties: {
         tags,
         'security-severity': SEVERITY_TO_SCORE[f.severity],
@@ -77,11 +78,11 @@ function buildResults(findings: Finding[]): object[] {
     return {
       ruleId: f.id,
       level: SEVERITY_TO_LEVEL[f.severity],
-      message: { text: f.explanation },
+      message: { text: escapeLines(f.explanation) },
       locations: [
         {
           physicalLocation: {
-            artifactLocation: { uri: f.file },
+            artifactLocation: { uri: cleanPath(f.file) },
             region: { startLine },
           },
         },
@@ -122,6 +123,8 @@ export interface SarifLog {
   runs: Array<{
     tool: { driver: { name: string; version: string; informationUri: string; rules: SarifRule[] } }
     results: SarifResultEntry[]
+    /** Only when the Pro rules did not run: one warning notification with the sentence. */
+    invocations?: Array<{ executionSuccessful: boolean; toolExecutionNotifications: Array<{ level: 'warning' | 'note'; message: { text: string } }> }>
   }>
 }
 
@@ -129,8 +132,17 @@ export interface SarifLog {
  * Convert a ScanResult to a SARIF 2.1.0 log object.
  * The caller is responsible for JSON serialization and stdout output.
  */
-export function toSarif(result: ScanResult): SarifLog {
+export function toSarif(
+  result: ScanResult,
+  proRulesNotRun?: string | null,
+  agentFacts?: ReadonlyArray<{ kind: string; file: string; key: string; value: string }>,
+): SarifLog {
   const { findings } = result
+  // Agent-setup facts are notes only: never a result, never a level that Code Scanning could turn into an alert.
+  const notifications: Array<{ level: 'warning' | 'note'; message: { text: string } }> = [
+    ...(proRulesNotRun ? [{ level: 'warning' as const, message: { text: proRulesNotRun } }] : []),
+    ...(agentFacts ?? []).map((f) => ({ level: 'note' as const, message: { text: `Agent setup fact ${f.kind}: ${f.file}: ${f.key} = ${f.value}` } })),
+  ]
 
   return {
     $schema: SARIF_SCHEMA,
@@ -146,6 +158,7 @@ export function toSarif(result: ScanResult): SarifLog {
           },
         },
         results: buildResults(findings) as SarifResultEntry[],
+        ...(notifications.length > 0 ? { invocations: [{ executionSuccessful: true, toolExecutionNotifications: notifications }] } : {}),
       },
     ],
   }

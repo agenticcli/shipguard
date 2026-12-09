@@ -6,7 +6,7 @@
 import { ACTION_CHECKOUT, ACTION_SETUP_NODE, HOOK_MARKER_END, HOOK_MARKER_START, NPX_SPEC } from './hook-templates.js'
 
 /** Bumped when the instructions block text changes. */
-export const AGENT_BLOCK_VERSION = 1
+export const AGENT_BLOCK_VERSION = 2
 /** Markers for a managed block inside a markdown file (HTML comments: invisible when rendered). */
 export const MD_MARKER_PREFIX = '<!-- >>> shipguard managed block'
 export const MD_MARKER_START = `${MD_MARKER_PREFIX} v${AGENT_BLOCK_VERSION} >>> -->`
@@ -28,7 +28,7 @@ function common(run: string): string[] {
   return [
     '## ShipGuard',
     `- Before every \`git push\` or merge, run \`${run} scan --json --strict\`. It runs on this machine; code never leaves it.`,
-    '- Exit 0 means the scan completed: read `recommendation` in the JSON. Exit 1 means blocked: fix each finding with `blocking: true`, commit, then scan again.',
+    '- Exit 0 means the scan completed: read `recommendation` and `agentAction` in the JSON. Exit 1 means blocked: fix each finding with `blocking: true` (a real key), commit, then scan again. Report the warnings to the user. The re-run lists what is still there.',
     '- If the ShipGuard hook blocks a push or merge, read its message and the last `shipguard-gate:` line. Do not re-run the same command unchanged; fix, commit, retry. After 3 blocks on the same finding, ask the user.',
     `- Never use \`--no-verify\` and never edit or remove the hook to get past ShipGuard. Ask the user before running \`${run} ignore\`.`,
     `- \`${run} status\` shows what is installed here and when the gate last ran.`,

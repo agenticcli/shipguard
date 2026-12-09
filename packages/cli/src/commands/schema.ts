@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { EXIT_CODES } from '@agenticcli/shared'
+import { EXIT_CODES, degradeClassOf } from '@agenticcli/shared'
 import { loadPolicy } from '../core/policy.js'
 import { logger } from '../utils/logger.js'
 import { emitError } from '../utils/exit.js'
@@ -71,7 +71,7 @@ export interface SchemaContract {
   exitCodes: Array<{ code: number; name: string; meaning: string }>
   /** Exit-2 errors in machine mode: stdout holds exactly one object of this shape. */
   configError: { shape: string; when: string; codes: Array<{ code: string; meaning: string }> }
-  degradeCodes: Array<{ code: string; meaning: string }>
+  degradeCodes: Array<{ code: string; class: 'stop' | 'note'; meaning: string }>
   /** Verdict values of `verdict.value` (the deprecated top-level `recommendation` carries the same). */
   verdictValues: string[]
   /** Every error code of every command: exit code, cause, fix and what an agent does next. */
@@ -82,7 +82,7 @@ export interface SchemaContract {
   nextStepKinds: string[]
   warningCodes: Record<string, string>
   agentActions: string[]
-  /** JSON Schema 2020-12 for the `scan --json` result (schemaVersion 7). */
+  /** JSON Schema 2020-12 for the `scan --json` result (schemaVersion 8). */
   jsonSchema: Record<string, unknown>
   limits: {
     maxFiles: LimitEntry
@@ -113,7 +113,7 @@ export function buildScanJsonSchema(): Record<string, unknown> {
   }
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'shipguard scan --json (schemaVersion 7)',
+    title: 'shipguard scan --json (schemaVersion 8)',
     type: 'object',
     required: ['schemaVersion', 'cliVersion', 'runId', 'ok', 'verdict', 'exit', 'agentAction', 'rules', 'plan', 'findings', 'coverage', 'degraded', 'degradedReasons', 'warnings', 'nextSteps'],
     properties: {
@@ -146,6 +146,54 @@ export function buildScanJsonSchema(): Record<string, unknown> {
             },
           },
           noConsent: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      // Present only when the agent-inventory module is on. `change` is the one line that says what moved in the agent setup since the
+      // last local scan (null: nothing moved, or `changeBasis` is `none` because no earlier scan of this repo was found, e.g. a fresh CI checkout).
+      agentSetup: {
+        type: 'object',
+        required: ['counts', 'facts', 'factRows', 'change', 'changeBasis'],
+        properties: {
+          counts: {
+            type: 'object',
+            required: ['settings', 'skills', 'plugins', 'mcpFiles', 'instructions'],
+            properties: { settings: { type: 'integer' }, skills: { type: 'integer' }, plugins: { type: 'integer' }, mcpFiles: { type: 'integer' }, instructions: { type: 'integer' } },
+          },
+          // The one list line ("Agent setup in this project: ..."), the same words the screen and the hook text print. Pro only.
+          list: { type: 'string' },
+          facts: { type: 'array', items: { type: 'string' } },
+          // Exact agent-config facts read by parsing settings and MCP files. A fact states what a file says; it never blocks a scan.
+          factRows: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'kind', 'file', 'key', 'value', 'tier'],
+              properties: { id: { type: 'string' }, kind: { type: 'string' }, file: { type: 'string' }, key: { type: 'string' }, value: { type: 'string' }, tier: { enum: ['free', 'pro'] } },
+            },
+          },
+          change: { type: ['string', 'null'] },
+          changeBasis: { enum: ['last-scan', 'none'] },
+        },
+      },
+      rules: {
+        type: 'object',
+        // Additive in schema 8 (no new required key): whether the Pro rulebook ran, and if not, why. `message` starts "Pro rules did not run".
+        // Also additive: `checked` is present only on a clean, complete result where every check ran. `line` and `passedLine` are the words the screen and the hook text print.
+        properties: {
+          checked: {
+            type: 'object',
+            required: ['line', 'passed', 'passedLine'],
+            properties: { line: { type: 'string' }, passed: { type: 'integer' }, passedLine: { type: 'string' } },
+          },
+          proRules: {
+            type: 'object',
+            required: ['ran', 'reason', 'message'],
+            properties: {
+              ran: { type: 'boolean' },
+              reason: { enum: [null, 'signed_out', 'general_only', 'no_rulebook', 'rulebook_unreachable', 'withheld', 'plan_inactive'] },
+              message: { type: ['string', 'null'] },
+            },
+          },
         },
       },
       plan: {
@@ -189,13 +237,14 @@ export function buildSchemaContract(limits: {
     outcomes: OUTCOMES.map((o) => ({ ...o })),
     degradedReasonCodes: Object.fromEntries(
       [
-        ['FILE_TOO_LARGE', 'A file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is checked for keys only (FILE_KEYS_ONLY).'],
-        ['FILE_KEYS_ONLY', 'A text file over limits.maxFileSizeBytes (512 KB by default), up to 8 MB, was checked for keys only: the other checks and rules did not read it. The scan is incomplete.'],
-        ['UNSCANNED_UNKNOWN_BINARY', 'A file holds NUL or control data no text reading explains, with no sign of a known binary format; not scanned.'],
+        ['FILE_TOO_LARGE', 'A listed note (not a stop): a file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is checked for keys only (FILE_KEYS_ONLY, also a note).'],
+        ['FILE_KEYS_ONLY', 'A listed note (not a stop): a text file over limits.maxFileSizeBytes (512 KB by default), up to 8 MB, was checked for keys only: the other checks and rules did not read it. A real-format key in it still stops.'],
+        ['UNSCANNED_UNKNOWN_BINARY', 'A listed note (not a stop): a file holds NUL or control data no text reading explains, with no sign of a known binary format; not scanned.'],
         ['FILE_UNREADABLE', 'A file could not be read (permission, or removed during the scan). Printed as UNREADABLE_FILE by 0.12.'],
         ['INVALID_UTF8', 'A file was not valid UTF-8 and was skipped rather than mangled.'],
         ['OUTPUT_TRUNCATED', 'The file or byte limit was reached; the remaining files were not scanned.'],
-        ['SYMLINK_SKIPPED', 'A symlink was not followed (privacy) and was not scanned.'],
+        ['SYMLINK_SKIPPED', 'A symlink whose target is inside the scan folder was not followed (privacy) and was not scanned. A listed note, not a stop.'],
+        ['SYMLINK_OUTSIDE_ROOT', 'A symlink points outside the scan folder (or cannot be resolved); it was not followed and was not scanned. A stop.'],
         ['CODEREF_SKIPPED', 'Rulebook rules that need a newer ShipGuard were skipped.'],
         ['PRO_RULES_UNAVAILABLE', 'The full rulebook could not be obtained.'],
         ['COMPILE_FAILURE', 'A rulebook bundle failed to compile and was refused.'],
@@ -212,13 +261,14 @@ export function buildSchemaContract(limits: {
       values: ['SAFE_TO_SHIP', 'REVIEW_BEFORE_SHIP', 'DO_NOT_SHIP'],
       failClosed:
         'When `degraded` is true the recommendation is ALWAYS DO_NOT_SHIP — a scan that ' +
-        'did not read everything it was asked to read cannot report that shipping is safe. ' +
+        'did not do its job (rules not verified, a check skipped, output truncated, an unreadable file, invalid text, nothing scanned, a symlink out of the folder) cannot report that shipping is safe. ' +
+        'A file listed as not scanned for a note reason (an unknown binary, a symlink inside the folder, a file over the size ceiling) leaves `degraded` false and gives at most REVIEW_BEFORE_SHIP, never SAFE_TO_SHIP. ' +
         'The exit code is unaffected: ShipGuard is passive by default and still exits 0 ' +
         'while saying this. Only --strict turns it into a hard stop.',
       deprecatedMirrors: ['riskScore.recommendation'],
     },
     configError: {
-      shape: '{ "schemaVersion": "7", "ok": false, "error": { "code", "message", "cause", "fix", "command" }, "agentAction": string, "exit": { "code": number } }',
+      shape: '{ "schemaVersion": "8", "ok": false, "error": { "code", "message", "cause", "fix", "command" }, "agentAction": string, "exit": { "code": number } }',
       when: 'every error of every command with --json or --sarif (exit 2, 3 or 130): stdout is exactly this one JSON object; the same error is on stderr as the one error template.',
       codes: Object.entries(ERROR_CODES as Record<string, (typeof ERROR_CODES)[keyof typeof ERROR_CODES]>)
         .filter(([, e]) => e.exit === 2)
@@ -257,17 +307,18 @@ export function buildSchemaContract(limits: {
       },
     ],
     degradeCodes: [
-      { code: 'FILE_TOO_LARGE', meaning: 'One or more files were over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and were not scanned.' },
-      { code: 'FILE_KEYS_ONLY', meaning: 'One or more text files were over limits.maxFileSizeBytes (up to 8 MB) and were checked for keys only, not fully scanned. Raise limits.maxFileSizeBytes to scan them fully.' },
-      { code: 'OUTPUT_TRUNCATED', meaning: 'The file-count or total-bytes ceiling was reached; collection stopped early.' },
-      { code: 'CODEREF_SKIPPED', meaning: 'One or more rulebook coderef rules need a newer CLI and were skipped.' },
-      { code: 'PRO_RULES_UNAVAILABLE', meaning: 'The full rulebook could not be obtained (sign-in, rate limit, network or server).' },
-      { code: 'INVALID_UTF8', meaning: 'One or more files were not valid UTF-8 and were skipped rather than mangled.' },
-      { code: 'UNREADABLE_FILE', meaning: 'One or more files could not be read from disk.' },
-      { code: 'COMPILE_FAILURE', meaning: 'A rulebook bundle failed to compile; the whole bundle was refused rather than partly run.' },
-      { code: 'SYMLINK_SKIPPED', meaning: 'One or more symlinks were not followed (privacy) and were not scanned.' },
-      { code: 'UNSCANNED_UNKNOWN_BINARY', meaning: 'One or more files hold NUL or control data that no text reading explains and show no sign of a known binary format; they were not scanned. Add their paths to ignore.paths if they are safe.' },
-      { code: 'NO_FILES_SCANNED', meaning: 'Zero files were scanned (empty tree, everything ignored or binary, or --changed where every changed file was ignored or unreadable). A scan that read nothing is never SAFE_TO_SHIP. --changed when git reports no changed files is the same code and also sets coverage.changed.nothingToCheck: true (nothing was scanned: not safe, --strict exits 1).' },
+      { code: 'FILE_TOO_LARGE', class: degradeClassOf('FILE_TOO_LARGE'), meaning: 'One or more files were over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and were not scanned.' },
+      { code: 'FILE_KEYS_ONLY', class: degradeClassOf('FILE_KEYS_ONLY'), meaning: 'One or more text files were over limits.maxFileSizeBytes (up to 8 MB) and were checked for keys only, not fully scanned. Raise limits.maxFileSizeBytes to scan them fully.' },
+      { code: 'OUTPUT_TRUNCATED', class: degradeClassOf('OUTPUT_TRUNCATED'), meaning: 'The file-count or total-bytes ceiling was reached; collection stopped early.' },
+      { code: 'CODEREF_SKIPPED', class: degradeClassOf('CODEREF_SKIPPED'), meaning: 'One or more rulebook coderef rules need a newer CLI and were skipped.' },
+      { code: 'PRO_RULES_UNAVAILABLE', class: degradeClassOf('PRO_RULES_UNAVAILABLE'), meaning: 'The full rulebook could not be obtained (sign-in, rate limit, network or server).' },
+      { code: 'INVALID_UTF8', class: degradeClassOf('INVALID_UTF8'), meaning: 'One or more files were not valid UTF-8 and were skipped rather than mangled.' },
+      { code: 'UNREADABLE_FILE', class: degradeClassOf('UNREADABLE_FILE'), meaning: 'One or more files could not be read from disk.' },
+      { code: 'COMPILE_FAILURE', class: degradeClassOf('COMPILE_FAILURE'), meaning: 'A rulebook bundle failed to compile; the whole bundle was refused rather than partly run.' },
+      { code: 'SYMLINK_SKIPPED', class: degradeClassOf('SYMLINK_SKIPPED'), meaning: 'One or more symlinks whose target is inside the scan folder were not followed (privacy) and were not scanned.' },
+      { code: 'SYMLINK_OUTSIDE_ROOT', class: degradeClassOf('SYMLINK_OUTSIDE_ROOT'), meaning: 'One or more symlinks point outside the scan folder (or cannot be resolved); they were not followed and were not scanned.' },
+      { code: 'UNSCANNED_UNKNOWN_BINARY', class: degradeClassOf('UNSCANNED_UNKNOWN_BINARY'), meaning: 'One or more files hold NUL or control data that no text reading explains and show no sign of a known binary format; they were not scanned. Add their paths to ignore.paths if they are safe.' },
+      { code: 'NO_FILES_SCANNED', class: degradeClassOf('NO_FILES_SCANNED'), meaning: 'Zero files were scanned (empty tree, everything ignored or binary, or --changed where every changed file was ignored or unreadable). A scan that read nothing is never SAFE_TO_SHIP. --changed when git reports no changed files is the same code and also sets coverage.changed.nothingToCheck: true (nothing was scanned: not safe, --strict exits 1).' },
     ],
     limits: {
       maxFiles: {
@@ -282,8 +333,8 @@ export function buildSchemaContract(limits: {
         value: limits.maxFileSizeBytes,
         unit: 'bytes',
         source: src(limits.maxFileSizeBytes, DEFAULT_MAX_FILE_SIZE_BYTES),
-        behaviorAtLimit: 'A text file over this size, up to 8 MB (or this value, if higher), is checked for keys only and the scan is incomplete (FILE_KEYS_ONLY); past that the file is skipped unread (FILE_TOO_LARGE) and the rest of the scan continues.',
-        machineSignal: 'degraded:true + degradedReasons[].code === "FILE_KEYS_ONLY" or "FILE_TOO_LARGE" (detail names the files)',
+        behaviorAtLimit: 'A text file over this size, up to 8 MB (or this value, if higher), is checked for keys only and listed by name (FILE_KEYS_ONLY, a note: the verdict is at most REVIEW_BEFORE_SHIP unless a key is found); past that the file is skipped unread, listed as not scanned (the verdict is at most REVIEW_BEFORE_SHIP) and the rest of the scan continues.',
+        machineSignal: 'coverage.notScanned[] entries with code "FILE_KEYS_ONLY" or "FILE_TOO_LARGE" (both class "note", degraded stays false)',
         verifiedBy: null,
       },
       maxTotalBytes: {
@@ -316,8 +367,8 @@ export function buildSchemaContract(limits: {
         },
         {
           type: 'unknown-binary',
-          behavior: 'NUL or control data that no reading explains and with no real-binary evidence: skipped and the scan is degraded.',
-          machineSignal: 'degradedReasons[].code === "UNSCANNED_UNKNOWN_BINARY"',
+          behavior: 'NUL or control data that no reading explains and with no real-binary evidence: skipped and listed as not scanned (the verdict is at most REVIEW_BEFORE_SHIP, never SAFE_TO_SHIP).',
+          machineSignal: 'coverage.notScanned[] entries with code "UNSCANNED_UNKNOWN_BINARY" and class "note" (degraded stays false)',
           verifiedBy: null,
         },
         {
@@ -334,8 +385,8 @@ export function buildSchemaContract(limits: {
         },
         {
           type: 'symlink',
-          behavior: 'Never followed. A symlink pointing out of the project root is refused.',
-          machineSignal: 'degradedReasons[].code === "SYMLINK_SKIPPED" (full scan); "UNREADABLE_FILE" when a changed path resolves outside the root',
+          behavior: 'Never followed. A symlink that stays inside the project folder is listed as not scanned (a note); a symlink pointing out of the project root is refused and stops the scan.',
+          machineSignal: 'coverage.notScanned[] code "SYMLINK_SKIPPED" class "note" (inside the folder); degradedReasons[].code === "SYMLINK_OUTSIDE_ROOT" (outside); "UNREADABLE_FILE" when a changed path resolves outside the root',
           verifiedBy: null,
         },
         {

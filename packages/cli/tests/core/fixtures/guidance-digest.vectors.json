@@ -1,0 +1,72 @@
+{
+  "definition": "sha256( utf8(\"shipguard-guidance-v1\") 0x00 u32be(len(nfc(fix) utf8)) nfc(fix) utf8 u32be(len(nfc(why) utf8)) nfc(why) utf8 ), lowercase hex. Fields fixed order [fix, why]. No trim, no whitespace collapse.",
+  "domain": "shipguard-guidance-v1",
+  "cases": [
+    {
+      "name": "ascii",
+      "fix": "Replace `ALLOWED_HOSTS = ['*']` with your real domain names.",
+      "why": "A wildcard host lets any site name reach the app.",
+      "digest": "c68ebfdde8e22632a235b908b1b99554cb7de02c01285b5e85ad6a77b13ca23e"
+    },
+    {
+      "name": "empty-fix",
+      "fix": "",
+      "why": "No fix text is written for this rule yet.",
+      "digest": "547783f77006de67a81392b7a588dbe2d3f175b2def30975accc104bf39105da"
+    },
+    {
+      "name": "empty-both",
+      "fix": "",
+      "why": "",
+      "digest": "478521f6b2cbec87d36abb007e92341eedfefba5e328cf5ffe270779565f4e47"
+    },
+    {
+      "name": "boundary-a",
+      "fix": "ab",
+      "why": "c",
+      "digest": "e2027b0ed44676e8dd13b8a46a4f70d06743bbd678731eae3947a4212ea1730c"
+    },
+    {
+      "name": "boundary-b",
+      "fix": "a",
+      "why": "bc",
+      "digest": "971914548b1e3aa3793559c1ea823abd8d3fc09a0417f5e7482380bf8759ffd8"
+    },
+    {
+      "name": "nfc-composed",
+      "fix": "Use café as the name.",
+      "why": "Composed form.",
+      "digest": "5b55e0f78fbaec90f06df50cc796961749db1ec8218fe29bc0ceb95e05ba6ac7"
+    },
+    {
+      "name": "nfd-decomposed-same-as-nfc",
+      "fix": "Use café as the name.",
+      "why": "Composed form.",
+      "digest": "5b55e0f78fbaec90f06df50cc796961749db1ec8218fe29bc0ceb95e05ba6ac7"
+    },
+    {
+      "name": "multibyte",
+      "fix": "修改配置 → ✓",
+      "why": "emoji 🔒 and CJK text are UTF-8 encoded, length counted in bytes.",
+      "digest": "4207e597c157eb88b7f5ebf803bff2f116545ec83a4e05514d668fea3f350a2b"
+    },
+    {
+      "name": "newline-kept",
+      "fix": "line one\nline two",
+      "why": "Newlines are not collapsed by the digest function.",
+      "digest": "8a4113b80c5058436607d7bf650ea0e0e0be3ba3994c8deac4a3eb9927214f43"
+    },
+    {
+      "name": "swapped",
+      "fix": "Because it matters.",
+      "why": "Do the thing.",
+      "digest": "3cf514c25256ca01718bd3cad2255ce9a97f7e7f59bbc006911ee5565bc37aef"
+    },
+    {
+      "name": "swapped-reverse",
+      "fix": "Do the thing.",
+      "why": "Because it matters.",
+      "digest": "4c340c9081732d40cab21eba8a710028aa8572dd659cba405758f1b16cdb1235"
+    }
+  ]
+}

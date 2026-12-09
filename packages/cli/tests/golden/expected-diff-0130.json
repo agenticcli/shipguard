@@ -1,5 +1,5 @@
 {
- "about": "W5 expected-diff golden: the 0.13 scan of the generated 812-file app plus the W5 overlay (tests/golden/expected-diff-app.ts) against the pre-W5 baseline (cli-0130-20261121 at 7bea077, 0.12.x behaviour). Every removed finding has a reason; nothing is added; the true-positive rows below must still be reported.",
+ "about": "W5 expected-diff golden: the 0.13 scan of the generated 812-file app plus the W5 overlay (tests/golden/expected-diff-app.ts) against the pre-W5 baseline (cli-0130-20261121 at 7bea077, 0.12.x behaviour). Every removed finding has a reason; nothing is added except the listed built-in key check rows; the true-positive rows below must still be reported.",
  "app": {
   "generator": "tests/helpers/synthetic-repo.mjs",
   "fileCount": 791,
@@ -612,8 +612,8 @@
   ]
  },
  "expected": {
-  "findings": 533,
-  "sha256": "b849e93da45840c6469780fbb083e7fb6640c54f6a2ce8e4d83b1c69162cb007",
+  "findings": 144,
+  "sha256": "0098ff441681a9da7e9975194a161e38681c3443be23b2e9c1e3bf936bdb19be",
   "recommendation": "DO_NOT_SHIP"
  },
  "removed": [
@@ -1057,9 +1057,3083 @@
    "line": 132,
    "category": "rule-removed",
    "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "extra/jwt.ts",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "extra/jwt.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "extra/jwt.ts",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m2/file642.js",
+   "line": 328,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m20/file740.js",
+   "line": 285,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m3/file603.js",
+   "line": 164,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m3/file603.js",
+   "line": 96,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m33/file313.js",
+   "line": 23,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m39/file239.js",
+   "line": 259,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "scripts/m7/file687.js",
+   "line": 235,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m23/file623.tsx",
+   "line": 94,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m26/file306.tsx",
+   "line": 222,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m28/file28.tsx",
+   "line": 219,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m31/file151.tsx",
+   "line": 167,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m34/file234.tsx",
+   "line": 236,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m34/file754.tsx",
+   "line": 213,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m36/file36.tsx",
+   "line": 120,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m36/file36.tsx",
+   "line": 280,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m36/file396.tsx",
+   "line": 34,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m36/file476.tsx",
+   "line": 316,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m37/file277.tsx",
+   "line": 212,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m37/file277.tsx",
+   "line": 33,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m6/file686.tsx",
+   "line": 231,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m8/file368.tsx",
+   "line": 268,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m9/file449.tsx",
+   "line": 83,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/components/m9/file489.tsx",
+   "line": 56,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m10/file730.ts",
+   "line": 28,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m15/file495.ts",
+   "line": 43,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m18/file98.ts",
+   "line": 73,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m19/file59.ts",
+   "line": 153,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m25/file105.ts",
+   "line": 253,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m25/file25.ts",
+   "line": 104,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m26/file506.ts",
+   "line": 139,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m27/file707.ts",
+   "line": 197,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m29/file509.ts",
+   "line": 106,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m32/file112.ts",
+   "line": 299,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m33/file473.ts",
+   "line": 115,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m33/file593.ts",
+   "line": 227,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m34/file274.ts",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m5/file605.ts",
+   "line": 113,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m6/file726.ts",
+   "line": 85,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.auth.jwt-none-algorithm",
+   "file": "src/lib/m9/file569.ts",
+   "line": 18,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.config.debug-endpoint-env-dump",
+   "file": "extra/settings.py",
+   "line": 6,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "extra/crypto.ts",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "scripts/m1/file521.js",
+   "line": 116,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "scripts/m18/file58.js",
+   "line": 56,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "scripts/m30/file670.js",
+   "line": 105,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "scripts/m34/file34.js",
+   "line": 202,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m10/file290.tsx",
+   "line": 222,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m12/file572.tsx",
+   "line": 18,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m13/file453.tsx",
+   "line": 118,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m14/file214.tsx",
+   "line": 5,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m14/file414.tsx",
+   "line": 19,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m15/file535.tsx",
+   "line": 6,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m19/file219.tsx",
+   "line": 117,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m19/file219.tsx",
+   "line": 230,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m2/file242.tsx",
+   "line": 69,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m20/file380.tsx",
+   "line": 16,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m23/file623.tsx",
+   "line": 226,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m28/file28.tsx",
+   "line": 327,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m36/file476.tsx",
+   "line": 93,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m37/file277.tsx",
+   "line": 257,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m39/file79.tsx",
+   "line": 122,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m4/file124.tsx",
+   "line": 79,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m4/file524.tsx",
+   "line": 284,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m6/file446.tsx",
+   "line": 126,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/components/m6/file686.tsx",
+   "line": 213,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m15/file335.ts",
+   "line": 36,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m16/file416.ts",
+   "line": 203,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m17/file217.ts",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m18/file298.ts",
+   "line": 189,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m2/file282.ts",
+   "line": 172,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m20/file620.ts",
+   "line": 132,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m25/file545.ts",
+   "line": 44,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m27/file267.ts",
+   "line": 207,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m29/file549.ts",
+   "line": 92,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m35/file435.ts",
+   "line": 158,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m36/file236.ts",
+   "line": 215,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m36/file636.ts",
+   "line": 245,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m4/file204.ts",
+   "line": 263,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m5/file645.ts",
+   "line": 99,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m6/file526.ts",
+   "line": 38,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m7/file527.ts",
+   "line": 301,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.aes-ecb-mode",
+   "file": "src/lib/m9/file49.ts",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.des-rc4-3des",
+   "file": "extra/crypto.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.des-rc4-3des",
+   "file": "extra/settings.py",
+   "line": 7,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "extra/crypto.ts",
+   "line": 5,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "scripts/m24/file184.js",
+   "line": 235,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "scripts/m33/file633.js",
+   "line": 103,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "scripts/m8/file288.js",
+   "line": 88,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m10/file330.tsx",
+   "line": 106,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m15/file415.tsx",
+   "line": 217,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m16/file736.tsx",
+   "line": 10,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m19/file459.tsx",
+   "line": 97,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m2/file442.tsx",
+   "line": 37,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m24/file744.tsx",
+   "line": 47,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m25/file745.tsx",
+   "line": 107,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m3/file643.tsx",
+   "line": 59,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m34/file314.tsx",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/components/m6/file486.tsx",
+   "line": 69,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m1/file1.ts",
+   "line": 166,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m1/file121.ts",
+   "line": 28,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m12/file532.ts",
+   "line": 124,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m12/file732.ts",
+   "line": 10,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m12/file732.ts",
+   "line": 149,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m15/file775.ts",
+   "line": 104,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m16/file336.ts",
+   "line": 47,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m17/file297.ts",
+   "line": 300,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m18/file378.ts",
+   "line": 248,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m19/file259.ts",
+   "line": 129,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m19/file59.ts",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m20/file580.ts",
+   "line": 159,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m22/file342.ts",
+   "line": 80,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m22/file782.ts",
+   "line": 198,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m24/file344.ts",
+   "line": 131,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m25/file105.ts",
+   "line": 249,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m25/file25.ts",
+   "line": 57,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m25/file385.ts",
+   "line": 274,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m25/file385.ts",
+   "line": 374,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m25/file585.ts",
+   "line": 166,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m26/file346.ts",
+   "line": 14,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m27/file627.ts",
+   "line": 199,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m34/file634.ts",
+   "line": 358,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m35/file75.ts",
+   "line": 182,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m36/file236.ts",
+   "line": 235,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m39/file359.ts",
+   "line": 342,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.math-random-token",
+   "file": "src/lib/m6/file726.ts",
+   "line": 244,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.crypto.static-iv",
+   "file": "extra/crypto.ts",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.child-process-exec-variable",
+   "file": "extra/exec.js",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.child-process-exec",
+   "file": "extra/crlf.ts",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.child-process-exec",
+   "file": "extra/exec.js",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.child-process-exec",
+   "file": "extra/exec.js",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.child-process-exec",
+   "file": "overlay/run-shell.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input-python",
+   "file": "extra/settings.py",
+   "line": 5,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "extra/exec.js",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "extra/exec.js",
+   "line": 5,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "overlay/eval-var.ts",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "scripts/m0/file360.js",
+   "line": 69,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "scripts/m1/file521.js",
+   "line": 141,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "scripts/m22/file182.js",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "scripts/m4/file484.js",
+   "line": 71,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "scripts/m9/file89.js",
+   "line": 55,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m0/file320.tsx",
+   "line": 293,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m11/file171.tsx",
+   "line": 262,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m11/file571.tsx",
+   "line": 167,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m11/file611.tsx",
+   "line": 381,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m14/file334.tsx",
+   "line": 368,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m15/file415.tsx",
+   "line": 368,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m19/file219.tsx",
+   "line": 66,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m20/file140.tsx",
+   "line": 95,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m23/file623.tsx",
+   "line": 225,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m27/file347.tsx",
+   "line": 186,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m28/file28.tsx",
+   "line": 208,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m36/file156.tsx",
+   "line": 46,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m39/file759.tsx",
+   "line": 31,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m4/file524.tsx",
+   "line": 28,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/components/m8/file568.tsx",
+   "line": 84,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m0/file440.ts",
+   "line": 15,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m11/file91.ts",
+   "line": 92,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m13/file133.ts",
+   "line": 363,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m16/file416.ts",
+   "line": 50,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m16/file616.ts",
+   "line": 91,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m17/file297.ts",
+   "line": 175,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m17/file337.ts",
+   "line": 111,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m20/file340.ts",
+   "line": 17,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m22/file622.ts",
+   "line": 140,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m25/file105.ts",
+   "line": 256,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m25/file105.ts",
+   "line": 297,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m29/file389.ts",
+   "line": 235,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m3/file323.ts",
+   "line": 59,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m31/file111.ts",
+   "line": 209,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m31/file511.ts",
+   "line": 210,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m31/file511.ts",
+   "line": 99,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m33/file593.ts",
+   "line": 208,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m34/file634.ts",
+   "line": 361,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m39/file719.ts",
+   "line": 19,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m4/file204.ts",
+   "line": 272,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.eval-user-input",
+   "file": "src/lib/m4/file404.ts",
+   "line": 329,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "extra/settings.py",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m16/file376.py",
+   "line": 296,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m16/file696.py",
+   "line": 280,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m18/file138.py",
+   "line": 36,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m19/file539.py",
+   "line": 29,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m21/file141.py",
+   "line": 60,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m21/file301.py",
+   "line": 59,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m22/file542.py",
+   "line": 112,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m23/file343.py",
+   "line": 21,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m24/file784.py",
+   "line": 15,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m25/file265.py",
+   "line": 206,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m26/file386.py",
+   "line": 112,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m28/file508.py",
+   "line": 150,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m34/file514.py",
+   "line": 35,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m37/file517.py",
+   "line": 108,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.shell-true",
+   "file": "services/m38/file278.py",
+   "line": 146,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.sql-string-built",
+   "file": "extra/sql.ts",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.sql-string-built",
+   "file": "extra/sql.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "extra/settings.py",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m15/file255.py",
+   "line": 126,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m15/file255.py",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m16/file376.py",
+   "line": 248,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m16/file696.py",
+   "line": 243,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m18/file578.py",
+   "line": 79,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m2/file522.py",
+   "line": 258,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m23/file343.py",
+   "line": 116,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m28/file308.py",
+   "line": 58,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m3/file123.py",
+   "line": 143,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m34/file514.py",
+   "line": 280,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m37/file517.py",
+   "line": 295,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m7/file47.py",
+   "line": 125,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.unsafe-deserialization-python",
+   "file": "services/m9/file729.py",
+   "line": 72,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.vm-runcontext",
+   "file": "extra/exec.js",
+   "line": 6,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.vm-runcontext",
+   "file": "extra/suppressed.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.injection.vm-runcontext",
+   "file": "extra/suppressed.ts",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.secrets.gcp-service-account-key",
+   "file": "extra/tls.go",
+   "line": 2,
+   "category": "key-rule-narrowed",
+   "reason": "the key rule matcher in the cut Free bundle no longer matches this value (a made-up sample); a key in a real provider format is still found and still stops"
+  },
+  {
+   "id": "generic.secrets.slack-token",
+   "file": "extra/secrets.ts",
+   "line": 3,
+   "category": "key-rule-narrowed",
+   "reason": "the key rule matcher in the cut Free bundle no longer matches this value (a made-up sample); a key in a real provider format is still found and still stops"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "extra/crlf.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "extra/settings.py",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "extra/tls.go",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "extra/unicode.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "scripts/m14/file494.js",
+   "line": 122,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "scripts/m20/file500.js",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "scripts/m20/file500.js",
+   "line": 88,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "scripts/m37/file637.js",
+   "line": 175,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "scripts/m37/file637.js",
+   "line": 92,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "scripts/m4/file244.js",
+   "line": 57,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m12/file252.py",
+   "line": 11,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m16/file496.py",
+   "line": 23,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m18/file138.py",
+   "line": 24,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m18/file578.py",
+   "line": 124,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m18/file738.py",
+   "line": 30,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m2/file522.py",
+   "line": 101,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m21/file221.py",
+   "line": 80,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m22/file542.py",
+   "line": 45,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m23/file343.py",
+   "line": 62,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m27/file427.py",
+   "line": 56,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m27/file667.py",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m28/file268.py",
+   "line": 142,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m29/file589.py",
+   "line": 348,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m3/file243.py",
+   "line": 31,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m38/file278.py",
+   "line": 32,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m6/file206.py",
+   "line": 212,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "services/m7/file247.py",
+   "line": 28,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m10/file50.tsx",
+   "line": 118,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m11/file171.tsx",
+   "line": 179,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m11/file211.tsx",
+   "line": 21,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m11/file571.tsx",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m11/file611.tsx",
+   "line": 161,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m11/file611.tsx",
+   "line": 74,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m13/file293.tsx",
+   "line": 144,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m13/file613.tsx",
+   "line": 45,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m2/file482.tsx",
+   "line": 101,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m21/file101.tsx",
+   "line": 150,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m23/file623.tsx",
+   "line": 70,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m30/file710.tsx",
+   "line": 127,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m34/file394.tsx",
+   "line": 210,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m38/file158.tsx",
+   "line": 136,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m38/file558.tsx",
+   "line": 83,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m4/file524.tsx",
+   "line": 181,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m5/file365.tsx",
+   "line": 208,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m6/file446.tsx",
+   "line": 117,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m7/file487.tsx",
+   "line": 36,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/components/m8/file368.tsx",
+   "line": 86,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m0/file240.ts",
+   "line": 222,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m11/file491.ts",
+   "line": 306,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m12/file452.ts",
+   "line": 199,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m12/file452.ts",
+   "line": 202,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m12/file732.ts",
+   "line": 194,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m12/file732.ts",
+   "line": 283,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m20/file660.ts",
+   "line": 8,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m21/file661.ts",
+   "line": 183,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m22/file462.ts",
+   "line": 65,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m22/file502.ts",
+   "line": 117,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m23/file223.ts",
+   "line": 212,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m25/file385.ts",
+   "line": 145,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m25/file545.ts",
+   "line": 115,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m25/file585.ts",
+   "line": 162,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m26/file786.ts",
+   "line": 225,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m26/file786.ts",
+   "line": 241,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m27/file147.ts",
+   "line": 234,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m27/file147.ts",
+   "line": 243,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m27/file67.ts",
+   "line": 181,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m27/file707.ts",
+   "line": 283,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m29/file349.ts",
+   "line": 185,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m31/file671.ts",
+   "line": 47,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m31/file71.ts",
+   "line": 215,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m33/file473.ts",
+   "line": 130,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m33/file473.ts",
+   "line": 174,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m33/file593.ts",
+   "line": 80,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m34/file114.ts",
+   "line": 79,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m34/file194.ts",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m38/file398.ts",
+   "line": 66,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m5/file445.ts",
+   "line": 161,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m5/file605.ts",
+   "line": 182,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m7/file127.ts",
+   "line": 42,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m8/file328.ts",
+   "line": 323,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m9/file569.ts",
+   "line": 155,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m9/file569.ts",
+   "line": 89,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.reject-unauthorized-disabled",
+   "file": "src/lib/m9/file9.ts",
+   "line": 45,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "extra/settings.py",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m12/file252.py",
+   "line": 11,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m16/file496.py",
+   "line": 23,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m18/file138.py",
+   "line": 24,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m18/file578.py",
+   "line": 124,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m18/file738.py",
+   "line": 30,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m2/file522.py",
+   "line": 101,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m21/file221.py",
+   "line": 80,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m22/file542.py",
+   "line": 45,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m23/file343.py",
+   "line": 62,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m27/file427.py",
+   "line": 56,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m27/file667.py",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m28/file268.py",
+   "line": 142,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m29/file589.py",
+   "line": 348,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m3/file243.py",
+   "line": 31,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m38/file278.py",
+   "line": 32,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m6/file206.py",
+   "line": 212,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "generic.tls.verify-disabled-python",
+   "file": "services/m7/file247.py",
+   "line": 28,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "postgresql.auth.trust-auth-method",
+   "file": "extra/docker-compose.yml",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "postgresql.auth.trust-auth-method",
+   "file": "extra/docker-compose.yml",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "extra/page.tsx",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "extra/page.tsx",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m28/file148.js",
+   "line": 148,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m29/file149.js",
+   "line": 51,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m3/file603.js",
+   "line": 133,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m3/file603.js",
+   "line": 190,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m30/file70.js",
+   "line": 311,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m35/file475.js",
+   "line": 14,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m36/file596.js",
+   "line": 9,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "scripts/m39/file239.js",
+   "line": 67,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m10/file330.tsx",
+   "line": 59,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m11/file611.tsx",
+   "line": 28,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m13/file413.tsx",
+   "line": 227,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m13/file613.tsx",
+   "line": 146,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m15/file535.tsx",
+   "line": 98,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m17/file417.tsx",
+   "line": 56,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m19/file219.tsx",
+   "line": 41,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m20/file380.tsx",
+   "line": 52,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m25/file505.tsx",
+   "line": 140,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m27/file347.tsx",
+   "line": 124,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m28/file228.tsx",
+   "line": 111,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m34/file354.tsx",
+   "line": 249,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m35/file355.tsx",
+   "line": 378,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m36/file396.tsx",
+   "line": 177,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m37/file37.tsx",
+   "line": 61,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m38/file158.tsx",
+   "line": 72,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/components/m8/file368.tsx",
+   "line": 245,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m1/file681.ts",
+   "line": 38,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m12/file292.ts",
+   "line": 331,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m15/file375.ts",
+   "line": 109,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m15/file615.ts",
+   "line": 88,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m16/file416.ts",
+   "line": 58,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m17/file457.ts",
+   "line": 127,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m17/file577.ts",
+   "line": 101,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m17/file577.ts",
+   "line": 329,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m22/file622.ts",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m24/file344.ts",
+   "line": 80,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m25/file25.ts",
+   "line": 156,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m25/file585.ts",
+   "line": 297,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m27/file267.ts",
+   "line": 61,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m27/file707.ts",
+   "line": 153,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m29/file349.ts",
+   "line": 256,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m29/file509.ts",
+   "line": 160,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m29/file509.ts",
+   "line": 172,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m31/file111.ts",
+   "line": 160,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m35/file235.ts",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m35/file675.ts",
+   "line": 125,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m4/file164.ts",
+   "line": 179,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "react.xss.dangerouslysetinnerhtml-unsanitized",
+   "file": "src/lib/m9/file49.ts",
+   "line": 60,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m1/file361.sql",
+   "line": 91,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m10/file530.sql",
+   "line": 205,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m10/file650.sql",
+   "line": 17,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m10/file690.sql",
+   "line": 7,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m13/file13.sql",
+   "line": 81,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m16/file776.sql",
+   "line": 192,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m21/file781.sql",
+   "line": 24,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m23/file663.sql",
+   "line": 119,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m23/file663.sql",
+   "line": 26,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m23/file663.sql",
+   "line": 30,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m24/file304.sql",
+   "line": 110,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m24/file304.sql",
+   "line": 165,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m24/file304.sql",
+   "line": 199,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m25/file425.sql",
+   "line": 29,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m25/file425.sql",
+   "line": 308,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m25/file705.sql",
+   "line": 334,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m25/file705.sql",
+   "line": 61,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m25/file705.sql",
+   "line": 88,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m26/file546.sql",
+   "line": 118,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m26/file546.sql",
+   "line": 182,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m26/file546.sql",
+   "line": 233,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m26/file546.sql",
+   "line": 243,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m26/file546.sql",
+   "line": 274,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m26/file66.sql",
+   "line": 13,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m29/file469.sql",
+   "line": 171,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m29/file469.sql",
+   "line": 35,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m30/file390.sql",
+   "line": 180,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m30/file390.sql",
+   "line": 31,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m30/file390.sql",
+   "line": 98,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m37/file397.sql",
+   "line": 106,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m37/file397.sql",
+   "line": 261,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m37/file397.sql",
+   "line": 265,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m38/file638.sql",
+   "line": 171,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m38/file638.sql",
+   "line": 68,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m39/file679.sql",
+   "line": 264,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m5/file325.sql",
+   "line": 179,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m5/file325.sql",
+   "line": 270,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m5/file525.sql",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m6/file166.sql",
+   "line": 114,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m6/file166.sql",
+   "line": 140,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m8/file448.sql",
+   "line": 197,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m8/file728.sql",
+   "line": 158,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m8/file728.sql",
+   "line": 358,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "db/migrations/m9/file609.sql",
+   "line": 43,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "extra/policy.sql",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "extra/policy.sql",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
+  },
+  {
+   "id": "supabase.rls.permissive-policy-using-true",
+   "file": "extra/policy.sql",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set when it was cut to the key rules (33 to 13 rules); the Pro rulebook may serve it"
   }
  ],
- "added": [],
+ "added": [
+  {
+   "id": "hardcoded_secret",
+   "file": "extra/secrets.ts",
+   "line": 3,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "scripts/m13/file333.js",
+   "line": 282,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "scripts/m22/file142.js",
+   "line": 66,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "scripts/m27/file27.js",
+   "line": 93,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "scripts/m30/file70.js",
+   "line": 44,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m0/file320.tsx",
+   "line": 3,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m2/file722.tsx",
+   "line": 60,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m27/file227.tsx",
+   "line": 48,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m31/file751.tsx",
+   "line": 194,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m35/file355.tsx",
+   "line": 123,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m7/file7.tsx",
+   "line": 48,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/components/m9/file449.tsx",
+   "line": 185,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m0/file440.ts",
+   "line": 110,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m12/file452.ts",
+   "line": 71,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m13/file133.ts",
+   "line": 63,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m15/file295.ts",
+   "line": 205,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m17/file137.ts",
+   "line": 143,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m18/file778.ts",
+   "line": 169,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m28/file748.ts",
+   "line": 6,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m3/file323.ts",
+   "line": 110,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m31/file111.ts",
+   "line": 297,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m35/file275.ts",
+   "line": 216,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m36/file556.ts",
+   "line": 26,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m5/file45.ts",
+   "line": 218,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  },
+  {
+   "id": "hardcoded_secret",
+   "file": "src/lib/m9/file9.ts",
+   "line": 154,
+   "category": "key-check-same-line",
+   "reason": "the built-in key check reports this line itself now: the cut bundle key rule exempts this made-up value or no longer matches it, so there is no same-line corpus twin to supersede the built-in finding. Severity and stop are those the corpus finding had."
+  }
+ ],
  "truePositivesKept": [
   {
    "file": "app/admin/dashboard/page.tsx",
@@ -1068,14 +4142,6 @@
   {
    "file": "app/api/admin/users/route.ts",
    "id": "auth_route_without_guard"
-  },
-  {
-   "file": "overlay/run-shell.ts",
-   "id": "generic.injection.child-process-exec"
-  },
-  {
-   "file": "overlay/eval-var.ts",
-   "id": "generic.injection.eval-user-input"
   },
   {
    "file": "overlay/keys.ts",

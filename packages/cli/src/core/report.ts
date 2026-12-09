@@ -43,7 +43,7 @@ function oneLine(s: string): string {
 
 function findingRecord(f: Finding, n: number, ctx: ReportContext, rerun: string): string[] {
   const g = fixGuidance(f, ctx.stacks)
-  const loc = cleanPath(f.line != null ? `${f.file}:${f.line}` : f.file)
+  const loc = f.line != null ? `${cleanPath(f.file)}:${f.line}` : cleanPath(f.file)
   const lines: string[] = [`${n}. ${f.severity.toUpperCase()} ${loc}  ${visibleEscapes(g.what)}   id: ${visibleEscapes(f.id)}`]
   if (g.why) lines.push(`   why: ${g.why}`)
   const head = [g.fixLabel, g.effort ? `effort: ${g.effort}` : null].filter((x): x is string => x !== null).join(', ')
@@ -76,6 +76,7 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
   const runId = result.runId ? result.runId.replace(/[^A-Za-z0-9]/g, '').slice(0, 8) : 'unknown'
   const files = result.coverage ? result.coverage.scanned : result.filesScanned
 
+  const notScannedFiles = ctx.notScanned?.fileCount ?? 0
   const activeFindings = findings.filter((f) => !f.suppressed)
   const ignoredFindings = findings.filter((f) => f.suppressed)
   const ordered = orderFindings(activeFindings)
@@ -86,7 +87,7 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
 
   const out: string[] = [
     `# ShipGuard report: ${word} (run ${runId})`,
-    `verdict: ${word}   blocking: ${riskScore.blockingCount}   findings: ${activeFindings.length}   incomplete: ${incomplete ? 'yes' : 'no'}   files: ${files}   rules: ${rulesLabel}   when: ${utcStamp(result.timestamp)}`,
+    `verdict: ${word}   blocking: ${riskScore.blockingCount}   findings: ${activeFindings.length}   incomplete: ${incomplete ? 'yes' : 'no'}${notScannedFiles > 0 ? `   not-scanned: ${notScannedFiles}` : ''}   files: ${files}   rules: ${rulesLabel}   when: ${utcStamp(result.timestamp)}`,
     `rerun: ${rerun}`,
     '',
   ]
@@ -127,7 +128,7 @@ function buildUserMarkdown(result: ScanResult, ctx: ReportContext): string {
   const testValues = ctx.ignoredTestValues ?? 0
   out.push(`## Ignored (${ignoredFindings.length + ignoredFiles + testValues})`)
   for (const f of ignoredFindings) {
-    const loc = cleanPath(f.line != null ? `${f.file}:${f.line}` : f.file)
+    const loc = f.line != null ? `${cleanPath(f.file)}:${f.line}` : cleanPath(f.file)
     out.push(`- ${f.severity} ${loc}  ${visibleEscapes(fixGuidance(f, ctx.stacks).what)}   id: ${visibleEscapes(f.id)}   reason: ${f.suppressionReason ? visibleEscapes(oneLine(f.suppressionReason)) : 'ignored in the code (shipguard-ignore comment)'}`)
   }
   if (ignoredFiles > 0) out.push(`- ${ignoredFiles} file(s) matched ignore.paths in the policy`)

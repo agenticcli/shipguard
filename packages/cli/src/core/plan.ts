@@ -282,7 +282,8 @@ export function mapAccountPayload(p: Record<string, unknown>): PlanServerBlock {
 /**
  * Map a VERIFIED public offer payload for the stacks this scan detected. Per-stack counts share rules, so they are
  * NEVER added together: one stack gives its own count; several give the server's `combined["a+b"]` (sorted names
- * joined with "+") when present, else no number ("more rules"). The generic offer (no counts) gives null.
+ * joined with "+") when present, else no number. The generic offer (no counts) gives null. No number means no claim:
+ * the renderer names a stack only through `stackCounts` (served count above zero) and never prints "more rules".
  */
 export function mapOfferPayload(p: Record<string, unknown>, stacks: string[]): PlanServerBlock {
   const counts = isRecord(p['counts']) ? p['counts'] : {}
@@ -291,9 +292,12 @@ export function mapOfferPayload(p: Record<string, unknown>, stacks: string[]): P
   const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
   let rules: number | null = null
   const areas: string[] = []
+  // Served counts per stack (never added together): only a count above zero is a claim about that stack.
+  const stackCounts: Record<string, number> = {}
   for (const stack of stacks) {
     const entry = has(counts, stack) ? counts[stack] : undefined
     if (isRecord(entry)) for (const a of safeServerList(entry['areas'])) if (!areas.includes(a)) areas.push(a)
+    if (isRecord(entry) && isCount(entry['rules']) && entry['rules'] > 0) stackCounts[stack] = entry['rules']
   }
   if (stacks.length === 1) {
     const entry = has(counts, stacks[0]) ? counts[stacks[0]] : undefined
@@ -312,7 +316,7 @@ export function mapOfferPayload(p: Record<string, unknown>, stacks: string[]): P
     capabilities: null,
     refreshAfter: null,
     updateNotice: null,
-    proAdds: { planName: null, rules, stacks: [...stacks], areas: areas.slice(0, TEXT_CAPS.items) },
+    proAdds: { planName: null, rules, stacks: [...stacks], stackCounts, areas: areas.slice(0, TEXT_CAPS.items) },
     offer: mapOffer(p['offer']),
   }
 }

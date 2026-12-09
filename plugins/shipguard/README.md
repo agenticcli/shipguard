@@ -25,11 +25,9 @@ Without the CLI on your PATH, the plugin only checks commands that run `git push
 
 Before a push or merge the plugin scans the commit that would go out. It blocks on:
 
-- leaked API keys and secrets
-- routes and admin pages with no auth
-- destructive database migrations
-- Stripe webhooks that do not verify signatures
-- risky deploy settings
+- leaked API keys and secrets (a real key stops the push)
+
+It lists these as warnings and does not block on them: routes and admin pages without a login check, destructive database migrations, Stripe webhooks that do not verify signatures, risky deploy settings.
 
 A block exits with code 2 and a message that names each finding, the file and the fix. The agent fixes the code, commits, and runs the command again. The plugin does not block deploy commands. If the scan cannot run at all (no CLI and no network), a push or merge is blocked with a message that says so; this is not a finding.
 

@@ -322,7 +322,7 @@ describe('EDGE-001b / E2E-009 — empty repository: scan returns filesScanned: 0
     // Mock git module to avoid git detection
     vi.mock('../../src/core/git.js', () => ({
       listGitIgnored: vi.fn(() => null),
-      isGitRepo: vi.fn(() => false),
+      isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
       getChangedFiles: vi.fn(() => []),
     }))
     const { scan } = await import('../../src/core/scanner.js')
@@ -359,7 +359,7 @@ describe('E2E-010 — large file scan: completes within time budget', () => {
   it('scans a 2MB .ts file without crashing or exceeding 10s', async () => {
     vi.mock('../../src/core/git.js', () => ({
       listGitIgnored: vi.fn(() => null),
-      isGitRepo: vi.fn(() => false),
+      isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
       getChangedFiles: vi.fn(() => []),
     }))
     const { scan } = await import('../../src/core/scanner.js')
@@ -433,7 +433,7 @@ describe('E2E-011 — binary file alongside .ts: no crash, no false positive', (
   it('binary file is skipped gracefully (read error caught silently)', async () => {
     vi.mock('../../src/core/git.js', () => ({
       listGitIgnored: vi.fn(() => null),
-      isGitRepo: vi.fn(() => false),
+      isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
       getChangedFiles: vi.fn(() => []),
     }))
     const { scan } = await import('../../src/core/scanner.js')
@@ -476,7 +476,7 @@ describe('E2E-012 — unicode in source files: no crash, correct filesScanned', 
   it('Chinese/Japanese/emoji in comments scanned without crash', async () => {
     vi.mock('../../src/core/git.js', () => ({
       listGitIgnored: vi.fn(() => null),
-      isGitRepo: vi.fn(() => false),
+      isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
       getChangedFiles: vi.fn(() => []),
     }))
     const { scan } = await import('../../src/core/scanner.js')

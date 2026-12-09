@@ -138,7 +138,7 @@ describe('--json stdout purity under --pro degrade ', () => {
     expect(() => JSON.parse(stdout)).not.toThrow()
     const parsed = JSON.parse(stdout)
     expect(parsed).toHaveProperty('findings')
-    expect(parsed).toHaveProperty('schemaVersion', '7')
+    expect(parsed).toHaveProperty('schemaVersion', '8')
     expect(parsed.degraded).toBe(true)
 
     expect(stderr).toMatch(/degrading to a local scan/i)

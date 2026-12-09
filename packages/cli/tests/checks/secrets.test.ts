@@ -122,7 +122,38 @@ describe('secretsCheck — positive cases (should trigger)', () => {
     expect(frontendFinding).toBeDefined()
     expect(frontendFinding?.severity).toBe('critical')
     expect(frontendFinding?.id).toBe('exposed_env')
-    expect(frontendFinding?.blocking).toBe(true)
+    // 0.15: this value is too short to be a real Stripe key (a look-alike): reported, never stops
+    expect(frontendFinding?.blocking).toBe(false)
+    // a key-shaped value that passes the format check stops
+    const real = makeFile('app/config.ts', `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_Xk93mQ7vLp2ZrT8wNc4YbH6sJ1d`)
+    expect(secretsCheck.run([real], DEFAULT_POLICY).find(f => f.title === 'Secret exposed via NEXT_PUBLIC_ prefix')?.blocking).toBe(true)
+    // the same real-format key in a test file stops too (owner decision d3: a folder never hides a real-format key)
+    const inTest = makeFile('components/config.test.tsx', `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_Xk93mQ7vLp2ZrT8wNc4YbH6sJ1d`)
+    expect(secretsCheck.run([inTest], DEFAULT_POLICY).find(f => f.title === 'Secret exposed via NEXT_PUBLIC_ prefix')?.blocking).toBe(true)
+  })
+
+  it('NEXT_PUBLIC_ secret exposure in test, example, docs and demo files stops only for a real-format provider key', () => {
+    const exposed = (path: string, value: string) =>
+      secretsCheck.run([makeFile(path, `NEXT_PUBLIC_API_SECRET_KEY=${value}\n`)], DEFAULT_POLICY).find(f => f.title === 'Secret exposed via NEXT_PUBLIC_ prefix')
+    const nonProvider: Array<[string, string]> = [
+      ['components/tests/x.tsx', 'supersecretvalue'],
+      ['examples/app/page.tsx', 'my-secret-key'],
+      ['docs/.env.local', 'abc123def456'],
+    ]
+    for (const [path, value] of nonProvider) {
+      const f = exposed(path, value)
+      // reported or (for a placeholder-looking value) skipped as a test value: never a stop
+      expect(f?.blocking ?? false, `${path}: not blocking`).toBe(false)
+    }
+    expect(exposed('components/tests/x.tsx', 'supersecretvalue'), 'reported').toBeDefined()
+    // a real-format provider key stops in the same folders
+    const real = 'sk' + '_live_' + 'Xk93mQ7vLp2ZrT8wNc4YbH6sJ1d'
+    for (const [path] of nonProvider) {
+      const anyStop = secretsCheck.run([makeFile(path, `NEXT_PUBLIC_API_SECRET_KEY=${real}\n`)], DEFAULT_POLICY).some(f => f.blocking)
+      expect(anyStop, `${path}: real key stops`).toBe(true)
+    }
+    // outside those folders the stop is unchanged: a non-provider value in src stops
+    expect(exposed('src/app/page.tsx', 'supersecretvalue')?.blocking).toBe(true)
   })
 
   it('detects private key block (generic PRIVATE KEY)', () => {

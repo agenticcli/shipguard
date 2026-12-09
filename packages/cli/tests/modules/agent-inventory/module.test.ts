@@ -97,7 +97,7 @@ describe('0 reads outside the scan root before consent (fs spy)', () => {
     const out = mod.collect!(ctx([file('.claude/skills/x/SKILL.md', '# x'), file('.mcp.json', '{"mcpServers":{"a":{},"b":{}}}'), file('src/a.ts', 'x')]))
     expect(out).toEqual([])
     expect(reads.paths).toEqual([])
-    expect(getInventory()?.project).toEqual({ settings: 0, skills: 1, plugins: 0, mcpFiles: 1, mcpServers: 2, partial: false })
+    expect(getInventory()?.project).toEqual({ settings: 0, skills: 1, plugins: 0, mcpFiles: 1, mcpServers: 2, instructions: 0, partial: false })
   })
 })
 

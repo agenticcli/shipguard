@@ -22,14 +22,11 @@ const DEFAULT_POLICY: Policy = {
     changed_files_only: true,
     generate_report: true,
   },
+  // 0.15: only a real key stops a push (a key the format check does not reject; test, example and docs files only report).
+  // Everything else is reported and never stops. A ShipGuard failure (an incomplete scan) stops on its own, not through this list.
   block: [
     'exposed_env',
     'hardcoded_secret',
-    'public_admin_route',
-    'auth_route_without_guard',
-    'payment_webhook_without_signature_check',
-    'destructive_migration',
-    'unsafe_deployment_config',
   ],
   warn: [
     'missing_tests_for_changed_code',
@@ -37,6 +34,11 @@ const DEFAULT_POLICY: Policy = {
     'risky_dependency_change',
     'missing_rate_limit',
     'missing_input_validation',
+    'public_admin_route',
+    'auth_route_without_guard',
+    'payment_webhook_without_signature_check',
+    'destructive_migration',
+    'unsafe_deployment_config',
   ],
   ignore: {
     paths: [
@@ -58,6 +60,46 @@ const DEFAULT_POLICY: Policy = {
     maxTotalBytes: DEFAULT_MAX_TOTAL_BYTES,
     maxFiles: DEFAULT_MAX_FILES,
   },
+}
+
+/**
+ * The `block:` lists that earlier versions wrote into policy files (`init` and `ignore` write the whole default
+ * policy, block list included). A file whose list is exactly one of these was never edited on purpose, so it gets
+ * the current default; any other list is the user's own and is honored as written. Versions 0.8.0 to 0.13.3 all
+ * wrote the first list. When a default changes again, the list it replaces is added here, never removed.
+ */
+const SHIPPED_BLOCK_DEFAULTS: ReadonlyArray<readonly string[]> = [
+  [
+    'exposed_env',
+    'hardcoded_secret',
+    'public_admin_route',
+    'auth_route_without_guard',
+    'payment_webhook_without_signature_check',
+    'destructive_migration',
+    'unsafe_deployment_config',
+  ],
+]
+
+/** A `# keep` comment inside the `block:` section: the user chose this list on purpose, even if it equals an old default. */
+const KEEP_MARK_RE = /#\s*keep\b/i
+
+function hasKeepMark(text: string): boolean {
+  let inBlock = false
+  // a leading byte-order mark is not part of the first line (same strip as the package.json reader)
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (/^block\s*:/.test(line)) { inBlock = true; if (KEEP_MARK_RE.test(line)) return true; continue }
+    // the section ends at the next top-level key (a list item or comment at column 0 still belongs to it)
+    if (inBlock && /^[^\s#-]/.test(line)) return false
+    if (inBlock && KEEP_MARK_RE.test(line)) return true
+  }
+  return false
+}
+
+/** True when `block` is, item for item and in order, a list an earlier version shipped as its default and carries no `# keep` mark. */
+function isOldDefaultBlock(block: unknown, text: string): boolean {
+  if (!Array.isArray(block)) return false
+  const same = SHIPPED_BLOCK_DEFAULTS.some((d) => d.length === block.length && d.every((id, i) => block[i] === id))
+  return same && !hasKeepMark(text)
 }
 
 const isMapping = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -181,10 +223,20 @@ export async function loadPolicy(dir: string): Promise<Policy> {
     const parsed = YAML.parse(content)
     const shape = policyShapeProblem(parsed)
     if (shape !== null) throw new PolicyFileError(shape, null)
+    // An untouched block list from an earlier version is the old default: the new default applies, said once, in one line.
+    const oldDefault = isOldDefaultBlock(parsed?.block, content)
+    if (oldDefault) {
+      const msg = `${DEFAULT_POLICY_PATH}: the block: list is the default of ShipGuard 0.13 and earlier, so the 0.15 default applies (only a real key stops). To keep the old stops, add a "# keep" comment inside the block: list or change the list.`
+      if (!warned.has(msg)) {
+        warned.add(msg)
+        logger.warn(msg)
+      }
+    }
     // Deep-merge limits so existing policies without a `limits` block still get defaults
     return containWritePaths(dir, {
       ...DEFAULT_POLICY,
       ...(parsed ?? {}),
+      ...(oldDefault ? { block: DEFAULT_POLICY.block } : {}),
       limits: { ...DEFAULT_POLICY.limits, ...(parsed?.limits ?? {}) },
     })
   } catch (error) {

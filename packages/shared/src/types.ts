@@ -25,6 +25,8 @@ export interface Finding {
   recommendation: string
   blocking: boolean
   fix?: string
+  /** Why the rule matters, from the served guidance of a rulebook rule. Absent when the release carried none. */
+  why?: string
   confidence?: Confidence
   aiCodeTarget?: boolean
   suppressed?: boolean
@@ -210,17 +212,19 @@ export interface RiskScore {
  *   COMPILE_FAILURE       — one or more pro rule bundles failed to compile (invalid regex /
  *                           invalid anti-pattern / invalid flags) — the whole bundle is degraded
  *                           rather than running a partially-compiled rule (fail-open fix).
- *   SYMLINK_SKIPPED       — one or more symlinks were discovered but not followed
- *                            and were
- *                           therefore NOT scanned. A skipped symlink can hide an entire subtree
- *                           (e.g. a symlinked `src/`) from the scan with no other signal.
+ *   SYMLINK_SKIPPED       — one or more symlinks whose target is INSIDE the scan root were not followed
+ *                           and were therefore NOT scanned (a listed note, see DEGRADE_CLASS).
+ *   SYMLINK_OUTSIDE_ROOT  — one or more symlinks point OUTSIDE the scan root (or cannot be resolved); they are
+ *                           never followed and the scan stops (see DEGRADE_CLASS). A skipped symlink can hide
+ *                           an entire subtree (e.g. a symlinked `src/`) from the scan with no other signal.
  *   UNSCANNED_UNKNOWN_BINARY — one or more files contain NUL bytes or control data that no reading
  *                           (UTF-8 with NUL-to-space, UTF-16) explains and that show no real-binary
  *                           evidence (known magic bytes AND mostly non-printable content). The
  *                           name and extension are never used. Clear a legitimate blob by adding its
  *                           path to `ignore.paths`.
  *   FILE_KEYS_ONLY        — a text file over the per-file size cap (but under the 8 MB ceiling) was checked for
- *                           keys only; the other checks and rules did not read it. The scan is incomplete.
+ *                           keys only; the other checks and rules did not read it. A listed note (see DEGRADE_CLASS):
+ *                           a real-format key in it still stops, the file itself never does.
  *   NO_FILES_SCANNED      — zero files were actually scanned (empty tree, everything ignored or
  *                           binary, or `--changed` on a clean checkout). A scan that read nothing
  *                           can never be SAFE_TO_SHIP.
@@ -234,9 +238,40 @@ export type DegradeCode =
   | 'UNREADABLE_FILE'
   | 'COMPILE_FAILURE'
   | 'SYMLINK_SKIPPED'
+  | 'SYMLINK_OUTSIDE_ROOT'
   | 'UNSCANNED_UNKNOWN_BINARY'
   | 'FILE_KEYS_ONLY'
   | 'NO_FILES_SCANNED'
+
+/**
+ * What a degrade code does to the verdict. THE one table; every consumer reads it.
+ *   stop - ShipGuard failed to do its job (rules not compiled or verified, a code check skipped, output truncated,
+ *          an unreadable file, invalid text, nothing scanned, a symlink out of the root): `degraded: true`, the
+ *          verdict is DO_NOT_SHIP, and --strict exits 1.
+ *   note - a file was not scanned for a reason that is not a ShipGuard failure (an unknown binary, a symlink that
+ *          stays inside the root, a file over the size ceiling): listed by name, the verdict is at most
+ *          REVIEW_BEFORE_SHIP (never SAFE_TO_SHIP while a file is unscanned), `degraded` stays false, exit 0.
+ */
+export type DegradeClass = 'stop' | 'note'
+export const DEGRADE_CLASS: Record<DegradeCode, DegradeClass> = {
+  FILE_TOO_LARGE: 'note',
+  OUTPUT_TRUNCATED: 'stop',
+  CODEREF_SKIPPED: 'stop',
+  PRO_RULES_UNAVAILABLE: 'stop',
+  INVALID_UTF8: 'stop',
+  UNREADABLE_FILE: 'stop',
+  COMPILE_FAILURE: 'stop',
+  SYMLINK_SKIPPED: 'note',
+  SYMLINK_OUTSIDE_ROOT: 'stop',
+  UNSCANNED_UNKNOWN_BINARY: 'note',
+  FILE_KEYS_ONLY: 'note',
+  NO_FILES_SCANNED: 'stop',
+}
+
+/** The class of a code. A code this table does not know is a stop (deny by default). */
+export function degradeClassOf(code: string): DegradeClass {
+  return (DEGRADE_CLASS as Record<string, DegradeClass | undefined>)[code] ?? 'stop'
+}
 
 /**
  * What the scan actually looked at (schemaVersion 6). Always present on a real scan, so the numbers
@@ -317,6 +352,8 @@ export interface ScanCoverage {
     /** Degrading skips by name (screen and JSON name every file). Optional: absent on a result built before 0.13.1. */
     invalidUtf8?: string[]
     unreadable?: string[]
+    /** The subset of `symlink` that points outside the scan root or cannot be resolved (a stop, not a note). Optional: absent before 0.15. */
+    symlinkOutside?: string[]
     /** Files checked for keys only (FILE_KEYS_ONLY). Present only when there are some. */
     keysOnly?: string[]
   }
@@ -427,6 +464,23 @@ export interface ModulesReport {
   noConsent?: string[]
 }
 
+/**
+ * The `agentSetup` key of the scan JSON: present only when the agent-inventory module is on. `facts` are the plain-text
+ * facts of this scan (the findings of the agent-setup rules, each MCP server with its scope and file); `change` is the
+ * one line that says what moved since the last local scan, or null. `changeBasis` says why a null change is null:
+ * `none` = no earlier scan of this repo was found (a first run, or a fresh checkout such as CI), `last-scan` = compared.
+ */
+export interface AgentSetupReport {
+  counts: { settings: number; skills: number; plugins: number; mcpFiles: number; instructions: number }
+  /** The one line that lists what the agent setup holds, the same words the screen and the hook text print. Absent for Free (it does not list). */
+  list?: string
+  facts: string[]
+  /** The exact agent-config facts (parsed settings and MCP files): never a secret value, never blocking. `tier` = who sees it. */
+  factRows: Array<{ id: string; kind: string; file: string; key: string; value: string; tier: 'free' | 'pro' }>
+  change: string | null
+  changeBasis: 'last-scan' | 'none'
+}
+
 export interface ScanOptions {
   changedOnly: boolean
   generateReport: boolean
@@ -452,6 +506,8 @@ export interface QualityGateRule {
   version?: string
   stage?: 'draft' | 'beta' | 'canary' | 'ga' | 'deprecated' | 'archived'
   fix?: string
+  /** Why the rule matters; set from the served guidance once its digest matched the signed release. */
+  why?: string
   cwe?: string[]
   owasp?: string[]
   compliance?: string[]

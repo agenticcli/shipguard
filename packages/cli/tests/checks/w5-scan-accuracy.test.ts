@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FileInfo, Finding, Policy } from '@agenticcli/shared'
-import { loadBundledRules } from '../../src/core/bundled-rules.js'
+import { legacyFreeRules } from '../helpers/legacy-free-rules.js'
 import { runProRules } from '../../src/core/pro-scanner.js'
 import { authCheck } from '../../src/checks/auth.js'
 import { checkSecretsWithStats, isTestValue } from '../../src/checks/secrets.js'
@@ -39,7 +39,7 @@ const POLICY: Policy = {
 }
 const f = (relativePath: string, content: string): FileInfo => ({ path: `/p/${relativePath}`, relativePath, content })
 const j = (...parts: string[]): string => parts.join('')
-const corpus = (files: FileInfo[]): Finding[] => runProRules(loadBundledRules(), files, POLICY)
+const corpus = (files: FileInfo[]): Finding[] => runProRules(legacyFreeRules(), files, POLICY)
 const ids = (findings: Finding[], id: string): Finding[] => findings.filter((x) => x.id === id)
 
 const dirs: string[] = []

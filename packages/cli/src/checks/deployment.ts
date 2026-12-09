@@ -4,6 +4,7 @@ import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { basename, extname } from 'node:path'
 import { compileDetectorRegex, type CompiledDetectorRegex } from '../core/re2-detector-engine.js'
 import { logger } from '../utils/logger.js'
+import { cleanPath } from '../core/safe-text.js'
 
 // ---------------------------------------------------------------------------
 // Pre-compiled patterns (re2js, ReDoS-immune)
@@ -148,7 +149,7 @@ function findLineStr(content: string, literal: string): number | undefined {
 // Per-file checkers
 // ---------------------------------------------------------------------------
 
-function checkNextConfig(file: FileInfo): Finding[] {
+function checkNextConfig(file: FileInfo, blocking: boolean): Finding[] {
   const findings: Finding[] = []
   const { content, relativePath } = file
 
@@ -172,7 +173,7 @@ function checkNextConfig(file: FileInfo): Finding[] {
         'A wildcard CORS policy allows any origin to read responses from your API. Combined with credentials, this can expose user data to malicious sites.',
       recommendation:
         'Replace the wildcard with an explicit list of trusted origins in the headers() configuration.',
-      blocking: true,
+      blocking,
     })
   }
 
@@ -492,7 +493,7 @@ function checkEnvFiles(files: FileInfo[]): Finding[] {
   return findings
 }
 
-function checkPackageJson(file: FileInfo): Finding[] {
+function checkPackageJson(file: FileInfo, blocking: boolean): Finding[] {
   const findings: Finding[] = []
   const { content, relativePath } = file
 
@@ -508,10 +509,10 @@ function checkPackageJson(file: FileInfo): Finding[] {
     // used as the visibility channel (check modules are pure Finding[]
     // producers with no other output path back to the scan result).
     const detail = err instanceof Error ? err.message : String(err)
-    logger.warn(`[deployment] Could not parse ${relativePath} as JSON — NODE_ENV/DEBUG script checks skipped for this file: ${detail}`)
+    logger.warn(`[deployment] Could not parse ${cleanPath(relativePath)} as JSON — NODE_ENV/DEBUG script checks skipped for this file: ${detail}`)
     findings.push({
       id: 'pkg-json-unparseable-deployment',
-      title: `Could not parse ${relativePath} — deployment checks skipped for this file`,
+      title: `Could not parse ${cleanPath(relativePath)} — deployment checks skipped for this file`,
       severity: 'info',
       category: 'deployment',
       file: relativePath,
@@ -530,8 +531,10 @@ function checkPackageJson(file: FileInfo): Finding[] {
 
   const scriptEntries = Object.entries(scripts as Record<string, unknown>)
 
-  for (const [name, value] of scriptEntries) {
+  for (const [rawName, value] of scriptEntries) {
     if (typeof value !== 'string') continue
+    // A script name is repo text and goes into the rule id, the title and the fix words: shown with visible escapes.
+    const name = cleanPath(rawName)
 
     // NODE_ENV=development in start/build scripts
     if (RE_PKG_NODE_ENV_DEV.test(value)) {
@@ -547,7 +550,7 @@ function checkPackageJson(file: FileInfo): Finding[] {
           'Running with NODE_ENV=development in production disables performance optimisations and may enable verbose error output, leaking stack traces to end users.',
         recommendation:
           `Remove NODE_ENV=development from the "${name}" script or set NODE_ENV=production explicitly.`,
-        blocking: true,
+        blocking,
       })
     }
 
@@ -564,7 +567,7 @@ function checkPackageJson(file: FileInfo): Finding[] {
         explanation:
           'DEBUG=true or DEBUG=* enables verbose logging in many Node.js libraries, which can leak internal paths, secrets, and request details in production logs.',
         recommendation: `Remove the DEBUG flag from the "${name}" script.`,
-        blocking: true,
+        blocking,
       })
     }
   }
@@ -572,7 +575,7 @@ function checkPackageJson(file: FileInfo): Finding[] {
   return findings
 }
 
-function checkGeneralConfigs(file: FileInfo): Finding[] {
+function checkGeneralConfigs(file: FileInfo, blocking: boolean): Finding[] {
   const findings: Finding[] = []
   const { content, relativePath } = file
 
@@ -585,7 +588,7 @@ function checkGeneralConfigs(file: FileInfo): Finding[] {
     const line = findMatchStartLine(content, corsRe)
     findings.push({
       id: makeId('config_cors_wildcard_origin'),
-      title: `CORS origin wildcard (*) detected in ${relativePath}`,
+      title: `CORS origin wildcard (*) detected in ${cleanPath(relativePath)}`,
       severity: 'high',
       category: 'deployment',
       file: relativePath,
@@ -596,7 +599,7 @@ function checkGeneralConfigs(file: FileInfo): Finding[] {
         'Setting CORS origin to * allows any website to make credentialed requests to your API, bypassing Same-Origin Policy protections.',
       recommendation:
         'Replace the wildcard origin with an explicit allowlist of trusted domains.',
-      blocking: true,
+      blocking,
     })
   }
 
@@ -605,7 +608,7 @@ function checkGeneralConfigs(file: FileInfo): Finding[] {
     const line = findLine(content, RE_CONFIG_DEBUG_MODE)
     findings.push({
       id: makeId('config_debug_mode'),
-      title: `Debug mode enabled in ${relativePath}`,
+      title: `Debug mode enabled in ${cleanPath(relativePath)}`,
       severity: 'high',
       category: 'deployment',
       file: relativePath,
@@ -616,7 +619,7 @@ function checkGeneralConfigs(file: FileInfo): Finding[] {
         'Debug mode in production configs exposes verbose logs, internal stack traces, and configuration details that aid attackers.',
       recommendation:
         'Set debug: false or remove the debug flag from production configuration.',
-      blocking: true,
+      blocking,
     })
   }
 
@@ -668,15 +671,17 @@ export const deploymentCheck: CheckModule = {
   id: 'deployment',
   name: 'Deployment & Configuration',
 
-  run(files: FileInfo[], _policy: Policy): Finding[] {
+  run(files: FileInfo[], policy: Policy): Finding[] {
     const findings: Finding[] = []
+    // One list decides what stops: the same policy `block:` list as every other check (default: not this one).
+    const blocking = policy.block.includes('unsafe_deployment_config')
 
     for (const file of files) {
       const base = basename(file.relativePath)
 
       // next.config.js / next.config.mjs / next.config.ts
       if (['next.config.js', 'next.config.mjs', 'next.config.ts'].includes(base)) {
-        findings.push(...checkNextConfig(file))
+        findings.push(...checkNextConfig(file, blocking))
         continue
       }
 
@@ -706,7 +711,7 @@ export const deploymentCheck: CheckModule = {
 
       // package.json
       if (base === 'package.json') {
-        findings.push(...checkPackageJson(file))
+        findings.push(...checkPackageJson(file, blocking))
         continue
       }
 
@@ -714,7 +719,7 @@ export const deploymentCheck: CheckModule = {
       // run generic CORS/debug checks so files like config/server.config.js
       // are not silently skipped (fixes dead-code bug: dead-code fix).
       if (isConfigCandidate(file.relativePath)) {
-        findings.push(...checkGeneralConfigs(file))
+        findings.push(...checkGeneralConfigs(file, blocking))
       }
     }
 

@@ -1,5 +1,5 @@
 /**
- * The agent contract: schemaVersion "7" envelope, `agentAction`, `nextSteps`, the ONE error-code
+ * The agent contract: schemaVersion "8" envelope, `agentAction`, `nextSteps`, the ONE error-code
  * table and the ONE error template. Pure functions (no I/O except the small last-run loop-state file
  * helpers at the bottom): scan.ts, schema.ts and utils/exit.ts call these, and the tables below are the
  * single source `shipguard schema --json` is generated from.
@@ -13,12 +13,19 @@ import { dirname, join } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveProblem } from '../utils/paths.js'
 import chalk from 'chalk'
 import { parseMaskedSecret } from './redact.js'
+import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
 import { decideRecommendation, planJson, receiptNote, usageNote } from './plan-lines.js'
 import type { DetectedStack, Receipt } from './plan-lines.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
-import type { DegradeReason, Finding, ModulesReport, Recommendation, RiskScore, ScanCoverage } from '@agenticcli/shared'
+import { degradeClassOf } from '@agenticcli/shared'
+import type { AgentSetupReport, DegradeReason, Finding, ModulesReport, Recommendation, RiskScore, ScanCoverage } from '@agenticcli/shared'
 
-export const SCHEMA_VERSION = '7'
+/**
+ * "8" (0.15): `degradedReasons` lists the STOP reasons only (it is non-empty exactly when `degraded` is true); a file that was
+ * not scanned for a NOTE reason (unknown binary, symlink inside the folder, file over the size ceiling) moved to
+ * `coverage.notScanned[]` with `class: "note"`. New code SYMLINK_OUTSIDE_ROOT, new `coverage.files.symlinkOutside`.
+ */
+export const SCHEMA_VERSION = '8'
 export const CORE_LINE = 'Check code against a rulebook before you ship'
 
 export type AgentAction = 'proceed' | 'fix_and_rerun' | 'retry' | 'ask_human' | 'stop'
@@ -101,7 +108,7 @@ export const OUTCOMES = [
   { precedence: 2, outcome: 'same blocking occurrence for the third time or more (runs 2 or more)', exit: '0 / 1 / block', agentAction: 'ask_human', nextStep: 'review step (stop string)' },
   { precedence: 3, outcome: 'DO_NOT_SHIP, INCOMPLETE_SCAN (alone or with blockers)', exit: '0 / 1 / block', agentAction: 'ask_human when a coverage step has askUser, else fix_and_rerun', nextStep: 'coverage steps, then rerun' },
   { precedence: 4, outcome: 'DO_NOT_SHIP, BLOCKING_FINDINGS', exit: '0 / 1 / block', agentAction: 'fix_and_rerun', nextStep: 'fix steps, then rerun or commit' },
-  { precedence: 5, outcome: 'REVIEW_BEFORE_SHIP', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'review step, then rerun' },
+  { precedence: 5, outcome: 'REVIEW_BEFORE_SHIP (findings that do not block, or listed files that were not scanned: an unknown binary, a symlink inside the folder, a file over the size ceiling)', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'review step, then rerun' },
   { precedence: 6, outcome: 'SAFE_TO_SHIP', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'first nextSteps entry (setup, update_hook or rerun)' },
   { precedence: null, outcome: 'rulebook not used on a default scan or the gate (modifier)', exit: 'unchanged', agentAction: 'none: the row above decides', nextStep: 'none' },
   { precedence: null, outcome: 'Free scan with no plan data (modifier)', exit: 'unchanged', agentAction: 'none: state no plan fact', nextStep: 'none' },
@@ -137,6 +144,7 @@ const DEGRADED_INFO: Record<string, DegradedInfo> = {
   INVALID_UTF8: { fix: `find out what it is; only if the user confirms it is safe, exclude it (${IGNORE_HINT})`, askUser: true, coverageKey: 'invalidUtf8' },
   OUTPUT_TRUNCATED: { fix: 'limit reached; the remaining files were not scanned: raise limits.maxFiles or scan a subfolder', askUser: false },
   SYMLINK_SKIPPED: { fix: 'ShipGuard never follows symlinks; if this path holds real source, replace the symlink with the real file or folder', askUser: false, coverageKey: 'symlink' },
+  SYMLINK_OUTSIDE_ROOT: { fix: 'this symlink points outside the project folder and ShipGuard never follows symlinks: replace it with the real file or folder inside the project', askUser: false, coverageKey: 'symlinkOutside' },
   CODEREF_SKIPPED: { fix: 'some rulebook rules need a newer ShipGuard: update it (npm i -D @agenticcli/shipguard@latest)', askUser: false },
   PRO_RULES_UNAVAILABLE: { fix: 'the rulebook could not be downloaded: retry, or run with general rules only', askUser: false },
   COMPILE_FAILURE: { fix: 'a rulebook bundle failed to compile and was refused: retry; if it repeats: shipguard feedback', askUser: false },
@@ -187,7 +195,7 @@ export function evidenceOf(f: Finding): EvidenceJson {
     const masked = f.evidence ? parseMaskedSecret(f.evidence) : undefined
     return { kind: 'secret', secretType: masked?.secretType ?? secretTypeOf(f), length: masked?.length ?? secretLengthOf(f), valueHidden: true }
   }
-  return f.evidence ? { kind: 'text', text: f.evidence } : null
+  return f.evidence ? { kind: 'text', text: visibleEscapes(f.evidence, { keepLayout: true }) } : null
 }
 
 function firstSentence(text: string, cap = 200): string {
@@ -203,26 +211,29 @@ export interface FindingContext {
 }
 
 export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string, unknown> {
-  const fixSummary = (f.fix ?? f.recommendation ?? '').trim()
+  const fixSummary = visibleEscapes((f.fix ?? f.recommendation ?? '').trim())
   const steps: string[] = []
   return {
     id: f.id,
     occurrence: occurrenceKey(f.id, f.file),
-    title: f.title,
+    // Check titles can hold repo text (a file name, a script name): the same cleaner as every channel, no change to clean text.
+    title: visibleEscapes(f.title),
     severity: f.severity,
     confidence: f.confidence ?? null,
     category: f.category,
     blocking: f.blocking,
-    file: f.file,
+    // A file name is repo text: hidden characters leave as visible escapes (core/safe-text.ts), the same cleaner as every channel.
+    file: cleanPath(f.file),
     line: f.line ?? null,
     endLine: null,
     column: f.column ?? null,
     // 0.12 shape, kept exactly: a string (already redacted by core/redact.ts) or null. The object form is `evidenceInfo`.
-    evidence: f.evidence ?? null,
+    // Already cleaned by core/redact.ts; cleaned again here (same function, no change to clean text) so the field never depends on that order.
+    evidence: f.evidence == null ? null : visibleEscapes(f.evidence, { keepLayout: true }),
     evidenceInfo: evidenceOf(f),
-    why: firstSentence(f.explanation ?? ''),
+    why: visibleEscapes(f.why ?? firstSentence(f.explanation ?? '')),
     // Additive 0.12 key (main decision, wave 2): the long prose stays beside the short `why`, so a consumer that read it keeps working.
-    explanation: f.explanation ?? '',
+    explanation: escapeLines(f.why ?? f.explanation ?? ''),
     // 0.12 shape, kept exactly: the fix text as a string. The object form is `fixInfo`.
     fix: fixSummary,
     fixInfo: {
@@ -337,32 +348,36 @@ export function writeLastRun(cwd: string, state: LastRunState, warn: (m: string)
 // ---------------------------------------------------------------------------
 // Coverage + degraded reasons
 // ---------------------------------------------------------------------------
-export interface NotScannedEntry { file: string | null; code: string; bytes: number | null; counts: boolean }
+/** `class`: stop = degrades the verdict (DO_NOT_SHIP), note = listed, REVIEW_BEFORE_SHIP at most, info = listed only (known binaries, special files). `counts` = class is stop. */
+export interface NotScannedEntry { file: string | null; code: string; bytes: number | null; counts: boolean; class: 'stop' | 'note' | 'info' }
 
-export function buildNotScanned(coverage: ScanCoverage | undefined, reasons: DegradeReason[]): NotScannedEntry[] {
+export function buildNotScanned(coverage: ScanCoverage | undefined, _reasons: DegradeReason[]): NotScannedEntry[] {
   const out: NotScannedEntry[] = []
   if (!coverage) return out
-  const degradedCodes = new Set(reasons.map((r) => r.code))
-  const add = (files: string[], code: string, counts: boolean): void => {
-    for (const file of files) out.push({ file, code, bytes: null, counts })
+  const add = (files: string[], code: string): void => {
+    const cls = degradeClassOf(code)
+    for (const file of files) out.push({ file: cleanPath(file), code, bytes: null, counts: cls === 'stop', class: cls })
   }
-  add(coverage.files.tooLarge, 'FILE_TOO_LARGE', true)
-  add(coverage.files.unknownBinary, 'UNSCANNED_UNKNOWN_BINARY', true)
-  add(coverage.files.keysOnly ?? [], 'FILE_KEYS_ONLY', true)
-  add(coverage.files.symlink, 'SYMLINK_SKIPPED', degradedCodes.has('SYMLINK_SKIPPED'))
-  add(coverage.files.invalidUtf8 ?? [], 'INVALID_UTF8', true)
-  add(coverage.files.unreadable ?? [], 'UNREADABLE_FILE', true)
+  const outside = new Set(coverage.files.symlinkOutside ?? [])
+  add(coverage.files.tooLarge, 'FILE_TOO_LARGE')
+  add(coverage.files.unknownBinary, 'UNSCANNED_UNKNOWN_BINARY')
+  add(coverage.files.keysOnly ?? [], 'FILE_KEYS_ONLY')
+  add(coverage.files.symlink.filter((f) => !outside.has(f)), 'SYMLINK_SKIPPED')
+  add([...outside], 'SYMLINK_OUTSIDE_ROOT')
+  add(coverage.files.invalidUtf8 ?? [], 'INVALID_UTF8')
+  add(coverage.files.unreadable ?? [], 'UNREADABLE_FILE')
   // Known binaries and special files never degrade the verdict: listed, not counted.
-  add(coverage.files.binary, 'BINARY', false)
-  add(coverage.files.special, 'SPECIAL_FILE', false)
+  for (const file of coverage.files.binary) out.push({ file: cleanPath(file), code: 'BINARY', bytes: null, counts: false, class: 'info' })
+  for (const file of coverage.files.special) out.push({ file: cleanPath(file), code: 'SPECIAL_FILE', bytes: null, counts: false, class: 'info' })
   return out
 }
 
+/** The JSON `degradedReasons`: the STOP-class reasons only, so it is non-empty exactly when `degraded` is true. Notes are in `coverage.notScanned`. */
 export function buildDegradedReasons(reasons: DegradeReason[], coverage: ScanCoverage | undefined): Array<Record<string, unknown>> {
-  return reasons.map((r) => {
+  return reasons.filter((r) => degradeClassOf(r.code) === 'stop').map((r) => {
     const code = r.code
     const info = DEGRADED_INFO[DEGRADED_CODE_RENAME[code] ?? code]
-    const files = info?.coverageKey && coverage ? [...(coverage.files[info.coverageKey] ?? [])] : []
+    const files = info?.coverageKey && coverage ? (coverage.files[info.coverageKey] ?? []).map(cleanPath) : []
     return {
       code,
       files,
@@ -382,8 +397,12 @@ export function buildCoverageJson(
 ): Record<string, unknown> {
   // Every 0.12 `coverage` key keeps its name, type and meaning (counts, decoded, files, ignoredByDefault as
   // objects, ignoredByUser as a count); the 0.13 keys are added beside them.
+  // `files` holds file names from the repo: each list leaves with its hidden characters shown as visible escapes.
+  const named = coverage
+    ? { ...coverage, files: Object.fromEntries(Object.entries(coverage.files).map(([k, list]) => [k, Array.isArray(list) ? list.map(cleanPath) : list])) }
+    : { discovered: filesScanned, scanned: filesScanned, truncated: false, mode: 'full' }
   return {
-    ...(coverage ?? { discovered: filesScanned, scanned: filesScanned, truncated: false, mode: 'full' }),
+    ...named,
     complete: reasons.length === 0,
     notScanned: buildNotScanned(coverage, reasons),
     ignoredTestValues,
@@ -460,7 +479,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     if (seenOcc.has(occ)) continue
     seenOcc.add(occ)
     steps.push({
-      kind: 'fix', findingId: f.id, occurrence: occ, label: f.title, file: f.file, line: f.line ?? null,
+      kind: 'fix', findingId: f.id, occurrence: occ, label: visibleEscapes(f.title), file: cleanPath(f.file), line: f.line ?? null,
       command: null, safe: false, blocking: true,
     })
   }
@@ -473,7 +492,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     const askUser = Boolean(r?.askUser)
     namedCodes.add(n.code)
     steps.push({
-      kind: 'coverage', file: n.file, code: n.code, label: `${n.file}: ${String(r?.fix ?? 'resolve this file')}`,
+      kind: 'coverage', file: n.file, code: n.code, label: `${cleanPath(n.file ?? '')}: ${String(r?.fix ?? 'resolve this file')}`,
       command: null, safe: false, blocking: true, askUser,
     })
   }
@@ -483,6 +502,16 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     steps.push({
       kind: 'coverage', code, label: String(r.fix ?? r.detail ?? 'resolve this gap'),
       command: null, safe: false, blocking: true, askUser: Boolean(r.askUser),
+    })
+  }
+  // Files listed as not scanned for a note-class reason (unknown binary, in-root symlink, file over the ceiling):
+  // named, never blocking, never a question for the user.
+  const noteFiles = i.notScanned.filter((x) => x.class === 'note' && x.file)
+  for (const n of noteFiles) {
+    const info = DEGRADED_INFO[DEGRADED_CODE_RENAME[n.code] ?? n.code]
+    steps.push({
+      kind: 'coverage', file: n.file, code: n.code, label: `${cleanPath(n.file ?? '')}: not scanned; ${info?.fix ?? 'listed in the report'}`,
+      command: null, safe: true, blocking: false, askUser: false, note: true,
     })
   }
 
@@ -500,7 +529,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
         command: i.rerunCommand, safe: true, blocking: false,
       })
     }
-    const total = i.blockingFindings.length + steps.filter((s) => s.kind === 'coverage').length
+    const total = i.blockingFindings.length + steps.filter((s) => s.kind === 'coverage' && s.blocking).length
     if (i.value === 'SAFE_TO_SHIP' && !incomplete) {
       // A clean scan's first step comes from the agent and install state.
       if (i.install?.hookStale) {
@@ -512,7 +541,7 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
         steps.push({ kind: 'rerun', label: 'Nothing to fix. Re-check after changes', command: i.rerunCommand, safe: true, blocking: false })
       }
     } else if (i.value === 'REVIEW_BEFORE_SHIP' && !incomplete) {
-      steps.push({ kind: 'review', label: `Read the findings in the report (${i.reportMarkdown})`, command: null, safe: true, blocking: false })
+      steps.push({ kind: 'review', label: `Read the ${noteFiles.length > 0 ? 'findings and the files not scanned' : 'findings'} in the report (${i.reportMarkdown})`, command: null, safe: true, blocking: false })
       steps.push({ kind: 'rerun', label: 'Re-run after reviewing', command: i.rerunCommand, safe: true, blocking: false, expect: 'exit 0' })
     } else {
       steps.push({
@@ -568,7 +597,9 @@ export function buildVerdictJson(i: {
       : `the scan did not finish, ${i.findingCount} findings in ${i.filesScanned} files`
     : i.blockingCount > 0
       ? `${i.blockingCount} blocking finding${i.blockingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
-      : `${i.findingCount} finding${i.findingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
+      : i.notScannedCount > 0
+        ? `${i.notScannedCount} file${i.notScannedCount === 1 ? '' : 's'} not scanned (listed; nothing blocks), ${i.findingCount} finding${i.findingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
+        : `${i.findingCount} finding${i.findingCount === 1 ? '' : 's'} in ${i.filesScanned} files`
   return {
     value: i.value,
     reason,
@@ -584,12 +615,8 @@ export function buildVerdictJson(i: {
 
 // ---- plan block: the verified server block  rendered once for JSON ----
 
-const STACK_DISPLAY: Record<string, string> = {
-  nextjs: 'Next.js', express: 'Express', fastify: 'Fastify', prisma: 'Prisma', drizzle: 'Drizzle', supabase: 'Supabase', react: 'React', firebase: 'Firebase',
-}
-export function stackDisplayName(name: string): string {
-  return STACK_DISPLAY[name] ?? name
-}
+// One display-name map for every output (plan lines, fix lines, JSON): it lives in fix-guidance.ts.
+export { stackDisplayName } from './fix-guidance.js'
 
 export interface PlanInput {
   plan: PlanBlock
@@ -613,6 +640,8 @@ export interface PlanInput {
   receiptJsonDue: boolean
   /** The first-Pro receipt of this run (null unless a rulebook run added rules). */
   receipt: Receipt | null
+  /** Agent config files this scan found (a local count, never sent); null/absent = not counted. */
+  agentFiles?: number | null
 }
 
 export interface PlanJsonResult {
@@ -636,6 +665,7 @@ export function buildPlanJson(i: PlanInput): PlanJsonResult {
     safeMode: i.safeMode,
     muted: i.muted,
     recentlyShown: !i.jsonPitchDue,
+    agentFiles: i.agentFiles,
   })
   const quietContext = i.ci || i.safeMode
   const usage = usageNote(i.plan, { quietContext, jsonDue: i.usageJsonDue })
@@ -759,6 +789,8 @@ export interface ScanEnvelopeInput {
   scanIdReused: boolean
   /** Engine modules on or off for this run (modules/index.ts). Absent = no module on, none off: the key is left out. */
   modules?: ModulesReport
+  /** The agent-setup facts and change line (agent-inventory module). Absent = the module is not on: the key is left out. */
+  agentSetup?: AgentSetupReport
   /** Result fields kept as additive 0.12 keys (stateStatus etc.). */
   legacy: {
     stateStatus?: string
@@ -804,6 +836,7 @@ export function buildScanEnvelope(i: ScanEnvelopeInput): Record<string, unknown>
     scanIdReused: i.scanIdReused,
     scanIdReusedReason: i.scanIdReused ? 'Same folder content and options as an earlier run: this run reused its scan id.' : null,
     ...(i.modules ? { modules: i.modules } : {}),
+    ...(i.agentSetup ? { agentSetup: i.agentSetup } : {}),
     // Deprecated aliases for the whole 0.13.x line (gone in schema "8").
     recommendation: i.verdictValue,
     riskScore: i.riskScore,

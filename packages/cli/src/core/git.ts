@@ -296,3 +296,23 @@ export function listGitIgnored(dir: string, warn: (msg: string) => void): GitIgn
   }
   return { files, dirs, isIgnored: (rel) => files.has(rel) || dirs.some((d) => rel.startsWith(d)) }
 }
+
+/**
+ * The files git tracks under `dir` (`git ls-files -z`), relative to `dir`. Returns null when `dir` is not a
+ * git work tree or git fails: the caller then says nothing about tracking. Names that are not valid UTF-8 are skipped.
+ */
+export function listGitTracked(dir: string): Set<string> | null {
+  if (!isGitRepo(dir)) return null
+  let out: Buffer
+  try {
+    out = runGit(dir, ['ls-files', '-z'])
+  } catch {
+    return null
+  }
+  const files = new Set<string>()
+  for (const raw of splitNul(out)) {
+    const decoded = decodeUtf8Strict(raw)
+    if (decoded.ok) files.add(decoded.text)
+  }
+  return files
+}

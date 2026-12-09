@@ -1,6 +1,7 @@
 /** W2a acceptance tests: the per-finding fix record (spec 04): one sentence everywhere, stack handling, order. */
 import { describe, it, expect } from 'vitest'
 import { fixGuidance, firstSentence, orderFindings } from '../../src/core/fix-guidance.js'
+import { stackDisplayName as outcomeDisplayName } from '../../src/core/outcome.js'
 import { a1Findings, finding } from './_fixtures.js'
 
 describe('fixGuidance', () => {
@@ -18,6 +19,20 @@ describe('fixGuidance', () => {
     const g = fixGuidance(auth, ['nextjs'])
     expect(g.certainty).toBe('generic')
     expect(g.summary.endsWith('(generic: no Next.js variant yet)')).toBe(true)
+  })
+
+  it('every detected stack name shows its display name, never the raw key', () => {
+    const g = fixGuidance(auth, ['typescript-generic', 'python-generic', 'fastapi', 'postgresql'])
+    expect(g.summary.endsWith('(generic: no TypeScript + Python + FastAPI + PostgreSQL variant yet)')).toBe(true)
+    expect(g.fixLabel).toBe('generic: no TypeScript + Python + FastAPI + PostgreSQL variant yet')
+    expect(g.summary).not.toMatch(/-generic|fastapi|postgresql/)
+  })
+
+  it('the plan-lines and fix-lines display names come from one map', () => {
+    for (const k of ['typescript-generic', 'python-generic', 'fastapi', 'postgresql', 'nextjs']) {
+      expect(outcomeDisplayName(k)).toBe(fixGuidance(auth, [k]).fixLabel.replace(/^generic: no | variant yet$/g, ''))
+    }
+    expect(['typescript-generic', 'python-generic', 'fastapi', 'postgresql'].map(outcomeDisplayName)).toEqual(['TypeScript', 'Python', 'FastAPI', 'PostgreSQL'])
   })
 
   it('stack not detected: generic text says so and never names a product', () => {
