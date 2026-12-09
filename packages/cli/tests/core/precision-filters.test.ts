@@ -290,10 +290,10 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
 
   it('a line that cannot be read back is not judged: the finding keeps its verdict', () => {
     const { f } = hit(REAL_FINE_GRAINED)
-    const before = f.blocking
+    f.blocking = true // the verdict the finding came with (the bundle rule warns since 0.14.0; at the base it blocked)
     expect(judgeCorpusKeyFindings([f], [])).toBe(0)
-    expect(f.blocking).toBe(before) // not judged, not changed (a scan always has the file: the whole-token test above)
-    expect(f.confidence).not.toBe('LOW')
+    expect(f.blocking).toBe(true)
+    expect(f.confidence).toBe('MEDIUM')
   })
 
   it('a finding the built-in check proved is never demoted, whatever value the corpus rule matched', () => {
