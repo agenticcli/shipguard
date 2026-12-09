@@ -825,6 +825,9 @@ async function runScan(ctx: {
     }
   }
 
+  // Agent config files found in this repo (settings, skills, plugins, MCP files): a local count for the Free footer, never sent anywhere.
+  const agentFiles = agentSetup && !changedOnly ? agentSetup.counts.settings + agentSetup.counts.skills + agentSetup.counts.plugins + agentSetup.counts.mcpFiles : null
+
   // The public JSON result. The skip/truncation counts used to be private `_skipped*` fields that
   // were deleted here, so the JSON never carried them. They now live in the public `coverage`
   // object, so there is nothing left to strip.
@@ -991,6 +994,7 @@ async function runScan(ctx: {
       usageJsonDue: forStdout && acctId !== null && momentDue(nag, 'usageJson', acctId, planEnv.now),
       receiptJsonDue: forStdout && acctId !== null && momentDue(nag, 'receiptJson', acctId, planEnv.now),
       receipt: rulebookResult ? receipt : null,
+      agentFiles,
     })
     if (forStdout) { marks.pitch = planOut.mark.pitch; marks.usage = planOut.mark.usage; marks.receipt = planOut.mark.receipt }
     const strictWouldExit = resolveExitCode({
@@ -1143,7 +1147,7 @@ async function runScan(ctx: {
     const pitch = screenPitch({
       plan, signedIn: step.signedIn, accountStatus: step.accountStatus, detected, rulesApplied: generalCountN,
       scanComplete: complete, blocking: blockingCount > 0, fallbackActive: fb !== null, ci: planEnv.ci, hookOrGate,
-      safeMode: planEnv.safeMode, muted, recentlyShown: false, terminal: planEnv.terminal, quiet: false,
+      safeMode: planEnv.safeMode, muted, recentlyShown: false, terminal: planEnv.terminal, quiet: false, agentFiles,
       screenDue: momentDue(nag, 'screenPitch', rk, planEnv.now),
     })
     const receiptOpen = receipt !== null && receipt.extraRules > 0 && acctId !== null && planEnv.terminal && !planEnv.ci && !hookOrGate &&

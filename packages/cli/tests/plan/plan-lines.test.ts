@@ -29,20 +29,42 @@ const rec = (over: Partial<RecommendationInput> = {}): RecommendationInput => ({
 const pitch = (over: Partial<ScreenPitchInput> = {}): ScreenPitchInput => ({ ...rec(), terminal: true, quiet: false, screenDue: true, ...over })
 
 describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
-  it('prints the spec 05 mock exactly: server areas (first three), count, stacks, offer line', () => {
+  it('prints the Free footer exactly: agent setup not checked here, what Pro does with it, then the offer line', () => {
     const p = screenPitch(pitch())
     expect(p.kind).toBe('gap')
     expect(p.mark).toBe(true)
     expect(p.lines).toEqual([
-      'Not run here (checks, not problems found): Supabase row-level security, Next.js server actions, Stripe webhooks. Pro adds 41 rules for Next.js + Supabase; the general-rule results above stay as they are.',
+      'Agent setup not checked here: Pro lists the MCP servers, skills, plugins and settings your agents use, flags risky settings and says what changed since the last scan. The general-rule results above stay as they are.',
       '<offer text from server>   Details: shipguard upgrade',
     ])
   })
-  it('more than three areas end with "and more"; no areas leaves the first sentence off; null rules say "more rules"; no plan name = neutral', () => {
+  it('the local count of agent config files: none, one, many, and not counted; the plan name falls back to Pro', () => {
+    const named = offerBlock({ proAdds: { planName: null, rules: null, stacks: ['nextjs', 'supabase'], areas: [] } })
+    const head = (n?: number | null) => gapLines(named, stacks, true, n)[0].split(': ')[0]
+    expect(head(0)).toBe('Agent setup not checked here (no agent config files found in this repo)')
+    expect(head(1)).toBe('Agent setup not checked here (1 agent config file found in this repo)')
+    expect(head(7)).toBe('Agent setup not checked here (7 agent config files found in this repo)')
+    expect(head(null)).toBe('Agent setup not checked here')
+    expect(head(undefined)).toBe('Agent setup not checked here')
+    expect(head(-2)).toBe('Agent setup not checked here')
+    expect(head(1.5)).toBe('Agent setup not checked here')
+    expect(gapLines(named, stacks, true)[0]).toMatch(/: Pro lists the MCP servers/)
+  })
+  it('the screen footer carries the local count when the scan has one, and the gate form (cache only) carries none', () => {
+    expect(screenPitch(pitch({ agentFiles: 2 })).lines[0]).toMatch(/^Agent setup not checked here \(2 agent config files found in this repo\): Pro lists /)
+    expect(screenPitch(pitch()).lines[0]).toMatch(/^Agent setup not checked here: Pro lists /)
+    expect(decideRecommendation(rec({ agentFiles: 0 })).sentence).toContain('Agent setup was not checked here (no agent config files found in this repo).')
+  })
+  it('sells agent setup only: no rule count, no stack name, no server area list, even when the server sends them', () => {
     const many = offerBlock({ proAdds: { ...proAdds, areas: ['a', 'b', 'c', 'd'] } })
-    expect(gapLines(many, stacks, false)[0]).toContain('a, b, c and more. Pro adds')
-    const none = offerBlock({ proAdds: { planName: null, rules: null, stacks: ['nextjs', 'supabase'], areas: [] } })
-    expect(gapLines(none, stacks, false)[0]).toBe('The full rulebook adds more rules for Next.js + Supabase; the general-rule results above stay as they are.')
+    const line = gapLines(many, stacks, false, 3).join('\n')
+    expect(line).not.toMatch(/41|rules for|Next\.js|Supabase|row-level|and more/i)
+    expect(line).toContain('(3 agent config files found in this repo)')
+  })
+  it('wording: US English, no dash punctuation, none of the banned words, nothing a check does not do', () => {
+    const text = [gapLines(offerBlock(), stacks, false, 2).join(' '), decideRecommendation(rec({ agentFiles: 2 })).sentence ?? ''].join(' ')
+    expect(text).not.toMatch(/[\u2013\u2014]|honest|transparent|genuinely|truly|cloud|vibe/i)
+    expect(text).not.toMatch(/proves|every commit|never miss|guarantee/i)
   })
   it('with no offer the second line is only the details pointer; the gate form is the first line only', () => {
     const noOffer = offerBlock({ offer: null })
@@ -63,7 +85,7 @@ describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
     const r = decideRecommendation(rec())
     expect(r).toEqual({
       eligible: true, relay: true, kind: 'offer', reason: null,
-      sentence: 'ShipGuard ran 36 general rules on this repo. Pro adds 41 rules for Next.js + Supabase that did not run here (Supabase row-level security, Next.js server actions, Stripe webhooks). These are checks that did not run, not problems found.',
+      sentence: 'ShipGuard ran 36 general rules on this repo. Agent setup was not checked here. Pro lists the MCP servers, skills, plugins and settings your agents use, flags risky settings and says what changed since the last scan. This is a check that did not run, not a problem found.',
       next: { command: 'shipguard upgrade --json', link: 'https://agenticcli.dev/go/checkout' }, mute: 'SHIPGUARD_NO_PROMO=1',
     })
   })

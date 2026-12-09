@@ -36,7 +36,7 @@ describe('hook-only user: setup primes the generic offer, then a clean gate pass
 
       const first = gateGapLine(input(NOW_MS, momentDue(loadNag(ctx), 'screenPitch', repo, NOW_MS)))
       expect(first.kind).toBe('gap')
-      expect(first.lines).toEqual(['The full rulebook adds more rules for Next.js; the general-rule results above stay as they are.'])
+      expect(first.lines).toEqual(['Agent setup not checked here: Pro lists the MCP servers, skills, plugins and settings your agents use, flags risky settings and says what changed since the last scan. The general-rule results above stay as they are.'])
       markMoment(ctx, 'screenPitch', repo)
       const again = gateGapLine(input(NOW_MS + 1000, momentDue(loadNag(ctx), 'screenPitch', repo, NOW_MS + 1000)))
       expect(again.kind).toBeNull()

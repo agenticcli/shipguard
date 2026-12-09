@@ -36,10 +36,6 @@ function areasPhrase(areas: string[]): string {
   return areas.length > 3 ? `${first} and more` : first
 }
 
-/** `{plan}` in a sentence about what a plan would add: proAdds.planName, else the neutral wording. */
-function addsSubject(plan: PlanBlock): string {
-  return plan.server?.proAdds?.planName ?? 'The full rulebook'
-}
 function planName(plan: PlanBlock): string | null {
   return plan.server?.proAdds?.planName ?? plan.server?.label ?? null
 }
@@ -97,6 +93,8 @@ export interface RecommendationInput {
   muted: boolean
   /** This channel's cap (the JSON counter for `--json`, the screen counter for the screen) says it was shown recently. */
   recentlyShown: boolean
+  /** Agent config files this scan found in the repo (a local count, never sent). Absent = not counted. */
+  agentFiles?: number | null
 }
 
 /** The first suppression reason that applies, in the spec's order; null = may be shown. */
@@ -113,12 +111,27 @@ function suppression(i: RecommendationInput): RecReason | null {
 const NO: Recommendation = { eligible: false, relay: false, kind: null, reason: null, sentence: null, next: null, mute: null }
 const coverageSentence = (stacks: DetectedStack[]): string => `Checks for ${joinStacks(stacks)} beyond the general rules did not run here; details: shipguard upgrade`
 
-/** Offer sentence: a fixed template over verified server fields; each part is dropped when the field is missing. */
-function offerSentence(plan: PlanBlock, detected: DetectedStack[], applied: number): string {
-  const p = plan.server?.proAdds
-  const adds = p?.rules === null || p?.rules === undefined ? 'adds more rules' : `adds ${p.rules} rules`
-  const areas = p && p.areas.length > 0 ? ` (${areasPhrase(p.areas)})` : ''
-  return `ShipGuard ran ${applied} general rules on this repo. ${addsSubject(plan)} ${adds} for ${joinStacks(detected)} that did not run here${areas}. These are checks that did not run, not problems found.`
+/** What Pro does with the agent setup, in words that match what the module does today (list, risky settings, what changed). */
+const AGENT_SETUP_PRO = 'lists the MCP servers, skills, plugins and settings your agents use, flags risky settings and says what changed since the last scan'
+
+/**
+ * The count of agent config files this scan found here (a local count, nothing sent), in words. `null` = not counted (the part is left out).
+ * It counts the files the agent setup check reads: settings, skills, plugins and MCP files.
+ */
+function agentFilesPhrase(agentFiles: number | null | undefined): string {
+  if (agentFiles === null || agentFiles === undefined || !Number.isInteger(agentFiles) || agentFiles < 0) return ''
+  return agentFiles === 0 ? ' (no agent config files found in this repo)' : ` (${agentFiles} agent config ${agentFiles === 1 ? 'file' : 'files'} found in this repo)`
+}
+
+/** Who adds the agent setup check: the plan name from the signed block, else "Pro". */
+const proName = (plan: PlanBlock): string => plan.server?.proAdds?.planName ?? 'Pro'
+
+/**
+ * Offer sentence: agent setup is not checked in Free; Pro does it. A fixed template over the facts this scan observed (the rules that ran, the
+ * agent config files found here) and the plan name from the signed block. It says nothing about stacks or rule counts.
+ */
+function offerSentence(plan: PlanBlock, _detected: DetectedStack[], applied: number, agentFiles?: number | null): string {
+  return `ShipGuard ran ${applied} general rules on this repo. Agent setup was not checked here${agentFilesPhrase(agentFiles)}. ${proName(plan)} ${AGENT_SETUP_PRO}. This is a check that did not run, not a problem found.`
 }
 
 export function decideRecommendation(i: RecommendationInput): Recommendation {
@@ -140,7 +153,7 @@ export function decideRecommendation(i: RecommendationInput): Recommendation {
   }
   const adds = i.plan.server?.proAdds ?? null
   if (adds === null || !sameStackSet(adds.stacks, i.detected)) return { ...NO, reason: 'NO_GAP' }
-  return { eligible: true, relay: why === null, kind: 'offer', reason: why, sentence: offerSentence(i.plan, i.detected, i.rulesApplied), next, mute: MUTE_ENV }
+  return { eligible: true, relay: why === null, kind: 'offer', reason: why, sentence: offerSentence(i.plan, i.detected, i.rulesApplied, i.agentFiles), next, mute: MUTE_ENV }
 }
 
 export interface ScreenPitchInput extends RecommendationInput {
@@ -177,19 +190,15 @@ export function screenPitch(i: ScreenPitchInput): ScreenPitch {
   if (rec.kind === 'coverage') {
     return { kind: 'pointer', lines: [`See what the full rulebook would add for ${stacks} here (checks that did not run; no login, no code sent): shipguard upgrade`], mark: true }
   }
-  return { kind: 'gap', lines: gapLines(i.plan, i.detected, false), mark: true }
+  return { kind: 'gap', lines: gapLines(i.plan, i.detected, false, i.agentFiles), mark: true }
 }
 
 /**
- * The weekly "Not run here" gap line. `firstLineOnly` is the gate form (clean pass, read from the cache, no offer text).
- * With no areas the first sentence is left off; with no rule count it says "more rules".
+ * The weekly Free footer: agent setup is not checked here, and Pro does it. `firstLineOnly` is the gate form (clean pass, read from the
+ * cache, no offer text). The count of agent config files is local (nothing sent); without it the line says no number.
  */
-export function gapLines(plan: PlanBlock, detected: DetectedStack[], firstLineOnly: boolean): string[] {
-  const p = plan.server?.proAdds
-  const stacks = joinStacks(detected)
-  const adds = p?.rules === null || p?.rules === undefined ? 'adds more rules' : `adds ${p.rules} rules`
-  const lead = p && p.areas.length > 0 ? `Not run here (checks, not problems found): ${areasPhrase(p.areas)}. ` : ''
-  const first = `${lead}${addsSubject(plan)} ${adds} for ${stacks}; the general-rule results above stay as they are.`
+export function gapLines(plan: PlanBlock, _detected: DetectedStack[], firstLineOnly: boolean, agentFiles?: number | null): string[] {
+  const first = `Agent setup not checked here${agentFilesPhrase(agentFiles)}: ${proName(plan)} ${AGENT_SETUP_PRO}. The general-rule results above stay as they are.`
   if (firstLineOnly) return [first]
   const offer = plan.server?.offer?.text
   return [first, offer ? `${offer}   Details: shipguard upgrade` : 'Details: shipguard upgrade']

@@ -640,6 +640,8 @@ export interface PlanInput {
   receiptJsonDue: boolean
   /** The first-Pro receipt of this run (null unless a rulebook run added rules). */
   receipt: Receipt | null
+  /** Agent config files this scan found (a local count, never sent); null/absent = not counted. */
+  agentFiles?: number | null
 }
 
 export interface PlanJsonResult {
@@ -663,6 +665,7 @@ export function buildPlanJson(i: PlanInput): PlanJsonResult {
     safeMode: i.safeMode,
     muted: i.muted,
     recentlyShown: !i.jsonPitchDue,
+    agentFiles: i.agentFiles,
   })
   const quietContext = i.ci || i.safeMode
   const usage = usageNote(i.plan, { quietContext, jsonDue: i.usageJsonDue })
