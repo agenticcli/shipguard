@@ -257,3 +257,32 @@ describe('npm, DigitalOcean, Shopify and PyPI tokens are found after a secret-so
     })
   }
 })
+
+// Database URLs on this machine: a default password is a stand-in (reported, never a stop); a real host with a real
+// password stops in every folder; a random-looking password stops even on localhost (only defaults are stand-ins).
+describe('database URL on this machine: default password reported not stopping, real host stops, random password stops', () => {
+  const PLACES = ['src/lib', ...FOLDERS]
+  const DEFAULTS: Array<[string, string]> = [['postgres', 'postgres'], ['root', 'root'], ['admin', 'admin']]
+  const reported = (found: Finding[]): boolean => found.some((f) => f.id.includes('db-connection-string'))
+  for (const place of PLACES) {
+    for (const scheme of ['postgres', 'mysql']) {
+      for (const host of ['localhost', '127.0.0.1']) {
+        it(place + ': ' + scheme + ' on ' + host + ' with a default password is reported, does not stop', async () => {
+          for (const [u, p] of DEFAULTS) {
+            const found = await scanOne(place + '/db-' + scheme + '.ts', call(scheme + '://' + u + ':' + p + '@' + host + ':5432/app'))
+            expect(reported(found), u + ':' + p).toBe(true)
+            expect(stops(found), u + ':' + p + ' ' + JSON.stringify(found.map((x) => [x.id, x.blocking]))).toBe(false)
+          }
+        })
+        it(place + ': ' + scheme + ' on ' + host + ' with a random-looking password stops', async () => {
+          const found = await scanOne(place + '/db-' + scheme + '.ts', call(scheme + '://app_' + pick('abcdefgh', 4) + ':' + pick(ALNUM, 20) + '@' + host + ':5432/app'))
+          expect(stops(found), JSON.stringify(found.map((x) => [x.id, x.blocking]))).toBe(true)
+        })
+      }
+      it(place + ': ' + scheme + ' on a real host with a non-default password stops', async () => {
+        const found = await scanOne(place + '/db-' + scheme + '.ts', call(scheme + '://app_' + pick('abcdefgh', 4) + ':' + pick(ALNUM, 20) + '@db.' + pick('abcdefghijklmnop', 12) + '.supabase.co:5432/app'))
+        expect(stops(found), JSON.stringify(found.map((x) => [x.id, x.blocking]))).toBe(true)
+      })
+    }
+  }
+})
