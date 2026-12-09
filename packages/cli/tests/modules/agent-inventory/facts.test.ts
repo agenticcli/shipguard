@@ -102,6 +102,13 @@ describe('MCP server facts', () => {
     expect(f.every((x) => x.kind === 'mcp.inline-credential' && x.value === 'present' && x.tier === 'pro')).toBe(true)
     expect(JSON.stringify(f)).not.toMatch(/ghp_|sk-live|abc\.def/)
   })
+  it('a placeholder, a variable name, a pointer to a file or an OAuth metadata flag is not an inline credential', () => {
+    expect(mcp({ mcpServers: {
+      a: { type: 'http', url: 'https://x.example.com', headers: { Authorization: 'Bearer YOUR_API_KEY' } },
+      b: { type: 'http', url: 'https://x.example.com', headers: { Authorization: 'Bearer ' } },
+      c: { command: 'node', args: ['--api-key', 'API_KEY', '--static-oauth-client-metadata', '{"client_id":"abc"}'], env: { TOKEN_FILE: '/run/secrets/t', API_KEY: '<your key>' } },
+    } })).toEqual([])
+  })
   it('a credential taken from the environment, or an empty one, is not inline', () => {
     expect(mcp({ mcpServers: {
       s: { command: 'node', args: ['--token', '${MY_TOKEN}'], env: { GITHUB_TOKEN: '${GITHUB_TOKEN}', API_KEY: '$API_KEY', SECRET: '', NOTE: 'plain' } },

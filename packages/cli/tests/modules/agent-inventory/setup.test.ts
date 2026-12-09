@@ -74,6 +74,7 @@ describe('setupJson', () => {
     expect(setupJson(s, null, 'none')).toEqual({
       counts: { settings: 1, skills: 2, plugins: 0, mcpFiles: 1 },
       facts: ['Claude settings trust every tool (.claude/settings.json)'],
+      factRows: [],
       change: null,
       changeBasis: 'none',
     })

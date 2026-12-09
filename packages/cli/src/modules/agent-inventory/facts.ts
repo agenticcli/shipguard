@@ -191,17 +191,24 @@ function serversFromToml(t: TomlTable): Server[] {
 }
 
 const SECRET_NAME = /(api[-_ ]?key|apikey|secret|token|passw|credential|bearer|authorization|private[-_ ]?key|access[-_ ]?key|(^|[-_])key$|(^|[-_])auth$)/i
+/** A name that holds a credential; a name that says it points at one (`TOKEN_FILE`, `KEY_PATH`, `AUTH_URL`) does not. */
+const isSecretName = (k: string): boolean => SECRET_NAME.test(k) && !/[-_ ](file|path|url|uri|env|var|name|helper|id)$/i.test(k)
 /** A value that points at something else (`${VAR}`, `$VAR`, `%VAR%`, `<placeholder>`) or is empty is not a literal credential. */
 const REFERENCE = /(\$\{|\$[A-Za-z_(]|^%.*%$|^<.*>$)/
 
-const isLiteral = (v: string): boolean => v.trim() !== '' && !REFERENCE.test(v)
+const PLACEHOLDER = /(your|placeholder|example|changeme|change-me|replace|insert|xxx|todo|<|\*\*\*|\.\.\.)/i
+/** A literal value: not empty, not a reference, not a placeholder (`Bearer YOUR_API_KEY`) and not the name of a variable (`API_KEY`). */
+const isLiteral = (v: string): boolean => {
+  const bare = v.replace(/^(Bearer|Basic|Token)\s+/i, '').trim()
+  return bare !== '' && !REFERENCE.test(v) && !PLACEHOLDER.test(bare) && !/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(bare)
+}
 
-const ARG_SECRET_FLAG = /^--?([a-z0-9-]*(?:api-?key|token|secret|password|passwd|auth)[a-z0-9-]*)$/i
+const ARG_SECRET_FLAG = /^--?(?:[a-z0-9-]*-)?(?:api-?key|token|secret|password|passwd|auth|authorization)(?:-[a-z0-9-]*)?$/i
 
 function credentialKeys(s: Server): string[] {
   const keys: string[] = []
-  for (const [k, v] of Object.entries(s.env ?? {})) if (SECRET_NAME.test(k) && isLiteral(v)) keys.push(`env.${k}`)
-  for (const [k, v] of Object.entries(s.headers ?? {})) if (SECRET_NAME.test(k) && isLiteral(v)) keys.push(`headers.${k}`)
+  for (const [k, v] of Object.entries(s.env ?? {})) if (isSecretName(k) && isLiteral(v)) keys.push(`env.${k}`)
+  for (const [k, v] of Object.entries(s.headers ?? {})) if (isSecretName(k) && isLiteral(v)) keys.push(`headers.${k}`)
   const a = s.args ?? []
   for (let i = 0; i < a.length; i++) {
     const eq = a[i].indexOf('=')
