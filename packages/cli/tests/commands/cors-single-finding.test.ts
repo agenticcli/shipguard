@@ -77,13 +77,13 @@ describe('wildcard CORS is reported and does not stop --strict where only the le
 
 describe('suppressed wildcard CORS does not fail --strict', () => {
   const REASON = '-- accepted for a public read-only API'
-  it('0.14.0: ignoring the removed corpus id no longer hides the built-in finding (it still blocks)', async () => {
+  it('0.14.0: ignoring the removed corpus id no longer hides the built-in finding (reported, active; 0.15: it does not stop)', async () => {
     const { cors: found, strictExit } = await corsFindings(
       'server.ts',
       `// shipguard-ignore: generic.cors.wildcard-origin ${REASON}\napp.use(cors({ origin: '*' }))\n`,
     )
-    expect(found.filter((f) => f.blocking), JSON.stringify(found)).toHaveLength(1)
-    expect(strictExit).toBe(1)
+    expect(found.filter((f) => !f.suppressed), JSON.stringify(found)).toHaveLength(1)
+    expect(strictExit).toBe(0)
   })
 
   it('both ids suppressed: recorded once (not double-counted), --strict exits 0', async () => {

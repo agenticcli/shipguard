@@ -54,10 +54,10 @@ async function scanDir(dir: string, strict = false) {
 }
 
 describe('a source file padded past the size cap', () => {
-  it('control: the same file under the cap is DO_NOT_SHIP', async () => {
+  it('control: the same file under the cap is fully scanned and its findings are reported (REVIEW_BEFORE_SHIP: nothing in it stops in 0.15)', async () => {
     const result = await scanDir(repo(0))
-    expect(result.recommendation).toBe('DO_NOT_SHIP')
-    expect(result.riskScore.blockingCount).toBeGreaterThan(0)
+    expect(result.recommendation).toBe('REVIEW_BEFORE_SHIP')
+    expect(result.findings.length).toBeGreaterThan(0)
   })
 
   it('is never SAFE_TO_SHIP: the scan is incomplete and names the file', async () => {
