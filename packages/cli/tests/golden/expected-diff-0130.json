@@ -612,8 +612,8 @@
   ]
  },
  "expected": {
-  "findings": 587,
-  "sha256": "3a0acf3d50c824131bb91661e679ba22e2c67589d5b1e78bb6f296881b2574ad",
+  "findings": 533,
+  "sha256": "b849e93da45840c6469780fbb083e7fb6640c54f6a2ce8e4d83b1c69162cb007",
   "recommendation": "DO_NOT_SHIP"
  },
  "removed": [
@@ -679,6 +679,384 @@
    "line": 1,
    "category": "middleware/auth",
    "reason": "sign-in page under /admin is public by design"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "extra/db.env",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "extra/docker-compose.yml",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "extra/settings.py",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "extra/trust.env",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m10/file610.py",
+   "line": 263,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m16/file496.py",
+   "line": 18,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m19/file739.py",
+   "line": 129,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m2/file522.py",
+   "line": 188,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m22/file302.py",
+   "line": 131,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m22/file302.py",
+   "line": 210,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m22/file62.py",
+   "line": 32,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m24/file24.py",
+   "line": 257,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m26/file746.py",
+   "line": 54,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m34/file514.py",
+   "line": 125,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m37/file517.py",
+   "line": 165,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.config.debug-mode-enabled",
+   "file": "services/m38/file358.py",
+   "line": 161,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.reflected-origin",
+   "file": "extra/cors.ts",
+   "line": 2,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "extra/cors.ts",
+   "line": 1,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "extra/cors.ts",
+   "line": 3,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "extra/docker-compose.yml",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "scripts/m0/file360.js",
+   "line": 100,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "scripts/m20/file740.js",
+   "line": 241,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "scripts/m28/file148.js",
+   "line": 153,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "scripts/m28/file588.js",
+   "line": 298,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "scripts/m39/file239.js",
+   "line": 56,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m1/file201.tsx",
+   "line": 22,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m11/file171.tsx",
+   "line": 36,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m17/file17.tsx",
+   "line": 148,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m19/file459.tsx",
+   "line": 47,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m21/file101.tsx",
+   "line": 20,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m24/file544.tsx",
+   "line": 64,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m26/file306.tsx",
+   "line": 335,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m4/file524.tsx",
+   "line": 294,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/components/m6/file686.tsx",
+   "line": 312,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m13/file733.ts",
+   "line": 84,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m16/file616.ts",
+   "line": 39,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m17/file457.ts",
+   "line": 256,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m17/file577.ts",
+   "line": 339,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m18/file658.ts",
+   "line": 55,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m18/file778.ts",
+   "line": 135,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m19/file379.ts",
+   "line": 9,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m25/file105.ts",
+   "line": 232,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m25/file585.ts",
+   "line": 60,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m29/file349.ts",
+   "line": 203,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m29/file549.ts",
+   "line": 71,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m31/file71.ts",
+   "line": 277,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m33/file73.ts",
+   "line": 4,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m35/file115.ts",
+   "line": 24,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m35/file435.ts",
+   "line": 71,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m35/file635.ts",
+   "line": 50,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m36/file436.ts",
+   "line": 33,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m6/file726.ts",
+   "line": 271,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m7/file607.ts",
+   "line": 135,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
+  },
+  {
+   "id": "generic.cors.wildcard-origin",
+   "file": "src/lib/m9/file209.ts",
+   "line": 132,
+   "category": "rule-removed",
+   "reason": "the rule left the bundled Free set in 0.14.0 (36 to 33 rules); the built-in check is unchanged"
   }
  ],
  "added": [],

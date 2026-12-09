@@ -33,7 +33,7 @@ export function createFreeAgentChecks(deps: { built?: boolean } = {}): FreeAgent
     getSetup: () => {
       if (!last) return undefined
       const free: Fact[] = last.facts.filter((f) => f.tier === 'free')
-      const setup = buildSetup(structuredClone(last.inventory), [], [], free)
+      const setup = buildSetup(structuredClone(last.inventory), [], [], [], free)
       // Free reads nothing outside the project: the user-level line and the Pro server list are not part of it.
       return { ...setup, lines: setup.lines.filter((l) => !l.startsWith('Agent setup on this machine')) }
     },

@@ -4,8 +4,9 @@
  * and the screen lines out.
  *
  * Facts, project level only (nothing from the user-level folders is ever stored in a repo):
- *  - the findings of the 5 served agent-setup rules (unsafe trust settings, MCP DNS rebinding protection off, MCP server
- *    bound to all interfaces, invisible text in agent instruction files, a credential inline in MCP config),
+ *  - the findings of the served agent-setup rules. Their ids are NOT in this file: the signed rulebook names them in the
+ *    served list rule `sgmod-agent-inventory.setup-rules` (its patterns, split on `|`, are the ids). No such rule (Free, offline, an older
+ *    rulebook) = an empty list = no agent-setup check facts,
  *  - every MCP server by name, with its scope (project) and the file that declares it,
  *  - the counts of settings files, skills, plugins and MCP files.
  * Names and paths are text a repo chose, and the lines reach an agent: every one is cleaned and capped first.
@@ -16,14 +17,16 @@ import type { FactSet, SetupCounts, SetupFact } from './changes.js'
 import { FACT_WORDS, type Fact, type FactTier } from './facts.js'
 import { inventoryLines, type Inventory } from './inventory.js'
 
-/** The five served rules whose findings are agent-setup facts (`generic.*` ids of the rulebook). */
-export const SETUP_RULE_IDS = [
-  'generic.config.claude-settings-unsafe-trust',
-  'generic.config.mcp-dns-rebinding-protection-disabled',
-  'generic.config.mcp-server-binds-all-interfaces',
-  'generic.injection.agent-instructions-hidden-unicode',
-  'generic.secrets.mcp-config-inline-credential',
-] as const
+/** The served list rule that names the agent-setup rules: an ordinary rule of the module token; its patterns, split on `|`, are rule ids. */
+export const SETUP_LIST_RULE = 'sgmod-agent-inventory.setup-rules'
+
+const RULE_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){2}$/
+
+/** The agent-setup rule ids of this scan's verified rulebook; empty when the list rule is not served. */
+export function setupRuleIds(rules: ReadonlyArray<{ id: string; matcher?: { patterns?: readonly string[] } }> | undefined): string[] {
+  const list = rules?.find((r) => r.id === SETUP_LIST_RULE)
+  return (list?.matcher?.patterns ?? []).flatMap((p) => p.split('|')).filter((id) => RULE_ID_RE.test(id))
+}
 
 export interface ProjectServer {
   name: string
@@ -69,8 +72,8 @@ const clean = (s: string, max: number): string => s.replace(/[^A-Za-z0-9 ._@/:+-
 
 const byKey = (a: SetupFact, b: SetupFact): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
-export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[], agentFacts: readonly Fact[] = []): AgentSetup {
-  const wanted = new Set<string>(SETUP_RULE_IDS)
+export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[], ruleIds: readonly string[], agentFacts: readonly Fact[] = []): AgentSetup {
+  const wanted = new Set<string>(ruleIds)
   const byFact = new Map<string, SetupFact>()
   const checks: SetupFact[] = []
   for (const f of findings) {

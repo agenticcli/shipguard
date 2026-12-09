@@ -36,7 +36,7 @@ describe('Pro inventory facts', () => {
   it('shows every tier, never a secret value, and the facts are part of the compared set', async () => {
     const h = createAgentInventory({ built: true })
     await h.module.collect!(ctx)
-    const s = h.getSetup([])!
+    const s = h.getSetup([], [])!
     expect(s.rows.map((r) => [r.kind, r.tier]).sort()).toEqual([
       ['claude.hooks.disabled', 'pro'], ['claude.permissions.bypass', 'pro'], ['mcp.inline-credential', 'pro'], ['mcp.unpinned-package', 'free'],
     ])
@@ -48,15 +48,15 @@ describe('Pro inventory facts', () => {
     await a.module.collect!(ctx)
     const b = createAgentInventory({ built: true })
     await b.module.collect!({ ...ctx, files: [file('.mcp.json', MCP), file('.claude/settings.json', '{}')] })
-    const before = new Set(a.getSetup([])!.set.facts.map((f) => f.key))
-    const gone = b.getSetup([])!.set.facts.filter((f) => !before.has(f.key))
+    const before = new Set(a.getSetup([], [])!.set.facts.map((f) => f.key))
+    const gone = b.getSetup([], [])!.set.facts.filter((f) => !before.has(f.key))
     expect(gone).toEqual([])
-    expect(a.getSetup([])!.set.facts.length).toBeGreaterThan(b.getSetup([])!.set.facts.length)
+    expect(a.getSetup([], [])!.set.facts.length).toBeGreaterThan(b.getSetup([], [])!.set.facts.length)
   })
   it('facts add no finding and no blocking input: the setup has rows and lines only', async () => {
     const h = createAgentInventory({ built: true })
     await h.module.collect!(ctx)
-    const s = h.getSetup([])!
+    const s = h.getSetup([], [])!
     expect(Object.keys(s).sort()).toEqual(['lines', 'partial', 'rows', 'set'])
   })
 })

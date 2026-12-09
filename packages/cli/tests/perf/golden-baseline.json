@@ -1,14 +1,11 @@
 {
   "200": {
     "files": 221,
-    "findings": 158,
-    "sha256": "5e64c52f66e8cc19ed93459e5cf2c027624f21cd5a290a0bb3d3e467ec281c02",
+    "findings": 140,
+    "sha256": "52de79182bceedd69ab012123d4deadf09542c2da428620444fc6dd7ef9ab0a0",
     "byRule": {
       "generic.auth.jwt-none-algorithm": 12,
       "generic.config.debug-endpoint-env-dump": 1,
-      "generic.config.debug-mode-enabled": 6,
-      "generic.cors.reflected-origin": 1,
-      "generic.cors.wildcard-origin": 11,
       "generic.crypto.aes-ecb-mode": 7,
       "generic.crypto.des-rc4-3des": 2,
       "generic.crypto.math-random-token": 8,
@@ -43,14 +40,11 @@
   },
   "3000": {
     "files": 3021,
-    "findings": 2008,
-    "sha256": "84a6e20c955993b4a78421db7ea3c7cfaacc03111f7c1f8c2e683a46ea9b7c25",
+    "findings": 1815,
+    "sha256": "887050cbdb71d440c0b69e0af00a79615003b97e7e529c736d6b7d00a2178aad",
     "byRule": {
       "generic.auth.jwt-none-algorithm": 139,
       "generic.config.debug-endpoint-env-dump": 1,
-      "generic.config.debug-mode-enabled": 58,
-      "generic.cors.reflected-origin": 1,
-      "generic.cors.wildcard-origin": 134,
       "generic.crypto.aes-ecb-mode": 121,
       "generic.crypto.des-rc4-3des": 2,
       "generic.crypto.math-random-token": 150,
@@ -85,14 +79,11 @@
   },
   "11000": {
     "files": 11021,
-    "findings": 7312,
-    "sha256": "174e09d994a2e56a820a6440272b3a4e6d99538f4d72431214c37ef71e0bfd1a",
+    "findings": 6583,
+    "sha256": "84413328296716f89e90b2f0534326be51d9c7aca4352e6c21018ef69324b389",
     "byRule": {
       "generic.auth.jwt-none-algorithm": 508,
       "generic.config.debug-endpoint-env-dump": 1,
-      "generic.config.debug-mode-enabled": 228,
-      "generic.cors.reflected-origin": 1,
-      "generic.cors.wildcard-origin": 500,
       "generic.crypto.aes-ecb-mode": 473,
       "generic.crypto.des-rc4-3des": 2,
       "generic.crypto.math-random-token": 516,

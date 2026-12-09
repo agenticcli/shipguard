@@ -81,9 +81,11 @@ const HIGH_CORS_RULE: QualityGateRule = {
 }
 
 describe('scan() — one line, one finding', () => {
-  it('the bundled CORS rule reports a single-line wildcard ONCE (was twice)', async () => {
-    const r = await scanFixture({ 'api.ts': CORS_FILE })
-    const cors = r.findings.filter((f) => f.id === 'generic.cors.wildcard-origin')
+  // 0.14.0: the bundled CORS rule left the Free set, so the multi-pattern collapse is exercised with the same
+  // patterns injected as a Pro rule (HIGH_CORS_RULE).
+  it('a multi-pattern CORS rule reports a single-line wildcard ONCE (was twice)', async () => {
+    const r = await scanFixture({ 'api.ts': CORS_FILE }, [HIGH_CORS_RULE])
+    const cors = r.findings.filter((f) => f.id === HIGH_CORS_RULE.id)
     expect(cors).toHaveLength(1)
     expect(cors[0].line).toBe(2)
     // The survivor is the EARLIEST match on the line: the `setHeader(` pattern starts at
@@ -114,8 +116,8 @@ describe('scan() — one line, one finding', () => {
     const twoLines =
       "export function a(res) {\n  res.setHeader('Access-Control-Allow-Origin', '*')\n}\n" +
       "export function b(res) {\n  res.setHeader('Access-Control-Allow-Origin', '*')\n}\n"
-    const r = await scanFixture({ 'api.ts': twoLines })
-    const cors = r.findings.filter((f) => f.id === 'generic.cors.wildcard-origin')
+    const r = await scanFixture({ 'api.ts': twoLines }, [HIGH_CORS_RULE])
+    const cors = r.findings.filter((f) => f.id === HIGH_CORS_RULE.id)
     expect(cors.map((f) => f.line).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([2, 5])
   })
 })

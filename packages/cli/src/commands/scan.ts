@@ -61,7 +61,7 @@ import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules
 import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
 import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/index.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
-import { setupJson } from '../modules/agent-inventory/setup.js'
+import { setupJson, setupRuleIds } from '../modules/agent-inventory/setup.js'
 
 const LEARN_MORE = `Docs ${goLink('docs')} · Site ${goLink('site')} · Pricing ${goLink('pricing')} · Issues https://github.com/agenticcli/shipguard/issues`
 
@@ -809,7 +809,7 @@ async function runScan(ctx: {
   let agentSetup: AgentSetupReport | undefined
   let agentSetupLines: string[] = []
   if (activeModules.on.some((m) => m.id === 'agent-inventory')) {
-    const setup = getAgentSetup(result.findings.filter((f) => !f.suppressed).map((f) => ({ id: f.id, title: f.title, file: f.file })))
+    const setup = getAgentSetup(result.findings.filter((f) => !f.suppressed).map((f) => ({ id: f.id, title: f.title, file: f.file })), setupRuleIds(allProRules))
     if (setup) {
       const target = setupTarget(cwd, gateReuse)
       const compared = setup.partial ? { change: null, basis: 'none' as const } : compareAndRecord(target.root, target.key, setup.set)

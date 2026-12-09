@@ -85,23 +85,19 @@ const NEWLY_DETECTED: Array<[string, string, string, number]> = [
   ['API Gateway method response header (json)', 'apigw-method.json', '{"responseParameters":{"method.response.header.Access-Control-Allow-Origin":"\'*\'"}}\n', 1],
 ]
 
-describe('shapes the corpus rule newly detects: exactly one finding, HIGH, warn-only', () => {
-  for (const [label, file, content, line] of NEWLY_DETECTED) {
+// 0.14.0: the corpus rule generic.cors.wildcard-origin left the bundled Free set (platform cut, 36 -> 33 rules).
+// The shapes only that rule saw are no longer reported; the built-in checks are unchanged (blocks below).
+describe('shapes only the removed corpus rule saw: no CORS finding in 0.14.0 (documented coverage change)', () => {
+  for (const [label, file, content] of NEWLY_DETECTED) {
     it(`${label} (${file})`, async () => {
       const { cors, strictExit } = await scan(file, content)
-      expect(cors, JSON.stringify(cors)).toHaveLength(1)
-      expect(cors[0].id).toBe('generic.cors.wildcard-origin')
-      expect(cors[0].severity).toBe('high')
-      expect(cors[0].line).toBe(line)
-      expect(cors[0].suppressed ?? false).toBe(false)
-      // Policy unchanged: corpus rule action stays warn, and no legacy check ever blocked these shapes.
-      expect(cors[0].blocking).toBe(false)
+      expect(cors.filter((f) => !f.suppressed), JSON.stringify(cors)).toHaveLength(0)
       expect(strictExit).toBe(0)
     })
   }
 })
 
-describe('legacy <-> corpus dedup on shapes BOTH detectors now see: one finding, reported and not stopping (0.15)', () => {
+describe('shapes the built-in check sees: one finding under the built-in id, reported and not stopping (0.15)', () => {
   const cases: Array<[string, string, string, number]> = [
     ['JSON header map, "*" on the next line', 'config/server.json', '{\n  "Access-Control-Allow-Origin":\n    "*"\n}\n', 2],
     ['JSON header map (compact)', 'config/server.json', '{"Access-Control-Allow-Origin": "*"}\n', 1],
@@ -118,10 +114,10 @@ describe('legacy <-> corpus dedup on shapes BOTH detectors now see: one finding,
     it(`${label} (${file})`, async () => {
       const { cors, strictExit } = await scan(file, content)
       expect(cors, JSON.stringify(cors)).toHaveLength(1)
-      expect(cors[0].id).toBe('generic.cors.wildcard-origin')
+      expect(cors[0].id).toMatch(/^deployment_(config_)?cors_wildcard/)
       expect(cors[0].severity).toBe('high')
       expect(cors[0].line).toBe(line)
-      // The legacy check blocked this shape before 0.15; now neither it nor the surviving corpus finding stops.
+      // The built-in check blocked this shape before 0.15; now it is reported and does not stop.
       expect(cors[0].blocking).toBe(false)
       expect(strictExit).toBe(0)
     })
@@ -178,7 +174,8 @@ describe('look-alikes the anti-patterns suppress: recorded but never active and 
   }
 })
 
-describe('config-shaped wildcards v4 already matched keep matching', () => {
+// 0.14.0: these config shapes were matched only by the removed corpus rule (the built-in check never saw them).
+describe('config-shaped wildcards the removed corpus rule matched: no longer reported in 0.14.0', () => {
   const KEPT: Array<[string, string, string]> = [
     ['nginx unquoted with always', 'nginx.conf', 'location /api/ {\n  add_header Access-Control-Allow-Origin * always;\n}\n'],
     ['nginx unquoted', 'nginx.conf', 'add_header Access-Control-Allow-Origin *;\n'],
@@ -197,7 +194,10 @@ describe('config-shaped wildcards v4 already matched keep matching', () => {
   for (const [label, file, content] of KEPT) {
     it(`${label} (${file})`, async () => {
       const { cors } = await scan(file, content)
-      expect(cors.filter((f) => !f.suppressed).length, JSON.stringify(cors)).toBeGreaterThanOrEqual(1)
+      const active = cors.filter((f) => !f.suppressed)
+      // The two shapes the built-in check also sees keep their finding (built-in behaviour, unchanged).
+      if (file === 'headers.yaml' || file === 'server.js') expect(active.length, JSON.stringify(cors)).toBeGreaterThanOrEqual(1)
+      else expect(active, JSON.stringify(cors)).toHaveLength(0)
     })
   }
 })

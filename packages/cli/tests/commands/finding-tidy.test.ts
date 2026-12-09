@@ -124,7 +124,8 @@ describe('fake-looking keys get LOW confidence; real-looking ones never do', () 
     for (const x of f) byLine.set(x.line as number, [...(byLine.get(x.line as number) ?? []), x])
     // line 1 = the real key (corpus rule); never lowered
     expect(byLine.get(1)?.length).toBeGreaterThan(0)
-    for (const x of byLine.get(1)!) expect(x.confidence).toBe('HIGH')
+    // 0.14.0 bundle: the corpus key rule is MEDIUM (warn); the real key is still never lowered to LOW
+    for (const x of byLine.get(1)!) expect(x.confidence).not.toBe('LOW')
     // lines 2, 3, 5 = placeholder-shaped keys: still reported, LOW
     for (const line of [2, 3, 5]) {
       expect(byLine.get(line)?.length, `line ${line} reported`).toBeGreaterThan(0)

@@ -41,7 +41,7 @@ async function run(withAgentFiles: boolean, mode: 'pro' | 'free') {
     const mod = mode === 'pro' ? createAgentInventory({ built: true }) : createFreeAgentChecks({ built: true })
     const active = settleModules(planModules({ env: {}, registry: [mod.module] }), mode === 'pro' ? [{ id: `${TOKEN}.switch.on` }] : [])
     const result = await scan(options, [], undefined, active)
-    const setup = mode === 'pro' ? (mod as ReturnType<typeof createAgentInventory>).getSetup([]) : (mod as ReturnType<typeof createFreeAgentChecks>).getSetup()
+    const setup = mode === 'pro' ? (mod as ReturnType<typeof createAgentInventory>).getSetup([], []) : (mod as ReturnType<typeof createFreeAgentChecks>).getSetup()
     return { result, setup }
   } finally {
     process.chdir(prev)

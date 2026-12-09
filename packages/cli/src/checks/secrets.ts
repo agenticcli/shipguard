@@ -7,7 +7,7 @@ import { foldContent } from '../core/rule-prefilter.js'
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
 import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
-import { shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
+import { isGithubTokenPrefix, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -145,6 +145,8 @@ export function highEntropyMatches(line: string, folded: string): DetectorExecRe
   for (const word of HIGH_ENTROPY_WORDS) {
     for (let at = folded.indexOf(word); at !== -1; at = folded.indexOf(word, at + 1)) hits.push(at * 16 + word.length)
   }
+  // Windows would add up to at least the whole line (a keyword every few characters): the whole-line search is cheaper.
+  if (hits.length * HIGH_ENTROPY_TAIL >= line.length) return HIGH_ENTROPY_RE.matchAll(line)
   hits.sort((a, b) => a - b)
   const out: DetectorExecResult[] = []
   let next = 0
@@ -292,7 +294,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'AWS Access Key ID',
     kindOf: () => 'aws-access-key-id',
-    compiled: compileDetectorRegex(`['"]?(AKIA[0-9A-Z]{16})['"]?`, 'm'),
+    compiled: compileDetectorRegex(`['"]?((?:AKIA|ASIA)[0-9A-Z]{16})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
     explanation: 'Hardcoded AWS Access Key ID detected. Combined with the secret key, this allows full AWS API access under your account.',
@@ -327,8 +329,8 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'GitHub Personal Access Token',
-    kindOf: (v) => (v.startsWith('ghp_') ? 'github-token' : 'github-fine-grained'),
-    compiled: compileDetectorRegex(`['"]?(ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})['"]?`, 'm'),
+    kindOf: (v) => (v.startsWith('github_pat_') ? 'github-fine-grained' : 'github-token'),
+    compiled: compileDetectorRegex(`['"]?(gh[pousr]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
     explanation: 'Hardcoded GitHub Personal Access Token detected. This token grants access to GitHub repositories and actions under your account.',
@@ -346,6 +348,52 @@ const SECRET_PATTERNS: SecretPattern[] = [
     confidence: 'HIGH',
     explanation: 'Hardcoded Hugging Face access token detected. This token grants access to private models, datasets and inference endpoints under your account.',
     recommendation: 'Remove from source code and revoke the token at huggingface.co/settings/tokens. Use process.env.HF_TOKEN and a gitignored .env file.',
+  },
+  // Keys the 0.13.3 free bundle stopped on that had no built-in value pattern (a bare key passed to its SDK, no secret-sounding
+  // variable name). Same corpus rule ids as above in core/legacy-corpus-map.ts; same format verdict as every provider key.
+  // Resend API key: `re_` + 6..12 + `_` + 20..40.
+  {
+    id: 'hardcoded_secret',
+    name: 'Resend API Key',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(re_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{20,40})\\b['"]?`, 'm'),
+    severity: 'critical',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Resend API key detected. Anyone who can read the repository can send email as your domain through your Resend account.',
+    recommendation: 'Remove from source code and revoke the key in the Resend dashboard. Use process.env.RESEND_API_KEY and a gitignored .env file.',
+  },
+  // Slack token: xoxb- (bot), xoxp- (user), xoxa-, xoxr-, xoxs-, xoxo-.
+  {
+    id: 'hardcoded_secret',
+    name: 'Slack Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(xox[bpoasr]-[0-9a-zA-Z-]{10,120})['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Slack token detected. It lets anyone read and post in your workspace with the permissions of the bot or user.',
+    recommendation: 'Remove from source code and revoke the token in the Slack app settings. Use process.env.SLACK_BOT_TOKEN and a gitignored .env file.',
+  },
+  // OpenAI legacy key: `sk-` + 48 letters and digits (the sk-proj- and variable-name forms are above).
+  {
+    id: 'hardcoded_secret',
+    name: 'OpenAI Legacy API Key (bare)',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(sk-[a-zA-Z0-9]{48})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded OpenAI API key detected. Leaking this key allows unauthorized use of your OpenAI account, incurring charges.',
+    recommendation: 'Remove the key from source code. Use process.env.OPENAI_API_KEY and store the value in a .env file that is gitignored.',
+  },
+  // Azure storage account key, as written in a connection string or config: `AccountKey=` + 86 base64 characters + `==`.
+  {
+    id: 'hardcoded_secret',
+    name: 'Azure Storage Account Key',
+    kindOf: () => 'azure-storage-key',
+    compiled: compileDetectorRegex(`AccountKey\\s*=\\s*([A-Za-z0-9+/]{86}==)`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Azure storage account key detected. It gives full access to every blob, queue, table and file in the storage account.',
+    recommendation: 'Remove from source code and rotate the key in the Azure portal. Use a managed identity or process.env and a gitignored .env file.',
   },
   // Razorpay live secret key
   {
@@ -406,7 +454,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     name: 'Database URL with Credentials',
     nameBased: true,
     compiled: compileDetectorRegex(
-      `(?:(?:database[_\\-]?url|DATABASE_URL|db[_\\-]?url|DB_URL|connection[_\\-]?string|CONNECTION_STRING)\\s*[=:]\\s*)?['"]?((?:postgres|postgresql|mysql|mongodb|mongodb\\+srv|redis|amqp|rabbitmq):\\/\\/[^:'"]+:[^@'"]+@[^'"]+)['"]?`,
+      `(?:(?:database[_\\-]?url|DATABASE_URL|db[_\\-]?url|DB_URL|connection[_\\-]?string|CONNECTION_STRING)\\s*[=:]\\s*)?['"]?((?:postgres|postgresql|mysql|mongodb|mongodb\\+srv|redis|amqp|rabbitmq|mssql|sqlserver):\\/\\/[^:'"]+:[^@'"]+@[^'"]+)['"]?`,
       'im',
     ),
     severity: 'critical',
@@ -698,15 +746,15 @@ function judgeKey(kind: KeyKind, value: string): KeyVerdict {
 
 // Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
 const RANDOM_TOKEN_PREFIXES = [
-  'sk-proj-', 'sk-ant-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-',
+  'sk-proj-', 'sk-ant-', 'sk-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-', 'xoxo-',
   'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_', 'pypi-',
 ]
 
 /** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
 function keyKindOf(value: string): KeyKind | null {
-  if (value.startsWith('ghp_')) return 'github-token'
+  if (isGithubTokenPrefix(value)) return 'github-token'
   if (value.startsWith('github_pat_')) return 'github-fine-grained'
-  if (value.startsWith('AKIA')) return 'aws-access-key-id'
+  if (value.startsWith('AKIA') || value.startsWith('ASIA')) return 'aws-access-key-id'
   if (value.startsWith('sk_live_') || value.startsWith('rk_live_')) return 'stripe-secret'
   return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
 }
@@ -1035,11 +1083,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isPublicKeyValue(assignedLiteral(line.slice(match.index)))) continue
           if (isTestValue(match.groups[0])) { ignoredTestValues++; continue }
           const id = 'exposed_env'
-          // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops
-          // outside test, example and docs files unless it is a stand-in; a proven look-alike never stops.
+          // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops in
+          // every folder unless it is a stand-in; a proven look-alike never stops. In a test, example, docs or demo
+          // file only a real-format provider key stops: a value with no provider format is reported there, not stopped.
           const kind = keyKindOf(match.groups[0])
           const verdict = kind === null ? null : judgeKey(kind, match.groups[0])
-          const stops = verdict === 'valid' || (verdict !== 'invalid' && role === null && !isStandInValue(match.groups[0]))
+          const stops = verdict === 'valid' || (verdict !== 'invalid' && !isStandInValue(match.groups[0]) && (role === null || verdict === 'plausible'))
           findings.push({
             id,
             title: 'Secret exposed via NEXT_PUBLIC_ prefix',
@@ -1167,11 +1216,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             recommendation: pattern.recommendation,
             // A name-based stand-in (LOW confidence) in a test, example, docs or env-template file is shown but never
             // blocks. A provider-prefixed look-alike never blocks anywhere; a key whose format is PROVEN (checksum, key
-            // parse) blocks anywhere (no word or folder overrides the proof); a merely PLAUSIBLE key blocks outside
-            // test, example and docs files and is reported there.
+            // parse) or merely PLAUSIBLE (not a stand-in) blocks in every folder, test, example, docs and demo included
+            // (a folder never hides a real-format key; only a look-alike there is non-blocking).
             blocking: policy.block.includes(pattern.id) && (
               verdict === null ? !(fake && (role !== null || isEnvTemplatePath(relativePath)))
-                : verdict === 'valid' || (verdict === 'plausible' && role === null)
+                : verdict === 'valid' || verdict === 'plausible'
             ),
           }
           stampFindingIdentity(secretFinding, secretValue)
