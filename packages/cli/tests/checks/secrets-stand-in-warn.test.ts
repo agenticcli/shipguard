@@ -264,7 +264,7 @@ function f_stops(content: string): boolean {
   return stops(run(file('.env', content)))
 }
 
-describe('judge fix: a real short password on a real host stops, in docs paths too', () => {
+describe('a real short password on a real host stops, in docs paths too', () => {
   const SHORT_PW = 'Kj8mQ2pZ'
   it('README, .md, .mdx, .rst, a docs folder and a notebook stop on a real host', () => {
     const real = `postgres://app:${SHORT_PW}@prod-db.company.com:5432/app`
@@ -297,7 +297,7 @@ describe('judge fix: a real short password on a real host stops, in docs paths t
   })
 })
 
-describe('judge fix: a committed .env warns only when every value is a placeholder or plain default', () => {
+describe('a committed .env warns only when every value is a placeholder or plain default', () => {
   it('a short mixed letters-and-digits value under a name that is not secret-shaped stops', () => {
     expect(f_stops('NODE_ENV=production\nDB_PW=Kj8mQ2pZ\nMYSQL_ROOT_PW=Kj8mQ2pZ\n')).toBe(true)
     expect(f_stops('NODE_ENV=production\nAPP_ID=x7k2p9q1\n')).toBe(true)

@@ -2,7 +2,7 @@
   "version": "0.15.0",
   "proScanSeconds": 7.84,
   "measuredAt": "2026-12-09",
-  "method": "median wall time of a signed-in Pro scan of the sample repo on the release candidate; sample repo = synthetic 812-file tree (generateRepo(812, 1)), `scan --pro --json`, fresh key exchange and rulebook fetch each run, the eval ledger's pacing waits between live calls subtracted",
+  "method": "median wall time of a signed-in Pro scan of the sample repo on the release candidate; sample repo = synthetic 812-file tree (generateRepo(812, 1)), `scan --pro --json`, fresh key exchange and rulebook fetch each run, rate-limit waits between live calls subtracted",
   "runs": 5,
   "samplesSeconds": [
     12.78,

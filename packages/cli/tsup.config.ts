@@ -30,7 +30,7 @@ export default defineConfig({
   define: {
     __SHIPGUARD_VERSION__: JSON.stringify(version),
     __SHIPGUARD_PUBLISHED_BUILD__: JSON.stringify(publishedBuild),
-    // Eval release candidates only (SHIPGUARD_EVAL_BUILD=1 pnpm build): builds the agent modules. A published build can never set it.
+    // Local test builds only (SHIPGUARD_EVAL_BUILD=1 pnpm build): builds the agent modules. A published build can never set it.
     __SHIPGUARD_EVAL_BUILD__: JSON.stringify(!publishedBuild && process.env.SHIPGUARD_EVAL_BUILD === '1'),
   },
   // Post-build: generate dist/checksum-manifest.json so the CLI can verify

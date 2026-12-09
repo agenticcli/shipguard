@@ -368,7 +368,7 @@ describe('keys 0.13.3 stopped on stop again, with the format verdict', () => {
     for (const [place, path, text] of places.filter((p) => p[0] !== 'env file')) expect(stopping(file(path, text.split(k).join(bad))), `${place} look-alike`).toBe(false)
   })
 
-  it('a Hugging Face key stops in every file type and folder (owner decision d3), and a stand-in does not', () => {
+  it('a Hugging Face key stops in every file type and folder, and a stand-in does not', () => {
     for (const path of ['src/a.ts', 'config/service.json', '.cursor/rules/r.mdc', 'deploy.sh', 'docs/notes.md', 'tests/a.test.ts', 'examples/a.ts']) {
       expect(stops(path, `export HF_TOKEN="${HF()}"`), path).toBe(true)
     }

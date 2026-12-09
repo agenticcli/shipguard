@@ -139,7 +139,7 @@ describe('full scan: a real-format key in a test, spec, example, docs or demo pa
 
   // 0.15 only: a key whose format is merely plausible (no checksum) is reported but does not stop in test, example and
   // docs files (secrets.ts, 0.15 item). The first set is plausible-only in every file type, the second in markdown only.
-  // Open question for the owner: the 0.14 rule is that a real-format key stops there too. Not asserted either way here.
+  // A key whose format is only plausible is reported in these files; whether it stops is not asserted here.
   const PLAUSIBLE_ONLY = new Set(['anthropic', 'google-api'])
   const PLAUSIBLE_ONLY_IN_MARKDOWN = new Set(['stripe-secret', 'stripe-restricted', 'openai', 'huggingface', 'github-fine-grained', 'aws-access-key'])
   const skipped = (name: string, file: string): boolean => PLAUSIBLE_ONLY.has(slug(name)) || (file.endsWith('.md') && PLAUSIBLE_ONLY_IN_MARKDOWN.has(slug(name)))

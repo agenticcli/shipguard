@@ -98,7 +98,7 @@ describe('secrets precision: real leaks that must still fire', () => {
     expect(run(file('src/aws.ts', `const id = "${TEST_ONLY_FAKE_AKIA_KEY}"`))).toHaveLength(1)
   })
 
-  it('tp-003: a random provider key in a TEST path still fires and stops (owner decision d3: a folder never hides a real-format key)', () => {
+  it('a random provider key in a test path still fires and stops: a folder never hides a real-format key', () => {
     const f = run(file('tests/live.test.ts', `const k = "${TEST_ONLY_FAKE_AKIA_KEY}"`))
     expect(f).toHaveLength(1)
     expect(f[0].blocking).toBe(true)

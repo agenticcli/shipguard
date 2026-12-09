@@ -1,5 +1,5 @@
 /**
- * modules/agent-inventory (WP-30): the agent inventory. Finds the settings, skills, plugins and MCP files of the project
+ * modules/agent-inventory: the agent inventory. Finds the settings, skills, plugins and MCP files of the project
  * and, only after a consent recorded from a terminal, of the user-level agent folders (modules/agent-inventory/user-level.ts).
  *
  *  - Pro switch: token `sgmod-agent-inventory`. The module runs in a scan only when `sgmod-agent-inventory.switch.on` is in

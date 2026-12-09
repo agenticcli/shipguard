@@ -86,7 +86,7 @@ const fake = (id: string, patterns: string[], fileGlob: string, explanation: str
   ...base, id, tier: 'pro', category: 'config', severity: 'medium', confidence: 'MEDIUM', action: 'warn', framework: ['generic'],
   matcher: { type: 'pattern', fileGlob, patterns, antiPatterns: [] }, explanation, recommendation: 'Remove it.', fix: 'Remove the line.',
 })
-// Fixture rules only: the real rules' settings names are checked against each tool's official docs in the platform repo.
+// Fixture rules only; the served rules are not in this repo.
 const RULES: QualityGateRule[] = [
   fake(SWITCH, ['SWITCH_NEVER_MATCHES_ZZZ'], '**/never.json', 'The switch.'),
   fake(SETUP_LIST_RULE, [TRUST_ID], '**/never.json', 'The list of agent-setup rules.'),

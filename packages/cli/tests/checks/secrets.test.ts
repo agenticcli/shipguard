@@ -127,7 +127,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
     // a key-shaped value that passes the format check stops
     const real = makeFile('app/config.ts', `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_Xk93mQ7vLp2ZrT8wNc4YbH6sJ1d`)
     expect(secretsCheck.run([real], DEFAULT_POLICY).find(f => f.title === 'Secret exposed via NEXT_PUBLIC_ prefix')?.blocking).toBe(true)
-    // the same real-format key in a test file stops too (owner decision d3: a folder never hides a real-format key)
+    // the same real-format key in a test file stops too: a folder never hides a real-format key
     const inTest = makeFile('components/config.test.tsx', `NEXT_PUBLIC_STRIPE_SECRET_KEY=sk${''}_live_Xk93mQ7vLp2ZrT8wNc4YbH6sJ1d`)
     expect(secretsCheck.run([inTest], DEFAULT_POLICY).find(f => f.title === 'Secret exposed via NEXT_PUBLIC_ prefix')?.blocking).toBe(true)
   })
