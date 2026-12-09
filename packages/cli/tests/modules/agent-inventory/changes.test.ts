@@ -5,7 +5,7 @@ import { changeLine, type FactSet } from '../../../src/modules/agent-inventory/c
 const counts = (over: Partial<FactSet['counts']> = {}): FactSet['counts'] => ({ settings: 1, skills: 2, plugins: 0, mcpFiles: 1, ...over })
 const set = (facts: Array<[string, string]>, c = counts()): FactSet => ({ counts: c, facts: facts.map(([key, text]) => ({ key, text })) })
 
-const TRUST = ['finding|generic.config.claude-settings-unsafe-trust|.claude/settings.json', 'Claude settings trust every tool (.claude/settings.json)'] as [string, string]
+const TRUST = ['finding|demo.setup.alpha-check|.claude/settings.json', 'Claude settings trust every tool (.claude/settings.json)'] as [string, string]
 const SERVER = ['mcp|.mcp.json|files', 'MCP server "files" (project, .mcp.json)'] as [string, string]
 
 describe('changeLine', () => {

@@ -26,6 +26,7 @@ import { extractCommit, parseScanJson, removeExtraction } from '../../src/core/g
 import { writeGateHandover } from '../../src/core/history/scan-id.js'
 import { passText, type GateTextContext } from '../../src/core/gate-text.js'
 import type { ScanModule } from '../../src/modules/index.js'
+import { SETUP_LIST_RULE } from '../../src/modules/agent-inventory/setup.js'
 import { cleanup, commitFile, git, mkRepo } from './gate-fixtures.js'
 
 const SUB = 'user_setup'
@@ -79,7 +80,7 @@ const { scanCommand } = await import('../../src/commands/scan.js')
 vi.setConfig({ testTimeout: 60_000 })
 
 const SWITCH = 'sgmod-agent-inventory.switch.on'
-const TRUST_ID = 'generic.config.claude-settings-unsafe-trust'
+const TRUST_ID = 'demo.setup.alpha-check'
 const base = loadBundledRules()[0]
 const fake = (id: string, patterns: string[], fileGlob: string, explanation: string): QualityGateRule => ({
   ...base, id, tier: 'pro', category: 'config', severity: 'medium', confidence: 'MEDIUM', action: 'warn', framework: ['generic'],
@@ -88,6 +89,7 @@ const fake = (id: string, patterns: string[], fileGlob: string, explanation: str
 // Fixture rules only: the real rules' settings names are checked against each tool's official docs in the platform repo.
 const RULES: QualityGateRule[] = [
   fake(SWITCH, ['SWITCH_NEVER_MATCHES_ZZZ'], '**/never.json', 'The switch.'),
+  fake(SETUP_LIST_RULE, [TRUST_ID], '**/never.json', 'The list of agent-setup rules.'),
   fake(TRUST_ID, ['"trustEverything"\\s*:\\s*true'], '**/.claude/settings.json', 'Claude settings trust every tool without asking.'),
 ]
 

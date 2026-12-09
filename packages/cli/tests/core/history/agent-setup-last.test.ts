@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 const counts = { settings: 1, skills: 0, plugins: 0, mcpFiles: 0 }
-const TRUST = { key: 'finding|generic.config.claude-settings-unsafe-trust|.claude/settings.json', text: 'Claude settings trust every tool (.claude/settings.json)' }
+const TRUST = { key: 'finding|demo.setup.alpha-check|.claude/settings.json', text: 'Claude settings trust every tool (.claude/settings.json)' }
 const SERVER = { key: 'mcp|.mcp.json|files', text: 'MCP server "files" (project, .mcp.json)' }
 const one: FactSet = { counts, facts: [SERVER] }
 const two: FactSet = { counts, facts: [SERVER, TRUST] }

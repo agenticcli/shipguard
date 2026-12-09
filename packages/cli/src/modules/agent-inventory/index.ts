@@ -36,8 +36,8 @@ export interface AgentInventoryDeps {
 export interface AgentInventoryHandle {
   module: ScanModule
   getInventory: () => Inventory | undefined
-  /** The agent-setup facts of the scan that just ran (counts, MCP servers, the findings of the five agent-setup rules); undefined when the module did not run. */
-  getSetup: (findings: readonly SetupFinding[]) => AgentSetup | undefined
+  /** The agent-setup facts of the scan that just ran (counts, MCP servers, the findings of the agent-setup rules the rulebook names); undefined when the module did not run. */
+  getSetup: (findings: readonly SetupFinding[], ruleIds: readonly string[]) => AgentSetup | undefined
 }
 
 export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInventoryHandle {
@@ -89,7 +89,7 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
   return {
     module: mod,
     getInventory: () => (last ? structuredClone(last) : undefined),
-    getSetup: (findings) => (last ? buildSetup(structuredClone(last), servers, findings) : undefined),
+    getSetup: (findings, ruleIds) => (last ? buildSetup(structuredClone(last), servers, findings, ruleIds) : undefined),
   }
 }
 

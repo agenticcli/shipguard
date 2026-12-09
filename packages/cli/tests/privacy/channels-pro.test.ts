@@ -22,6 +22,7 @@ import type { ScanModule } from '../../src/modules/index.js'
 import { RULEBOOK_BODY_KEYS } from './network-baseline.js'
 import { cleanupPrivacyTrees, git, mkSeededRepo } from './project.js'
 import { filesBelow, leaksOfFiles, type Channel } from './run.js'
+import { SETUP_LIST_RULE } from '../../src/modules/agent-inventory/setup.js'
 import { allPayloads, findLeaks, formatLeaks, payloadSeeds, secretSeeds, type Leak } from './seeds.js'
 
 const h = vi.hoisted(() => ({ registry: undefined as undefined | ScanModule[], handle: undefined as undefined | { module: ScanModule } }))
@@ -48,13 +49,15 @@ const FLOOR = join(process.env.HOME ?? tmpdir(), '.shipguard', 'release-floor.js
 const HOSTILE = allPayloads()
 const SWITCH = 'sgmod-agent-inventory.switch.on'
 const guidance = (what: string): { fix: string; why: string } => ({ fix: `Remove it (${what}). ${HOSTILE}`, why: `It is readable by everyone. ${HOSTILE}` })
+const SETUP_IDS = ['demo.setup.alpha-check', 'demo.setup.gamma-check', 'demo.setup.delta-check', 'demo.setup.epsilon-check']
 const RULES: FakeRule[] = [
   { id: SWITCH, title: 'The switch.', pattern: 'SWITCH_NEVER_MATCHES_ZZZ', action: 'warn' },
+  { id: SETUP_LIST_RULE, title: 'The agent-setup rule list.', pattern: SETUP_IDS.join('|'), fileGlob: '**/never.json', action: 'warn' },
   { id: 'generic.secrets.seed-google-key', title: `A key is in source ${HOSTILE}`, pattern: 'AIza[0-9A-Za-z_-]{35}', tier: 'free', guidance: guidance('key') },
-  { id: 'generic.config.claude-settings-unsafe-trust', title: `Claude settings trust every server ${HOSTILE}`, pattern: '"enableAllProjectMcpServers"\\s*:\\s*true', fileGlob: '**/.claude/settings.json', guidance: guidance('trust') },
-  { id: 'generic.config.mcp-server-binds-all-interfaces', title: `An MCP server binds all interfaces ${HOSTILE}`, pattern: '0\\.0\\.0\\.0:3000', fileGlob: '**/.mcp.json', guidance: guidance('bind') },
-  { id: 'generic.injection.agent-instructions-hidden-unicode', title: `Hidden text in agent instructions ${HOSTILE}`, pattern: '[\\x{E0000}-\\x{E007F}]+', guidance: guidance('hidden') },
-  { id: 'generic.secrets.mcp-config-inline-credential', title: `A credential is inline in MCP config ${HOSTILE}`, pattern: '"TOKEN"\\s*:\\s*"[^"]{8,}"', fileGlob: '**/.mcp.json', guidance: guidance('inline') },
+  { id: 'demo.setup.alpha-check', title: `Claude settings trust every server ${HOSTILE}`, pattern: 'enableAllProjectMcp\\w+"?\\s*:\\s*true', fileGlob: '**/.claude/settings.json', guidance: guidance('trust') },
+  { id: 'demo.setup.gamma-check', title: `An MCP server binds all interfaces ${HOSTILE}`, pattern: '//0\\.0\\.0\\.0:3\\d00/mcp', fileGlob: '**/.mcp.json', guidance: guidance('bind') },
+  { id: 'demo.setup.delta-check', title: `Hidden text in agent instructions ${HOSTILE}`, pattern: '[\\x{E0020}-\\x{E007E}]+', guidance: guidance('hidden') },
+  { id: 'demo.setup.epsilon-check', title: `A credential is inline in MCP config ${HOSTILE}`, pattern: '"TOKEN"\\s*:\\s*"[^"]{9,}"', fileGlob: '**/.mcp.json', guidance: guidance('inline') },
   { id: 'generic.injection.seed-payload-line', title: 'A line of the project holds a payload', pattern: 'SEED[A-Z0-9]+[^\\n]{0,80}', guidance: guidance('payload') },
 ]
 
@@ -164,7 +167,7 @@ describe('a signed-in scan with the fake signed release', () => {
     const json = JSON.parse(r.stdout) as { rules?: { corpus?: string }; findings: Array<{ id: string; fix?: string; why?: string }>; agentSetup?: { facts: string[] }; modules?: unknown }
     expect(json.rules?.corpus, JSON.stringify([json.rules, (json as Record<string, unknown>).warnings, (json as Record<string, unknown>).degradedReasons, r.stderr.slice(0, 600)])).toBe('rulebook')
     const ids = new Set(json.findings.map((f) => f.id))
-    for (const rule of RULES.filter((x) => x.id !== SWITCH)) expect(ids.has(rule.id), `${rule.id} did not fire; ids: ${[...ids].join(', ')}`).toBe(true)
+    for (const rule of RULES.filter((x) => x.id !== SWITCH && x.id !== SETUP_LIST_RULE)) expect(ids.has(rule.id), `${rule.id} did not fire; ids: ${[...ids].join(', ')}`).toBe(true)
     const guided = json.findings.find((f) => f.id === 'generic.secrets.seed-google-key')
     expect(guided?.fix, 'the fix text arrives, cleaned').toContain('Remove it (key).')
     expect(guided?.why, 'the why text arrives, cleaned').toContain('It is readable by everyone.')
