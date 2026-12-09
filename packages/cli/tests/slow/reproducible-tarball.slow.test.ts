@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 
 describe('release tarball is reproducible', () => {
-  it('two clean builds of the same commit pack to the same sha256', () => {
+  it('two clean builds, packed three times each, give one sha256 and a manifest without devDependencies', () => {
     const work = mkdtempSync(join(tmpdir(), 'sg-repro-'))
     try {
       const copy = join(work, 'tree')
@@ -25,17 +25,31 @@ describe('release tarball is reproducible', () => {
       const env = { ...process.env, HOME: userInfo().homedir, SOURCE_DATE_EPOCH: epoch, CI: '' }
       const sh = (cmd: string, cwd: string) => execFileSync('bash', ['-c', cmd], { cwd, env, stdio: 'pipe', maxBuffer: 64 << 20 })
       const shas: string[] = []
+      let packed = ''
+      const srcManifest = readFileSync(join(copy, 'packages', 'cli', 'package.json'), 'utf-8')
       for (const n of ['a', 'b']) {
         sh('rm -rf packages/*/dist', copy)
         sh('pnpm run build && pnpm --filter @agenticcli/shipguard run build:publish', copy)
-        const out = join(work, `pack-${n}`)
-        mkdirSync(out)
-        sh(`pnpm pack --pack-destination "${out}"`, join(copy, 'packages', 'cli'))
-        const tgz = readdirSync(out).filter((f) => f.endsWith('.tgz'))
-        expect(tgz).toHaveLength(1)
-        shas.push(createHash('sha256').update(readFileSync(join(out, tgz[0]))).digest('hex'))
+        // Three packs per build, each in its own dir: pnpm pack builds the packed manifest from concurrent lookups,
+        // so a single pack can hide an unstable key order. Scripts are forced on: prepack/postpack strip devDependencies.
+        for (const k of [1, 2, 3]) {
+          const out = join(work, `pack-${n}${k}`)
+          mkdirSync(out)
+          sh(`pnpm pack --config.ignore-scripts=false --pack-destination "${out}"`, join(copy, 'packages', 'cli'))
+          const tgz = readdirSync(out).filter((f) => f.endsWith('.tgz'))
+          expect(tgz).toHaveLength(1)
+          shas.push(createHash('sha256').update(readFileSync(join(out, tgz[0]))).digest('hex'))
+          if (!packed) packed = execFileSync('tar', ['-xzOf', join(out, tgz[0]), 'package/package.json'], { encoding: 'utf-8' })
+        }
       }
-      expect(shas[1]).toBe(shas[0])
+      expect(new Set(shas).size).toBe(1)
+      // The packed manifest has no devDependencies (users never install them; the two internal packages are unpublished),
+      // and the source manifest is back exactly as it was.
+      const published = JSON.parse(packed)
+      expect(published.devDependencies).toBeUndefined()
+      expect(packed).not.toContain('workspace:')
+      expect(published.scripts.prepack).toBeUndefined()
+      expect(readFileSync(join(copy, 'packages', 'cli', 'package.json'), 'utf-8')).toBe(srcManifest)
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
