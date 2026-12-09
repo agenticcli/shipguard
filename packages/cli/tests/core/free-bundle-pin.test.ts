@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const PINNED_CONTENT_HASH = 'sha256:74a16c0c681c40ab716621cbe1ad441a804acd64d832ff36957a65af8a39ca8f'
+const PINNED_CONTENT_HASH = 'sha256:19982b2daa84217548afe9e37cc7e33a3f818b684603da65405d9feb593871dc'
 const PINNED_RULE_COUNT = 13
 
 const bundle = JSON.parse(
