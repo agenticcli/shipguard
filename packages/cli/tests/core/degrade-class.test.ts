@@ -5,9 +5,9 @@ import { applyVerdict, computeVerdict } from '../../src/core/verdict.js'
 const counts = { blockingCount: 0, criticalCount: 0, highCount: 0, mediumCount: 0, lowCount: 0, infoCount: 0 }
 
 describe('DEGRADE_CLASS: the one table', () => {
-  it('a note is an unknown binary, a symlink inside the folder or a file over the size ceiling; everything else stops', () => {
+  it('a note is an unknown binary, a symlink inside the folder, a file over the size ceiling or a file scanned for keys only; everything else stops', () => {
     const notes = Object.entries(DEGRADE_CLASS).filter(([, c]) => c === 'note').map(([code]) => code).sort()
-    expect(notes).toEqual(['FILE_TOO_LARGE', 'SYMLINK_SKIPPED', 'UNSCANNED_UNKNOWN_BINARY'])
+    expect(notes).toEqual(['FILE_KEYS_ONLY', 'FILE_TOO_LARGE', 'SYMLINK_SKIPPED', 'UNSCANNED_UNKNOWN_BINARY'])
     for (const code of ['COMPILE_FAILURE', 'CODEREF_SKIPPED', 'PRO_RULES_UNAVAILABLE', 'OUTPUT_TRUNCATED', 'UNREADABLE_FILE', 'INVALID_UTF8', 'NO_FILES_SCANNED', 'SYMLINK_OUTSIDE_ROOT'] as DegradeCode[]) {
       expect(DEGRADE_CLASS[code], code).toBe('stop')
     }
