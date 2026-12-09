@@ -7,7 +7,7 @@ import { foldContent } from '../core/rule-prefilter.js'
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
 import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
-import { isGithubTokenPrefix, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
+import { isGithubTokenPrefix, isTwilioApiKeyShape, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -348,6 +348,28 @@ const SECRET_PATTERNS: SecretPattern[] = [
     confidence: 'HIGH',
     explanation: 'Hardcoded Hugging Face access token detected. This token grants access to private models, datasets and inference endpoints under your account.',
     recommendation: 'Remove from source code and revoke the token at huggingface.co/settings/tokens. Use process.env.HF_TOKEN and a gitignored .env file.',
+  },
+  // Stripe webhook signing secret: `whsec_` + 32..64 letters and digits.
+  {
+    id: 'hardcoded_secret',
+    name: 'Stripe Webhook Signing Secret',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(whsec_[A-Za-z0-9]{32,64})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Stripe webhook signing secret detected. Anyone holding it can forge webhook events that your server will trust.',
+    recommendation: 'Remove from source code and roll the secret in the Stripe Dashboard. Use process.env.STRIPE_WEBHOOK_SECRET and a gitignored .env file.',
+  },
+  // Twilio API key SID: `SK` + 32 lowercase hex characters.
+  {
+    id: 'hardcoded_secret',
+    name: 'Twilio API Key',
+    kindOf: () => 'twilio-api-key',
+    compiled: compileDetectorRegex(`['"]?\\b(SK[0-9a-f]{32})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Twilio API key detected. Together with its secret it lets anyone send messages and make calls on your Twilio account.',
+    recommendation: 'Remove from source code and delete the key in the Twilio console. Use process.env and a gitignored .env file.',
   },
   // Keys the 0.13.3 free bundle stopped on that had no built-in value pattern (a bare key passed to its SDK, no secret-sounding
   // variable name). Same corpus rule ids as above in core/legacy-corpus-map.ts; same format verdict as every provider key.
@@ -747,7 +769,7 @@ function judgeKey(kind: KeyKind, value: string): KeyVerdict {
 // Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
 const RANDOM_TOKEN_PREFIXES = [
   'sk-proj-', 'sk-ant-', 'sk-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-', 'xoxo-',
-  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_', 'pypi-',
+  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_', 'pypi-', 'whsec_',
 ]
 
 /** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
@@ -756,7 +778,43 @@ function keyKindOf(value: string): KeyKind | null {
   if (value.startsWith('github_pat_')) return 'github-fine-grained'
   if (value.startsWith('AKIA') || value.startsWith('ASIA')) return 'aws-access-key-id'
   if (value.startsWith('sk_live_') || value.startsWith('rk_live_')) return 'stripe-secret'
+  if (isTwilioApiKeyShape(value)) return 'twilio-api-key'
   return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
+}
+
+// The whole shape (characters and length) of each provider key we know, for the backwards reading below: a prefix
+// and some random characters are not enough. One anchored pattern, so a value matches only when it is exactly a key.
+const FULL_KEY_SHAPE_RE = compileDetectorRegex(
+  '^(?:' + [
+    'gh[pousr]_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{82}', '(?:AKIA|ASIA)[0-9A-Z]{16}', '(?:sk|rk)_live_[A-Za-z0-9]{24,99}',
+    'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\\-]{20,200}','sk-ant-(?:api\\d+-)?[A-Za-z0-9_\\-]{20,150}', 'sk-[A-Za-z0-9]{48}', 'AIza[0-9A-Za-z_\\-]{35}',
+    'hf_[A-Za-z0-9]{34}', 're_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{20,40}', 'xox[bpoasr]-[0-9A-Za-z\\-]{10,120}', 'sb_secret_[A-Za-z0-9_\\-]{20,150}',
+    'whsec_[A-Za-z0-9]{32,64}', 'SK[0-9a-f]{32}', 'npm_[A-Za-z0-9]{36}', 'glpat-[A-Za-z0-9_\\-]{20,64}', 'shpat_[0-9a-f]{32}',
+    'SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}', 'dop_v1_[0-9a-f]{64}', 'pypi-[A-Za-z0-9_\\-]{50,150}',
+  ].join('|') + ')$',
+)
+
+// Longest value read backwards (current OpenAI project and service-account keys run to about 170 characters) and how far
+// past a match the quoted value is read. Both are fixed, so reading the value costs the same on a 1 MB line as on a short one.
+const MAX_REVERSED_VALUE = 256
+const LITERAL_WINDOW = 512
+
+/**
+ * The format verdict of a value read backwards, when that reading is exactly a known provider key (its own
+ * characters and length) and not a look-alike; else null. Pure.
+ */
+function reversedKeyVerdict(value: string): KeyVerdict | null {
+  if (value.length > MAX_REVERSED_VALUE) return null
+  const forwards = [...value].reverse().join('')
+  const kind = keyKindOf(forwards)
+  if (kind === null || !FULL_KEY_SHAPE_RE.test(forwards)) return null
+  const verdict = judgeKey(kind, forwards)
+  return verdict === 'invalid' ? null : verdict
+}
+
+/** The literal assigned right after a name-based match, read inside a fixed window past the match. */
+function literalAfter(line: string, match: { index: number; match: string }): string {
+  return assignedLiteral(line.slice(match.index, match.index + match.match.length + LITERAL_WINDOW))
 }
 
 /**
@@ -1172,6 +1230,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
 
           // Extract the captured group (the secret value) for redaction
           const secretValue = lineMatch.groups[0] ?? lineMatch.match
+          let reversedVerdict: KeyVerdict | null = null
           // Public keys and placeholder text are not leaked secrets (see isPublicKeyValue).
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
           if (pattern.nameBased) {
@@ -1181,19 +1240,24 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             // test, example or docs file never hides it.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
             if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) {
+              // A provider key written backwards is still a leaked key: judged by its format read forwards, it is not skipped.
+              // The name-based capture stops at 64 characters, so read the whole quoted value (a long key is 80+).
+              reversedVerdict = reversedKeyVerdict(literalAfter(line, lineMatch) || secretValue)
+              if (reversedVerdict === null) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            }
           }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.
           const isAssignMatch = lineMatch.match.includes('=') || lineMatch.match.includes(':')
-          if (isPublicKeyValue((isAssignMatch ? assignedLiteral(line.slice(lineMatch.index)) : '') || secretValue)) continue
+          if (isPublicKeyValue((isAssignMatch ? literalAfter(line, lineMatch) : '') || secretValue)) continue
           const firebasePublic = secretValue.startsWith('AIza') && isFirebaseWebConfigKey(lines, i, content)
           // A Firebase web config apiKey is a public identifier: counted and noted, never a finding (B-07/B-36).
           if (firebasePublic) { publicIdentifiers.add(`${relativePath}:${i}`); continue }
           // Provider-prefixed key: its format decides (core/key-validators.ts). A look-alike (wrong checksum,
           // impossible characters, a documentation key, a stand-in word) is shown at LOW and never stops, in any
           // path. A key whose format is proven stops in any path, whatever words sit inside it.
-          const verdict = pattern.kindOf === undefined ? null : judgeKey(pattern.kindOf(secretValue), secretValue)
+          const verdict = pattern.kindOf === undefined ? reversedVerdict : judgeKey(pattern.kindOf(secretValue), secretValue)
           if (inComment && verdict === 'invalid') { ignoredTestValues++; continue } // a look-alike in a comment is only counted
           const fake = verdict === null ? looksFakeKey(secretPart(secretValue)) : verdict === 'invalid'
           const secretFinding: Finding = {
