@@ -59,6 +59,7 @@ const providers: Array<{ name: string; key: () => string; varName?: string; noBa
   { name: 'twilio api key', key: () => `SK${pick(HEX, 32)}` },
 ]
 
+const URLSAFE_BODY = `${ALNUM}-_`
 const ROLE_PATHS = ['tests/unit/x.test.ts', 'examples/demo/config.ts', 'docs/guide/setup.md']
 
 function scan(relativePath: string, line: string) {
@@ -133,6 +134,32 @@ describe('reversed provider key in a test, example or docs path', () => {
     for (const v of lookAlikes) {
       expect(stops('tests/unit/x.test.ts', v)).toBe(false)
       expect(stops('tests/unit/x.test.ts', reverse(v))).toBe(false)
+    }
+  })
+
+  it('a Twilio placeholder made of a hex run does not stop in a test path', () => {
+    const runs = [
+      `SK${'0123456789abcdef'.repeat(2)}`,
+      `SK0123456789abcdef${pick(HEX, 16)}`,
+      `SK${pick(HEX, 10)}fedcba98765432${pick(HEX, 8)}`,
+    ]
+    for (const v of runs) {
+      expect(stops('tests/unit/x.test.ts', v), v.slice(0, 6)).toBe(false)
+      expect(stops('tests/unit/x.test.ts', reverse(v)), v.slice(0, 6)).toBe(false)
+    }
+  })
+
+  it('reversed full-length OpenAI project (164 characters) and service-account (167) keys stop in test, example and docs paths', () => {
+    const body = (): string => `${pick(URLSAFE_BODY, 74)}T3BlbkFJ${pick(URLSAFE_BODY, 74)}`
+    for (const path of ROLE_PATHS) {
+      for (let n = 0; n < 10; n++) {
+        const project = `sk-proj-${body()}`
+        const service = `sk-svcacct-${body()}`
+        expect(project.length).toBe(164)
+        expect(service.length).toBe(167)
+        expect(stops(path, reverse(project)), `${path} sk-proj`).toBe(true)
+        expect(stops(path, reverse(service)), `${path} sk-svcacct`).toBe(true)
+      }
     }
   })
 

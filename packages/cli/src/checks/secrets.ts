@@ -787,16 +787,16 @@ function keyKindOf(value: string): KeyKind | null {
 const FULL_KEY_SHAPE_RE = compileDetectorRegex(
   '^(?:' + [
     'gh[pousr]_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{82}', '(?:AKIA|ASIA)[0-9A-Z]{16}', '(?:sk|rk)_live_[A-Za-z0-9]{24,99}',
-    'sk-proj-[A-Za-z0-9_\\-]{20,150}', 'sk-ant-(?:api\\d+-)?[A-Za-z0-9_\\-]{20,150}', 'sk-[A-Za-z0-9]{48}', 'AIza[0-9A-Za-z_\\-]{35}',
+    'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\\-]{20,200}','sk-ant-(?:api\\d+-)?[A-Za-z0-9_\\-]{20,150}', 'sk-[A-Za-z0-9]{48}', 'AIza[0-9A-Za-z_\\-]{35}',
     'hf_[A-Za-z0-9]{34}', 're_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{20,40}', 'xox[bpoasr]-[0-9A-Za-z\\-]{10,120}', 'sb_secret_[A-Za-z0-9_\\-]{20,150}',
     'whsec_[A-Za-z0-9]{32,64}', 'SK[0-9a-f]{32}', 'npm_[A-Za-z0-9]{36}', 'glpat-[A-Za-z0-9_\\-]{20,64}', 'shpat_[0-9a-f]{32}',
     'SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}', 'dop_v1_[0-9a-f]{64}', 'pypi-[A-Za-z0-9_\\-]{50,150}',
   ].join('|') + ')$',
 )
 
-// Longest value read backwards (the longest known key is about 110 characters) and how far past a match the quoted
-// value is read. Both are fixed, so reading the value costs the same on a 1 MB line as on a short one.
-const MAX_REVERSED_VALUE = 160
+// Longest value read backwards (current OpenAI project and service-account keys run to about 170 characters) and how far
+// past a match the quoted value is read. Both are fixed, so reading the value costs the same on a 1 MB line as on a short one.
+const MAX_REVERSED_VALUE = 256
 const LITERAL_WINDOW = 512
 
 /**

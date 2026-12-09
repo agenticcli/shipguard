@@ -145,8 +145,23 @@ export function isTwilioApiKeyShape(value: string): boolean {
   }
   return true
 }
+/** True when `body` holds 8 or more characters in a row that count up or down the hex alphabet (0123456789abcdef): a typed stand-in. */
+function hasHexSequenceRun(body: string): boolean {
+  const HEX = '0123456789abcdef'
+  let up = 1
+  let down = 1
+  for (let i = 1; i < body.length; i++) {
+    const d = HEX.indexOf(body[i]) - HEX.indexOf(body[i - 1])
+    up = d === 1 ? up + 1 : 1
+    down = d === -1 ? down + 1 : 1
+    if (up >= 8 || down >= 8) return true
+  }
+  return false
+}
 function twilioApiKey(value: string): KeyVerdict {
-  return isTwilioApiKeyShape(value) && looksRandom(value.slice(2)) ? 'plausible' : 'invalid'
+  if (!isTwilioApiKeyShape(value)) return 'invalid'
+  const body = value.slice(2)
+  return looksRandom(body) && !hasHexSequenceRun(body) ? 'plausible' : 'invalid'
 }
 
 /**
