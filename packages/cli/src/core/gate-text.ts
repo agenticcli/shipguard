@@ -320,9 +320,28 @@ export interface BlockInput {
   code: 'BLOCKING_FINDINGS' | 'INCOMPLETE_SCAN'
 }
 
+/**
+ * The context with every string that came from the repo or the command line (command, re-run, report path, warnings, checked
+ * folder, label, sha) shown with hidden characters escaped, so none of them can add a line. The machine line keeps the raw
+ * re-run: it is one JSON string.
+ */
+function cleanCtx(ctx: GateTextContext): GateTextContext {
+  const c = ctx.checked
+  return {
+    ...ctx,
+    command: cleanPath(ctx.command),
+    rerun: ctx.rerun === null ? null : cleanPath(ctx.rerun),
+    reportPath: ctx.reportPath === null ? null : cleanPath(ctx.reportPath),
+    warnings: ctx.warnings.map(cleanPath),
+    checked: c === null ? null : { ...c, dir: cleanPath(c.dir), sha: cleanPath(c.sha), label: cleanPath(c.label) },
+  }
+}
+
 /** The block text for a scan that found blockers and/or could not read everything. */
 export function scanBlockText(input: BlockInput): string {
-  const { ctx, scan } = input
+  const { scan } = input
+  const rawRerun = input.ctx.rerun
+  const ctx = cleanCtx(input.ctx)
   const v = VERB[ctx.kind]
   const blocking = orderBlocking(scan.findings.filter((f) => f.blocking))
   const out: string[] = ctx.warnings.map(cleanPath)
@@ -391,7 +410,7 @@ export function scanBlockText(input: BlockInput): string {
       ' A reason is required; it is saved in shipguard.policy.yml and shown in the report. Ask the user before ignoring a critical finding.',
     )
   }
-  out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: ctx.rerun }))
+  out.push(machineLine({ code: input.code, agentAction: input.agentAction, run: scan.runId, rerun: rawRerun }))
   // Last guard: any other value that reached a line (a run id, a label) leaves with its hidden characters escaped.
   return escapeLines(out.join('\n'))
 }
@@ -436,7 +455,8 @@ const VERDICT_LIMIT = 'no rule matched, not a security audit'
 
 /** The pass text: the gate is never silent. `Allowed` only means nothing blocks, it is not the verdict. */
 export function passText(input: PassInput): PassText {
-  const { ctx, scan } = input
+  const { scan } = input
+  const ctx = cleanCtx(input.ctx)
   const v = VERB[ctx.kind]
   const safe = scan.verdict === 'SAFE_TO_SHIP'
   const code = safe ? 'SAFE_TO_SHIP' : 'REVIEW_BEFORE_SHIP'

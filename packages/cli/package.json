@@ -21,6 +21,8 @@
     "build:publish": "SHIPGUARD_PUBLISHED_BUILD=1 tsup",
     "dev": "tsup --watch",
     "lint": "eslint src --ext .ts",
+    "prepack": "node ../../scripts/pack-manifest.mjs strip",
+    "postpack": "node ../../scripts/pack-manifest.mjs restore",
     "prepublishOnly": "pnpm run build:publish && bash \"$(git rev-parse --show-toplevel)/scripts/release-gate.sh\"",
     "test": "vitest run",
     "test:slow": "VITEST_SLOW=1 vitest run tests/slow",
