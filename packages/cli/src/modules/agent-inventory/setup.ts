@@ -11,7 +11,9 @@
  *  - the counts of settings files, skills, plugins and MCP files.
  * Names and paths are text a repo chose, and the lines reach an agent: every one is cleaned and capped first.
  */
+import { createHash } from 'node:crypto'
 import type { AgentSetupReport } from '@agenticcli/shared'
+import { scrubSecretShapes } from '../../core/redact.js'
 import { safeServerText } from '../../core/safe-text.js'
 import type { FactSet, SetupCounts, SetupFact } from './changes.js'
 import { FACT_WORDS, type Fact, type FactTier } from './facts.js'
@@ -67,8 +69,20 @@ const TITLE_MAX = 100
 const LINE_NAMES = 5
 const SERVER_NAMES = 8
 
-/** Anything outside a small safe alphabet becomes `?`: no escape, newline or lookalike character reaches a screen or an agent. */
-const clean = (s: string, max: number): string => s.replace(/[^A-Za-z0-9 ._@/:+-]/g, '?').slice(0, max)
+/**
+ * Anything outside a small safe alphabet becomes `?`: no escape, newline or lookalike character reaches a screen or an agent.
+ * A key in a real provider format inside the text (a server named after a key, a token as package version, a key in an env
+ * name) is masked with the CLI's own secret masking BEFORE the cap, so a cut can never leave a readable part of it. A masked
+ * text gets a short hash of the original: two different keys stay two different facts, and the same key is the same fact in
+ * every scan, so the change line still compares. Ordinary names and specs pass through byte for byte.
+ */
+const clean = (s: string, max: number): string => {
+  const plain = s.replace(/[^A-Za-z0-9 ._@/:+-]/g, '?')
+  const masked = scrubSecretShapes(plain)
+  if (masked === plain) return plain.slice(0, max)
+  const tag = `+h${createHash('sha256').update(plain).digest('hex').slice(0, 8)}`
+  return masked.slice(0, Math.max(0, max - tag.length)) + tag
+}
 
 const byKey = (a: SetupFact, b: SetupFact): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 

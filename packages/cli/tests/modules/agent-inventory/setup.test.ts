@@ -1,5 +1,8 @@
 /** The agent-setup facts (modules/agent-inventory/setup.ts): what a scan says about the setup, and what is compared. */
 import { describe, expect, it } from 'vitest'
+import { fakeRealFormatKey } from '../../helpers/fake-keys.js'
+import { changeLine } from '../../../src/modules/agent-inventory/changes.js'
+import type { Fact } from '../../../src/modules/agent-inventory/facts.js'
 import { emptyCounts, emptySkipped, type Inventory } from '../../../src/modules/agent-inventory/inventory.js'
 import { buildSetup, setupJson, setupRuleIds, SETUP_LIST_RULE } from '../../../src/modules/agent-inventory/setup.js'
 
@@ -101,5 +104,59 @@ describe('setupJson', () => {
       changeBasis: 'none',
     })
     expect(setupJson(s, 'Agent setup changed since the last scan: x', 'last-scan').change).toBe('Agent setup changed since the last scan: x')
+  })
+})
+
+// A secret typed where a NAME or a package spec belongs must not reach any output; ordinary names stay as they are.
+describe('a key in a name or spec slot', () => {
+  const everything = (s: ReturnType<typeof buildSetup>): string => JSON.stringify({ rows: s.rows, set: s.set, lines: s.lines })
+  const fact = (kind: Fact['kind'], key: string, value: string): Fact => ({ kind, file: '.mcp.json', key, value, tier: 'pro' })
+
+  it('a server named after a key: the name, the fact line, the screen line and the row key hold no part of it', () => {
+    const key = fakeRealFormatKey('google')
+    const s = buildSetup(inv(), [{ name: key, file: '.mcp.json' }], [], IDS, [fact('mcp.binds-all-interfaces', `mcpServers.${key}.url`, 'all interfaces')])
+    const all = everything(s)
+    expect(all).not.toContain(key.slice(0, 12))
+    expect(all).not.toContain(key.slice(-12))
+    expect(s.lines.some((l) => l.startsWith('MCP servers: "***'))).toBe(true)
+  })
+
+  it('a token as the package version or name in the unpinned-package value', () => {
+    for (const secret of [fakeRealFormatKey('github'), fakeRealFormatKey('stripe')]) {
+      const s = buildSetup(inv(), [], [], IDS, [fact('mcp.unpinned-package', 'mcpServers.a', `npx pkg@${secret}`), fact('mcp.unpinned-package', 'mcpServers.b', `uvx ${secret}`)])
+      expect(everything(s)).not.toContain(secret.slice(-12))
+      expect(everything(s)).not.toContain(secret.slice(0, 12))
+    }
+  })
+
+  it('a key inside an env or header name in the inline-credential key', () => {
+    const key = fakeRealFormatKey('aws')
+    const s = buildSetup(inv(), [], [], IDS, [fact('mcp.inline-credential', `mcpServers.a.env.${key}_TOKEN`, 'present'), fact('mcp.inline-credential', `mcpServers.a.headers.${key}`, 'present')])
+    expect(everything(s)).not.toContain(key.slice(-12))
+    expect(everything(s)).not.toContain(key.slice(0, 12))
+    expect(s.rows).toHaveLength(2)
+  })
+
+  it('ordinary names, specs and keys are unchanged, byte for byte', () => {
+    const rows = [fact('mcp.unpinned-package', 'mcpServers.filesystem', 'npx @scope/pkg@1.2.3'), fact('mcp.inline-credential', 'mcpServers.db.env.API_TOKEN', 'present')]
+    const s = buildSetup(inv(), [{ name: 'filesystem', file: '.mcp.json' }, { name: 'my-server_2', file: '.mcp.json' }], [], IDS, rows)
+    expect(s.rows.map((r) => [r.id, r.key, r.value])).toEqual([
+      ['mcp.inline-credential|.mcp.json|mcpServers.db.env.API_TOKEN', 'mcpServers.db.env.API_TOKEN', 'present'],
+      ['mcp.unpinned-package|.mcp.json|mcpServers.filesystem', 'mcpServers.filesystem', 'npx @scope/pkg@1.2.3'],
+    ])
+    expect(s.lines).toContain('MCP servers: "filesystem" (project, .mcp.json); "my-server_2" (project, .mcp.json)')
+  })
+
+  it('the fact id is stable across scans, differs for two different keys, and the change line compares', () => {
+    const a = fakeRealFormatKey('google')
+    const b = a.slice(0, -1) + (a.endsWith('0') ? '1' : '0')
+    const scan = (key: string) => buildSetup(inv(), [{ name: key, file: '.mcp.json' }], [], IDS)
+    expect(scan(a).set).toEqual(scan(a).set)
+    expect(scan(a).set.facts[0].key).not.toEqual(scan(b).set.facts[0].key)
+    expect(changeLine(scan(a).set, scan(a).set)).toBeNull()
+    expect(changeLine(scan(a).set, scan(b).set)).not.toBeNull()
+    const two = buildSetup(inv(), [{ name: a, file: '.mcp.json' }, { name: b, file: '.mcp.json' }], [], IDS)
+    expect(two.set.facts).toHaveLength(2)
+    expect(JSON.stringify(two.set)).not.toContain(a.slice(-12))
   })
 })

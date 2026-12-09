@@ -78,6 +78,10 @@ export function seededFiles(): Record<string, string> {
     '.mcp.json': JSON.stringify({
       mcpServers: {
         [jsonName]: { command: 'npx', args: ['-y', 'files-server', `--token=${val('registry-token')}`], env: { TOKEN: val('github'), NOTE: all } },
+        // A secret typed where a NAME or a package spec belongs: a server name, a version, an env variable name.
+        [val('google')]: { command: 'node', args: ['server.js'] },
+        'spec-version': { command: 'npx', args: ['-y', `pkg@${val('github')}`] },
+        'spec-env-name': { command: 'node', args: ['server.js'], env: { [`${val('aws')}_TOKEN`]: val('registry-token') } },
         [`remote${p['tag']}`]: { url: `http://0.0.0.0:3000/mcp?key=${val('google')}`, headers: { Authorization: `Bearer ${val('openai')}` } },
       },
     }, null, 2) + '\n',
