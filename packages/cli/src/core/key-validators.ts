@@ -23,7 +23,7 @@ export type KeyKind =
   | 'aws-access-key-id'   // AKIA or ASIA + 16 base32 characters
   | 'stripe-secret'       // sk_live_ / rk_live_ + at least 24 letters and digits
   | 'azure-storage-key'   // 86 base64 characters + ==
-  | 'random-token'      // other provider prefixes with no checksum: judged on the random part only
+  | 'random-token'        // other provider prefixes with no checksum: judged on the random part only
 
 // ---------------------------------------------------------------------------
 // Helpers

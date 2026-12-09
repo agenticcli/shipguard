@@ -94,6 +94,12 @@ interface Format {
   real: () => string
   lookAlike?: () => string
 }
+const DB_HOSTS = [
+  () => 'db.' + pick('abcdefghijklmnop', 12) + '.supabase.co',
+  () => 'prod-' + pick('abcdefgh', 6) + '.' + pick('abcdefghijklmnop', 10) + '.us-east-1.rds.amazonaws.com',
+  () => '10.0.' + Math.floor(r() * 200 + 2) + '.' + Math.floor(r() * 200 + 2),
+  () => 'db-' + pick('abcdefgh', 5) + '.internal.corp',
+]
 const call = (v: string): string => 'import { connect } from "sdk"\nconnect("' + v + '")\n'
 const src = (name: string, wrap = call): Pick<Format, 'path' | 'wrap'> => ({ path: 'src/lib/' + name + '.ts', wrap })
 
@@ -110,7 +116,7 @@ const FORMATS: Format[] = [
   ...['postgres', 'postgresql', 'mysql', 'mongodb', 'redis', 'mssql', 'sqlserver'].map((scheme): Format => ({
     name: 'db url ' + scheme,
     ...src('db-' + scheme),
-    real: () => scheme + '://app_' + pick('abcdefgh', 4) + ':' + pick(ALNUM, 20) + '@db.' + pick('abcdefghijklmnop', 12) + '.example.net:5432/app',
+    real: () => scheme + '://app_' + pick('abcdefgh', 4) + ':' + pick(ALNUM, 20) + '@' + DB_HOSTS[Math.floor(r() * DB_HOSTS.length)]() + ':5432/app',
     lookAlike: () => scheme + '://postgres:postgres@localhost:5432/app',
   })),
   {
@@ -198,6 +204,56 @@ describe('0.13.3 key parity: a look-alike of the same format does not stop', () 
     it(f.name, async () => {
       const found = await scanOne(f.path, f.wrap(look()))
       expect(stops(found), f.name + ': ' + JSON.stringify(found.map((x) => [x.id, x.confidence, x.blocking]))).toBe(false)
+    })
+  }
+})
+
+// A folder never hides a real key (0.13.3 stopped in all of these), and a look-alike is judged the same way there.
+const FOLDERS = ['tests/unit', 'docs/guide', 'examples/app', 'demo/site']
+const inFolder = (f: Format, folder: string): string => folder + '/' + f.path.replace(/^src\//, '').replace(/^lib\//, '')
+const PLACEABLE = FORMATS.filter((f) => f.path.startsWith('src/'))
+
+describe('0.13.3 key parity per folder: a real-format key stops in tests, docs, examples and demo paths', () => {
+  for (const folder of FOLDERS) {
+    for (const f of PLACEABLE) {
+      it(folder + ': ' + f.name, async () => {
+        const found = await scanOne(inFolder(f, folder), f.wrap(f.real()))
+        expect(stops(found), JSON.stringify(found.map((x) => [x.id, x.confidence, x.blocking]))).toBe(true)
+      })
+    }
+  }
+})
+
+describe('0.13.3 key parity per folder: a look-alike does not stop there either', () => {
+  for (const folder of FOLDERS) {
+    for (const f of PLACEABLE) {
+      if (f.lookAlike === undefined) continue
+      const look = f.lookAlike
+      it(folder + ': ' + f.name, async () => {
+        const found = await scanOne(inFolder(f, folder), f.wrap(look()))
+        expect(stops(found), JSON.stringify(found.map((x) => [x.id, x.confidence, x.blocking]))).toBe(false)
+      })
+    }
+  }
+})
+
+// These four were never prefix-matched on their own (not in the 0.13.3 blocking list); the CHANGELOG says so.
+describe('npm, DigitalOcean, Shopify and PyPI tokens are found after a secret-sounding name, not as a bare value or in a comment', () => {
+  const tokens: Array<[string, string, () => string]> = [
+    ['npm', 'NPM_TOKEN', () => withChecksum('np' + 'm_')],
+    ['digitalocean', 'DIGITALOCEAN_TOKEN', () => 'dop' + '_v1_' + pick('0123456789abcdef', 64)],
+    ['shopify', 'SHOPIFY_ADMIN_TOKEN', () => 'shp' + 'at_' + pick('0123456789abcdef', 32)],
+    ['pypi', 'PYPI_TOKEN', () => 'py' + 'pi-AgEIcHlwaS5vcmc' + pick(URLSAFE, 70)],
+  ]
+  for (const [name, varName, build] of tokens) {
+    it(name + ': stops after its name', async () => {
+      expect(stops(await scanOne('src/lib/' + name + '.ts', 'export const ' + varName + ' = "' + build() + '"\n'))).toBe(true)
+    })
+    it(name + ': a bare value is not matched by its prefix', async () => {
+      expect(stops(await scanOne('src/lib/' + name + '.ts', call(build())))).toBe(false)
+    })
+    it(name + ': a value after its name in a comment line is not found', async () => {
+      expect(stops(await scanOne('src/lib/' + name + '.ts', '// ' + varName + ' = "' + build() + '"\n'))).toBe(false)
     })
   }
 })
