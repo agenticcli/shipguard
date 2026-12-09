@@ -1084,10 +1084,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isTestValue(match.groups[0])) { ignoredTestValues++; continue }
           const id = 'exposed_env'
           // Stops only on a real key: a key whose format is proven stops anywhere; one that is merely plausible stops in
-          // every folder unless it is a stand-in; a proven look-alike never stops.
+          // every folder unless it is a stand-in; a proven look-alike never stops. In a test, example, docs or demo
+          // file only a real-format provider key stops: a value with no provider format is reported there, not stopped.
           const kind = keyKindOf(match.groups[0])
           const verdict = kind === null ? null : judgeKey(kind, match.groups[0])
-          const stops = verdict === 'valid' || (verdict !== 'invalid' && !isStandInValue(match.groups[0]))
+          const stops = verdict === 'valid' || (verdict !== 'invalid' && !isStandInValue(match.groups[0]) && (role === null || verdict === 'plausible'))
           findings.push({
             id,
             title: 'Secret exposed via NEXT_PUBLIC_ prefix',
