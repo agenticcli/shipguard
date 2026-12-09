@@ -10,14 +10,22 @@
  *  - every MCP server by name, with its scope (project) and the file that declares it,
  *  - the counts of settings files, skills, plugins and MCP files.
  * Names and paths are text a repo chose, and the lines reach an agent: every one is cleaned and capped first.
+ *
+ * The mask: a key in a real provider format inside a text is replaced by the CLI's masked form, and the text gets a tag
+ * `+h<8 hex>`. The tag is the first 32 bits of an HMAC-SHA256 of the original text under a random per-install key kept in
+ * `agent-setup-mask.key` in the CLI's config folder (mode 0600; core/agent-setup-key.ts). It is not a plain hash, so a guessed value cannot be checked against
+ * the tag without that key; the key is never printed or stored in a result. With no readable or creatable key the text is masked with no tag at all. The same secret has the same tag in every scan on
+ * this machine (the change line compares); two secrets have two tags. Short values that are not in a key format (a password
+ * typed as an argument, a short token) are NOT masked: no pattern marks them as secrets.
  */
-import { createHash } from 'node:crypto'
+import { createHmac } from 'node:crypto'
 import type { AgentSetupReport } from '@agenticcli/shared'
 import { scrubSecretShapes } from '../../core/redact.js'
 import { safeServerText } from '../../core/safe-text.js'
 import type { FactSet, SetupCounts, SetupFact } from './changes.js'
 import { FACT_WORDS, type Fact, type FactTier } from './facts.js'
 import { inventoryLines, type Inventory } from './inventory.js'
+import { maskKey } from '../../core/agent-setup-key.js'
 
 /** The served list rule that names the agent-setup rules: an ordinary rule of the module token; its patterns, split on `|`, are rule ids. */
 export const SETUP_LIST_RULE = 'sgmod-agent-inventory.setup.rules'
@@ -76,17 +84,20 @@ const SERVER_NAMES = 8
  * text gets a short hash of the original: two different keys stay two different facts, and the same key is the same fact in
  * every scan, so the change line still compares. Ordinary names and specs pass through byte for byte.
  */
-const clean = (s: string, max: number): string => {
+const cleanText = (s: string, max: number, key: Buffer | null): string => {
   const plain = s.replace(/[^A-Za-z0-9 ._@/:+-]/g, '?')
   const masked = scrubSecretShapes(plain)
   if (masked === plain) return plain.slice(0, max)
-  const tag = `+h${createHash('sha256').update(plain).digest('hex').slice(0, 8)}`
+  if (key === null) return masked.slice(0, max)
+  const tag = `+h${createHmac('sha256', key).update(plain).digest('hex').slice(0, 8)}`
   return masked.slice(0, Math.max(0, max - tag.length)) + tag
 }
 
 const byKey = (a: SetupFact, b: SetupFact): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
 export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[], ruleIds: readonly string[], agentFacts: readonly Fact[] = []): AgentSetup {
+  const key0 = maskKey()
+  const clean = (s: string, max: number): string => cleanText(s, max, key0)
   const wanted = new Set<string>(ruleIds)
   const byFact = new Map<string, SetupFact>()
   const checks: SetupFact[] = []
