@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,10 +18,11 @@ describe('release tarball is reproducible', () => {
     const work = mkdtempSync(join(tmpdir(), 'sg-repro-'))
     try {
       const copy = join(work, 'tree')
-      // Whole tree (incl. node_modules symlinks), minus git history and every dist folder.
-      execFileSync('rsync', ['-a', '--exclude=/.git', '--exclude=dist', '--exclude=/worktrees', `${root}/`, `${copy}/`], { stdio: 'pipe' })
+      // Whole tree (incl. node_modules symlinks), minus git history and the packages' dist folders.
+      execFileSync('rsync', ['-a', '--exclude=/.git', '--exclude=/packages/*/dist', '--exclude=/worktrees', `${root}/`, `${copy}/`], { stdio: 'pipe' })
       const epoch = execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: root, encoding: 'utf-8' }).trim()
-      const env = { ...process.env, SOURCE_DATE_EPOCH: epoch, CI: '' }
+      // The test worker points HOME at a throwaway dir; the build needs the real one (package-manager cache).
+      const env = { ...process.env, HOME: userInfo().homedir, SOURCE_DATE_EPOCH: epoch, CI: '' }
       const sh = (cmd: string, cwd: string) => execFileSync('bash', ['-c', cmd], { cwd, env, stdio: 'pipe', maxBuffer: 64 << 20 })
       const shas: string[] = []
       for (const n of ['a', 'b']) {
