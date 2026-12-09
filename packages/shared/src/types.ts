@@ -223,7 +223,8 @@ export interface RiskScore {
  *                           name and extension are never used. Clear a legitimate blob by adding its
  *                           path to `ignore.paths`.
  *   FILE_KEYS_ONLY        — a text file over the per-file size cap (but under the 8 MB ceiling) was checked for
- *                           keys only; the other checks and rules did not read it. The scan is incomplete.
+ *                           keys only; the other checks and rules did not read it. A listed note (see DEGRADE_CLASS):
+ *                           a real-format key in it still stops, the file itself never does.
  *   NO_FILES_SCANNED      — zero files were actually scanned (empty tree, everything ignored or
  *                           binary, or `--changed` on a clean checkout). A scan that read nothing
  *                           can never be SAFE_TO_SHIP.
@@ -263,7 +264,7 @@ export const DEGRADE_CLASS: Record<DegradeCode, DegradeClass> = {
   SYMLINK_SKIPPED: 'note',
   SYMLINK_OUTSIDE_ROOT: 'stop',
   UNSCANNED_UNKNOWN_BINARY: 'note',
-  FILE_KEYS_ONLY: 'stop',
+  FILE_KEYS_ONLY: 'note',
   NO_FILES_SCANNED: 'stop',
 }
 

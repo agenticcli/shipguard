@@ -237,8 +237,8 @@ export function buildSchemaContract(limits: {
     outcomes: OUTCOMES.map((o) => ({ ...o })),
     degradedReasonCodes: Object.fromEntries(
       [
-        ['FILE_TOO_LARGE', 'A listed note (not a stop): a file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is checked for keys only (FILE_KEYS_ONLY, a stop).'],
-        ['FILE_KEYS_ONLY', 'A text file over limits.maxFileSizeBytes (512 KB by default), up to 8 MB, was checked for keys only: the other checks and rules did not read it. The scan is incomplete (a stop).'],
+        ['FILE_TOO_LARGE', 'A listed note (not a stop): a file was over the file size limit (8 MB, or limits.maxFileSizeBytes if that is higher) and was not scanned. A text file over limits.maxFileSizeBytes (512 KB by default) up to that limit is checked for keys only (FILE_KEYS_ONLY, also a note).'],
+        ['FILE_KEYS_ONLY', 'A listed note (not a stop): a text file over limits.maxFileSizeBytes (512 KB by default), up to 8 MB, was checked for keys only: the other checks and rules did not read it. A real-format key in it still stops.'],
         ['UNSCANNED_UNKNOWN_BINARY', 'A listed note (not a stop): a file holds NUL or control data no text reading explains, with no sign of a known binary format; not scanned.'],
         ['FILE_UNREADABLE', 'A file could not be read (permission, or removed during the scan). Printed as UNREADABLE_FILE by 0.12.'],
         ['INVALID_UTF8', 'A file was not valid UTF-8 and was skipped rather than mangled.'],
@@ -333,8 +333,8 @@ export function buildSchemaContract(limits: {
         value: limits.maxFileSizeBytes,
         unit: 'bytes',
         source: src(limits.maxFileSizeBytes, DEFAULT_MAX_FILE_SIZE_BYTES),
-        behaviorAtLimit: 'A text file over this size, up to 8 MB (or this value, if higher), is checked for keys only and the scan is incomplete (FILE_KEYS_ONLY, a stop); past that the file is skipped unread, listed as not scanned (the verdict is at most REVIEW_BEFORE_SHIP) and the rest of the scan continues.',
-        machineSignal: 'coverage.notScanned[] entries with code "FILE_KEYS_ONLY" (class "stop", degraded true) or "FILE_TOO_LARGE" (class "note", degraded stays false)',
+        behaviorAtLimit: 'A text file over this size, up to 8 MB (or this value, if higher), is checked for keys only and listed by name (FILE_KEYS_ONLY, a note: the verdict is at most REVIEW_BEFORE_SHIP unless a key is found); past that the file is skipped unread, listed as not scanned (the verdict is at most REVIEW_BEFORE_SHIP) and the rest of the scan continues.',
+        machineSignal: 'coverage.notScanned[] entries with code "FILE_KEYS_ONLY" or "FILE_TOO_LARGE" (both class "note", degraded stays false)',
         verifiedBy: null,
       },
       maxTotalBytes: {
