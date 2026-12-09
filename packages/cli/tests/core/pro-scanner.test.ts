@@ -820,20 +820,20 @@ describe('runProRules: pattern rule context.requiresPattern (sg012 level A)', ()
     matcher: {
       type: 'pattern',
       fileGlob: '**/*.ts',
-      patterns: ['export\\s+async\\s+function'],
+      patterns: ['demo\\s+handler\\s+call'],
       antiPatterns: [],
       flags: '',
-      context: { requiresPattern: '"use server"|\'use server\'' },
+      context: { requiresPattern: '"demo marker"|\'demo marker\'' },
     },
   })
 
   it('does not fire on a file that lacks the required marker', () => {
-    const f = runProRules([rule], [makeFile('app/api/route.ts', 'export async function GET() {}')], POLICY)
+    const f = runProRules([rule], [makeFile('app/api/route.ts', 'demo handler call GET() {}')], POLICY)
     expect(f).toHaveLength(0)
   })
 
   it('fires on a file that has the marker', () => {
-    const f = runProRules([rule], [makeFile('app/actions.ts', '"use server"\nexport async function save() {}')], POLICY)
+    const f = runProRules([rule], [makeFile('app/actions.ts', '"demo marker"\ndemo handler call save() {}')], POLICY)
     expect(f).toHaveLength(1)
   })
 
