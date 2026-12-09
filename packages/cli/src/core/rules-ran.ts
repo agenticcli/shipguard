@@ -102,7 +102,7 @@ export interface CleanChecked {
   line: string
   /** How many checks ran (the same count the `Rules ran:` line prints). */
   passed: number
-  /** `33 checks passed` */
+  /** `13 checks passed` */
   passedLine: string
 }
 

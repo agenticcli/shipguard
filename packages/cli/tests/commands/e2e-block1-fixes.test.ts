@@ -13,7 +13,9 @@ vi.setConfig({ testTimeout: 60_000 })
 
 const env = { SHIPGUARD_TELEMETRY: '0', DO_NOT_TRACK: '1' }
 const stripe = `const k = "${['sk', 'live', 'abcdefghijklmnopqrstuvwxyz1234'].join('_')}"\n`
-const SQL = 'const q = db.queryRawUnsafe("SELECT * FROM t WHERE id=" + req.query.id)\n'
+// A warning that does not stop a push: a Dockerfile base image with no pinned version (the SQL-string rule left the Free bundle).
+const WARN_FILE = 'Dockerfile'
+const WARN = 'FROM node:latest\nUSER node\n'
 
 beforeAll(() => {
   if (!existsSync(join(pkgRoot, 'dist/cli.js'))) execSync('npx tsup', { cwd: pkgRoot, stdio: 'inherit' })
@@ -36,7 +38,7 @@ describe('B-17 / B-29: one verdict for screen, JSON, --strict and the gate', () 
   })
 
   it('non-blocking findings only: REVIEW BEFORE SHIP, never "no rule matched", --strict exits 0', async () => {
-    const dir = project({ 'src/a.js': SQL })
+    const dir = project({ [WARN_FILE]: WARN })
     const human = await runCli(['scan', dir, '--strict'], { env })
     expect(human.code).toBe(0)
     expect(human.stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 1 finding, 0 blocking/)
@@ -50,7 +52,7 @@ describe('B-17 / B-29: one verdict for screen, JSON, --strict and the gate', () 
 
 describe('B-15: fix and evidence keep their 0.12 string shape; objects are fixInfo / evidenceInfo', () => {
   it('scan --json and schema --json', async () => {
-    const dir = project({ 'lib/stripe.ts': stripe, 'src/a.js': SQL })
+    const dir = project({ 'lib/stripe.ts': stripe, [WARN_FILE]: WARN })
     const j = (await runCli(['scan', dir, '--json'], { env })).json!
     for (const f of j.findings) {
       expect(typeof f.fix).toBe('string')
@@ -145,15 +147,15 @@ describe('A-06: a broken policy file is explained in our words with the right li
 
 describe('E-09: Ignored (N) counts a finding ignored with shipguard ignore', () => {
   it('report lists it with its reason; screen counts only active findings', async () => {
-    const dir = project({ 'src/a.js': SQL })
+    const dir = project({ [WARN_FILE]: WARN })
     await runCli(['scan', dir, '--strict'], { env }) // puts the finding on record (ignore needs its severity)
-    const ig = await runCli(['ignore', 'generic.injection.sql-string-built', '--file', 'src/a.js', '--reason', 'test fixture, not real SQL'], { cwd: dir, env })
+    const ig = await runCli(['ignore', 'deployment_docker_unpinned_image', '--file', 'Dockerfile', '--reason', 'test fixture, not a real image'], { cwd: dir, env })
     expect(ig.code, ig.stderr).toBe(0)
     const human = await runCli(['scan', dir], { env })
     expect(human.stdout.split('\n')[0]).toMatch(/^SAFE TO SHIP · 0 findings/)
     expect(human.stdout).not.toContain('Also found')
     const report = readFileSync(join(dir, '.shipguard/reports/latest.md'), 'utf-8')
-    expect(report).toMatch(/## Ignored \(1\)\n- (high|medium) src\/a\.js:1.*reason: test fixture, not real SQL/)
+    expect(report).toMatch(/## Ignored \(1\)\n- (high|medium) Dockerfile:1.*reason: test fixture, not a real image/)
     expect(report).not.toContain('Also found')
     expect(report).toMatch(/findings: 0 /)
   })

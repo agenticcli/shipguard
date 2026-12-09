@@ -2,7 +2,7 @@
  * W5 expected-diff golden (decision G1 MF5). The 0.13 scan of the generated 812-file app plus the W5
  * overlay must equal tests/golden/expected-diff-0130.json:
  *   - the scan digest equals `expected.sha256`
- *   - baseline minus scan == the listed `removed` rows (each with a reason), nothing added
+ *   - baseline minus scan == the listed `removed` rows (each with a reason); scan minus baseline == the listed `added` rows (the built-in key check only)
  *   - every true-positive row is still reported (0 lost)
  *
  * The baseline lines were recorded once from the pre-W5 CLI (cli-0130-20261121 at 7bea077). A later
@@ -23,7 +23,7 @@ interface Golden {
   baseline: { findings: number; sha256: string; lines: string[] }
   expected: { findings: number; sha256: string }
   removed: Array<{ id: string; file: string; line: number; category: string; reason: string }>
-  added: string[]
+  added: Array<{ id: string; file: string; line: number; category: string; reason: string }>
   truePositivesKept: Array<{ id: string; file: string }>
   truePositivesLost: number
 }
@@ -34,12 +34,13 @@ describe('expected-diff golden: 812-file app vs the pre-W5 baseline', () => {
   it('baseline lines are intact, every removed row has a known reason, none is added', () => {
     expect(sha(golden.baseline.lines)).toBe(golden.baseline.sha256)
     expect(golden.baseline.lines).toHaveLength(golden.baseline.findings)
-    const categories = new Set(['loud-rule', 'test-value', 'git-ignored', 'middleware/auth', 'rule-removed'])
+    const categories = new Set(['loud-rule', 'test-value', 'git-ignored', 'middleware/auth', 'rule-removed', 'key-rule-narrowed'])
     for (const row of golden.removed) {
       expect(categories.has(row.category), `${row.id} ${row.file}`).toBe(true)
       expect(row.reason.length).toBeGreaterThan(10)
     }
-    expect(golden.added).toEqual([])
+    // The only rows added are the built-in key check reporting a line its corpus twin no longer covers (same severity, same stop).
+    for (const row of golden.added) expect(row.id, `${row.id} ${row.file}`).toBe('hardcoded_secret')
     expect(golden.truePositivesLost).toBe(0)
   })
 
@@ -55,7 +56,7 @@ describe('expected-diff golden: 812-file app vs the pre-W5 baseline', () => {
       const now = new Set(lines)
       const gone = [...base].filter((l) => !now.has(l)).sort()
       const added = [...now].filter((l) => !base.has(l)).sort()
-      expect(added).toEqual([])
+      expect(added).toEqual(golden.added.map((r) => `${r.id}|${r.file}|${r.line}`).sort())
       expect(gone).toEqual(golden.removed.map((r) => `${r.id}|${r.file}|${r.line}`).sort())
       expect(lines).toHaveLength(golden.expected.findings)
       expect(sha(lines)).toBe(golden.expected.sha256)

@@ -4,6 +4,7 @@
  * bundled corpus rules), and legitimate text with such characters must not add findings.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import { fakeRealFormatKey } from '../helpers/fake-keys.js'
 import { cleanupTrees, mkTree, scanJson, type FileMap } from '../helpers/cli-fixture.js'
 
 vi.setConfig({ testTimeout: 120_000 })
@@ -22,7 +23,7 @@ const SAMPLES: FileMap = {
   'aws.env': 'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n',
   'db.env': 'DATABASE_URL=postgres://admin:S3cretPassw0rd@db.internal:5432/app\n',
   'config.js': 'const JWT_SECRET = "b7e2c9d4a1f08356"\n',
-  'app.js': 'const out = eval(req.body.code)\n',
+  'token.env': `GITHUB_TOKEN=${fakeRealFormatKey('github')}\n`,
   'key.pem': '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef\n-----END RSA PRIVATE KEY-----\n',
 }
 

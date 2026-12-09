@@ -22,7 +22,7 @@ import type { FileInfo, Policy } from '@agenticcli/shared'
 import { authCheck } from '../../src/checks/auth.js'
 import { deploymentCheck } from '../../src/checks/deployment.js'
 import { runProRules } from '../../src/core/pro-scanner.js'
-import { loadBundledRules } from '../../src/core/bundled-rules.js'
+import { legacyFreeRules } from '../helpers/legacy-free-rules.js'
 import { loadPolicy } from '../../src/core/policy.js'
 
 const policy: Policy = await loadPolicy(process.cwd())
@@ -81,7 +81,7 @@ const SERVER_JS: FileInfo = {
 
 describe('FX-11 — the debug endpoint that dumps process.env', () => {
   it('the bundled corpus rule fires on it (the sink, independent of the path name)', () => {
-    const findings = runProRules(loadBundledRules(), [DEBUG_ROUTE], policy)
+    const findings = runProRules(legacyFreeRules(), [DEBUG_ROUTE], policy)
     const hit = findings.find((f) => f.id === 'generic.config.debug-endpoint-env-dump')
     expect(hit, 'generic.config.debug-endpoint-env-dump did not fire on the FX-11 fixture').toBeDefined()
     expect(hit!.file).toBe('src/routes/debug.js')
@@ -102,7 +102,7 @@ describe('FX-11 — the debug endpoint that dumps process.env', () => {
         '  res.json({ nodeEnv: process.env.NODE_ENV });\n' +
         '});\n',
     }
-    const findings = runProRules(loadBundledRules(), [safe], policy)
+    const findings = runProRules(legacyFreeRules(), [safe], policy)
     expect(findings.map((f) => f.id)).not.toContain('generic.config.debug-endpoint-env-dump')
   })
 })
@@ -128,7 +128,7 @@ describe('the published false positive — CORS wildcard on documentation prose'
     // FX-08 was missed by all four benchmarked scanners including ShipGuard. It is caught
     // now purely because the corpus bundle ships — a direct, checkable consequence of the
     // "free CLI ships none of the corpus" fix.
-    const corpus = runProRules(loadBundledRules(), [SERVER_JS], policy)
+    const corpus = runProRules(legacyFreeRules(), [SERVER_JS], policy)
     expect(corpus.map((f) => f.id)).toContain('generic.tls.reject-unauthorized-disabled')
   })
 })

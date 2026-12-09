@@ -224,7 +224,7 @@ describe('SEC-EVID-1 — no raw secret on any output surface', () => {
       'generic.secrets.private-key-pem',
       'hardcoded_secret',
       'db-push-in-scripts',
-      'generic.injection.child-process-exec',
+      // generic.injection.child-process-exec left the Free bundle (cut to the key rules); every key expectation above stays.
     ]) {
       expect(ids, `expected finding ${id}`).toContain(id)
     }
