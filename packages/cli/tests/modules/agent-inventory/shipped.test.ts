@@ -22,7 +22,7 @@ describe('the shipped registry', () => {
     expect(REGISTRY.find((m) => m.id === 'free-agent-checks')).toBe(shippedFree)
     expect(shippedFree).toMatchObject({ id: 'free-agent-checks', built: true })
     expect(shippedFree.token).toBeUndefined()
-    expect(REGISTRY.filter((m) => m.built).map((m) => m.id)).toEqual(['agent-file-keys', 'free-agent-checks', 'agent-inventory', 'packages'])
+    expect(REGISTRY.filter((m) => m.built).map((m) => m.id)).toEqual(['agent-file-keys', 'free-agent-checks', 'agent-inventory'])
   })
 
   it('sends the Pro token, and turns the Pro module on only with its switch rule in the verified rulebook', async () => {

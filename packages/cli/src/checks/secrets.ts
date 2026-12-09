@@ -1026,21 +1026,41 @@ function dbUrlParts(value: string): { user: string; password: string; host: stri
 const CONTAINER_HOSTS = new Set(['db', 'database', 'postgres', 'postgresql', 'pg', 'mysql', 'mariadb', 'mongo', 'mongodb', 'redis', 'mssql', 'sqlserver'])
 // Files where a service URL is configuration: YAML (compose, CI) and env files (.env, .env.example).
 const SERVICE_CONFIG_FILE_RE = compileDetectorRegex(`(?:^|/)(?:[^/]+\\.ya?ml|\\.env(?:\\.[^/]+)*)$`, 'i')
+// A notebook is code: it never gets the docs softening.
+const NOTEBOOK_FILE_RE = compileDetectorRegex(`\\.ipynb$`, 'i')
+
+// A host that is a stand-in or this machine: `host`, `<host>`, `example.com`, `db.example.org`, `localhost`, `your-host`.
+const PLACEHOLDER_HOST_RE = compileDetectorRegex(
+  `^(?:host|hostname|server|servername|dbhost|db-host|db_host|your[_\\-]?[a-z0-9._\\-]*|xxx+[a-z0-9.\\-]*|example(?:\\.[a-z.]+)?|[a-z0-9.\\-]*\\.example(?:\\.[a-z]+)?|localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|host\\.docker\\.internal|[<{$%\\[].*)$`,
+  'i',
+)
+// A password that is written as a word for "password": `pass`, `mypassword`, `your_password`, `password123`.
+const PASSWORD_WORD_RE = compileDetectorRegex(`^(?:my|your|the|new|old|some)?[_\\-]?(?:pass(?:word|wd)?|pwd|secret)[_\\-]?(?:here|123|1234|0|1)?$`, 'i')
+
+/** True when the password of a database URL is a placeholder or a default (user name again, `postgres`, `pass`, `<password>`). Pure. */
+function isPlaceholderDbPassword(user: string, password: string): boolean {
+  const pw = password.toLowerCase()
+  return pw === user.toLowerCase() || COMMON_DEV_PASSWORDS.has(pw) || PASSWORD_WORD_RE.test(pw) || isStandInValue(password) || isPlaceholderValue(`://u:${password}@`)
+}
 
 /**
- * True when a database URL with a password is a sample, not a credential. Two cases, nothing else:
- *  - the URL sits in docs, or in a test or spec path, and its password is not random-looking;
+ * True when a database URL with a password is a sample, not a credential. Three cases, nothing else:
+ *  - the URL sits in a test or spec path, and its password is not random-looking;
+ *  - the URL sits in a docs path (README, .md, .mdx, .rst, a docs folder; NOT a notebook), is not random-looking and is
+ *    a placeholder: the password is a placeholder or default (`pass`, `<password>`, the user name again) or the host is a
+ *    stand-in (`host`, `example.com`, `localhost`, a container name such as `db`);
  *  - the URL is in a YAML or env file, its host is a container name (`db`, `postgres`, `redis`...) and its password is a known
  *    default: the user name again (`umami:umami@db`) or a common dev password (`postgres`, `admin`...).
- * A random-looking password, any other host (`prod-db`, `rds`) and any password that is not a default are not matched. Pure.
+ * A random-looking password, a real password on a real host in a README, any other host (`prod-db`, `rds`) and any
+ * password that is not a default are not matched. Pure.
  */
 export function isSampleDbUrl(value: string, role: PathRole | null, relativePath: string): boolean {
   const parts = dbUrlParts(value)
   if (parts === null || parts.password === '' || looksRandomPassword(parts.password)) return false
-  if (role === 'docs' || role === 'test') return true
-  const pw = parts.password.toLowerCase()
-  const isDefault = pw === parts.user.toLowerCase() || COMMON_DEV_PASSWORDS.has(pw)
-  return isDefault && CONTAINER_HOSTS.has(parts.host) && SERVICE_CONFIG_FILE_RE.test(relativePath.split('\\').join('/'))
+  const placeholderPw = isPlaceholderDbPassword(parts.user, parts.password)
+  if (role === 'test') return true
+  if (role === 'docs' && !NOTEBOOK_FILE_RE.test(relativePath) && (placeholderPw || PLACEHOLDER_HOST_RE.test(parts.host) || CONTAINER_HOSTS.has(parts.host))) return true
+  return placeholderPw && CONTAINER_HOSTS.has(parts.host) && SERVICE_CONFIG_FILE_RE.test(relativePath.split('\\').join('/'))
 }
 
 const DB_URL_PATTERN_NAME = 'Database URL with Credentials'
@@ -1050,6 +1070,10 @@ const EXAMPLE_EMAIL_RE = compileDetectorRegex(`^[^@\\s]+@(?:example\\.(?:com|org
 const LOCAL_HOST_VALUE_RE = compileDetectorRegex(`^(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|host\\.docker\\.internal)(?::[0-9]{1,5})?$`, 'i')
 const SWITCH_VALUE_RE = compileDetectorRegex(`^(?:true|false|yes|no|on|off)$`, 'i')
 const WHITESPACE_RE = compileDetectorRegex(`\\s`)
+// A name that ends or starts with PW (`DB_PW`, `MYSQL_ROOT_PW`) is a password name too.
+const PW_NAME_RE = compileDetectorRegex(`(?:^|_)PW(?:_|$)`, 'i')
+// A lowercase word with a version number: `node18`, `postgres14`, `v2`, `v1beta`.
+const WORD_VERSION_RE = compileDetectorRegex(`^[a-z]+[_\\-]?[0-9]+(?:\\.[0-9]+)*[a-z]{0,4}$`)
 
 /** True when one .env value is plainly not a credential: a placeholder, a local host, an example email, a sample URL, plain words. Pure. */
 function isHarmlessEnvValue(key: string, value: string): boolean {
@@ -1058,12 +1082,20 @@ function isHarmlessEnvValue(key: string, value: string): boolean {
   if (URL_USERINFO_RE.test(value)) return !urlHasRealPassword(value) || isLocalDevDbUrl(value) || isSampleDbUrl(value, null, '.env')
   if (isPublicKeyValue(value) || isPlaceholderValue(value) || CHANGE_THIS_RE.test(value)) return true
   if (LOCAL_HOST_VALUE_RE.test(value) || EXAMPLE_EMAIL_RE.test(value)) return true
-  if (SECRET_KEY_NAME_RE.test(key) && !(PUBLIC_PREFIX_KEY_RE.test(key) && !STRONG_SECRET_NAME_RE.test(key))) {
+  const publicByDesign = PUBLIC_PREFIX_KEY_RE.test(key) && !STRONG_SECRET_NAME_RE.test(key)
+  if ((SECRET_KEY_NAME_RE.test(key) || PW_NAME_RE.test(key)) && !publicByDesign) {
     // A secret-named variable holds a secret unless its value is a stand-in, a well-known default or a switch.
     return isStandInValue(value) || COMMON_DEV_PASSWORDS.has(value.toLowerCase()) || SWITCH_VALUE_RE.test(value)
   }
   if (value.includes('://')) return !value.includes('@') // a list of plain URLs; one with credentials is judged as a secret
-  return WHITESPACE_RE.test(value) || (!looksRandomPassword(value) && !looksRandomToken(value))
+  if (WHITESPACE_RE.test(value)) return true
+  // Any name: a stand-in or a plain config shape (port, region, host name) is harmless; a value that reads as random is not.
+  if (isStandInValue(value) || PUBLIC_CONFIG_VALUE_RE.test(value)) return true
+  if (looksRandomPassword(value) || looksRandomToken(value)) return false
+  // A short value that mixes letters and digits reads as a made-up secret (`Kj8mQ2pZ`, `x7k2p9q1`) unless it is a
+  // lowercase word with a version number (`node18`, `v2`) or the name is public by design (NEXT_PUBLIC_...).
+  if (publicByDesign) return true
+  return !(HAS_DIGIT_RE.test(value) && HAS_LETTER_RE.test(value)) || WORD_VERSION_RE.test(value)
 }
 
 /**

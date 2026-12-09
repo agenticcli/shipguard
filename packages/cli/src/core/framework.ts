@@ -17,6 +17,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const ORDER = [
   'nextjs', 'express', 'prisma', 'supabase', 'react', 'firebase', 'typescript-generic', 'postgresql', 'python-generic', 'fastapi',
 ];
+export const PYTHON_STACKS_ON = false;
 const MAX_WORKSPACE_DIRS = 50;
 const PG_JS_DEPS = ['pg', 'postgres', '@neondatabase/serverless'];
 const PG_PY_DEPS = ['psycopg', 'psycopg2', 'psycopg2-binary', 'asyncpg'];
@@ -114,10 +115,14 @@ export function detectFrameworks(projectDir: string): FrameworkDetectionResult {
   }
 
   // Python stacks come only from a Python manifest: a stray .py file in a JavaScript repo says nothing.
-  const py = readPythonManifests(projectDir);
-  if (py.present) add(found, 'python-generic');
-  if (py.deps.has('fastapi')) add(found, 'fastapi');
-  if (PG_PY_DEPS.some((d) => py.deps.has(d))) add(found, 'postgresql');
+  // OFF in 0.15.0: no served rule is for a Python stack, so naming one would only add a stack name and a claim with nothing
+  // behind it. The reader stays (core/python-manifest.ts, tested); switch PYTHON_STACKS_ON on in the release that serves them.
+  if (PYTHON_STACKS_ON) {
+    const py = readPythonManifests(projectDir);
+    if (py.present) add(found, 'python-generic');
+    if (py.deps.has('fastapi')) add(found, 'fastapi');
+    if (PG_PY_DEPS.some((d) => py.deps.has(d))) add(found, 'postgresql');
+  }
 
   const frameworks = ORDER.filter((n) => found.has(n)).map((n) => found.get(n) as FrameworkEntry);
   if (frameworks.length === 0) frameworks.push({ name: 'generic' });

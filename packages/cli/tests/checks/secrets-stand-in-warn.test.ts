@@ -263,3 +263,51 @@ describe('6: a committed .env that holds only placeholders warns', () => {
 function f_stops(content: string): boolean {
   return stops(run(file('.env', content)))
 }
+
+describe('judge fix: a real short password on a real host stops, in docs paths too', () => {
+  const SHORT_PW = 'Kj8mQ2pZ'
+  it('README, .md, .mdx, .rst, a docs folder and a notebook stop on a real host', () => {
+    const real = `postgres://app:${SHORT_PW}@prod-db.company.com:5432/app`
+    const atlas = `mongodb+srv://app:${SHORT_PW}@cluster0.ab1cd.mongodb.net/app`
+    for (const [path, body] of [
+      ['README.md', atlas],
+      ['docs/deploy/values.yaml', `url: ${real}`],
+      ['src/content/blog/post.mdx', real],
+      ['docs/setup.rst', real],
+      ['analysis.ipynb', real],
+      ['analysis.ipynb', 'mongodb://user:pass@host.com/dbname'],
+    ] as const) {
+      expect(stops(run(file(path, body))), path).toBe(true)
+    }
+  })
+
+  it('sample credentials in docs still warn: placeholder password, example or local host, container name', () => {
+    for (const url of [
+      'mongodb://user:pass@host.com/dbname',
+      'postgres://user:pass@host/db',
+      `postgres://user:${SHORT_PW}@example.com/db`,
+      `postgres://user:${SHORT_PW}@db.example.org/db`,
+      `postgres://user:${SHORT_PW}@localhost:5432/db`,
+      `postgres://user:${SHORT_PW}@db:5432/db`,
+      'postgres://user:<password>@prod-db.company.com/db',
+      'postgres://user:user@prod-db.company.com/db',
+    ]) {
+      expect(stops(run(file('README.md', url))), url).toBe(false)
+    }
+  })
+})
+
+describe('judge fix: a committed .env warns only when every value is a placeholder or plain default', () => {
+  it('a short mixed letters-and-digits value under a name that is not secret-shaped stops', () => {
+    expect(f_stops('NODE_ENV=production\nDB_PW=Kj8mQ2pZ\nMYSQL_ROOT_PW=Kj8mQ2pZ\n')).toBe(true)
+    expect(f_stops('NODE_ENV=production\nAPP_ID=x7k2p9q1\n')).toBe(true)
+    expect(f_stops('SECRET_KEY=changethis\nSITE_CODE=Kj8mQ2pZ\n')).toBe(true)
+  })
+
+  it('plain defaults, ports, regions, versions and example hosts still warn only', () => {
+    const f = run(file('.env', 'NODE_ENV=production\nPORT=3000\nAWS_REGION=us-east-1\nPOSTGRES_USER=postgres\nPOSTGRES_PASSWORD=postgres\nDB_PW=admin\nIMAGE=node18\nMAIL_HOST=smtp1.example.com\nSECRET_KEY=changethis\n'))
+    expect(f).toHaveLength(1)
+    expect(f[0].id).toBe('exposed_env')
+    expect(f[0].blocking).toBe(false)
+  })
+})

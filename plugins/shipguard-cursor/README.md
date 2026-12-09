@@ -8,11 +8,8 @@ This plugin is a skill only. It does not run a hook and it does not block pushes
 
 Ask your agent to check the repo, or whether the app is safe to ship. The skill runs a ShipGuard scan and fixes the blocking findings. It looks for:
 
-- leaked API keys and secrets
-- routes and admin pages with no auth
-- destructive database migrations
-- Stripe webhooks that do not verify signatures
-- risky deploy settings
+- leaked API keys and secrets: a real key stops the push
+- warnings, listed and not enforced: routes and admin pages without a login check, destructive database migrations, Stripe webhooks that do not verify signatures, risky deploy settings
 
 The skill uses the `shipguard` command if it is installed, and otherwise the pinned package `npx --yes @agenticcli/shipguard@0.13.3`. To install the CLI once: `npm install -g @agenticcli/shipguard`.
 

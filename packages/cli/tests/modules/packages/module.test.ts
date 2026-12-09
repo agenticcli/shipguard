@@ -8,12 +8,17 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { QualityGateRule } from '@agenticcli/shared'
 import { REGISTRY, planModules, settleModules } from '../../../src/modules/index.js'
-import { module as packages } from '../../../src/modules/packages/index.js'
+import { lockfileCollector as packages, module as registered } from '../../../src/modules/packages/index.js'
 import { scan } from '../../../src/core/scanner.js'
 
 describe('registry entry', () => {
-  it('is built, has no token (core module: no switch rule, no new output key) and a collector, no check, no command', () => {
-    expect(REGISTRY.find((m) => m.id === 'packages')).toBe(packages)
+  it('is OFF in 0.15.0: the registry holds a stub, so a scan reads no lockfile and emits nothing from it', () => {
+    expect(REGISTRY.find((m) => m.id === 'packages')).toBe(registered)
+    expect(registered).toEqual({ id: 'packages', built: false })
+    expect(planModules({ env: {} }).candidates.some((m) => m.id === 'packages')).toBe(false)
+  })
+
+  it('the kept collector is built, has no token (core module: no switch rule, no new output key) and a collector, no check, no command', () => {
     expect(packages).toMatchObject({ id: 'packages', built: true })
     expect(packages.token).toBeUndefined()
     expect(packages.collect).toBeTypeOf('function')
@@ -43,7 +48,8 @@ describe('in a scan', () => {
     explanation: 'This next version has a known flaw: upgrade it.', recommendation: 'Upgrade next.',
   }
   const options = { changedOnly: false, generateReport: false, strict: false, json: true, reportPath: '.shipguard/reports/latest.md' }
-  const shipped = () => settleModules(planModules({ env: {} }), undefined)
+  const shipped = () => settleModules(planModules({ env: {}, registry: [packages] }), undefined)
+  const shippedDefault = () => settleModules(planModules({ env: {} }), undefined)
   const lock = (v: string) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/next': { version: v } } })
 
   it('collect returns one virtual file `@pkg/resolved` with the resolved lines', async () => {
@@ -57,6 +63,13 @@ describe('in a scan', () => {
     expect(await packages.collect!({ root: dir, mode: 'full', files: [] })).toEqual([])
     writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.21' } } }))
     expect(await packages.collect!({ root: dir, mode: 'full', files: [] })).toEqual([])
+  })
+
+  it('with the registry as shipped in 0.15.0 a bad resolved version is NOT reported (the reader is off)', async () => {
+    writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"^15.0.3"}}')
+    writeFileSync(join(dir, 'package-lock.json'), lock('15.0.4'))
+    const result = await scan(options, [rule], undefined, shippedDefault())
+    expect(result.findings.some((f) => f.id === rule.id)).toBe(false)
   })
 
   it('a range "^15.0.3" whose lockfile resolves to a bad version is found (the package.json alone misses it)', async () => {

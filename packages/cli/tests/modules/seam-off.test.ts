@@ -38,7 +38,7 @@ describe('the off line and modules.off (scan)', () => {
     const plan = planModules({ env: {} })
     expect(offLines(plan)).toEqual([])
     expect(settleModules(plan, undefined).report()).toEqual({
-      on: ['agent-file-keys', 'free-agent-checks', 'packages'],
+      on: ['agent-file-keys', 'free-agent-checks'],
       off: [{ id: 'agent-inventory', reason: 'NO_SWITCH_RULE' }],
     })
   })

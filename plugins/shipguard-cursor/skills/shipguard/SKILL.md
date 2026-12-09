@@ -30,7 +30,7 @@ npx --yes @agenticcli/shipguard@0.13.3 scan --strict
 ## Fix blocking findings
 
 1. Each finding names the file, the line, the rule and the fix.
-2. Fix every blocking finding in the code. Move a leaked key into an environment variable and tell the user to rotate it, because it was committed. Add the missing auth check or the webhook signature check.
+2. Fix every blocking finding in the code. Move a leaked key into an environment variable and tell the user to rotate it, because it was committed. Report the warnings (routes, webhooks, migrations, deploy settings) to the user; change code for a warning only when asked.
 3. Commit the fix. The scan reads committed code, so an uncommitted fix is not scanned the same way.
 4. Run the scan again until it passes, then push.
 

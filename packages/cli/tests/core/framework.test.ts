@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { detectFramework, detectFrameworks } from '../../src/core/framework.js';
+import { PYTHON_STACKS_ON, detectFramework, detectFrameworks } from '../../src/core/framework.js';
 
 const BASE = join(tmpdir(), 'fw-test-' + process.pid);
 
@@ -283,7 +283,16 @@ describe('detectFrameworks: TypeScript, Prisma schema, Supabase folder', () => {
   });
 });
 
-describe('detectFrameworks: Python manifests', () => {
+describe('detectFrameworks: Python stacks are off in 0.15.0', () => {
+  it('a Python manifest names no stack and no Python database driver is read', () => {
+    expect(PYTHON_STACKS_ON).toBe(false);
+    expect(names(fixture({ 'requirements.txt': 'fastapi==0.110\npsycopg2==2.9\n' }))).toEqual(['generic']);
+    expect(names(fixture({ 'pyproject.toml': '[project]\ndependencies = ["fastapi", "asyncpg"]\n' }))).toEqual(['generic']);
+    expect(names(fixture({ 'package.json': pkg({ dependencies: { next: '^15.0.0' } }), 'requirements.txt': 'fastapi\n' }))).toEqual(['nextjs']);
+  });
+});
+
+describe.skipIf(!PYTHON_STACKS_ON)('detectFrameworks: Python manifests', () => {
   it('requirements.txt with fastapi', () => {
     const dir = fixture({ 'requirements.txt': '# deps\nfastapi[all]==0.110.0 ; python_version >= "3.9"\nuvicorn\n-r other.txt\n' });
     expect(names(dir)).toEqual(['python-generic', 'fastapi']);
@@ -356,12 +365,12 @@ describe('detectFrameworks: PostgreSQL drivers', () => {
     expect(names(fixture({ 'package.json': pkg({ dependencies: { 'pgsql-parser': '1' } }) }))).toEqual(['generic']);
   });
 
-  it.each(['psycopg', 'psycopg2', 'psycopg2-binary', 'asyncpg'])('Python dependency %s emits postgresql', (dep) => {
+  it.skipIf(!PYTHON_STACKS_ON).each(['psycopg', 'psycopg2', 'psycopg2-binary', 'asyncpg'])('Python dependency %s emits postgresql', (dep) => {
     const dir = fixture({ 'requirements.txt': `${dep}==1.0\n` });
     expect(names(dir)).toEqual(['postgresql', 'python-generic']);
   });
 
-  it('psycopg[binary] and an underscore spelling are recognised', () => {
+  it.skipIf(!PYTHON_STACKS_ON)('psycopg[binary] and an underscore spelling are recognised', () => {
     expect(names(fixture({ 'requirements.txt': 'psycopg[binary]>=3.1\n' }))).toContain('postgresql');
     expect(names(fixture({ 'pyproject.toml': '[project]\ndependencies = ["psycopg2_binary"]\n' }))).toContain('postgresql');
   });
@@ -405,6 +414,6 @@ describe('detectFrameworks: malformed manifests never throw', () => {
       'setup.py': 'install_requires=[',
     });
     expect(() => detectFrameworks(dir)).not.toThrow();
-    expect(names(dir)).toContain('python-generic');
+    expect(names(dir)).toEqual(PYTHON_STACKS_ON ? ['python-generic'] : ['generic']);
   });
 });

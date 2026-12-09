@@ -51,6 +51,19 @@ describe('public copy', () => {
     expect(checks).not.toMatch(/Next\.js|Supabase|Firebase|Prisma|Express/)
     expect(checks).not.toMatch(/open CORS|debug mode/)
   })
+
+  it('the README names what stops and which samples only warn, and no public page lists a warning as a stop', () => {
+    const t = read('README.md')
+    for (const w of ['Samples that are listed as warnings', 'A real password on a real host stops', 'A real-format key stops in all of these places']) expect(t, w).toContain(w)
+    const keys = t.slice(t.indexOf('- **Leaked keys and secrets**'), t.indexOf('- **Samples that are listed as warnings**'))
+    expect(keys).not.toMatch(/unless one holds only placeholders/)
+    for (const f of ['plugins/shipguard/README.md', 'plugins/shipguard-cursor/README.md', 'plugins/shipguard-directory/README.md']) {
+      expect(read(f), f).toContain('without a login check')
+      expect(read(f), f).not.toMatch(/- routes and admin pages with no auth|\bblocks on:\n\n- leaked API keys and secrets\n- routes/)
+    }
+    expect(read('docs/checks.md')).toMatch(/13 Free key rules/)
+    expect(read('docs/checks.md')).not.toMatch(/Five check groups|Razorpay keys|debug mode|Wildcard CORS|Next\.js|Supabase/i)
+  })
 })
 
 describe('the block `setup --agent` writes into CLAUDE.md and AGENTS.md', () => {
