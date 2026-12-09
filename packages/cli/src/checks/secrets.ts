@@ -1,12 +1,13 @@
 // Free-tier checks. The rule source of truth is migrating to a hosted rule registry.
 // Phase D.4: migrated to re2js engine via compileDetectorRegex() (ReDoS-immune, engine-consistent).
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
-import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { compileDetectorRegex, type DetectorExecResult } from '../core/re2-detector-engine.js'
+import { foldContent } from '../core/rule-prefilter.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
 import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
-import { shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
+import { isGithubTokenPrefix, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -98,6 +99,68 @@ function isDotEnvFile(relativePath: string): boolean {
 /** Check if a path is in a frontend directory where NEXT_PUBLIC_ rules apply */
 function isFrontendFile(relativePath: string): boolean {
   return FRONTEND_PATH_RE.test(relativePath)
+}
+
+// ---------------------------------------------------------------------------
+// High-Entropy Secret String: keyword-anchored search
+// ---------------------------------------------------------------------------
+
+// Generic assignment: VAR = "long-base64/alphanumeric string" (see the pattern entry below).
+// Exported for the tests only.
+export const HIGH_ENTROPY_RE = compileDetectorRegex(
+  `(?:api[_\\-]?key|secret|token|password|passwd|auth[_\\-]?key|access[_\\-]?key)\\s*[=:]\\s*['"]?([a-zA-Z0-9\\/+_\\-]{32,64})['"]?`,
+  'im',
+)
+
+// Every match starts with one of these words (written as foldContent writes them: lower case). Order does not matter.
+const HIGH_ENTROPY_WORDS = [
+  'api_key', 'api-key', 'apikey', 'secret', 'token', 'password', 'passwd',
+  'auth_key', 'auth-key', 'authkey', 'access_key', 'access-key', 'accesskey',
+]
+// After the word a match reads: spaces, one `=` or `:`, spaces, then at most 1 quote + 64 key characters + 1 quote.
+// A few extra characters of slack keep the window clearly longer than any match.
+const HIGH_ENTROPY_TAIL = 1 + 64 + 1 + 4
+
+// The pattern's \s is a space or a control character; skipping every character up to 0x20 is a superset, so a window
+// is never cut short.
+function skipSpace(text: string, from: number): number {
+  let i = from
+  while (i < text.length && text.charCodeAt(i) <= 0x20) i++
+  return i
+}
+
+/**
+ * Same result as HIGH_ENTROPY_RE.matchAll(line), without reading the whole line with the regex. A match must start at
+ * one of the words above, so the words are found with a plain text search on the folded line and the regex runs on a
+ * short window that starts at each one (word, spaces, `=`, spaces, quote and 64 characters). A match is kept only if it
+ * starts at the window start; any other match in the window belongs to a later word and is found from that word's own
+ * window. Words are searched even where they overlap (`secretoken`), and a word inside the previous match is skipped,
+ * as matchAll continues after the end of a match. `folded` must be foldContent(line); when folding changes the length
+ * (a capital I with a dot) positions would not line up, so the whole line is given to the regex as before.
+ */
+export function highEntropyMatches(line: string, folded: string): DetectorExecResult[] {
+  if (folded.length !== line.length) return HIGH_ENTROPY_RE.matchAll(line)
+  // position * 16 + word length, so a numeric sort orders by position
+  const hits: number[] = []
+  for (const word of HIGH_ENTROPY_WORDS) {
+    for (let at = folded.indexOf(word); at !== -1; at = folded.indexOf(word, at + 1)) hits.push(at * 16 + word.length)
+  }
+  // Windows would add up to at least the whole line (a keyword every few characters): the whole-line search is cheaper.
+  if (hits.length * HIGH_ENTROPY_TAIL >= line.length) return HIGH_ENTROPY_RE.matchAll(line)
+  hits.sort((a, b) => a - b)
+  const out: DetectorExecResult[] = []
+  let next = 0
+  for (const hit of hits) {
+    const start = Math.floor(hit / 16)
+    if (start < next) continue
+    const afterWord = skipSpace(line, start + (hit % 16))
+    const afterSep = skipSpace(line, afterWord + 1)
+    const found = HIGH_ENTROPY_RE.exec(line.slice(start, Math.min(line.length, afterSep + HIGH_ENTROPY_TAIL)))
+    if (found === null || found.index !== 0) continue
+    out.push({ match: found.match, index: start, groups: found.groups })
+    next = start + found.match.length
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +273,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'Stripe Live Secret Key',
     kindOf: () => 'stripe-secret',
-    compiled: compileDetectorRegex(`['"]?(sk_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
+    compiled: compileDetectorRegex(`['"]?((?:sk|rk)_live_[a-zA-Z0-9]{24,})['"]?`, 'im'),
     severity: 'critical',
     confidence: 'HIGH',
     explanation: 'Hardcoded Stripe live secret key detected. This key can be used to make charges, refunds, and access customer data in your live Stripe account.',
@@ -231,7 +294,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'AWS Access Key ID',
     kindOf: () => 'aws-access-key-id',
-    compiled: compileDetectorRegex(`['"]?(AKIA[0-9A-Z]{16})['"]?`, 'm'),
+    compiled: compileDetectorRegex(`['"]?((?:AKIA|ASIA)[0-9A-Z]{16})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
     explanation: 'Hardcoded AWS Access Key ID detected. Combined with the secret key, this allows full AWS API access under your account.',
@@ -266,12 +329,71 @@ const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'hardcoded_secret',
     name: 'GitHub Personal Access Token',
-    kindOf: (v) => (v.startsWith('ghp_') ? 'github-token' : 'github-fine-grained'),
-    compiled: compileDetectorRegex(`['"]?(ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})['"]?`, 'm'),
+    kindOf: (v) => (v.startsWith('github_pat_') ? 'github-fine-grained' : 'github-token'),
+    compiled: compileDetectorRegex(`['"]?(gh[pousr]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
     explanation: 'Hardcoded GitHub Personal Access Token detected. This token grants access to GitHub repositories and actions under your account.',
     recommendation: 'Remove and revoke the token at github.com/settings/tokens. Use environment variables.',
+  },
+  // Hugging Face access token (`hf_` + 34 characters). The corpus has the same rule (generic.secrets.huggingface-token,
+  // already mapped to this check in core/legacy-corpus-map.ts) but only for code and env files; this one judges the
+  // value in any file, with the same verdict as every other provider key.
+  {
+    id: 'hardcoded_secret',
+    name: 'Hugging Face Access Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(hf_[a-zA-Z0-9]{34})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Hugging Face access token detected. This token grants access to private models, datasets and inference endpoints under your account.',
+    recommendation: 'Remove from source code and revoke the token at huggingface.co/settings/tokens. Use process.env.HF_TOKEN and a gitignored .env file.',
+  },
+  // Keys the 0.13.3 free bundle stopped on that had no built-in value pattern (a bare key passed to its SDK, no secret-sounding
+  // variable name). Same corpus rule ids as above in core/legacy-corpus-map.ts; same format verdict as every provider key.
+  // Resend API key: `re_` + 6..12 + `_` + 20..40.
+  {
+    id: 'hardcoded_secret',
+    name: 'Resend API Key',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(re_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{20,40})\\b['"]?`, 'm'),
+    severity: 'critical',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Resend API key detected. Anyone who can read the repository can send email as your domain through your Resend account.',
+    recommendation: 'Remove from source code and revoke the key in the Resend dashboard. Use process.env.RESEND_API_KEY and a gitignored .env file.',
+  },
+  // Slack token: xoxb- (bot), xoxp- (user), xoxa-, xoxr-, xoxs-, xoxo-.
+  {
+    id: 'hardcoded_secret',
+    name: 'Slack Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(xox[bpoasr]-[0-9a-zA-Z-]{10,120})['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Slack token detected. It lets anyone read and post in your workspace with the permissions of the bot or user.',
+    recommendation: 'Remove from source code and revoke the token in the Slack app settings. Use process.env.SLACK_BOT_TOKEN and a gitignored .env file.',
+  },
+  // OpenAI legacy key: `sk-` + 48 letters and digits (the sk-proj- and variable-name forms are above).
+  {
+    id: 'hardcoded_secret',
+    name: 'OpenAI Legacy API Key (bare)',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(sk-[a-zA-Z0-9]{48})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded OpenAI API key detected. Leaking this key allows unauthorized use of your OpenAI account, incurring charges.',
+    recommendation: 'Remove the key from source code. Use process.env.OPENAI_API_KEY and store the value in a .env file that is gitignored.',
+  },
+  // Azure storage account key, as written in a connection string or config: `AccountKey=` + 86 base64 characters + `==`.
+  {
+    id: 'hardcoded_secret',
+    name: 'Azure Storage Account Key',
+    kindOf: () => 'azure-storage-key',
+    compiled: compileDetectorRegex(`AccountKey\\s*=\\s*([A-Za-z0-9+/]{86}==)`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Azure storage account key detected. It gives full access to every blob, queue, table and file in the storage account.',
+    recommendation: 'Remove from source code and rotate the key in the Azure portal. Use a managed identity or process.env and a gitignored .env file.',
   },
   // Razorpay live secret key
   {
@@ -332,7 +454,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     name: 'Database URL with Credentials',
     nameBased: true,
     compiled: compileDetectorRegex(
-      `(?:(?:database[_\\-]?url|DATABASE_URL|db[_\\-]?url|DB_URL|connection[_\\-]?string|CONNECTION_STRING)\\s*[=:]\\s*)?['"]?((?:postgres|postgresql|mysql|mongodb|mongodb\\+srv|redis|amqp|rabbitmq):\\/\\/[^:'"]+:[^@'"]+@[^'"]+)['"]?`,
+      `(?:(?:database[_\\-]?url|DATABASE_URL|db[_\\-]?url|DB_URL|connection[_\\-]?string|CONNECTION_STRING)\\s*[=:]\\s*)?['"]?((?:postgres|postgresql|mysql|mongodb|mongodb\\+srv|redis|amqp|rabbitmq|mssql|sqlserver):\\/\\/[^:'"]+:[^@'"]+@[^'"]+)['"]?`,
       'im',
     ),
     severity: 'critical',
@@ -354,10 +476,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'High-Entropy Secret String',
     nameBased: true,
-    compiled: compileDetectorRegex(
-      `(?:api[_\\-]?key|secret|token|password|passwd|auth[_\\-]?key|access[_\\-]?key)\\s*[=:]\\s*['"]?([a-zA-Z0-9\\/+_\\-]{32,64})['"]?`,
-      'im',
-    ),
+    compiled: HIGH_ENTROPY_RE,
     severity: 'medium',
     confidence: 'MEDIUM',
     explanation: 'A variable with a secret-sounding name is assigned a long literal string that resembles an API key or token.',
@@ -623,6 +742,31 @@ function assignedLiteral(rest: string): string {
 function judgeKey(kind: KeyKind, value: string): KeyVerdict {
   const verdict = validateKey(kind, value)
   return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
+}
+
+// Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
+const RANDOM_TOKEN_PREFIXES = [
+  'sk-proj-', 'sk-ant-', 'sk-', 'sb_secret_', 'AIza', 'hf_', 're_', 'xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-', 'xoxo-',
+  'npm_', 'glpat-', 'shpat_', 'SG.', 'dop_v1_', 'pypi-',
+]
+
+/** Which format rule judges a bare key value, by its prefix. null = not a provider key shape we know: not judged. Pure. */
+function keyKindOf(value: string): KeyKind | null {
+  if (isGithubTokenPrefix(value)) return 'github-token'
+  if (value.startsWith('github_pat_')) return 'github-fine-grained'
+  if (value.startsWith('AKIA') || value.startsWith('ASIA')) return 'aws-access-key-id'
+  if (value.startsWith('sk_live_') || value.startsWith('rk_live_')) return 'stripe-secret'
+  return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
+}
+
+/**
+ * The format verdict for a bare value a corpus rule matched, by the same rule the
+ * built-in patterns use. null when the value has no known provider prefix: it is then not judged here and its finding
+ * is left exactly as the rule that found it made it (deny by default: nothing is demoted on a guess). Pure.
+ */
+export function judgeProviderKey(value: string): KeyVerdict | null {
+  const kind = keyKindOf(value)
+  return kind === null ? null : judgeKey(kind, value)
 }
 
 /**
@@ -970,13 +1114,22 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     const lines = content.split('\n')
     const role = opts.includeTests ? null : classifyPathRole(relativePath)
     // Same-secret folding across patterns AND the Supabase JWT check: see SecretDedupe.
+    let foldedLines: string[] | undefined
     for (const pattern of SECRET_PATTERNS) {
-      // Test at the full-file level first for performance; then scan line by line for evidence
-      if (!pattern.compiled.test(content)) continue
+      // A pattern with required text is checked line by line with a plain text search: the regex runs only on a line
+      // that holds that text (a big bundle has the word "token" on a few lines, not on all of them). A pattern with
+      // no known required text is tested on the whole file once first, as before. Either way a line that cannot
+      // match never yields a finding, so the findings are the same.
+      const gated = pattern.compiled.hasPrefilter
+      if (!gated && !pattern.compiled.test(content)) continue
 
       // Scan line by line for evidence and exact line numbers
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
+        if (gated) {
+          foldedLines ??= lines.map(foldContent)
+          if (!pattern.compiled.mayMatch(line, foldedLines[i])) continue
+        }
 
         // Skip lines that are pure environment variable references with no quoted literal.
         // env-ref line-skip too broad (false negative):
@@ -1005,7 +1158,10 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
         // Iterate ALL matches on the line (not just the first) so that a later
         // genuine secret is not missed when an earlier match is excluded via
         // postExcludeFollowedBy (e.g. `'excl…' + x; 'real…'`).
-        const lineMatches = pattern.compiled.matchAll(line)
+        // The High-Entropy pattern is searched only at its keywords (see highEntropyMatches), not across a long line.
+        const lineMatches = gated && pattern.compiled === HIGH_ENTROPY_RE && foldedLines !== undefined
+          ? highEntropyMatches(line, foldedLines[i])
+          : pattern.compiled.matchAll(line)
         for (const lineMatch of lineMatches) {
           // Apply post-match exclusion (replaces negative lookahead in pattern #13)
           if (pattern.postExcludeFollowedBy !== undefined) {
@@ -1020,10 +1176,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
           if (pattern.nameBased) {
             // A name-based match (a variable called secret/token/password holding a long string) is decided by the
-            // name, so a stand-in value or a test/example/docs file is not a leak. A provider-prefixed key never gets here.
+            // name, so a stand-in value or a test/example/docs file is not a leak. A value with a known provider
+            // prefix (npm_, dop_v1_, shpat_, xox*, ...) is the exception: it is judged by its format below, so a
+            // test, example or docs file never hides it.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
             if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
           }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.

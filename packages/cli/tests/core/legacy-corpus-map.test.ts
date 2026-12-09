@@ -18,6 +18,7 @@ import {
   LEGACY_RETAINED_NO_CORPUS_EQUIVALENT,
 } from '../../src/core/legacy-corpus-map.js'
 import { bundledRuleIds } from '../../src/core/bundled-rules.js'
+import { stampFindingIdentity } from '../../src/core/redact.js'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -170,8 +171,8 @@ describe('dedupe — it can never soften a report', () => {
   })
 
   it('drops the legacy finding when the corpus rates it HIGHER (no severity is lost)', () => {
-    const legacy = [f({ id: 'deployment_config_debug_mode', file: 'cfg.js', line: 3, severity: 'medium' })]
-    const corpus = [f({ id: 'generic.config.debug-mode-enabled', file: 'cfg.js', line: 3, severity: 'high' })]
+    const legacy = [f({ id: 'hardcoded_secret', file: 'cfg.js', line: 3, severity: 'medium' })]
+    const corpus = [f({ id: 'generic.secrets.github-token', file: 'cfg.js', line: 3, severity: 'high' })]
     const r = dedupeLegacyAgainstCorpus(legacy, corpus)
     expect(r.findings).toHaveLength(0)
     expect(r.severityDisagreements).toHaveLength(0)
@@ -180,13 +181,12 @@ describe('dedupe — it can never soften a report', () => {
   it('the highest severity present before dedup is still present after, always', () => {
     const legacy = [
       f({ id: 'hardcoded_secret', file: 'a.js', line: 1, severity: 'critical' }),
-      f({ id: 'deployment_cors_wildcard', file: 'a.js', line: 2, severity: 'high' }),
-      f({ id: 'deployment_config_debug_mode', file: 'a.js', line: 3, severity: 'medium' }),
+      f({ id: 'hardcoded_secret', file: 'a.js', line: 2, severity: 'high' }),
+      f({ id: 'deployment_config_debug_mode', file: 'a.js', line: 3, severity: 'medium' }), // 0.14.0: no corpus twin, kept
     ]
     const corpus = [
       f({ id: 'generic.secrets.stripe-live-key', file: 'a.js', line: 1, severity: 'high' }),
-      f({ id: 'generic.cors.wildcard-origin', file: 'a.js', line: 2, severity: 'medium' }),
-      f({ id: 'generic.config.debug-mode-enabled', file: 'a.js', line: 3, severity: 'high' }),
+      f({ id: 'generic.secrets.aws-access-key', file: 'a.js', line: 2, severity: 'medium' }),
     ]
     const rank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 }
     const before = Math.max(...[...legacy, ...corpus].map((x) => rank[x.severity]))
@@ -198,26 +198,50 @@ describe('dedupe — it can never soften a report', () => {
 
 describe('dedupe — it can never soften BLOCK behaviour either', () => {
   it('promotes the surviving corpus finding to blocking when the dropped legacy one blocked', () => {
-    const legacy = [f({ id: 'deployment_config_cors_wildcard_origin', file: 'a.ts', line: 3, severity: 'high', blocking: true })]
-    const corpus = [f({ id: 'generic.cors.wildcard-origin', file: 'a.ts', line: 3, severity: 'high', blocking: false })]
+    const legacy = [f({ id: 'hardcoded_secret', file: 'a.ts', line: 3, severity: 'high', blocking: true })]
+    const corpus = [f({ id: 'generic.secrets.github-token', file: 'a.ts', line: 3, severity: 'high', blocking: false })]
     const r = dedupeLegacyAgainstCorpus(legacy, corpus)
     expect(r.findings).toHaveLength(0)
     expect(r.corpusFindings).toHaveLength(1)
     expect(r.corpusFindings[0].blocking).toBe(true)
     expect(r.corpusFindings[0].severity).toBe('high')
     // the promotion is visible in the finding text itself (no schema change)
-    expect(r.corpusFindings[0].explanation).toContain('BLOCKING because the equivalent built-in check (deployment_config_cors_wildcard_origin)')
+    expect(r.corpusFindings[0].explanation).toContain('BLOCKING because the equivalent built-in check (hardcoded_secret)')
     expect(r.notes[0].blockingPromoted).toBe(true)
     // input is not mutated
     expect(corpus[0].blocking).toBe(false)
   })
 
   it('does not promote when the legacy finding was non-blocking, or the corpus one already blocks', () => {
-    const c = () => [f({ id: 'generic.cors.wildcard-origin', file: 'a.ts', line: 3, severity: 'high', blocking: false })]
-    const l = (blocking: boolean) => [f({ id: 'deployment_config_cors_wildcard_origin', file: 'a.ts', line: 3, severity: 'high', blocking })]
+    const c = () => [f({ id: 'generic.secrets.github-token', file: 'a.ts', line: 3, severity: 'high', blocking: false })]
+    const l = (blocking: boolean) => [f({ id: 'hardcoded_secret', file: 'a.ts', line: 3, severity: 'high', blocking })]
     expect(dedupeLegacyAgainstCorpus(l(false), c()).corpusFindings[0].blocking).toBe(false)
     const both = dedupeLegacyAgainstCorpus(l(true), [{ ...c()[0], blocking: true }])
     expect(both.notes[0].blockingPromoted).toBeUndefined()
+  })
+})
+
+describe('dedupe — the corpus twin takes the key check verdict on the same value', () => {
+  const stamp = (x: Finding, value: string): Finding => { stampFindingIdentity(x, value); return x }
+  const lookAlike = (v: string): Finding => stamp(f({ id: 'hardcoded_secret', file: 'src/a.js', line: 8, severity: 'high', confidence: 'LOW', blocking: false }), v)
+  const corpusHit = (v: string): Finding => f({ id: 'generic.secrets.github-token', file: 'src/a.js', line: 8, severity: 'high', evidence: v })
+
+  it('a look-alike built-in twin on the same value makes the corpus finding LOW and non-blocking', () => {
+    const r = dedupeLegacyAgainstCorpus([lookAlike('same-value')], [corpusHit('same-value')])
+    expect(r.corpusFindings[0].confidence).toBe('LOW')
+    expect(r.corpusFindings[0].blocking).toBe(false)
+  })
+
+  it('a look-alike on the same line but a DIFFERENT value leaves the corpus finding alone', () => {
+    const r = dedupeLegacyAgainstCorpus([lookAlike('other-value')], [corpusHit('real-value')])
+    expect(r.corpusFindings[0].confidence).toBe('HIGH')
+    expect(r.corpusFindings[0].blocking).toBe(true)
+  })
+
+  it('a blocking built-in twin still promotes (no stop is lost)', () => {
+    const legacy = stamp(f({ id: 'hardcoded_secret', file: 'src/a.js', line: 8, severity: 'high' }), 'same-value')
+    const corpus = f({ id: 'generic.secrets.github-token', file: 'src/a.js', line: 8, severity: 'high', blocking: false, evidence: 'same-value' })
+    expect(dedupeLegacyAgainstCorpus([legacy], [corpus]).corpusFindings[0].blocking).toBe(true)
   })
 })
 

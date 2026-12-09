@@ -18,11 +18,42 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const cliDir   = join(__dirname, '..')
 const distDir  = join(cliDir, 'dist')
 const sharedSrcDir = join(cliDir, '..', 'shared', 'src')
+
+/**
+ * generatedAt must be a function of the commit, not of the wall clock, so two builds of the same commit
+ * produce a byte-identical tarball. Order: SOURCE_DATE_EPOCH (seconds), else the HEAD commit time.
+ * A published build (SHIPGUARD_PUBLISHED_BUILD=1) with neither fails loudly; a dev build warns and uses now.
+ */
+function deriveGeneratedAt() {
+  const sde = process.env.SOURCE_DATE_EPOCH
+  if (sde !== undefined && sde !== '') {
+    if (!/^\d+$/.test(sde) || !Number.isSafeInteger(Number(sde)) || Number.isNaN(new Date(Number(sde) * 1000).getTime())) {
+      console.error(`[gen-cli-facts] ERROR: SOURCE_DATE_EPOCH must be whole seconds since the epoch, got "${sde}"`)
+      process.exit(1)
+    }
+    return new Date(Number(sde) * 1000).toISOString()
+  }
+  try {
+    const iso = execFileSync('git', ['log', '-1', '--format=%cI'], { cwd: cliDir, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    const t = new Date(iso)
+    if (iso && !Number.isNaN(t.getTime())) return t.toISOString()
+    console.error(`[gen-cli-facts] WARN: git returned an unreadable commit time "${iso}"`)
+  } catch (e) {
+    console.error(`[gen-cli-facts] WARN: cannot read the HEAD commit time: ${e instanceof Error ? e.message.split('\n')[0] : e}`)
+  }
+  if (process.env.SHIPGUARD_PUBLISHED_BUILD === '1') {
+    console.error('[gen-cli-facts] ERROR: a published build needs SOURCE_DATE_EPOCH or a git checkout for a reproducible generatedAt')
+    process.exit(1)
+  }
+  console.error('[gen-cli-facts] WARN: dev build, no commit time available; generatedAt = now (not reproducible)')
+  return new Date().toISOString()
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -354,7 +385,7 @@ const facts = {
   categories,
   installSnippet: 'npx @agenticcli/shipguard scan --strict --json',
   re2Engine: true,
-  generatedAt: new Date().toISOString(),
+  generatedAt: deriveGeneratedAt(),
 }
 
 // 6. Write to dist/cli-facts.json (create dist/ if needed)

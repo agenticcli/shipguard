@@ -48,10 +48,10 @@ describe('a single wildcard-CORS line yields exactly one CORS finding (legacy <-
     it(`${label} (${file})`, async () => {
       const { cors: found, strictExit } = await corsFindings(file, content)
       expect(found, JSON.stringify(found)).toHaveLength(1)
-      expect(found[0].id).toBe('generic.cors.wildcard-origin')
+      // 0.14.0: the corpus twin left the bundle; the built-in finding stays under its own id.
+      expect(found[0].id).toBe('deployment_config_cors_wildcard_origin')
       expect(found[0].severity).toBe('high')
-      // Behaviour preserved: the legacy check blocked, and the severity reconciliation only relabelled the
-      // corpus severity. The surviving finding must still gate a ship.
+      // Behaviour preserved: the built-in check blocked and still does. The finding must still gate a ship.
       expect(found[0].blocking).toBe(true)
       expect(strictExit).toBe(1)
     })
@@ -76,13 +76,13 @@ describe('wildcard CORS still blocks --strict where only the legacy check fires'
 
 describe('suppressed wildcard CORS does not fail --strict', () => {
   const REASON = '-- accepted for a public read-only API'
-  it('corpus id suppressed only: the hidden legacy twin does not reappear as blocking', async () => {
+  it('0.14.0: ignoring the removed corpus id no longer hides the built-in finding (it still blocks)', async () => {
     const { cors: found, strictExit } = await corsFindings(
       'server.ts',
       `// shipguard-ignore: generic.cors.wildcard-origin ${REASON}\napp.use(cors({ origin: '*' }))\n`,
     )
-    expect(found.filter((f) => f.blocking), JSON.stringify(found)).toHaveLength(0)
-    expect(strictExit).toBe(0)
+    expect(found.filter((f) => f.blocking), JSON.stringify(found)).toHaveLength(1)
+    expect(strictExit).toBe(1)
   })
 
   it('both ids suppressed: recorded once (not double-counted), --strict exits 0', async () => {
@@ -104,12 +104,12 @@ describe('res.setHeader wildcard (same rule id matched by two corpus patterns on
   // branch the two same-rule findings score 60 (DO_NOT_SHIP): --strict exits 1 with 0 blocking.
   // `it.fails` documents the known gap and turns RED the moment the rebase fixes it - at which
   // point delete the `.fails` so this becomes a normal passing test.
-  it("res.setHeader('Access-Control-Allow-Origin', '*') alone: one finding, --strict exit 0", async () => {
+  it("0.14.0: res.setHeader('Access-Control-Allow-Origin', '*') alone: no finding (only the removed corpus rule saw it), --strict exit 0", async () => {
     const { cors: found, strictExit } = await corsFindings(
       'server.js',
       "res.setHeader('Access-Control-Allow-Origin', '*')\n",
     )
-    expect(found, JSON.stringify(found)).toHaveLength(1)
+    expect(found, JSON.stringify(found)).toHaveLength(0)
     expect(strictExit).toBe(0)
   })
 })

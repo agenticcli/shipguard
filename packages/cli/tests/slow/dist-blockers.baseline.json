@@ -7,7 +7,7 @@
   },
   {
     "file": "shipped-dist/chunk-*.js",
-    "ruleId": "generic.config.debug-mode-enabled",
+    "ruleId": "deployment_config_debug_mode",
     "lineHash": "576a0e837de74669c9cb48f3cba19bdc842242a4f8fbc54276fbaf3008c3d732",
     "count": 1
   },
@@ -19,14 +19,14 @@
   },
   {
     "file": "shipped-dist/cli.js",
-    "ruleId": "deployment_config_cors_wildcard_origin",
-    "lineHash": "d5bed5e694fac8289bcbef3d2b7bd65cd59579fa4ccec0cded062c236768a796",
+    "ruleId": "generic.config.debug-mode-enabled",
+    "lineHash": "a030907b500dcbb9c03bc253ca277963676818e54ec37e7cc316eea02d4a7ff9",
     "count": 1
   },
   {
     "file": "shipped-dist/cli.js",
-    "ruleId": "generic.config.debug-mode-enabled",
-    "lineHash": "a030907b500dcbb9c03bc253ca277963676818e54ec37e7cc316eea02d4a7ff9",
+    "ruleId": "generic.cors.wildcard-origin",
+    "lineHash": "5c500e419d5cd2dcaefda7decf6657984600c7c82dea7e82b9046e67ff2d119b",
     "count": 1
   },
   {

@@ -118,6 +118,15 @@ describe('reading the scan JSON', () => {
     expect(p.summary.degraded).toBe(false)
   })
 
+  it('a file checked for keys only is named with its own plain reason', () => {
+    const v7 = parseScanJson(JSON.stringify({
+      verdict: { value: 'DO_NOT_SHIP', complete: false }, findings: [],
+      coverage: { discovered: 3, scanned: 3, notScanned: [{ file: 'src/server.js', code: 'FILE_KEYS_ONLY', bytes: null, counts: true }] },
+      degradedReasons: [{ code: 'FILE_KEYS_ONLY', files: ['src/server.js'] }],
+    }), 1)!
+    expect(v7.summary.notScanned).toEqual([{ file: 'src/server.js', code: 'FILE_KEYS_ONLY', reason: 'over the size cap: checked for keys only' }])
+  })
+
   it('incomplete scans: files named per code from either shape; counts:false skips do not degrade', () => {
     const v6 = parseScanJson(JSON.stringify({
       recommendation: 'DO_NOT_SHIP', degraded: true, filesScanned: 10, findings: [],

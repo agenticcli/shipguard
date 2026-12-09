@@ -153,6 +153,30 @@ function parseCreditsRemaining(headers: Headers): number | undefined {
  * Server-provided error wording (a body `error` field, an HTTP reason phrase) passes safe-text before it is kept in an
  * error message: no escape sequences, no links, bounded length. A value with nothing printable left becomes `fallback`.
  */
+/**
+ * A served rule arrives without its category (the signed manifest does not carry it), but its id is
+ * `<framework>.<category segment>.<slug>`. The segment maps onto the CLI's closed category union the same way the
+ * bundled corpus does (the first group below is the bundle build's map), so path sense and the key rules treat a
+ * served finding exactly like a bundled one. The second group maps the served-only segments by the defect class
+ * they describe. An unknown segment returns null: the caller keeps its fallback and nothing is skipped on a guess.
+ */
+const CATEGORY_BY_RULE_SEGMENT: Readonly<Record<string, QualityGateRule['category']>> = {
+  // as the bundled corpus
+  secrets: 'secrets', auth: 'auth', injection: 'injection', crypto: 'crypto', config: 'config',
+  cors: 'deployment', tls: 'config', xss: 'injection', rls: 'database',
+  // categories that already are CLI categories
+  payments: 'payments', database: 'database', deployment: 'deployment', 'supply-chain': 'supply-chain',
+  // served-only segments, by defect class
+  sqli: 'injection', 'code-injection': 'injection', ssrf: 'injection', traversal: 'injection', path: 'injection',
+  xxe: 'injection', deserialization: 'injection', prototype: 'injection', 'prototype-pollution': 'injection', redirect: 'injection',
+  csrf: 'auth', jwt: 'auth', roles: 'auth', middleware: 'auth',
+}
+
+export function categoryFromRuleId(ruleId: string): QualityGateRule['category'] | null {
+  const segment = ruleId.split('.')[1]
+  return segment !== undefined && Object.prototype.hasOwnProperty.call(CATEGORY_BY_RULE_SEGMENT, segment) ? CATEGORY_BY_RULE_SEGMENT[segment] : null
+}
+
 function safeServerError(value: unknown, fallback: string): string {
   return safeServerText(value, TEXT_CAPS.limit) ?? fallback
 }
@@ -446,7 +470,7 @@ export async function fetchProRules(
         id: r.id,
         title: r.title,
         severity: r.severity as 'critical' | 'high' | 'medium' | 'low' | 'info',
-        category: (r.categories?.[0] ?? 'security') as QualityGateRule['category'],
+        category: (r.categories?.[0] ?? categoryFromRuleId(r.id) ?? 'security') as QualityGateRule['category'],
         explanation: r.title,
         recommendation: '',
         action: action as QualityGateRule['action'],
@@ -807,7 +831,9 @@ export function runProRules(
 
         p.findings.push({
           id: rule.id,
-          title: rule.explanation.split('.')[0],
+          // A Pro rule carries its own signed title: use it whole. Only a rule with no title (the bundled
+          // corpus) falls back to its first sentence.
+          title: (rule as QualityGateRule & { title?: string }).title ?? rule.explanation.split('.')[0],
           severity: rule.severity,
           category: rule.category,
           file: file.relativePath,
