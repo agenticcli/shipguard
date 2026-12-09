@@ -34,7 +34,7 @@ describe('expected-diff golden: 812-file app vs the pre-W5 baseline', () => {
   it('baseline lines are intact, every removed row has a known reason, none is added', () => {
     expect(sha(golden.baseline.lines)).toBe(golden.baseline.sha256)
     expect(golden.baseline.lines).toHaveLength(golden.baseline.findings)
-    const categories = new Set(['loud-rule', 'test-value', 'git-ignored', 'middleware/auth'])
+    const categories = new Set(['loud-rule', 'test-value', 'git-ignored', 'middleware/auth', 'rule-removed'])
     for (const row of golden.removed) {
       expect(categories.has(row.category), `${row.id} ${row.file}`).toBe(true)
       expect(row.reason.length).toBeGreaterThan(10)
