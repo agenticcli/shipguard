@@ -18,11 +18,12 @@ export type KeyVerdict = 'valid' | 'plausible' | 'invalid'
 
 /** Which format rule applies to a value. */
 export type KeyKind =
-  | 'github-token'        // ghp_ + 30 random + 6 checksum characters
+  | 'github-token'        // ghp_ gho_ ghu_ ghs_ ghr_ + 30 random + 6 checksum characters
   | 'github-fine-grained' // github_pat_ + 22 + _ + 59
-  | 'aws-access-key-id'   // AKIA + 16 base32 characters
+  | 'aws-access-key-id'   // AKIA or ASIA + 16 base32 characters
   | 'stripe-secret'       // sk_live_ / rk_live_ + at least 24 letters and digits
-  | 'random-token'        // other provider prefixes with no checksum: judged on the random part only
+  | 'azure-storage-key'   // 86 base64 characters + ==
+  | 'random-token'      // other provider prefixes with no checksum: judged on the random part only
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -88,8 +89,12 @@ function looksRandom(body: string): boolean {
 // GitHub documents the format: a prefix, 30 random characters, then a 6-character checksum that is the
 // CRC32 of those 30 characters in base62 padded with zeros ("Behind GitHub's new authentication token
 // formats", github.blog). Checked against published revoked tokens in the test file.
+/** `ghp_` (personal), `gho_` (OAuth), `ghu_` (user-to-server), `ghs_` (server-to-server), `ghr_` (refresh): one format. */
+export function isGithubTokenPrefix(value: string): boolean {
+  return value.length > 4 && value.startsWith('gh') && 'pousr'.includes(value[2]) && value[3] === '_'
+}
 function githubToken(value: string): KeyVerdict {
-  if (value.length !== 40 || !value.startsWith('ghp_') || !allAlnum(value.slice(4))) return 'invalid'
+  if (value.length !== 40 || !isGithubTokenPrefix(value) || !allAlnum(value.slice(4))) return 'invalid'
   const body = value.slice(4, 34)
   return base62(crc32(body), 6) === value.slice(34) ? 'valid' : 'invalid'
 }
@@ -106,7 +111,7 @@ function githubFineGrained(value: string): KeyVerdict {
 // The public AWS documentation key is not a key.
 const AWS_DOC_KEY_IDS = new Set(['AKIAIOSFODNN7EXAMPLE', 'AKIAI44QH8DHBEXAMPLE'])
 function awsAccessKeyId(value: string): KeyVerdict {
-  if (value.length !== 20 || !value.startsWith('AKIA') || AWS_DOC_KEY_IDS.has(value)) return 'invalid'
+  if (value.length !== 20 || !(value.startsWith('AKIA') || value.startsWith('ASIA')) || AWS_DOC_KEY_IDS.has(value)) return 'invalid'
   for (const c of value.slice(4)) {
     const code = c.charCodeAt(0)
     if (!((code >= 65 && code <= 90) || (code >= 50 && code <= 55))) return 'invalid'
@@ -119,6 +124,14 @@ const STRIPE_DOC_KEY_BODIES = new Set(['4eC39HqLyjWDarjtT1zdp7dc'])
 function stripeSecret(value: string): KeyVerdict {
   const body = value.startsWith('sk_live_') || value.startsWith('rk_live_') ? value.slice(8) : ''
   if (body.length < 24 || !allAlnum(body) || STRIPE_DOC_KEY_BODIES.has(body)) return 'invalid'
+  return looksRandom(body) ? 'plausible' : 'invalid'
+}
+
+// An Azure storage account key is 64 random bytes in base64: 86 characters and `==`. No checksum exists.
+function azureStorageKey(value: string): KeyVerdict {
+  if (value.length !== 88 || !value.endsWith('==')) return 'invalid'
+  const body = value.slice(0, 86)
+  for (const c of body) if (!isAlnum(c) && c !== '+' && c !== '/') return 'invalid'
   return looksRandom(body) ? 'plausible' : 'invalid'
 }
 
@@ -152,6 +165,7 @@ export function validateKey(kind: KeyKind, value: string): KeyVerdict {
     case 'github-fine-grained': return githubFineGrained(value)
     case 'aws-access-key-id': return awsAccessKeyId(value)
     case 'stripe-secret': return stripeSecret(value)
+    case 'azure-storage-key': return azureStorageKey(value)
     case 'random-token': return looksRandom(randomPart(value)) ? 'plausible' : 'invalid'
   }
 }

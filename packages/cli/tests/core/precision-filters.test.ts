@@ -227,10 +227,9 @@ describe('corpus key rules: the key check verdict decides, the folder does not',
     expect(found.map((f) => f.file).sort()).toEqual(['src/pay.spec.ts', 'src/pay.ts'])
     dropPathRoleFindings(found, false)
     expect(found).toHaveLength(2) // reported in both places
-    // 0.14.0 bundle: the corpus key rule warns (action warn); the stop comes from the built-in key check
-    // (tests/core/key-full-scan.test.ts). Here: the key is kept, never demoted to LOW, in any folder.
-    expect(at(found, 'src/pay.ts').confidence).not.toBe('LOW')
-    expect(at(found, 'src/pay.spec.ts').confidence).not.toBe('LOW')
+    expect(at(found, 'src/pay.ts').blocking).toBe(true)
+    expect(at(found, 'src/pay.ts').confidence).not.toBe('LOW') // the 0.14.0 bundle rates this rule MEDIUM, not HIGH
+    expect(at(found, 'src/pay.spec.ts').blocking).toBe(true) // a real-format key stops in any folder
   })
 
   it('a real-format key stops in every path, test, example, docs and demo included', () => {
@@ -238,16 +237,15 @@ describe('corpus key rules: the key check verdict decides, the folder does not',
     const found = keyFindings(...paths.map((p) => file(p, `const k = "${REAL_FORMAT}"`)))
     dropPathRoleFindings(found, false)
     expect(found).toHaveLength(paths.length)
-    // 0.14.0 bundle: the corpus rule warns; the stop is the built-in key check's job. Kept in every path, never LOW.
-    expect(found.map((f) => f.file).sort()).toEqual([...paths].sort())
-    for (const f of found) expect(f.confidence, f.file).not.toBe('LOW')
+    const stops = found.filter((f) => f.blocking).map((f) => f.file).sort()
+    expect(stops).toEqual([...paths].sort())
   })
 
   it('--include-tests keeps the stop on a real-format key in a spec file (nothing is dropped)', () => {
     const found = keyFindings(file('src/auth.spec.ts', `const k = "${REAL_FORMAT}"`))
     expect(dropPathRoleFindings(found, true)).toEqual({ test: 0, example: 0, docs: 0 })
     expect(found).toHaveLength(1)
-    expect(found[0].confidence).not.toBe('LOW') // 0.14.0 bundle warns; the built-in key check stops
+    expect(found[0].blocking).toBe(true)
   })
 
   it('a value with no known provider prefix is not judged: it keeps its verdict in src/, test and docs paths (unjudged is not a look-alike)', () => {
@@ -278,7 +276,8 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
     expect(f.evidence!.length).toBeLessThan(REAL_FINE_GRAINED.length) // clipped by the rule's upper bound
     expect(judgeProviderKey(f.evidence!)).toBe('invalid') // the clipped value alone is a look-alike
     expect(judgeCorpusKeyFindings([f], files)).toBe(0)
-    expect(f.confidence).not.toBe('LOW') // 0.14.0 bundle: warn, not block; the built-in key check stops
+    expect(f.blocking).toBe(true)
+    expect(f.confidence).not.toBe('LOW')
   })
 
   it('a stand-in of the same shape is still demoted when it is the whole token', () => {
@@ -291,8 +290,10 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
 
   it('a line that cannot be read back is not judged: the finding keeps its verdict', () => {
     const { f } = hit(REAL_FINE_GRAINED)
+    const before = f.blocking
     expect(judgeCorpusKeyFindings([f], [])).toBe(0)
-    expect(f.confidence).not.toBe('LOW') // 0.14.0 bundle: warn, not block
+    expect(f.blocking).toBe(before) // not judged, not changed (a scan always has the file: the whole-token test above)
+    expect(f.confidence).not.toBe('LOW')
   })
 
   it('a finding the built-in check proved is never demoted, whatever value the corpus rule matched', () => {
@@ -321,12 +322,14 @@ describe('corpus key rules: characters glued onto a real key never demote it', (
   it.each(['-x', '-prod', '_x', '-example', '_example'])('a real Stripe-shape key followed by %s still stops in src/', (suffix) => {
     const r = stops('src/pay.ts', STRIPE + suffix)
     expect(r.n).toBeGreaterThan(0)
-    expect(r.confidence).not.toBe('LOW') // 0.14.0 bundle warns; the built-in key check stops
+    expect(r.blocking).toBe(true)
+    expect(r.confidence).not.toBe('LOW')
   })
 
-  it('a real Slack token followed by -example is still kept at its verdict in src/', () => {
+  it('a real Slack token followed by -example still stops in src/', () => {
     const r = stops('src/chat.ts', SLACK + '-example')
     expect(r.n).toBeGreaterThan(0)
+    expect(r.blocking).toBe(true)
     expect(r.confidence).not.toBe('LOW')
   })
 
@@ -340,15 +343,13 @@ describe('corpus key rules: characters glued onto a real key never demote it', (
     expect(found.length).toBeGreaterThan(0)
     dropPathRoleFindings(found, false)
     expect(found.length).toBeGreaterThan(0)
-    for (const f of found) expect(f.confidence).not.toBe('LOW') // 0.14.0 bundle warns; built-in key check stops
+    for (const f of found) expect(f.blocking).toBe(true)
   })
 
   it('the clipped 82-character fine-grained key in src/ still stops', () => {
     const b = 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5eB0uVyE3tR9oQw2Ml8Pn4Vc7Hx1Zb6Ka3Ud9Sf5Gj0Ty2Re8Wi4Lo7NpA1Cq6Mv3Xz9Bh'
     const key = 'github' + '_pat_' + b.slice(0, 22) + '_' + b.slice(0, 59)
-    const r = stops('src/a.ts', key)
-    expect(r.n).toBeGreaterThan(0)
-    expect(r.confidence).not.toBe('LOW') // 0.14.0 bundle warns; built-in key check stops
+    expect(stops('src/a.ts', key).blocking).toBe(true)
   })
 
   it('a stand-in that is invalid both as matched and as a whole token is still demoted (look-alike protection kept)', () => {
