@@ -98,6 +98,7 @@ describe('setupJson', () => {
     const s = buildSetup(inv(), [], [TRUST], IDS)
     expect(setupJson(s, null, 'none')).toEqual({
       counts: { settings: 1, skills: 2, plugins: 0, mcpFiles: 1 },
+      list: 'Agent setup in this project: 2 skills, 0 plugins, 2 MCP servers in 1 MCP file, 1 settings file.',
       facts: ['Claude settings trust every tool (.claude/settings.json)'],
       factRows: [],
       change: null,

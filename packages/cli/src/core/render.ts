@@ -141,6 +141,8 @@ export interface ScanScreenInput {
   /** Number of bundled general rules, counted at run time (never typed). */
   generalRuleCount: number | null
   rulesRan?: RulesRan
+  /** The "checked" lines of a clean, complete result (core/rules-ran.ts `cleanChecked`); absent = not printed. */
+  checked?: { line: string; passedLine: string }
   notScanned?: NotScannedSummary
   next?: NextContext
   /** Free-to-Pro lines already decided by screen-plan-lines.ts; printed after `Rules ran:`. */
@@ -355,6 +357,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push(`This scan is also incomplete: ${ns.fileCount} of ${cov.scanned + ns.fileCount - (ns.keysOnlyCount ?? 0)} files were not scanned.`)
   }
   if (rr.runSentence) push(rr.runSentence)
+  if (input.checked && rec === 'SAFE_TO_SHIP') {
+    push(input.checked.line)
+    push(input.checked.passedLine)
+  }
 
   // ---- findings -------------------------------------------------------------
   const ordered = orderFindings(result.findings.filter((f) => !f.suppressed))

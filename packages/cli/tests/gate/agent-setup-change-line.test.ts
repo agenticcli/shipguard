@@ -260,6 +260,29 @@ describe('a clean repo that has agent files still gets the list', () => {
     expect(screen.split('\n')).toContain('Agent setup in this project: 1 skill, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.')
   })
 
+  it('a clean Pro result names agent setup in the checked line, with the same words on the screen, in the JSON and in the hook text', async () => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': SAFE_SETTINGS })
+    const p = await push(main)
+    const c = p.json.rules.checked as { line: string; passed: number; passedLine: string }
+    expect(c.line).toBe('checked: keys, env files, webhooks, routes, agent setup')
+    expect(c.passed).toBe(p.json.rules.applied)
+    expect(c.passedLine).toBe(`${c.passed} ${c.passed === 1 ? 'check' : 'checks'} passed`)
+    expect(p.text.split('\n')).toEqual(expect.arrayContaining([c.line, c.passedLine]))
+    process.chdir(main)
+    out.length = 0
+    await scanCommand().parseAsync(['node', 'scan', '--all'])
+    process.chdir(prevCwd)
+    expect(out.join('\n').split('\n')).toEqual(expect.arrayContaining([c.line, c.passedLine]))
+  })
+
+  it('a Pro result with a finding prints no checked lines', async () => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': UNSAFE_SETTINGS })
+    const p = await push(main)
+    expect(p.json.findings.length).toBeGreaterThan(0)
+    expect('checked' in p.json.rules).toBe(false)
+    expect(p.text).not.toContain('checks passed')
+  })
+
   it('the same repo with no agent files still prints the line (zeros), never a silent gap', async () => {
     const main = mkRepo({ 'package.json': '{"name":"fx"}' })
     const p = await push(main)

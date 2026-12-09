@@ -178,7 +178,13 @@ export function buildScanJsonSchema(): Record<string, unknown> {
       rules: {
         type: 'object',
         // Additive in schema 8 (no new required key): whether the Pro rulebook ran, and if not, why. `message` starts "Pro rules did not run".
+        // Also additive: `checked` is present only on a clean, complete result where every check ran. `line` and `passedLine` are the words the screen and the hook text print.
         properties: {
+          checked: {
+            type: 'object',
+            required: ['line', 'passed', 'passedLine'],
+            properties: { line: { type: 'string' }, passed: { type: 'integer' }, passedLine: { type: 'string' } },
+          },
           proRules: {
             type: 'object',
             required: ['ran', 'reason', 'message'],

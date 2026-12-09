@@ -24,7 +24,7 @@ import { runRulebookStep, readPublicOffer } from '../core/rulebook-step.js'
 import type { RulebookStepResult, StepError } from '../core/rulebook-step.js'
 import { earlierProFindingsHere, getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
 import { getCredentialsPath } from '../core/auth.js'
-import { proRulesStatus } from '../core/rules-ran.js'
+import { cleanChecked, proRulesStatus } from '../core/rules-ran.js'
 import { repoKey, markMoment, momentDue, isMuted } from '../core/nag.js'
 import { maybeFetchWeeklyOffer } from '../core/offer-cache.js'
 import { computeReceipt, overlapCheck, receiptLines, scansLeftLine, screenPitch, trialLines, usageNoticeLines, updateNoticeLines } from '../core/plan-lines.js'
@@ -899,6 +899,19 @@ async function runScan(ctx: {
   }
 
   const verdictValue = effectiveRecommendation(result)
+  // The "checked" lines: only on a clean, complete result where every check ran. One object for the screen, the JSON and the hook text.
+  const checked = verdictValue === 'SAFE_TO_SHIP'
+    ? cleanChecked({
+        findings: result.findings.filter((f) => !f.suppressed).length,
+        complete: result.degraded !== true,
+        notScanned: notScannedSummary.fileCount,
+        partial: changedOnly || categories.length > 0,
+        moduleSwitchedOff: (activeModules.report()?.off ?? []).some((o) => o.reason === 'SHIPGUARD_OFF'),
+        rulesRan: screenRulesRan,
+        generalRuleCount,
+        agentSetupChecked: activeModules.on.some((m) => m.id === 'agent-inventory'),
+      })
+    : null
   const rerunCommand = buildRerunCommand({
     invocationCwd,
     scanRoot: cwd,
@@ -1013,6 +1026,7 @@ async function runScan(ctx: {
         version: rulebookRan ? (rulesVersion ?? null) : CLI_VERSION,
         applied: rulebookRan ? proRules!.length : generalCountN,
         localChecks: true,
+        ...(checked ? { checked: { line: checked.line, passed: checked.passed, passedLine: checked.passedLine } } : {}),
         fallback: rulesFallback,
         proRules: proStatus,
         ...(step.partial ? { tiersApplied: step.tiersApplied ?? [] } : {}),
@@ -1164,6 +1178,7 @@ async function runScan(ctx: {
       manifest: detectManifest(cwd),
       generalRuleCount,
       rulesRan: screenRulesRan,
+      checked: checked ?? undefined,
       notScanned: notScannedSummary,
       next: {
         agent: nextAgent,

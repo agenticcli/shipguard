@@ -70,6 +70,8 @@ export interface ScanSummary {
    * module was on). Absent = the module was off: the text has no agent-setup lines.
    */
   agentSetup?: { change: string | null; list?: string | null; facts: string[] }
+  /** The scan JSON's `rules.checked` (only on a clean, complete result): the two lines the screen prints, the same words. */
+  checked?: { line: string; passedLine: string }
 }
 
 /** What the gate checked, in words. */
@@ -477,6 +479,7 @@ export function passText(input: PassInput): PassText {
   }
   const note = rulesNoteLine(ctx.rulesNote)
   if (note) out.push(note)
+  if (safe && scan.checked) out.push(scan.checked.line, scan.checked.passedLine)
   out.push(...agentSetupLines(scan))
   // The findings that do not stop and the files not scanned are what the agent reads next: proven facts first, then at most OTHERS_CAP others, then the notes.
   out.push(...alsoFoundLines(scan, ctx), ...noteLines(scan))

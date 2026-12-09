@@ -489,6 +489,14 @@ function readNotScanned(j: Json): NotScanned[] {
   return out
 }
 
+/** `rules.checked` of the scan JSON: the two "checked" lines of a clean result, cleaned like any text that reaches an agent. Nothing when absent or malformed. */
+function readChecked(rules: Json): { checked?: { line: string; passedLine: string } } {
+  if (!isObj(rules.checked)) return {}
+  const line = safeServerText(rules.checked.line, 200)
+  const passedLine = safeServerText(rules.checked.passedLine, 60)
+  return line && passedLine ? { checked: { line, passedLine } } : {}
+}
+
 /** `agentSetup` of the scan JSON: the change line and the facts, each cleaned like any text that reaches an agent; a wrong shape is no block. */
 function readAgentSetup(j: Json): ScanSummary['agentSetup'] {
   if (!isObj(j.agentSetup)) return undefined
@@ -553,6 +561,7 @@ export function parseScanJson(stdout: string, measuredSeconds: number): ParsedSc
       fallbackCode: fallback,
       proRulesReason: isObj(rules.proRules) && rules.proRules.ran === false ? str(rules.proRules.reason) : null,
       ...(isObj(j.agentSetup) ? { agentSetup: readAgentSetup(j) } : {}),
+      ...readChecked(rules),
     },
     usageState: str(usage.state),
     receipt: rules.receipt ?? null,

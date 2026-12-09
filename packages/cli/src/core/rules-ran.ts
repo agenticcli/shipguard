@@ -89,3 +89,51 @@ export function proRulesStatus(i: { rulebookRan: boolean; fallbackCode: string |
     : 'no_rulebook'
   return reason === null ? { ran: true, reason: null, message: null } : { ran: false, reason, message: PRO_RULES_MESSAGE[reason] }
 }
+
+// ---------------------------------------------------------------------------
+// The "checked" lines of a clean result: what was checked and how many checks passed. One source for the screen, the JSON and the hook text.
+// ---------------------------------------------------------------------------
+
+/** What a clean result says it checked. The built-in checks that always run on a complete scan; agent setup is added only when its check ran. */
+const CHECKED_GROUPS = ['keys', 'env files', 'webhooks', 'routes'] as const
+
+export interface CleanChecked {
+  /** `checked: keys, env files, webhooks, routes, agent setup` */
+  line: string
+  /** How many checks ran (the same count the `Rules ran:` line prints). */
+  passed: number
+  /** `33 checks passed` */
+  passedLine: string
+}
+
+export interface CleanCheckedInput {
+  /** Findings that are shown (not suppressed). Any finding at all = not clean. */
+  findings: number
+  /** The scan read everything it was asked to read. */
+  complete: boolean
+  /** Files listed as not scanned. Any = a check did not run on them. */
+  notScanned: number
+  /** Only part of the repo was scanned (`--changed`) or the rulebook was filtered (`--category`). */
+  partial: boolean
+  /** A module was switched off by SHIPGUARD_OFF: the result does not include its checks. */
+  moduleSwitchedOff: boolean
+  rulesRan: RulesRan | undefined
+  generalRuleCount: number | null
+  /** The agent setup check ran (the Pro module was on). Free does not check it, and says so. */
+  agentSetupChecked: boolean
+}
+
+/**
+ * The "checked" lines, or null. Null whenever the result is not a clean, complete one: a finding, an unfinished or partial scan, a
+ * file not scanned, a switched-off module, a rulebook that did not run in full, or a count that is not known. Nothing new is
+ * scanned for this: the count is the one `rulesRanLines` already prints.
+ */
+export function cleanChecked(i: CleanCheckedInput): CleanChecked | null {
+  if (i.findings > 0 || !i.complete || i.notScanned > 0 || i.partial || i.moduleSwitchedOff) return null
+  const r = i.rulesRan
+  // A general run of someone who should have the Pro rulebook (`signedOut`) says the Pro rules did not run: no "passed" line then.
+  const passed = !r || (r.kind === 'general' && !r.signedOut) ? i.generalRuleCount : r.kind === 'rulebook' ? r.count : null
+  if (passed === null || !Number.isInteger(passed) || passed <= 0) return null
+  const groups = i.agentSetupChecked ? [...CHECKED_GROUPS, 'agent setup'] : CHECKED_GROUPS
+  return { line: `checked: ${groups.join(', ')}`, passed, passedLine: `${passed} ${passed === 1 ? 'check' : 'checks'} passed` }
+}
