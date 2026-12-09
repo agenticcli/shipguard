@@ -44,18 +44,26 @@ Setup lists every file before it writes and asks you to confirm (an agent runnin
 
 ## Example output
 
-A real run on a small demo project that has a live Stripe key in a committed `.env` file and an unprotected admin route (output shortened):
+A real run of the packed 0.15.0 build on a small demo project that has a live Stripe key in a committed `.env` file and an unprotected admin route:
 
 ```text
-   CRITICAL  🛑 1 finding
-    Stripe Live Secret Key — .env:1 [low false-positive chance]
+DO NOT SHIP · 2 blocking of 4 findings · 3 files, 13 general rules, 0.2s
+This scan finished (exit 0). Add --strict to exit 1 on DO NOT SHIP.
 
-   HIGH      ⛔ 3 findings
-    .env file tracked in git — .env [low false-positive chance]
-    No Next.js middleware.ts found — middleware.ts [moderate — review]
-    Unprotected API route handler: app/api/admin/route.ts [moderate — review]
+Fix first (2 blocking):
+ 1. CRITICAL .env:1  Stripe Live Secret Key (42 chars, value hidden)
+    fix: Remove immediately
+ 2. HIGH     .env:1  .env file tracked in git (value hidden)
+    fix: Add .env (and its variants like .env.local, .env.production) to .gitignore
 
-⛔ DO NOT SHIP  score=100/100  findings=5  blocking=4  (informational — exit 0; use --strict to enforce)
+Also found (2 not blocking):
+    app/api/admin/route.ts:1  no sign-in check on an admin route
+      not a vulnerability if: middleware.ts (or a gateway) already enforces BOTH on this route before the handler runs: signed-out requests get 401 and signed-in non-admin users get 403
+    .env:1  .env file exists but .env.example is missing
+
+Report: .shipguard/reports/latest.md   (all fixes; agents: shipguard scan --json)
+Next: fix the 2 above, then: shipguard scan --strict
+Rules ran: 13 general rules (Free).
 ```
 
 Secret values are masked in the output. Same findings every run at the same rulebook version; a newer rulebook can add or remove findings. Add `--json` for the same result as data: read the verdict from the `recommendation` field.
@@ -95,7 +103,7 @@ Add this step to a GitHub Actions job. It scans the whole checkout and fails the
 - uses: actions/setup-node@v4
   with:
     node-version: 20
-- run: npx --yes @agenticcli/shipguard@0.14.0 scan --json --strict
+- run: npx --yes @agenticcli/shipguard@0.15.0 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes this workflow for you. `shipguard hook` also installs a git hook, and `shipguard hook --target claude` adds a Claude Code hook. Setup for GitLab, Claude Code, Codex and Cursor is in [CI and agent setup](docs/ci-setup.md).
@@ -112,7 +120,7 @@ repos:
       - id: shipguard
 ```
 
-The hook runs `npx -y @agenticcli/shipguard@0.14.0 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
+The hook runs `npx -y @agenticcli/shipguard@0.15.0 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
 
 ## FAQ
 
