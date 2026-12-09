@@ -759,6 +759,15 @@ function keyKindOf(value: string): KeyKind | null {
   return RANDOM_TOKEN_PREFIXES.some((p) => value.startsWith(p)) ? 'random-token' : null
 }
 
+/** The format verdict of a value read backwards, when that reading is a known provider key that is not a look-alike; else null. Pure. */
+function reversedKeyVerdict(value: string): KeyVerdict | null {
+  const forwards = [...value].reverse().join('')
+  const kind = keyKindOf(forwards)
+  if (kind === null) return null
+  const verdict = judgeKey(kind, forwards)
+  return verdict === 'invalid' ? null : verdict
+}
+
 /**
  * The format verdict for a bare value a corpus rule matched, by the same rule the
  * built-in patterns use. null when the value has no known provider prefix: it is then not judged here and its finding
@@ -1172,6 +1181,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
 
           // Extract the captured group (the secret value) for redaction
           const secretValue = lineMatch.groups[0] ?? lineMatch.match
+          let reversedVerdict: KeyVerdict | null = null
           // Public keys and placeholder text are not leaked secrets (see isPublicKeyValue).
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
           if (pattern.nameBased) {
@@ -1181,7 +1191,12 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             // test, example or docs file never hides it.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
             if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) {
+              // A provider key written backwards is still a leaked key: judged by its format read forwards, it is not skipped.
+              // The name-based capture stops at 64 characters, so read the whole quoted value (a long key is 80+).
+              reversedVerdict = reversedKeyVerdict(assignedLiteral(line.slice(lineMatch.index)) || secretValue)
+              if (reversedVerdict === null) { roleSkips.add(`${role}\0${relativePath}\0${i}\0${secretValue}`); continue }
+            }
           }
           // Only a keyword-style match (`name = value`) may look past its captured slice to the full value
           // (a JWT's capture stops at the first dot); never read a LATER value on the line for a bare-token match.
@@ -1193,7 +1208,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           // Provider-prefixed key: its format decides (core/key-validators.ts). A look-alike (wrong checksum,
           // impossible characters, a documentation key, a stand-in word) is shown at LOW and never stops, in any
           // path. A key whose format is proven stops in any path, whatever words sit inside it.
-          const verdict = pattern.kindOf === undefined ? null : judgeKey(pattern.kindOf(secretValue), secretValue)
+          const verdict = pattern.kindOf === undefined ? reversedVerdict : judgeKey(pattern.kindOf(secretValue), secretValue)
           if (inComment && verdict === 'invalid') { ignoredTestValues++; continue } // a look-alike in a comment is only counted
           const fake = verdict === null ? looksFakeKey(secretPart(secretValue)) : verdict === 'invalid'
           const secretFinding: Finding = {
