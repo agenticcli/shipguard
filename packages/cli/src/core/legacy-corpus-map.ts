@@ -68,13 +68,8 @@ export const LEGACY_TO_CORPUS: Readonly<Record<string, readonly string[]>> = Obj
     'generic.secrets.slack-token',
     'generic.secrets.stripe-live-key',
   ],
-  // Next.js headers() wildcard CORS — the corpus rule covers the same
-  // `Access-Control-Allow-Origin: *` shape across every framework.
-  deployment_cors_wildcard: ['generic.cors.wildcard-origin'],
-  // `origin: '*'` in a cors() middleware config — same defect, same line.
-  deployment_config_cors_wildcard_origin: ['generic.cors.wildcard-origin'],
-  // `debug: true` in a config file.
-  deployment_config_debug_mode: ['generic.config.debug-mode-enabled'],
+  // The CORS wildcard and debug-mode corpus twins left the bundle in 0.14.0; those built-in
+  // checks are listed in LEGACY_RETAINED_NO_CORPUS_EQUIVALENT and keep reporting as before.
 })
 
 /**
@@ -103,6 +98,9 @@ export const LEGACY_RETAINED_NO_CORPUS_EQUIVALENT: readonly string[] = Object.fr
   'missing_idempotency',
   'missing_error_handling',
   // deployment / IaC config shapes
+  'deployment_cors_wildcard', // corpus twin generic.cors.wildcard-origin left the bundle in 0.14.0
+  'deployment_config_cors_wildcard_origin', // same twin
+  'deployment_config_debug_mode', // corpus twin generic.config.debug-mode-enabled left the bundle in 0.14.0
   'deployment_source_maps_exposed',
   'deployment_missing_x_frame_options',
   'deployment_missing_x_content_type',

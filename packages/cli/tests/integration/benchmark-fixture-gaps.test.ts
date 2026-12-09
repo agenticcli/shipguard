@@ -119,8 +119,9 @@ describe('the published false positive — CORS wildcard on documentation prose'
   it('STILL fires on server.js, where the wildcard is real code', () => {
     // The fix must narrow the surface, not weaken the pattern. If this goes green while the
     // test above also goes green for the wrong reason, coverage was lost, not a FP removed.
-    const corpus = runProRules(loadBundledRules(), [SERVER_JS], policy)
-    expect(corpus.map((f) => f.id)).toContain('generic.cors.wildcard-origin')
+    // 0.14.0: the corpus CORS rule left the Free set; the built-in deployment check is what sees real code now.
+    const builtin = deploymentCheck.run([SERVER_JS], policy)
+    expect(builtin.map((f) => f.id).some((id) => /cors/.test(id))).toBe(true)
   })
 
   it('still detects the TLS-verification kill switch in the same file (FX-08)', () => {
