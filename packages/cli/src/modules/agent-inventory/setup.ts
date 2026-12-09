@@ -5,7 +5,7 @@
  *
  * Facts, project level only (nothing from the user-level folders is ever stored in a repo):
  *  - the findings of the served agent-setup rules. Their ids are NOT in this file: the signed rulebook names them in the
- *    served list rule `sgmod-agent-inventory.setup-rules` (its patterns, split on `|`, are the ids). No such rule (Free, offline, an older
+ *    served list rule `sgmod-agent-inventory.setup.rules` (its patterns, split on `|`, are the ids). No such rule (Free, offline, an older
  *    rulebook) = an empty list = no agent-setup check facts,
  *  - every MCP server by name, with its scope (project) and the file that declares it,
  *  - the counts of settings files, skills, plugins and MCP files.
@@ -18,7 +18,7 @@ import { FACT_WORDS, type Fact, type FactTier } from './facts.js'
 import { inventoryLines, type Inventory } from './inventory.js'
 
 /** The served list rule that names the agent-setup rules: an ordinary rule of the module token; its patterns, split on `|`, are rule ids. */
-export const SETUP_LIST_RULE = 'sgmod-agent-inventory.setup-rules'
+export const SETUP_LIST_RULE = 'sgmod-agent-inventory.setup.rules'
 
 const RULE_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){2}$/
 

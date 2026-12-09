@@ -80,6 +80,11 @@ describe('setupRuleIds', () => {
     ]
     expect(setupRuleIds(rules)).toEqual(['demo.setup.beta-check'])
   })
+  it('names the list rule framework.category.slug, and the old hyphen id selects nothing', () => {
+    expect(SETUP_LIST_RULE).toBe('sgmod-agent-inventory.setup.rules')
+    expect(setupRuleIds([{ id: 'sgmod-agent-inventory.setup-rules', matcher: { patterns: ['demo.setup.alpha-check'] } }])).toEqual([])
+    expect(setupRuleIds([{ id: 'sgmod-agent-inventory.setup.rules', matcher: { patterns: ['demo.setup.alpha-check'] } }])).toEqual(['demo.setup.alpha-check'])
+  })
   it('with no ids no finding becomes a fact', () => {
     expect(buildSetup(inv(), [], [TRUST], []).set.facts).toEqual([])
   })
