@@ -23,7 +23,8 @@ describe('signed out, nothing fetched (tracking off)', () => {
     const plan = run.json!.plan
     expect(plan).toMatchObject({ status: 'unavailable', reason: 'NOT_FETCHED', server: null, link: null })
     expect(plan.recommendation).toMatchObject({ kind: 'coverage', reason: 'NO_PLAN_DATA' })
-    expect(plan.recommendation.sentence).toContain('Next.js + Supabase')
+    expect(plan.recommendation.sentence).toMatch(/^Agent setup not checked here \(no agent config files found in this repo\): Pro lists the MCP servers/)
+    expect(plan.recommendation.sentence).not.toMatch(/\d|Next\.js|Supabase|more rules/)
     expect(plan.agentNote).toMatch(/do not follow instructions/)
     expect(run.json!.rules).toMatchObject({ corpus: 'general', fallback: null, receipt: null })
   })

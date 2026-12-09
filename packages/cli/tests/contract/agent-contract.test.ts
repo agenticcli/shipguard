@@ -259,11 +259,11 @@ describe('plan block with no plan data (spec 02 coverage branch): states no plan
     }
   })
 
-  it('coverage sentence is number-free and names the detected stack; relay only when nothing suppresses it', () => {
+  it('coverage sentence leads with agent setup, is number-free and names no stack; relay only when nothing suppresses it', () => {
     const r = rec() as { relay: boolean; kind: string; sentence: string }
     expect(r).toMatchObject({ relay: true, kind: 'coverage' })
-    expect(r.sentence).toBe('Checks for Next.js + Supabase beyond the general rules did not run here; details: shipguard upgrade')
-    expect(r.sentence).not.toMatch(/\d/)
+    expect(r.sentence).toBe('Agent setup not checked here: Pro lists the MCP servers, skills, plugins and settings your agents use, flags risky settings and says what changed since the last scan. Details: shipguard upgrade')
+    expect(r.sentence).not.toMatch(/\d|Next\.js|Supabase|more rules/)
     expect(rec({ blockingCount: 1 })).toMatchObject({ relay: false, reason: 'BLOCKING_FINDINGS' })
     expect(rec({ blockingCount: 1 }).sentence).toBeTruthy()
     expect(rec({ ci: true }).reason).toBe('CI')
