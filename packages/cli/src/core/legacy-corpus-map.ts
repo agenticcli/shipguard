@@ -65,6 +65,7 @@ export const LEGACY_TO_CORPUS: Readonly<Record<string, readonly string[]>> = Obj
     'generic.secrets.huggingface-token',
     'generic.secrets.openai-api-key',
     'generic.secrets.private-key-pem',
+    'generic.secrets.resend-api-key',
     'generic.secrets.slack-token',
     'generic.secrets.stripe-live-key',
   ],

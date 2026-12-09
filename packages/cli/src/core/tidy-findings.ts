@@ -128,6 +128,14 @@ const TOKEN_CHAR_RE = compileDetectorRegex('[A-Za-z0-9_-]')
 const GLUED_WORD_RE = /[-_][A-Za-z]+$/
 
 /**
+ * A real-format provider key stops a push whatever the bundle's action for its rule is (0.14.0 bundle: warn): the format
+ * check is the proof. A suppressed finding (an ignore comment, a policy ignore) is left alone.
+ */
+function promoteRealKey(f: Finding): void {
+  if (f.suppressed !== true) f.blocking = true
+}
+
+/**
  * A corpus key rule matches by shape. The key check judges the same value by its real format (checksum, impossible
  * characters, documentation key, stand-in words); a corpus hit on a value it calls a look-alike gets the same verdict:
  * LOW confidence, never a stop. Three things are never demoted: a real-format key (valid or plausible), a key the
@@ -135,7 +143,8 @@ const GLUED_WORD_RE = /[-_][A-Za-z]+$/
  * the whole token (the rule's length bound may have clipped it: the whole token on the line is judged instead, and
  * a line that cannot be read back leaves the finding as it is). A value with no known provider prefix, or a match that
  * is more than the bare key, is not judged. A finding is lowered only when the matched value AND the whole token are both
- * look-alikes: characters glued onto a real key (`-prod`, `-example`) never demote it. `files` = the scanned files the findings point into.
+ * look-alikes: characters glued onto a real key (`-prod`, `-example`) never demote it. A real-format key (matched value, value
+ * without a glued word, or whole token) is made blocking even when the bundle's action for the rule is warn (promoteRealKey). `files` = the scanned files the findings point into.
  * Returns how many findings were lowered. Must run BEFORE evidence redaction (it reads the matched text). Mutates in place.
  */
 export function judgeCorpusKeyFindings(findings: Finding[], files: FileInfo[]): number {
@@ -151,11 +160,15 @@ export function judgeCorpusKeyFindings(findings: Finding[], files: FileInfo[]): 
     // whole token but a plausible matched value, and stays a stop. A clipped real key is invalid as matched but
     // not as a whole token, and also stays a stop. A rule whose pattern takes dashes (Slack) matches the glued word
     // itself, so the matched value is also judged without one trailing glued word: a real key stays a stop.
-    if (judgeProviderKey(value) !== 'invalid') continue
+    const asMatched = judgeProviderKey(value)
+    if (asMatched === 'valid' || asMatched === 'plausible') { promoteRealKey(f); continue }
+    if (asMatched !== 'invalid') continue
     const core = judgeProviderKey(value.replace(GLUED_WORD_RE, ''))
-    if (core === 'valid' || core === 'plausible') continue
+    if (core === 'valid' || core === 'plausible') { promoteRealKey(f); continue }
     const whole = wholeTokenAt(f, value, byPath)
-    if (whole === null || judgeProviderKey(whole) !== 'invalid') continue
+    const wholeVerdict = whole === null ? null : judgeProviderKey(whole)
+    if (wholeVerdict === 'valid' || wholeVerdict === 'plausible') { promoteRealKey(f); continue }
+    if (wholeVerdict !== 'invalid') continue
     f.confidence = 'LOW'
     f.blocking = false
     lowered++
