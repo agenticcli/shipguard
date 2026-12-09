@@ -1,15 +1,15 @@
 # ShipGuard by AgenticCLI
 
-**The security scanner your coding agent runs before every commit. On your machine. Flat price, no seats.**
+**The security scanner your coding agent runs before every push and merge. On your machine. Flat price, no seats.**
 
-Same code, same answer. Check code against a rulebook before you ship.
+Same findings every run. Check code against a rulebook before you ship.
 
 [![npm version](https://img.shields.io/npm/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Node.js 20+](https://img.shields.io/node/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![CI](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml/badge.svg)](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml)
 
-Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner that runs after each change your coding agent makes. It checks your project for leaked secrets, unprotected routes, risky database migrations, unverified payment webhooks and unsafe deploy settings. It runs on your machine and gives the same answer every time. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
+Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner your coding agent runs before every push and merge. A real leaked key stops the push. Warnings about routes, payment webhooks, database migrations and deploy settings are listed, not enforced. It runs on your machine. Same code, same ShipGuard version and same rulebook version give the same findings every run, and a re-run lists what is still there. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
 
 **Who it is for:** SaaS founders with paying customers, shipping with Claude Code, Codex and Cursor, without a security team.
 
@@ -58,7 +58,7 @@ A real run on a small demo project that has a live Stripe key in a committed `.e
 ⛔ DO NOT SHIP  score=100/100  findings=5  blocking=4  (informational — exit 0; use --strict to enforce)
 ```
 
-Secret values are masked in the output. Add `--json` for the same result as data: read the verdict from the `recommendation` field.
+Secret values are masked in the output. Same findings every run at the same rulebook version; a newer rulebook can add or remove findings. Add `--json` for the same result as data: read the verdict from the `recommendation` field.
 
 ## Contents
 
@@ -74,13 +74,14 @@ Secret values are masked in the output. Add `--json` for the same result as data
 
 ## What it checks
 
-Five check groups run locally and are bundled in the CLI:
+Free runs on your machine and stays quiet on good code:
 
-- **Secrets**: committed `.env` files, and keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, and secrets exposed through `NEXT_PUBLIC_` variables.
-- **Auth**: unprotected routes and missing middleware.
-- **Database**: destructive SQL in migrations.
-- **Payments**: missing Stripe and Razorpay webhook verification.
-- **Deployment**: risky config such as open CORS, debug mode and exposed environment values.
+- **Leaked keys and secrets** (these stop a push): keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, committed `.env` files and secrets exposed through `NEXT_PUBLIC_` variables. A key that fails its format check does not stop a push.
+- **Warnings** (listed, they do not stop a push): admin and API routes that skip a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL in migrations, and risky deploy settings.
+- **One agent setup check**: an MCP server started from a package with no pinned version. It is listed as a fact and does not stop a push.
+- **What passed**: a clean result says which checks ran and how many passed, for example `checked: keys, env files, webhooks, routes` and `N checks passed`. It is never printed when there is a finding or a check did not run.
+
+Pro adds the agent setup guard: a list of the MCP servers, skills, plugins, settings files and instruction files your agents use, a line that says what changed since your last scan (on your machine and in the hook; a fresh CI checkout has nothing to compare with), and 10 kinds of risky setting, such as a permission mode that skips every check, hooks turned off or the command sandbox turned off.
 
 ShipGuard is a focused security scanner, not a full SAST tool and not a code reviewer. Its checks are plain pattern rules (no AI model involved), so results are repeatable. It also runs in CI.
 
@@ -114,9 +115,11 @@ The hook runs `npx -y @agenticcli/shipguard@0.14.0 scan --strict` on the whole p
 
 ## FAQ
 
-**What is ShipGuard?** A command-line security scanner that your coding agent runs before every commit (it also runs in CI). One command checks for leaked secrets, unprotected routes, destructive database migrations, unverified payment webhooks and risky deploy settings before you ship.
+**What is ShipGuard?** A command-line security scanner that your coding agent runs before every push and merge (it also runs in CI). A real leaked key stops the push; the agent fixes it and re-runs. Other findings are reported as warnings.
 
-**Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same answer every time. It does not use an AI model and it does not read your code for design problems.
+**Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same findings every run for the same code, ShipGuard version and rulebook version. It does not use an AI model and it does not read your code for design problems.
+
+**Does my agent fix things for me?** Your agent runs `shipguard scan --json --strict`, reads `agentAction` and the exit code, fixes real keys and reports the rest to you. The re-run lists what is still there. ShipGuard does not prove a fix.
 
 **Does my code leave my machine?** No. Rules come down; your code never goes up. See [Privacy](#privacy).
 

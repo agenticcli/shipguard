@@ -2,7 +2,7 @@
   "name": "agenticcli-shipguard",
   "displayName": "ShipGuard by AgenticCLI",
   "version": "1.0.0",
-  "description": "Open source CLI that blocks pushes with leaked keys, open routes or unverified payment webhooks.",
+  "description": "Open source CLI that stops a push with a leaked key and warns about the rest.",
   "author": {
     "name": "AgenticCLI",
     "url": "https://agenticcli.dev"

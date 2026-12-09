@@ -1,6 +1,6 @@
 # What ShipGuard checks
 
-ShipGuard by AgenticCLI is the security scanner your coding agent runs before every commit. It is not a code reviewer and not a full SAST tool. It looks for a small set of failures that AI coding tools introduce often. Checks are plain pattern rules (no AI model), so the same project gives the same result every time.
+ShipGuard by AgenticCLI is the security scanner your coding agent runs before every push and merge. It is not a code reviewer and not a full SAST tool. It looks for a small set of failures that AI coding tools introduce often. Checks are plain pattern rules (no AI model), so the same project, ShipGuard version and rulebook version give the same findings every run.
 
 Five check groups are bundled in the CLI and run locally, with no account:
 

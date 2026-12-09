@@ -1,10 +1,10 @@
 # ShipGuard by AgenticCLI (`@agenticcli/shipguard`)
 
-**The security scanner your coding agent runs before every commit. On your machine. Flat price, no seats.**
+**The security scanner your coding agent runs before every push and merge. On your machine. Flat price, no seats.**
 
-Check code against a rulebook before you ship. Same code, same answer: same diff, same verdict, a real exit code your agent can read.
+Check code against a rulebook before you ship. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
 
-Checks for leaked secrets, auth gaps, payment webhook risks, destructive migrations, and deployment misconfigurations — before your code ships.
+A real leaked key stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
 
 **Open source CLI. Your code never leaves your machine.** ShipGuard never sends code, file paths or file contents. It sends product usage telemetry to help us understand how people use it and make the next release better. You can switch it off any time: `shipguard telemetry disable` or `DO_NOT_TRACK=1`. [What is sent](https://github.com/agenticcli/shipguard/blob/main/docs/privacy.md)
 
