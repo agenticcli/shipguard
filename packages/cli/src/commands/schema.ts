@@ -152,7 +152,7 @@ export function buildScanJsonSchema(): Record<string, unknown> {
       // last local scan (null: nothing moved, or `changeBasis` is `none` because no earlier scan of this repo was found, e.g. a fresh CI checkout).
       agentSetup: {
         type: 'object',
-        required: ['counts', 'facts', 'change', 'changeBasis'],
+        required: ['counts', 'facts', 'factRows', 'change', 'changeBasis'],
         properties: {
           counts: {
             type: 'object',
@@ -160,6 +160,15 @@ export function buildScanJsonSchema(): Record<string, unknown> {
             properties: { settings: { type: 'integer' }, skills: { type: 'integer' }, plugins: { type: 'integer' }, mcpFiles: { type: 'integer' } },
           },
           facts: { type: 'array', items: { type: 'string' } },
+          // Exact agent-config facts read by parsing settings and MCP files. A fact states what a file says; it never blocks a scan.
+          factRows: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['kind', 'file', 'key', 'value', 'tier'],
+              properties: { kind: { type: 'string' }, file: { type: 'string' }, key: { type: 'string' }, value: { type: 'string' }, tier: { enum: ['free', 'pro'] } },
+            },
+          },
           change: { type: ['string', 'null'] },
           changeBasis: { enum: ['last-scan', 'none'] },
         },

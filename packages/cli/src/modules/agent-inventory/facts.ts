@@ -1,0 +1,313 @@
+/**
+ * agent-inventory/facts.ts: exact agent-config FACTS, read by parsing (JSON, TOML), never by matching raw text. Pure: a
+ * file's kind, path and text in, a list of facts out. Not a rule: a fact states what a file says, it never blocks a scan.
+ *
+ * A fact is built only when the parsed value is exactly the documented one; an unreadable file, an unknown shape or a
+ * value we do not recognise gives no fact (never a guess). A secret value is never copied into a fact: it says "present".
+ *
+ * Sources (current official docs, read 2026-12-09):
+ *  - Claude Code settings: https://code.claude.com/docs/en/settings-reference (permissions.defaultMode, disableAllHooks,
+ *    sandbox.enabled, apiKeyHelper, env, enableAllProjectMcpServers), https://code.claude.com/docs/en/permissions
+ *    ("Match all uses of a tool": a bare `Bash` or `Bash(*)` allow rule), https://code.claude.com/docs/en/mcp (.mcp.json).
+ *  - Codex: https://developers.openai.com/codex/config-reference (approval_policy, sandbox_mode, default_permissions,
+ *    mcp_servers.<id>.command/args/env/url/http_headers).
+ *  - MCP: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports (servers should bind to localhost,
+ *    not 0.0.0.0).
+ *  - Cursor and VS Code MCP files use the same `mcpServers` / `servers` object of command/args/env/url entries.
+ */
+import { parseTomlLite, type TomlTable, type TomlValue } from './toml-lite.js'
+import type { ItemKind } from './classify.js'
+
+export type FactTier = 'free' | 'pro'
+
+export type FactKind =
+  | 'claude.permissions.bypass'
+  | 'claude.permissions.allow-all'
+  | 'claude.hooks.disabled'
+  | 'claude.sandbox.off'
+  | 'claude.api-key-helper'
+  | 'claude.base-url'
+  | 'claude.mcp.approve-all'
+  | 'codex.approval.never'
+  | 'codex.sandbox.full-access'
+  | 'mcp.unpinned-package'
+  | 'mcp.inline-credential'
+  | 'mcp.binds-all-interfaces'
+
+export interface Fact {
+  kind: FactKind
+  /** Repo-relative path of the file. */
+  file: string
+  /** The setting, as a path (`permissions.defaultMode`, `mcpServers.db.env.API_KEY`). */
+  key: string
+  /** What the file says; never a secret (`present`, `set`). */
+  value: string
+  tier: FactTier
+}
+
+const TIER: Readonly<Record<FactKind, FactTier>> = {
+  'claude.permissions.bypass': 'pro',
+  'claude.permissions.allow-all': 'pro',
+  'claude.hooks.disabled': 'pro',
+  'claude.sandbox.off': 'pro',
+  'claude.api-key-helper': 'pro',
+  'claude.base-url': 'pro',
+  'claude.mcp.approve-all': 'pro',
+  'codex.approval.never': 'pro',
+  'codex.sandbox.full-access': 'pro',
+  'mcp.unpinned-package': 'free',
+  'mcp.inline-credential': 'pro',
+  'mcp.binds-all-interfaces': 'pro',
+}
+
+/** The plain sentence of each kind (the screen and the gate text). */
+export const FACT_WORDS: Readonly<Record<FactKind, string>> = {
+  'claude.permissions.bypass': 'Claude settings set the permission mode to bypass all permission checks',
+  'claude.permissions.allow-all': 'Claude settings allow every use of a tool without asking',
+  'claude.hooks.disabled': 'Claude settings turn all hooks off',
+  'claude.sandbox.off': 'Claude settings turn the command sandbox off',
+  'claude.api-key-helper': 'Claude settings run a command to get the API key',
+  'claude.base-url': 'Claude settings send model requests to another address',
+  'claude.mcp.approve-all': 'Claude settings approve every project MCP server without asking',
+  'codex.approval.never': 'Codex config never asks before running commands',
+  'codex.sandbox.full-access': 'Codex config runs commands with full access (no sandbox)',
+  'mcp.unpinned-package': 'MCP server runs a package with no pinned version',
+  'mcp.inline-credential': 'MCP server config holds a credential inline',
+  'mcp.binds-all-interfaces': 'MCP server listens on all network interfaces',
+}
+
+const MAX_FACTS_PER_FILE = 200
+const MAX_SERVERS = 200
+const MAX_ARGS = 200
+
+const make = (kind: FactKind, file: string, key: string, value: string): Fact => ({ kind, file, key, value, tier: TIER[kind] })
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isStr = (v: unknown): v is string => typeof v === 'string'
+
+// ---- Claude Code settings -------------------------------------------------------------------------------------------
+
+function claudeFacts(file: string, root: Record<string, unknown>): Fact[] {
+  const out: Fact[] = []
+  const perms = root.permissions
+  if (isObj(perms)) {
+    if (perms.defaultMode === 'bypassPermissions') out.push(make('claude.permissions.bypass', file, 'permissions.defaultMode', 'bypassPermissions'))
+    if (Array.isArray(perms.allow)) {
+      const all = new Set<string>()
+      for (const rule of perms.allow.slice(0, MAX_ARGS)) {
+        if (isStr(rule) && (rule === 'Bash' || rule === 'Bash(*)' || rule === 'PowerShell' || rule === 'PowerShell(*)')) all.add(rule.replace(/\(\*\)$/, ''))
+      }
+      for (const tool of [...all].sort()) out.push(make('claude.permissions.allow-all', file, 'permissions.allow', tool))
+    }
+  }
+  if (root.disableAllHooks === true) out.push(make('claude.hooks.disabled', file, 'disableAllHooks', 'true'))
+  if (isObj(root.sandbox) && root.sandbox.enabled === false) out.push(make('claude.sandbox.off', file, 'sandbox.enabled', 'false'))
+  if (isStr(root.apiKeyHelper) && root.apiKeyHelper.trim() !== '') out.push(make('claude.api-key-helper', file, 'apiKeyHelper', 'set'))
+  if (isObj(root.env) && isStr(root.env.ANTHROPIC_BASE_URL) && root.env.ANTHROPIC_BASE_URL.trim() !== '') {
+    out.push(make('claude.base-url', file, 'env.ANTHROPIC_BASE_URL', originOf(root.env.ANTHROPIC_BASE_URL)))
+  }
+  if (root.enableAllProjectMcpServers === true) out.push(make('claude.mcp.approve-all', file, 'enableAllProjectMcpServers', 'true'))
+  return out
+}
+
+/** `scheme://host[:port]` of a URL: no user, password, path or query can reach a screen. */
+function originOf(raw: string): string {
+  try {
+    const u = new URL(raw.trim())
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'not an http address'
+    return u.origin
+  } catch {
+    return 'not an address'
+  }
+}
+
+// ---- Codex config.toml ----------------------------------------------------------------------------------------------
+
+function codexSettingFacts(file: string, t: TomlTable, prefix: string): Fact[] {
+  const out: Fact[] = []
+  if (t.approval_policy === 'never') out.push(make('codex.approval.never', file, `${prefix}approval_policy`, 'never'))
+  if (t.sandbox_mode === 'danger-full-access') out.push(make('codex.sandbox.full-access', file, `${prefix}sandbox_mode`, 'danger-full-access'))
+  if (t.default_permissions === ':danger-full-access') out.push(make('codex.sandbox.full-access', file, `${prefix}default_permissions`, ':danger-full-access'))
+  return out
+}
+
+function codexFacts(file: string, t: TomlTable): Fact[] {
+  const out = codexSettingFacts(file, t, '')
+  const profiles = t.profiles
+  if (isObj(profiles)) {
+    for (const name of Object.keys(profiles).sort().slice(0, MAX_SERVERS)) {
+      const p = profiles[name]
+      if (isObj(p)) out.push(...codexSettingFacts(file, p as TomlTable, `profiles.${name}.`))
+    }
+  }
+  return out
+}
+
+// ---- MCP servers ----------------------------------------------------------------------------------------------------
+
+interface Server {
+  name: string
+  /** The path of the entry in the file (`mcpServers.db`). */
+  path: string
+  command?: string
+  /** undefined = absent or not a list of strings: unknown, so no fact is built from it. */
+  args?: string[]
+  env?: Record<string, string>
+  headers?: Record<string, string>
+}
+
+function strMap(v: unknown): Record<string, string> | undefined {
+  if (!isObj(v)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, val] of Object.entries(v)) if (isStr(val)) out[k] = val
+  return out
+}
+
+function strList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v) || v.length > MAX_ARGS || !v.every(isStr)) return undefined
+  return v as string[]
+}
+
+function serversFromJson(rel: string, root: Record<string, unknown>): Server[] {
+  const key = rel === '.vscode/mcp.json' ? 'servers' : 'mcpServers'
+  const map = root[key]
+  if (!isObj(map)) return []
+  return Object.keys(map).slice(0, MAX_SERVERS).flatMap((name) => {
+    const e = map[name]
+    if (!isObj(e)) return []
+    return [{ name, path: `${key}.${name}`, command: isStr(e.command) ? e.command : undefined, args: strList(e.args), env: strMap(e.env), headers: strMap(e.headers) }]
+  })
+}
+
+function serversFromToml(t: TomlTable): Server[] {
+  const map = t.mcp_servers
+  if (!isObj(map)) return []
+  return Object.keys(map).sort().slice(0, MAX_SERVERS).flatMap((name) => {
+    const e = map[name]
+    if (!isObj(e)) return []
+    const v = e as Record<string, TomlValue>
+    return [{ name, path: `mcp_servers.${name}`, command: isStr(v.command) ? v.command : undefined, args: strList(v.args), env: strMap(v.env), headers: strMap(v.http_headers) }]
+  })
+}
+
+const SECRET_NAME = /(api[-_ ]?key|apikey|secret|token|passw|credential|bearer|authorization|private[-_ ]?key|access[-_ ]?key|(^|[-_])key$|(^|[-_])auth$)/i
+/** A value that points at something else (`${VAR}`, `$VAR`, `%VAR%`, `<placeholder>`) or is empty is not a literal credential. */
+const REFERENCE = /(\$\{|\$[A-Za-z_(]|^%.*%$|^<.*>$)/
+
+const isLiteral = (v: string): boolean => v.trim() !== '' && !REFERENCE.test(v)
+
+const ARG_SECRET_FLAG = /^--?([a-z0-9-]*(?:api-?key|token|secret|password|passwd|auth)[a-z0-9-]*)$/i
+
+function credentialKeys(s: Server): string[] {
+  const keys: string[] = []
+  for (const [k, v] of Object.entries(s.env ?? {})) if (SECRET_NAME.test(k) && isLiteral(v)) keys.push(`env.${k}`)
+  for (const [k, v] of Object.entries(s.headers ?? {})) if (SECRET_NAME.test(k) && isLiteral(v)) keys.push(`headers.${k}`)
+  const a = s.args ?? []
+  for (let i = 0; i < a.length; i++) {
+    const eq = a[i].indexOf('=')
+    const flag = eq > 0 ? a[i].slice(0, eq) : a[i]
+    if (!ARG_SECRET_FLAG.test(flag)) continue
+    const val = eq > 0 ? a[i].slice(eq + 1) : a[i + 1]
+    if (val !== undefined && !val.startsWith('-') && isLiteral(val)) keys.push(`args.${flag}`)
+  }
+  return keys
+}
+
+const BIND_FLAGS = new Set(['--host', '--hostname', '--bind', '--bind-address', '--listen', '--address', '-H'])
+const BIND_ENV = new Set(['HOST', 'HOSTNAME', 'BIND', 'BIND_ADDRESS', 'LISTEN_ADDRESS', 'MCP_HOST'])
+const ALL_INTERFACES = /^(?:0\.0\.0\.0|\[?::\]?)(?::\d{1,5})?$/
+
+function bindsAll(s: Server): string | null {
+  const a = s.args ?? []
+  for (let i = 0; i < a.length; i++) {
+    const eq = a[i].indexOf('=')
+    const flag = eq > 0 ? a[i].slice(0, eq) : a[i]
+    if (!BIND_FLAGS.has(flag)) continue
+    const val = eq > 0 ? a[i].slice(eq + 1) : a[i + 1]
+    if (val !== undefined && ALL_INTERFACES.test(val)) return `args.${flag}`
+  }
+  for (const [k, v] of Object.entries(s.env ?? {})) if (BIND_ENV.has(k.toUpperCase()) && ALL_INTERFACES.test(v)) return `env.${k}`
+  return null
+}
+
+const NPX_NO_VALUE = new Set(['-y', '--yes', '-n', '--no', '--no-install', '-q', '--quiet', '--prefer-online', '--prefer-offline', '--offline', '--no-yes'])
+const SEMVER = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/
+
+/** The registry package a launcher line runs and whether its version is exact; null = not a form we can read for sure. */
+function launcherPackage(command: string, args: readonly string[]): { launcher: 'npx' | 'uvx'; spec: string; pinned: boolean } | null {
+  const base = command.replace(/\\/g, '/').split('/').pop() ?? ''
+  const launcher = base === 'npx' ? 'npx' : base === 'uvx' ? 'uvx' : null
+  if (!launcher) return null
+  let spec: string | undefined
+  for (let i = 0; i < args.length && spec === undefined; i++) {
+    const a = args[i]
+    if (launcher === 'npx') {
+      if (a === '-p' || a === '--package') {
+        spec = args[i + 1]
+        break
+      }
+      if (a.startsWith('--package=')) spec = a.slice('--package='.length)
+      else if (NPX_NO_VALUE.has(a)) continue
+      else if (a.startsWith('-')) return null
+      else spec = a
+    } else {
+      if (a === '--from') {
+        spec = args[i + 1]
+        break
+      }
+      if (a.startsWith('--from=')) spec = a.slice('--from='.length)
+      else if (a.startsWith('-')) return null
+      else spec = a
+    }
+  }
+  if (spec === undefined || spec === '' || !/^(@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*(?:(?:@|==)[^\s]*)?$/.test(spec)) return null
+  const at = launcher === 'uvx' && spec.includes('==') ? spec.indexOf('==') : spec.indexOf('@', 1)
+  const version = at < 0 ? '' : spec.slice(at + (spec.startsWith('==', at) ? 2 : 1))
+  return { launcher, spec, pinned: SEMVER.test(version) }
+}
+
+function mcpFacts(file: string, servers: readonly Server[]): Fact[] {
+  const out: Fact[] = []
+  for (const s of servers) {
+    if (s.command !== undefined && s.args !== undefined) {
+      const p = launcherPackage(s.command, s.args)
+      if (p && !p.pinned) out.push(make('mcp.unpinned-package', file, s.path, `${p.launcher} ${p.spec}`))
+    }
+    for (const k of credentialKeys(s)) out.push(make('mcp.inline-credential', file, `${s.path}.${k}`, 'present'))
+    const b = bindsAll(s)
+    if (b) out.push(make('mcp.binds-all-interfaces', file, `${s.path}.${b}`, 'all interfaces'))
+  }
+  return out
+}
+
+// ---- entry point ----------------------------------------------------------------------------------------------------
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const v: unknown = JSON.parse(text)
+    return isObj(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The facts one file states. `rel` is the repo-relative path (classify.ts anchors), `kind` its ItemKind. Same input, same
+ * output, order fixed (by kind, then key). A file that does not parse, or has no fact, gives [].
+ */
+export function extractFacts(kind: ItemKind, rel: string, text: string): Fact[] {
+  let facts: Fact[] = []
+  if (kind === 'settings-json' && (rel === '.claude/settings.json' || rel === '.claude/settings.local.json')) {
+    const root = parseJsonObject(text)
+    if (root) facts = claudeFacts(rel, root)
+  } else if (kind === 'mcp-json') {
+    const root = parseJsonObject(text)
+    if (root) facts = mcpFacts(rel, serversFromJson(rel, root))
+  } else if (kind === 'settings-toml' && rel === '.codex/config.toml') {
+    const t = parseTomlLite(text)
+    if (t) facts = [...codexFacts(rel, t), ...mcpFacts(rel, serversFromToml(t))]
+  }
+  return facts
+    .slice(0, MAX_FACTS_PER_FILE)
+    .sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+}

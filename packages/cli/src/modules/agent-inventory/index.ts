@@ -14,10 +14,10 @@
 import { homedir } from 'node:os'
 import { stubModule, type ScanModule } from '../types.js'
 import { hasConsent as realHasConsent } from '../consent.js'
-import { classifyRepoPaths, listServers } from './classify.js'
 import { inventoryCommand } from './command.js'
+import type { Fact } from './facts.js'
 import { emptyCounts, emptySkipped, type Inventory } from './inventory.js'
-import { countProject, type RepoEntry } from './project.js'
+import { readProject } from './read-project.js'
 import { buildSetup, type AgentSetup, type ProjectServer, type SetupFinding } from './setup.js'
 import { collectUserLevelFiles } from './user-level.js'
 
@@ -46,6 +46,7 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
   const consented = deps.hasConsent ?? realHasConsent
   let last: Inventory | undefined
   let servers: ProjectServer[] = []
+  let facts: Fact[] = []
 
   const blank = (): Inventory => ({ project: { ...emptyCounts(), partial: false }, userState: 'not-read', user: null, skipped: emptySkipped() })
 
@@ -55,16 +56,10 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
     token: TOKEN,
     consent: 'user-level-read',
     collect(ctx) {
-      const items = classifyRepoPaths(ctx.files.map((f) => f.relativePath))
-      const wanted = new Set(items.map((i) => i.rel))
-      const entries: RepoEntry[] = ctx.files.filter((f) => wanted.has(f.relativePath)).map((f) => ({ rel: f.relativePath, text: f.content }))
-      const { counts, skipped } = countProject(entries)
-      last = { ...blank(), project: { ...counts, partial: ctx.mode === 'changed' }, skipped }
-      const byRel = new Map(entries.map((e) => [e.rel, e]))
-      servers = items.flatMap((item) => {
-        const text = byRel.get(item.rel)?.text
-        return text == null ? [] : listServers(item.kind, item.rel, text).names.map((name) => ({ name, file: item.rel }))
-      })
+      const read = readProject(ctx)
+      last = read.inventory
+      servers = read.servers
+      facts = read.facts
       return []
     },
     collectUserLevel() {
@@ -89,7 +84,7 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
   return {
     module: mod,
     getInventory: () => (last ? structuredClone(last) : undefined),
-    getSetup: (findings) => (last ? buildSetup(structuredClone(last), servers, findings) : undefined),
+    getSetup: (findings) => (last ? buildSetup(structuredClone(last), servers, findings, facts) : undefined),
   }
 }
 

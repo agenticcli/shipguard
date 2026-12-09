@@ -124,7 +124,7 @@ export interface SarifLog {
     tool: { driver: { name: string; version: string; informationUri: string; rules: SarifRule[] } }
     results: SarifResultEntry[]
     /** Only when the Pro rules did not run: one warning notification with the sentence. */
-    invocations?: Array<{ executionSuccessful: boolean; toolExecutionNotifications: Array<{ level: 'warning'; message: { text: string } }> }>
+    invocations?: Array<{ executionSuccessful: boolean; toolExecutionNotifications: Array<{ level: 'warning' | 'note'; message: { text: string } }> }>
   }>
 }
 
@@ -132,8 +132,17 @@ export interface SarifLog {
  * Convert a ScanResult to a SARIF 2.1.0 log object.
  * The caller is responsible for JSON serialization and stdout output.
  */
-export function toSarif(result: ScanResult, proRulesNotRun?: string | null): SarifLog {
+export function toSarif(
+  result: ScanResult,
+  proRulesNotRun?: string | null,
+  agentFacts?: ReadonlyArray<{ kind: string; file: string; key: string; value: string }>,
+): SarifLog {
   const { findings } = result
+  // Agent-setup facts are notes only: never a result, never a level that Code Scanning could turn into an alert.
+  const notifications: Array<{ level: 'warning' | 'note'; message: { text: string } }> = [
+    ...(proRulesNotRun ? [{ level: 'warning' as const, message: { text: proRulesNotRun } }] : []),
+    ...(agentFacts ?? []).map((f) => ({ level: 'note' as const, message: { text: `Agent setup fact ${f.kind}: ${f.file}: ${f.key} = ${f.value}` } })),
+  ]
 
   return {
     $schema: SARIF_SCHEMA,
@@ -149,7 +158,7 @@ export function toSarif(result: ScanResult, proRulesNotRun?: string | null): Sar
           },
         },
         results: buildResults(findings) as SarifResultEntry[],
-        ...(proRulesNotRun ? { invocations: [{ executionSuccessful: true, toolExecutionNotifications: [{ level: 'warning' as const, message: { text: proRulesNotRun } }] }] } : {}),
+        ...(notifications.length > 0 ? { invocations: [{ executionSuccessful: true, toolExecutionNotifications: notifications }] } : {}),
       },
     ],
   }

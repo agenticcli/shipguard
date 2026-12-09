@@ -59,6 +59,7 @@ import type { ProFetchErrorCode } from '../core/pro-scanner.js'
 import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
 import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
 import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
+import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/index.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
 import { setupJson } from '../modules/agent-inventory/setup.js'
 
@@ -815,6 +816,13 @@ async function runScan(ctx: {
       agentSetup = setupJson(setup, compared.change, compared.basis)
       agentSetupLines = setup.lines
     }
+  } else if (activeModules.on.some((m) => m.id === 'free-agent-checks')) {
+    // Free: the counts and the Free facts only; nothing is stored and there is no change line.
+    const setup = getFreeAgentSetup()
+    if (setup) {
+      agentSetup = setupJson(setup, null, 'none')
+      agentSetupLines = setup.lines
+    }
   }
 
   // The public JSON result. The skip/truncation counts used to be private `_skipped*` fields that
@@ -1086,7 +1094,7 @@ async function runScan(ctx: {
 
   // Machine-readable output — exactly one format emitted to stdout
   if (opts.sarif) {
-    console.log(JSON.stringify(toSarif(publicResult, proStatus.message), null, 2))
+    console.log(JSON.stringify(toSarif(publicResult, proStatus.message, agentSetup?.factRows), null, 2))
   } else if (scanOptions.json) {
     console.log(JSON.stringify(envelope, null, 2))
     // What this JSON read told an agent is marked as shown (its own counters: the terminal never loses its window).

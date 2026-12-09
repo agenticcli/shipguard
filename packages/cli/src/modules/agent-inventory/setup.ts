@@ -13,6 +13,7 @@
 import type { AgentSetupReport } from '@agenticcli/shared'
 import { safeServerText } from '../../core/safe-text.js'
 import type { FactSet, SetupCounts, SetupFact } from './changes.js'
+import { FACT_WORDS, type Fact, type FactTier } from './facts.js'
 import { inventoryLines, type Inventory } from './inventory.js'
 
 /** The five served rules whose findings are agent-setup facts (`generic.*` ids of the rulebook). */
@@ -35,7 +36,18 @@ export interface SetupFinding {
   file: string
 }
 
+/** One exact agent-config fact (facts.ts) as it reaches the JSON: every text cleaned and capped. */
+export interface FactRow {
+  kind: string
+  file: string
+  key: string
+  value: string
+  tier: FactTier
+}
+
 export interface AgentSetup {
+  /** The exact facts (facts.ts) in the set, for `agentSetup.factRows`. Empty when none. */
+  rows: FactRow[]
   /** What is compared with the last scan and stored. */
   set: FactSet
   /** The facts lines of the human screen and of the gate text (the change line is added on top by the caller). */
@@ -55,7 +67,7 @@ const clean = (s: string, max: number): string => s.replace(/[^A-Za-z0-9 ._@/:+-
 
 const byKey = (a: SetupFact, b: SetupFact): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
-export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[]): AgentSetup {
+export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[], agentFacts: readonly Fact[] = []): AgentSetup {
   const wanted = new Set<string>(SETUP_RULE_IDS)
   const byFact = new Map<string, SetupFact>()
   const checks: SetupFact[] = []
@@ -67,6 +79,17 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
     const fact = { key, text: `${safeServerText(f.title, TITLE_MAX, { keepFileNames: true }) ?? f.id} (${file})` }
     byFact.set(key, fact)
     checks.push(fact)
+  }
+  const rows: FactRow[] = []
+  const factLines: SetupFact[] = []
+  for (const f of agentFacts) {
+    const row: FactRow = { kind: f.kind, file: clean(f.file, FILE_MAX), key: clean(f.key, FILE_MAX), value: clean(f.value, FILE_MAX), tier: f.tier }
+    const key = `fact|${row.kind}|${row.file}|${row.key}|${row.value}`
+    if (byFact.has(key)) continue
+    const fact = { key, text: `${FACT_WORDS[f.kind]} (${row.file}: ${row.key} = ${row.value})` }
+    byFact.set(key, fact)
+    factLines.push(fact)
+    rows.push(row)
   }
   const serverFacts: Array<SetupFact & { line: string }> = []
   for (const s of servers) {
@@ -93,7 +116,10 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
   const sortedChecks = [...checks].sort(byKey)
   for (const f of sortedChecks.slice(0, LINE_NAMES)) lines.push(`Agent setup check: ${f.text}`)
   if (sortedChecks.length > LINE_NAMES) lines.push(`+${sortedChecks.length - LINE_NAMES} more agent setup checks: see the JSON (agentSetup.facts)`)
-  return { set: { counts, facts }, lines, partial: c.partial }
+  const sortedFacts = [...factLines].sort(byKey)
+  for (const f of sortedFacts.slice(0, LINE_NAMES)) lines.push(`Agent setup fact: ${f.text}`)
+  if (sortedFacts.length > LINE_NAMES) lines.push(`+${sortedFacts.length - LINE_NAMES} more agent setup facts: see the JSON (agentSetup.factRows)`)
+  return { rows: rows.sort((a, b) => (`${a.kind}|${a.file}|${a.key}` < `${b.kind}|${b.file}|${b.key}` ? -1 : 1)), set: { counts, facts }, lines, partial: c.partial }
 }
 
 /** How the change line was reached: compared with the last local scan, or no earlier scan was found (a fresh checkout, a first run). */
@@ -101,5 +127,5 @@ export type ChangeBasis = AgentSetupReport['changeBasis']
 
 /** The `agentSetup` key of the scan JSON. */
 export function setupJson(setup: AgentSetup, change: string | null, basis: ChangeBasis): AgentSetupReport {
-  return { counts: setup.set.counts, facts: setup.set.facts.map((f) => f.text), change, changeBasis: basis }
+  return { counts: setup.set.counts, facts: setup.set.facts.map((f) => f.text), factRows: setup.rows, change, changeBasis: basis }
 }
