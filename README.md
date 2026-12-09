@@ -76,7 +76,7 @@ Secret values are masked in the output. Same findings every run at the same rule
 
 Free runs on your machine and stays quiet on good code:
 
-- **Leaked keys and secrets** (these stop a push): keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, committed `.env` files and secrets exposed through `NEXT_PUBLIC_` variables. A key that fails its format check does not stop a push.
+- **Leaked keys and secrets** (these stop a push): keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, committed `.env` files (unless one holds only placeholders) and secrets exposed through `NEXT_PUBLIC_` variables. A key that fails its format check does not stop a push.
 - **Warnings** (listed, they do not stop a push): admin and API routes that skip a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL in migrations, and risky deploy settings.
 - **One agent setup check**: an MCP server started from a package with no pinned version. It is listed as a fact and does not stop a push.
 - **What passed**: a clean result says which checks ran and how many passed, for example `checked: keys, env files, webhooks, routes` and `N checks passed`. It is never printed when there is a finding or a check did not run.

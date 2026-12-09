@@ -13,7 +13,7 @@ import { finding, result } from './_fixtures.js'
 afterAll(cleanupTrees)
 
 const CLEAN: CleanCheckedInput = {
-  findings: 0, complete: true, notScanned: 0, partial: false, moduleSwitchedOff: false,
+  findings: 0, suppressed: 0, complete: true, notScanned: 0, partial: false, moduleSwitchedOff: false,
   rulesRan: { kind: 'general' }, generalRuleCount: 33, agentSetupChecked: false,
 }
 
@@ -30,6 +30,7 @@ describe('cleanChecked', () => {
   it('is null the moment anything did not run or anything was found', () => {
     const not: Array<[string, Partial<CleanCheckedInput>]> = [
       ['a finding', { findings: 1 }],
+      ['a finding hidden by an ignore comment', { suppressed: 1 }],
       ['an unfinished scan', { complete: false }],
       ['a file not scanned', { notScanned: 2 }],
       ['a partial scan (--changed or --category)', { partial: true }],

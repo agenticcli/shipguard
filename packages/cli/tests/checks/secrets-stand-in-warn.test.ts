@@ -49,6 +49,24 @@ describe('1: a default password on a service host warns', () => {
     expect(stops(run(file('docker-compose.test.yml', '  DATABASE_URL: postgresql://app:postgres@postgres:5432/app\n')))).toBe(false)
   })
 
+  it('only a known default on a container name warns: any other dotless host, or a password that is not a default, still stops', () => {
+    for (const url of [
+      'postgres://admin:Summer24@prod-db/x',
+      'postgres://admin:hunter2@prod-db/x',
+      'postgres://admin:longlowercasepassword@rds/x',
+      'postgres://admin:longlowercasepassword@db/x',
+      'postgres://admin:hunter2@db/x',
+    ]) {
+      expect(stops(run(file('docker-compose.yml', `      DATABASE_URL: ${url}\n`))), url).toBe(true)
+    }
+  })
+
+  it('a default password on a container name outside a compose or env-style file still stops', () => {
+    expect(stops(run(file('src/db.ts', 'const url = "postgresql://umami:umami@db:5432/umami"')))).toBe(true)
+    expect(stops(run(file('docker-compose.yml', '      DATABASE_URL: postgresql://umami:umami@db:5432/umami\n')))).toBe(false)
+    expect(stops(run(file('.env.example', 'DATABASE_URL=postgresql://umami:umami@db:5432/umami\n')))).toBe(false)
+  })
+
   it('a random-looking password on host db still stops', () => {
     expect(stops(run(file('docker-compose.yml', `      DATABASE_URL: postgresql://umami:${RANDOM_PW}@db:5432/umami\n`)))).toBe(true)
   })
@@ -170,6 +188,14 @@ describe('5: unprefixed random-looking values in .env.example warn', () => {
   it('a real-format key in .env.example still stops, whatever else is in the file', () => {
     const f = run(file('.env.example', `${EXAMPLE}\nGOOGLE_KEY=${fakeRealFormatKey('google')}\nAWS_KEY=${REAL_AWS}\nSTRIPE_KEY=${REAL_STRIPE}\n`))
     expect(f.filter((x) => x.blocking).map((x) => x.line).sort()).toEqual([4, 5, 6])
+  })
+
+  it('a provider-specific pattern keeps stopping in .env.example: an AWS secret access key, a JWT secret', () => {
+    const aws = run(file('.env.example', `AWS_SECRET_ACCESS_KEY=${RANDOM_B64.slice(0, 40)}\n`))
+    expect(aws.filter((x) => x.line === 1 && x.blocking)).toHaveLength(1)
+    // the same line in a real env file or in source stops too
+    expect(stops(run(file('.env', `AWS_SECRET_ACCESS_KEY=${RANDOM_B64.slice(0, 40)}\n`)))).toBe(true)
+    expect(stops(run(file('.env.example', `JWT_SECRET=${RANDOM_B64.slice(0, 40)}\n`)))).toBe(true)
   })
 
   it('a real-looking remote database URL in .env.example still stops', () => {

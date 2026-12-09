@@ -1004,7 +1004,7 @@ function inFixtureDir(relativePath: string): boolean {
 }
 
 /** User, password and first host of a `scheme://user:password@host` value (the password may hold `@`). null when it has no password. Pure. */
-function dbUrlParts(value: string): { password: string; host: string } | null {
+function dbUrlParts(value: string): { user: string; password: string; host: string } | null {
   const start = value.indexOf('://')
   if (start < 0) return null
   const rest = value.slice(start + 3)
@@ -1019,25 +1019,32 @@ function dbUrlParts(value: string): { password: string; host: string } | null {
   const info = authority.slice(0, at)
   const colon = info.indexOf(':')
   if (colon < 0) return null
-  return { password: info.slice(colon + 1), host: (authority.slice(at + 1).split(',')[0] ?? '').split(':')[0].toLowerCase() }
+  return { user: info.slice(0, colon), password: info.slice(colon + 1), host: (authority.slice(at + 1).split(',')[0] ?? '').split(':')[0].toLowerCase() }
 }
 
-// A host with no dot is a container or service name (`db`, `postgres`): not reachable from outside the machine or network.
-const SERVICE_HOST_RE = compileDetectorRegex(`^[a-z][a-z0-9_\\-]*$`, 'i')
+// The usual container names of a database service in a compose file: not reachable from outside that network.
+const CONTAINER_HOSTS = new Set(['db', 'database', 'postgres', 'postgresql', 'pg', 'mysql', 'mariadb', 'mongo', 'mongodb', 'redis', 'mssql', 'sqlserver'])
+// Files where a service URL is configuration: YAML (compose, CI) and env files (.env, .env.example).
+const SERVICE_CONFIG_FILE_RE = compileDetectorRegex(`(?:^|/)(?:[^/]+\\.ya?ml|\\.env(?:\\.[^/]+)*)$`, 'i')
 
 /**
- * True when a database URL with a password is a sample, not a credential: its password is not random-looking AND the URL
- * sits in docs, in a test or spec path, or on a service host (`umami:umami@db`). A random-looking password or a real
- * hostname outside docs and tests is not matched, and neither is a URL for this machine (isLocalDevDbUrl decides those). Pure.
+ * True when a database URL with a password is a sample, not a credential. Two cases, nothing else:
+ *  - the URL sits in docs, or in a test or spec path, and its password is not random-looking;
+ *  - the URL is in a YAML or env file, its host is a container name (`db`, `postgres`, `redis`...) and its password is a known
+ *    default: the user name again (`umami:umami@db`) or a common dev password (`postgres`, `admin`...).
+ * A random-looking password, any other host (`prod-db`, `rds`) and any password that is not a default are not matched. Pure.
  */
-export function isSampleDbUrl(value: string, role: PathRole | null): boolean {
+export function isSampleDbUrl(value: string, role: PathRole | null, relativePath: string): boolean {
   const parts = dbUrlParts(value)
   if (parts === null || parts.password === '' || looksRandomPassword(parts.password)) return false
   if (role === 'docs' || role === 'test') return true
-  return parts.host !== 'localhost' && SERVICE_HOST_RE.test(parts.host)
+  const pw = parts.password.toLowerCase()
+  const isDefault = pw === parts.user.toLowerCase() || COMMON_DEV_PASSWORDS.has(pw)
+  return isDefault && CONTAINER_HOSTS.has(parts.host) && SERVICE_CONFIG_FILE_RE.test(relativePath.split('\\').join('/'))
 }
 
 const DB_URL_PATTERN_NAME = 'Database URL with Credentials'
+const HIGH_ENTROPY_PATTERN_NAME = 'High-Entropy Secret String'
 const CHANGE_THIS_RE = compileDetectorRegex(`^change[_\\-]?this$`, 'i')
 const EXAMPLE_EMAIL_RE = compileDetectorRegex(`^[^@\\s]+@(?:example\\.(?:com|org|net)|localhost|[a-z0-9.\\-]*\\.example)$`, 'i')
 const LOCAL_HOST_VALUE_RE = compileDetectorRegex(`^(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|host\\.docker\\.internal)(?::[0-9]{1,5})?$`, 'i')
@@ -1048,7 +1055,7 @@ const WHITESPACE_RE = compileDetectorRegex(`\\s`)
 function isHarmlessEnvValue(key: string, value: string): boolean {
   if (keyKindOf(value) !== null) return false // a provider-prefixed key is judged by its own format, never as a placeholder
   if (value.includes('hooks.slack.com/') || value.includes('/api/webhooks/')) return false
-  if (URL_USERINFO_RE.test(value)) return !urlHasRealPassword(value) || isLocalDevDbUrl(value) || isSampleDbUrl(value, null)
+  if (URL_USERINFO_RE.test(value)) return !urlHasRealPassword(value) || isLocalDevDbUrl(value) || isSampleDbUrl(value, null, '.env')
   if (isPublicKeyValue(value) || isPlaceholderValue(value) || CHANGE_THIS_RE.test(value)) return true
   if (LOCAL_HOST_VALUE_RE.test(value) || EXAMPLE_EMAIL_RE.test(value)) return true
   if (SECRET_KEY_NAME_RE.test(key) && !(PUBLIC_PREFIX_KEY_RE.test(key) && !STRONG_SECRET_NAME_RE.test(key))) {
@@ -1304,9 +1311,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           if (inComment && verdict === 'invalid') { ignoredTestValues++; continue } // a look-alike in a comment is only counted
           const fake = verdict === null ? looksFakeKey(secretPart(secretValue)) : verdict === 'invalid'
           // Stand-ins that are listed and never stop (no provider format to prove them): a sample database URL (default password on a
-          // service host, a docs placeholder, a test fixture) and an unprefixed random-looking value in an env template.
+          // service host, a docs placeholder, a test fixture) and, in an env template, a random-looking value after a generic secret
+          // name (the High-Entropy pattern only: a provider-specific pattern such as the AWS secret key keeps stopping there).
           const standIn = verdict === null && pattern.nameBased === true && (
-            pattern.name === DB_URL_PATTERN_NAME ? isSampleDbUrl(secretValue, role) : isEnvTemplatePath(relativePath)
+            pattern.name === DB_URL_PATTERN_NAME ? isSampleDbUrl(secretValue, role, relativePath)
+              : pattern.name === HIGH_ENTROPY_PATTERN_NAME && isEnvTemplatePath(relativePath)
           )
           const secretFinding: Finding = {
             id: pattern.id,

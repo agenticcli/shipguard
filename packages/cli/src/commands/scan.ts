@@ -906,6 +906,7 @@ async function runScan(ctx: {
   const checked = verdictValue === 'SAFE_TO_SHIP'
     ? cleanChecked({
         findings: result.findings.filter((f) => !f.suppressed).length,
+        suppressed: result.findings.filter((f) => f.suppressed).length,
         complete: result.degraded !== true,
         notScanned: notScannedSummary.fileCount,
         partial: changedOnly || categories.length > 0,

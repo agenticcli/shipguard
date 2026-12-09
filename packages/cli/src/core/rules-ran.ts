@@ -109,6 +109,8 @@ export interface CleanChecked {
 export interface CleanCheckedInput {
   /** Findings that are shown (not suppressed). Any finding at all = not clean. */
   findings: number
+  /** Findings hidden by an ignore comment or a policy ignore. Any = something was found, so the result is not clean. */
+  suppressed: number
   /** The scan read everything it was asked to read. */
   complete: boolean
   /** Files listed as not scanned. Any = a check did not run on them. */
@@ -129,7 +131,7 @@ export interface CleanCheckedInput {
  * scanned for this: the count is the one `rulesRanLines` already prints.
  */
 export function cleanChecked(i: CleanCheckedInput): CleanChecked | null {
-  if (i.findings > 0 || !i.complete || i.notScanned > 0 || i.partial || i.moduleSwitchedOff) return null
+  if (i.findings > 0 || i.suppressed > 0 || !i.complete || i.notScanned > 0 || i.partial || i.moduleSwitchedOff) return null
   const r = i.rulesRan
   // A general run of someone who should have the Pro rulebook (`signedOut`) says the Pro rules did not run: no "passed" line then.
   const passed = !r || (r.kind === 'general' && !r.signedOut) ? i.generalRuleCount : r.kind === 'rulebook' ? r.count : null
