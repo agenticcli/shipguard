@@ -72,6 +72,14 @@ describe('setupRuleIds', () => {
     expect(setupRuleIds([{ id: 'demo.setup.alpha-check' }])).toEqual([])
     expect(setupRuleIds(list(['x', 'a b.c.d', '(demo.setup.alpha-check)']))).toEqual([])
   })
+  it('selects by the list rule id only: other served rules, even with id-like patterns, name nothing', () => {
+    const rules = [
+      { id: 'demo.setup.other-check', matcher: { patterns: ['demo.setup.alpha-check'] } },
+      { id: SETUP_LIST_RULE, matcher: { patterns: ['demo.setup.beta-check'] } },
+      { id: 'sgmod-agent-inventory.switch.on', matcher: { patterns: ['demo.setup.gamma-check'] } },
+    ]
+    expect(setupRuleIds(rules)).toEqual(['demo.setup.beta-check'])
+  })
   it('with no ids no finding becomes a fact', () => {
     expect(buildSetup(inv(), [], [TRUST], []).set.facts).toEqual([])
   })
