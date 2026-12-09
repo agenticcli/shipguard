@@ -7,7 +7,7 @@
   },
   {
     "file": "shipped-dist/chunk-*.js",
-    "ruleId": "generic.config.debug-mode-enabled",
+    "ruleId": "deployment_config_debug_mode",
     "lineHash": "576a0e837de74669c9cb48f3cba19bdc842242a4f8fbc54276fbaf3008c3d732",
     "count": 1
   },
