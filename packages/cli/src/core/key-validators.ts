@@ -23,6 +23,7 @@ export type KeyKind =
   | 'aws-access-key-id'   // AKIA or ASIA + 16 base32 characters
   | 'stripe-secret'       // sk_live_ / rk_live_ + at least 24 letters and digits
   | 'azure-storage-key'   // 86 base64 characters + ==
+  | 'twilio-api-key'      // SK + 32 lowercase hex characters
   | 'random-token'        // other provider prefixes with no checksum: judged on the random part only
 
 // ---------------------------------------------------------------------------
@@ -135,13 +136,26 @@ function azureStorageKey(value: string): KeyVerdict {
   return looksRandom(body) ? 'plausible' : 'invalid'
 }
 
+// A Twilio API key SID is `SK` + 32 lowercase hex characters (34 in all). No checksum exists.
+export function isTwilioApiKeyShape(value: string): boolean {
+  if (value.length !== 34 || !value.startsWith('SK')) return false
+  for (const c of value.slice(2)) {
+    const code = c.charCodeAt(0)
+    if (!((code >= 48 && code <= 57) || (code >= 97 && code <= 102))) return false
+  }
+  return true
+}
+function twilioApiKey(value: string): KeyVerdict {
+  return isTwilioApiKeyShape(value) && looksRandom(value.slice(2)) ? 'plausible' : 'invalid'
+}
+
 /**
  * The random part of a key with a known provider prefix. ONLY the known prefix is cut off: a `-` or `_` inside
  * the random part is part of the key, never a separator (cutting there would shorten a real key until it looks
  * like a look-alike).
  */
 function randomPart(value: string): string {
-  for (const prefix of ['sk-proj-', 'sk-ant-', 'sk-', 'sb_secret_', 'AIza']) {
+  for (const prefix of ['sk-proj-', 'sk-ant-', 'sk-', 'sb_secret_', 'AIza', 'whsec_']) {
     if (!value.startsWith(prefix)) continue
     let rest = value.slice(prefix.length)
     if (prefix === 'sk-ant-' && rest.startsWith('api')) {
@@ -166,6 +180,7 @@ export function validateKey(kind: KeyKind, value: string): KeyVerdict {
     case 'aws-access-key-id': return awsAccessKeyId(value)
     case 'stripe-secret': return stripeSecret(value)
     case 'azure-storage-key': return azureStorageKey(value)
+    case 'twilio-api-key': return twilioApiKey(value)
     case 'random-token': return looksRandom(randomPart(value)) ? 'plausible' : 'invalid'
   }
 }
