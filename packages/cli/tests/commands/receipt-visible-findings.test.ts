@@ -62,7 +62,7 @@ vi.mock('../../src/core/policy.js', () => ({
   DEFAULT_POLICY: STUB_POLICY,
 }))
 vi.mock('../../src/core/git.js', () => ({
-  listGitIgnored: vi.fn(() => null), isGitRepo: vi.fn(() => false), getChangedFiles: vi.fn(() => []),
+  listGitIgnored: vi.fn(() => null), isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null), getChangedFiles: vi.fn(() => []),
 }))
 vi.mock('../../src/core/framework.js', () => ({ detectFrameworks: vi.fn(() => ({ frameworks: [{ name: 'generic' }] })) }))
 vi.mock('../../src/core/config-generator.js', () => ({ hasConfig: vi.fn(() => true), generateConfig: vi.fn(() => '.shipguard.yml') }))

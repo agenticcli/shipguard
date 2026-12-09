@@ -64,7 +64,7 @@ vi.mock('../../src/core/git.js', () => {
   const getChangedFiles = vi.fn((_dir: string): string[] => [])
   return {
     listGitIgnored: vi.fn(() => null),
-    isGitRepo: vi.fn(() => false),
+    isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
     getChangedFiles,
     getChangedFilesDetailed: vi.fn((dir: string) => ({ paths: getChangedFiles(dir), unaddressable: [] as string[], outsideScope: 0, unreadable: [] as string[] })),
   }

@@ -19,7 +19,7 @@ import { planModules, registerModuleCommands, requestFrameworks, settleModules }
 
 vi.setConfig({ testTimeout: 120_000 })
 
-vi.mock('../../src/core/git.js', () => ({ listGitIgnored: vi.fn(() => null), isGitRepo: vi.fn(() => false), getChangedFiles: vi.fn(() => []) }))
+vi.mock('../../src/core/git.js', () => ({ listGitIgnored: vi.fn(() => null), isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null), getChangedFiles: vi.fn(() => []) }))
 const { scan } = await import('../../src/core/scanner.js')
 
 const POLICY = {

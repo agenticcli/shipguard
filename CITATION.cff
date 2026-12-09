@@ -7,7 +7,7 @@ authors:
   - name: "AgenticCLI"
     website: "https://agenticcli.dev"
 version: 0.15.0
-date-released: 2026-12-09
+date-released: 2026-12-10
 license: Apache-2.0
 url: "https://agenticcli.dev/shipguard"
 repository-code: "https://github.com/agenticcli/shipguard"

@@ -92,8 +92,8 @@ describe('every finding with a file has a numeric line', () => {
     expect(f!.line).toBe(5)
   })
 
-  it('file-level finding (tracked .env) gets line 1', async () => {
-    const f = (await scan('seeded-mixed')).find((x) => x.file === '.env' && x.title.includes('tracked in git'))
+  it('file-level finding (the .env file in a folder that is not a git repo) gets line 1', async () => {
+    const f = (await scan('seeded-mixed')).find((x) => x.file === '.env' && x.title.startsWith('.env file present in the project'))
     expect(f?.line).toBe(1)
   })
 })

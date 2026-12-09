@@ -199,3 +199,25 @@ export function dropTestPathInjectionNoise(findings: Finding[]): number {
   }
   return dropped
 }
+
+/**
+ * The dotenv check sees a file on disk, not git. Say "tracked in git" only when git tracks the file
+ * (`tracked` holds the files git tracks, or is null when the folder is not a git repo). Otherwise the finding is worded
+ * as what is true. Severity, blocking and confidence are never touched. Returns how many findings were reworded.
+ */
+export function wordEnvFindingsByGit(findings: Finding[], tracked: Set<string> | null): number {
+  let n = 0
+  for (const f of findings) {
+    if (f.id !== 'exposed_env' || f.title !== '.env file tracked in git') continue
+    if (tracked?.has(f.file)) continue
+    f.title = tracked === null
+      ? '.env file present in the project (may be committed)'
+      : '.env file present in the project (not tracked by git yet)'
+    f.explanation =
+      'A .env file is in the project. These files often contain secrets such as API keys, database credentials, and tokens that should never be committed.'
+    f.recommendation =
+      'Add .env (and its variants like .env.local, .env.production) to .gitignore before you commit it.'
+    n++
+  }
+  return n
+}

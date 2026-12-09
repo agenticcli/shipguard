@@ -72,7 +72,7 @@ vi.mock('../../src/core/policy.js', () => ({
 
 vi.mock('../../src/core/git.js', () => ({
   listGitIgnored: vi.fn(() => null),
-  isGitRepo: vi.fn(() => true),
+  isGitRepo: vi.fn(() => true), listGitTracked: vi.fn(() => null),
   getChangedFiles: vi.fn(() => []),
 }))
 

@@ -17,7 +17,7 @@ const ruleInputs: FileInfo[][] = []
 
 vi.mock('../../src/core/git.js', () => ({
   listGitIgnored: vi.fn(() => null),
-  isGitRepo: vi.fn(() => false),
+  isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
   getChangedFiles: vi.fn(() => []),
 }))
 vi.mock('../../src/core/pro-scanner.js', async (importOriginal) => {

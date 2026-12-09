@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { loadPolicy } from './policy.js'
 import { computeRiskScore } from './risk-score.js'
 import { applyVerdict } from './verdict.js'
-import { isGitRepo, getChangedFilesDetailed } from './git.js'
+import { isGitRepo, getChangedFilesDetailed, listGitTracked } from './git.js'
 import {
   readFiles,
   readCandidate,
@@ -36,7 +36,7 @@ import { applyPolicyIgnores, applySuppressions, isLineSuppressed } from './suppr
 import { loadBundledRules } from './bundled-rules.js'
 import { dedupeLegacyAgainstCorpus } from './legacy-corpus-map.js'
 import { collapseSameIssueFindings } from './collapse-findings.js'
-import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, judgeCorpusKeyFindings, lowerFakeKeyConfidence } from './tidy-findings.js'
+import { wordEnvFindingsByGit, fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, judgeCorpusKeyFindings, lowerFakeKeyConfidence } from './tidy-findings.js'
 import { getFindingKey, redactFindingsEvidence } from './redact.js'
 import type { ActiveModules } from '../modules/index.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
@@ -399,6 +399,8 @@ export async function scan(
     }),
     realRulable,
   )
+  // The dotenv check sees files on disk: say "tracked in git" only when git tracks the file.
+  wordEnvFindingsByGit(legacyFindings, listGitTracked(cwd))
 
   // Bundled corpus rules — the governed offline free set. These run
   // for EVERY scan including anonymous/offline ones: the bundle is compiled into this

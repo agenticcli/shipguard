@@ -44,7 +44,7 @@ Setup lists every file before it writes and asks you to confirm (an agent runnin
 
 ## Example output
 
-A real run of the packed 0.15.0 build on a small demo project that has a live Stripe key in a committed `.env` file and an unprotected admin route:
+A real run of the packed 0.15.0 build on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route:
 
 ```text
 DO NOT SHIP · 2 blocking of 4 findings · 3 files, 13 general rules, 0.2s
@@ -53,8 +53,8 @@ This scan finished (exit 0). Add --strict to exit 1 on DO NOT SHIP.
 Fix first (2 blocking):
  1. CRITICAL .env:1  Stripe Live Secret Key (42 chars, value hidden)
     fix: Remove immediately
- 2. HIGH     .env:1  .env file tracked in git (value hidden)
-    fix: Add .env (and its variants like .env.local, .env.production) to .gitignore
+ 2. HIGH     .env:1  .env file present in the project (may be committed) (value hidden)
+    fix: Add .env (and its variants like .env.local, .env.production) to .gitignore before you commit it
 
 Also found (2 not blocking):
     app/api/admin/route.ts:1  no sign-in check on an admin route

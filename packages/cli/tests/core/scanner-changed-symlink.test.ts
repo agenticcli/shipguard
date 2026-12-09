@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os'
 vi.mock('../../src/core/git.js', () => {
   const getChangedFiles = vi.fn((_dir: string): string[] => [])
   return {
-    isGitRepo: vi.fn(() => true),
+    isGitRepo: vi.fn(() => true), listGitTracked: vi.fn(() => null),
     getChangedFiles,
     getChangedFilesDetailed: vi.fn((dir: string) => ({ paths: getChangedFiles(dir), unaddressable: [] as string[], outsideScope: 0, unreadable: [] as string[] })),
   }
