@@ -30,6 +30,9 @@ import { maskKey } from '../../core/agent-setup-key.js'
 /** The served list rule that names the agent-setup rules: an ordinary rule of the module token; its patterns, split on `|`, are rule ids. */
 export const SETUP_LIST_RULE = 'sgmod-agent-inventory.setup.rules'
 
+/** The first words of the list line (inventory.ts): the screen, the JSON and the hook text print this one line, so they cannot disagree. */
+const LIST_LINE_START = 'Agent setup in this project'
+
 const RULE_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){2}$/
 
 /** The agent-setup rule ids of this scan's verified rulebook; empty when the list rule is not served. */
@@ -84,10 +87,11 @@ const SERVER_NAMES = 8
  * text gets a short hash of the original: two different keys stay two different facts, and the same key is the same fact in
  * every scan, so the change line still compares. Ordinary names and specs pass through byte for byte.
  */
-const cleanText = (s: string, max: number, key: Buffer | null): string => {
+const cleanText = (s: string, max: number, getKey: () => Buffer | null): string => {
   const plain = s.replace(/[^A-Za-z0-9 ._@/:+-]/g, '?')
   const masked = scrubSecretShapes(plain)
   if (masked === plain) return plain.slice(0, max)
+  const key = getKey()
   if (key === null) return masked.slice(0, max)
   const tag = `+h${createHmac('sha256', key).update(plain).digest('hex').slice(0, 8)}`
   return masked.slice(0, Math.max(0, max - tag.length)) + tag
@@ -96,8 +100,10 @@ const cleanText = (s: string, max: number, key: Buffer | null): string => {
 const byKey = (a: SetupFact, b: SetupFact): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
 export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], findings: readonly SetupFinding[], ruleIds: readonly string[], agentFacts: readonly Fact[] = []): AgentSetup {
-  const key0 = maskKey()
-  const clean = (s: string, max: number): string => cleanText(s, max, key0)
+  // The key is read (or created) only when a text really needs a tag, so a scan with nothing to mask touches no file.
+  let key0: Buffer | null | undefined
+  const getKey = (): Buffer | null => (key0 === undefined ? (key0 = maskKey()) : key0)
+  const clean = (s: string, max: number): string => cleanText(s, max, getKey)
   const wanted = new Set<string>(ruleIds)
   const byFact = new Map<string, SetupFact>()
   const checks: SetupFact[] = []
@@ -158,5 +164,6 @@ export type ChangeBasis = AgentSetupReport['changeBasis']
 
 /** The `agentSetup` key of the scan JSON. */
 export function setupJson(setup: AgentSetup, change: string | null, basis: ChangeBasis): AgentSetupReport {
-  return { counts: setup.set.counts, facts: setup.set.facts.map((f) => f.text), factRows: setup.rows, change, changeBasis: basis }
+  const list = setup.lines.find((l) => l.startsWith(LIST_LINE_START))
+  return { counts: setup.set.counts, ...(list ? { list } : {}), facts: setup.set.facts.map((f) => f.text), factRows: setup.rows, change, changeBasis: basis }
 }

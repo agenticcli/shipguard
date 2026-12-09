@@ -496,7 +496,8 @@ function readAgentSetup(j: Json): ScanSummary['agentSetup'] {
     .map((f) => safeServerText(f, 300, { keepFileNames: true }))
     .filter((f): f is string => f !== null)
     .slice(0, 100)
-  return { change: safeServerText(j.agentSetup.change, 600, { keepFileNames: true }), facts }
+  const list = safeServerText(j.agentSetup.list, 300, { keepFileNames: true })
+  return { change: safeServerText(j.agentSetup.change, 600, { keepFileNames: true }), ...(list ? { list } : {}), facts }
 }
 
 export interface ParsedScan {

@@ -159,6 +159,8 @@ export function buildScanJsonSchema(): Record<string, unknown> {
             required: ['settings', 'skills', 'plugins', 'mcpFiles'],
             properties: { settings: { type: 'integer' }, skills: { type: 'integer' }, plugins: { type: 'integer' }, mcpFiles: { type: 'integer' } },
           },
+          // The one list line ("Agent setup in this project: ..."), the same words the screen and the hook text print. Pro only.
+          list: { type: 'string' },
           facts: { type: 'array', items: { type: 'string' } },
           // Exact agent-config facts read by parsing settings and MCP files. A fact states what a file says; it never blocks a scan.
           factRows: {

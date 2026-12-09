@@ -38,10 +38,10 @@ describe('Pro inventory facts', () => {
     await h.module.collect!(ctx)
     const s = h.getSetup([], [])!
     expect(s.rows.map((r) => [r.kind, r.tier]).sort()).toEqual([
-      ['claude.hooks.disabled', 'pro'], ['claude.permissions.bypass', 'pro'], ['mcp.inline-credential', 'pro'], ['mcp.unpinned-package', 'free'],
+      ['claude.hooks.disabled', 'pro'], ['claude.permissions.bypass', 'pro'], ['mcp.unpinned-package', 'free'],
     ])
     expect(JSON.stringify(s)).not.toContain('hunter2')
-    expect(s.set.facts.filter((f) => f.key.startsWith('fact|'))).toHaveLength(4)
+    expect(s.set.facts.filter((f) => f.key.startsWith('fact|'))).toHaveLength(3)
   })
   it('a changed fact shows in the change line input (key moves with the value)', async () => {
     const a = createAgentInventory({ built: true })

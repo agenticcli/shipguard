@@ -1,5 +1,5 @@
 /**
- * modules/agent-inventory (WP-30): the agent inventory. The REGISTERED module is a stub until the 0.15.0 stop (see below). Finds the settings, skills, plugins and MCP files of the project
+ * modules/agent-inventory (WP-30): the agent inventory. Finds the settings, skills, plugins and MCP files of the project
  * and, only after a consent recorded from a terminal, of the user-level agent folders (modules/agent-inventory/user-level.ts).
  *
  *  - Pro switch: token `sgmod-agent-inventory`. The module runs in a scan only when `sgmod-agent-inventory.switch.on` is in
@@ -25,8 +25,8 @@ export const TOKEN = 'sgmod-agent-inventory'
 
 export interface AgentInventoryDeps {
   /**
-   * false (the default) = the registered module is a stub: not built, no token, no command, so a release before the 0.15.0
-   * stop shows nothing of it (`--help`, `modules.off` and the rulebook request are as without it). Tests build it with `true`.
+   * false (the default) = a stub: not built, no token, no command, so nothing of it shows (`--help`, `modules.off` and the
+   * rulebook request are as without it). The registered module is built.
    */
   built?: boolean
   home?: () => string
@@ -88,11 +88,9 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
   }
 }
 
-// Public builds stay the stub (an eval build, SHIPGUARD_EVAL_BUILD=1, builds it). The 0.15.0 stop flips this ONE line to `createAgentInventory({ built: true })` (its own PR, after the privacy text is live).
-// Everything else is wired: a built module asks for the `sgmod-agent-inventory` switch rule and turns on only when the
-// verified rulebook carries it; with no switch rule served a scan prints and writes exactly what it did before.
-declare const __SHIPGUARD_EVAL_BUILD__: boolean | undefined
-const instance = createAgentInventory({ built: typeof __SHIPGUARD_EVAL_BUILD__ !== 'undefined' && __SHIPGUARD_EVAL_BUILD__ === true })
+// Built. A scan turns it on only when the verified rulebook carries the `sgmod-agent-inventory.switch.on` rule: with no switch rule
+// served (Free, offline, an older rulebook) a scan prints and writes exactly what it did without it.
+const instance = createAgentInventory({ built: true })
 export const module: ScanModule = instance.module
 export const getInventory = instance.getInventory
 export const getSetup = instance.getSetup

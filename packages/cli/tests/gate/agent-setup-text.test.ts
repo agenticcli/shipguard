@@ -41,6 +41,16 @@ describe('passText', () => {
     expect(none).toBe(passText({ ctx: ctx(), scan: summary(), gapLine: null }).text)
   })
 
+  it('prints the list line after the change line and before the facts, and on its own when there is nothing else', () => {
+    const LIST = 'Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 1 settings file.'
+    const lines = passText({ ctx: ctx(), scan: summary({ agentSetup: { change: CHANGE, list: LIST, facts: [FACT] } }), gapLine: null }).text.split('\n')
+    const at = lines.indexOf(CHANGE)
+    expect(lines.slice(at, at + 3)).toEqual([CHANGE, LIST, `Agent setup facts: ${FACT}`])
+    const alone = passText({ ctx: ctx(), scan: summary({ agentSetup: { change: null, list: LIST, facts: [] } }), gapLine: null }).text
+    expect(alone).toContain(LIST)
+    expect(alone).not.toContain('Agent setup facts')
+  })
+
   it('names at most 5 facts and says how many more', () => {
     const facts = Array.from({ length: 8 }, (_, i) => `fact ${i}`)
     const text = passText({ ctx: ctx(), scan: summary({ agentSetup: { change: null, facts } }), gapLine: null }).text

@@ -170,7 +170,7 @@ describe('scanId reuse over-dedup guard — a framework change on an already-dir
 
     // Sanity: the two runs genuinely detected DIFFERENT framework sets (arg 0 = framework names).
     // integrate: W9 added React detection, so a Next.js app now reports nextjs + react.
-    expect(call1[0]).toEqual(['nextjs', 'react'])
+    expect(call1[0]).toEqual(['nextjs', 'react', 'sgmod-agent-inventory'])
     expect(call2[0]).toEqual(expect.arrayContaining(['nextjs', 'express']))
 
     // FAIL-BEFORE (frameworks NOT in the key): identical contentIdentity + same scope → call2[3]
@@ -191,8 +191,8 @@ describe('scanId reuse over-dedup guard — a framework change on an already-dir
 
     const call1 = vi.mocked(mockFetchProRules).mock.calls[0]
     const call2 = vi.mocked(mockFetchProRules).mock.calls[1]
-    expect(call1[0]).toEqual(['nextjs'])
-    expect(call2[0]).toEqual(['nextjs'])
+    expect(call1[0]).toEqual(['nextjs', 'sgmod-agent-inventory'])
+    expect(call2[0]).toEqual(['nextjs', 'sgmod-agent-inventory'])
     expect(call2[3]).toBe(call1[3]) // dedup preserved for a genuine same-frameworks retry
   })
 })

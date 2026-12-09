@@ -4,8 +4,10 @@ import { extractFacts, unreadParts } from '../../../src/modules/agent-inventory/
 import { createFreeAgentChecks } from '../../../src/modules/free-agent-checks/index.js'
 import { parseTomlLite, parseTomlPartial } from '../../../src/modules/agent-inventory/toml-lite.js'
 
-const mcp = (obj: unknown, rel = '.mcp.json') => extractFacts('mcp-json', rel, JSON.stringify(obj))
-const codex = (t: string) => extractFacts('settings-toml', '.codex/config.toml', t)
+/** The extractor with the credential kind on (the code is kept; a scan runs with it off, see facts-wiring.test.ts). */
+const ON = { inlineCredential: true }
+const mcp = (obj: unknown, rel = '.mcp.json') => extractFacts('mcp-json', rel, JSON.stringify(obj), ON)
+const codex = (t: string) => extractFacts('settings-toml', '.codex/config.toml', t, ON)
 const unpinned = (f: Array<{ kind: string; value: string }>) => f.filter((x) => x.kind === 'mcp.unpinned-package').map((x) => x.value)
 
 describe('placeholder credentials are not inline credentials', () => {

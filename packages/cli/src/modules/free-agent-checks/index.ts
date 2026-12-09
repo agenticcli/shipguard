@@ -4,7 +4,7 @@
  * runs an npx or uvx package with no pinned version. The Pro inventory (modules/agent-inventory) shows the rest.
  *
  * No token: it is on whenever it is built and not switched off (`SHIPGUARD_OFF=free-agent-checks`). A fact is reported, it
- * never stops a scan. Like the inventory it is a stub until the 0.15.0 stop flips the ONE line at the bottom.
+ * never stops a scan.
  */
 import { stubModule, type ScanModule } from '../types.js'
 import type { Fact } from '../agent-inventory/facts.js'
@@ -34,14 +34,14 @@ export function createFreeAgentChecks(deps: { built?: boolean } = {}): FreeAgent
       if (!last) return undefined
       const free: Fact[] = last.facts.filter((f) => f.tier === 'free')
       const setup = buildSetup(structuredClone(last.inventory), [], [], [], free)
-      // Free reads nothing outside the project: the user-level line and the Pro server list are not part of it.
-      return { ...setup, lines: setup.lines.filter((l) => !l.startsWith('Agent setup on this machine')) }
+      // Free reads nothing outside the project: the user-level line and the Pro server list are not part of it. The counts line
+      // is Pro's list (the Free screen says "agent setup not checked here" and counts the files instead), so Free shows the Free facts only.
+      return { ...setup, lines: setup.lines.filter((l) => !l.startsWith('Agent setup on this machine') && !l.startsWith('Agent setup in this project')) }
     },
   }
 }
 
-// Public builds stay the stub (an eval build, SHIPGUARD_EVAL_BUILD=1, builds it). The 0.15.0 stop flips this ONE line to `createFreeAgentChecks({ built: true })`.
-declare const __SHIPGUARD_EVAL_BUILD__: boolean | undefined
-const instance = createFreeAgentChecks({ built: typeof __SHIPGUARD_EVAL_BUILD__ !== 'undefined' && __SHIPGUARD_EVAL_BUILD__ === true })
+// Built: on whenever it is not switched off.
+const instance = createFreeAgentChecks({ built: true })
 export const module: ScanModule = instance.module
 export const getSetup = instance.getSetup

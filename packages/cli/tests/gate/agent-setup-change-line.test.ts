@@ -47,7 +47,7 @@ vi.mock('../../src/modules/index.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/modules/index.js')>()
   return { ...real, planModules: (o: object = {}) => real.planModules({ ...o, registry: h.registry ?? real.REGISTRY }) }
 })
-// The registered agent-inventory module is a stub until the 0.15.0 stop; this test runs the built form, as that stop will.
+// The registered module is built; this test gives it a HOME with no agent folders and no consent, so no user-level file is read.
 vi.mock('../../src/modules/agent-inventory/index.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/modules/agent-inventory/index.js')>()
   const handle = real.createAgentInventory({ built: true, home: () => '/nonexistent-home', hasConsent: () => false })
@@ -105,6 +105,7 @@ const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString('bas
 const SAFE_SETTINGS = '{\n  "model": "sonnet"\n}\n'
 const UNSAFE_SETTINGS = '{\n  "model": "sonnet",\n  "trustEverything": true\n}\n'
 const MCP = '{"mcpServers":{"files":{"command":"npx","args":["-y","files-server@1.2.3"]}}}\n'
+const LIST = 'Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 1 settings file.'
 const CHANGE = 'Agent setup changed since the last scan: new: Claude settings trust every tool without asking (.claude/settings.json).'
 
 let home: string
@@ -187,7 +188,8 @@ describe.each([
     const p1 = await push(main)
     expect(p1.json.agentSetup).toMatchObject({ change: null, changeBasis: 'none', counts: { settings: 1, mcpFiles: 1 } })
     expect(p1.json.agentSetup.facts).toEqual(['MCP server "files" (project, .mcp.json)'])
-    expect(setupLines(p1.text)).toEqual(['Agent setup facts: MCP server "files" (project, .mcp.json)'])
+    expect(p1.json.agentSetup.list).toBe(LIST)
+    expect(setupLines(p1.text)).toEqual([LIST, 'Agent setup facts: MCP server "files" (project, .mcp.json)'])
 
     commitFile(main, '.claude/settings.json', UNSAFE_SETTINGS, 'edit one setting')
     const p2 = await push(main)
@@ -195,6 +197,7 @@ describe.each([
     expect(p2.json.agentSetup.changeBasis).toBe('last-scan')
     expect(setupLines(p2.text)).toEqual([
       CHANGE,
+      LIST,
       'Agent setup facts: Claude settings trust every tool without asking (.claude/settings.json); MCP server "files" (project, .mcp.json)',
     ])
     const lineAt = (t: string): number => t.split('\n').indexOf(CHANGE)
@@ -210,8 +213,9 @@ describe.each([
     const p3 = await push(main)
     expect(p3.json.agentSetup.change).toBeNull()
     expect(p3.json.agentSetup.changeBasis).toBe('last-scan')
-    expect(setupLines(p3.text)).toHaveLength(1)
-    expect(setupLines(p3.text)[0]).toMatch(/^Agent setup facts: /)
+    expect(setupLines(p3.text)).toHaveLength(2)
+    expect(setupLines(p3.text)[0]).toBe(LIST)
+    expect(setupLines(p3.text)[1]).toMatch(/^Agent setup facts: /)
   })
 
   it('a fix shows as gone, and a new MCP server as new', async () => {
@@ -228,6 +232,38 @@ describe.each([
     await push(main)
     expect(existsSync(join(main, '.shipguard', 'agent-setup-last.json'))).toBe(true)
     expect(git(main, 'status', '--porcelain')).toBe('')
+  })
+})
+
+describe('a clean repo that has agent files still gets the list', () => {
+  beforeEach(() => {
+    h.noSqlite = false
+    served(RULES)
+  })
+
+  it('hook text and JSON: a settings file alone gives the list line and no facts line', async () => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': SAFE_SETTINGS })
+    const p = await push(main)
+    expect(p.json.findings).toEqual([])
+    expect(p.json.agentSetup.list).toBe('Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.')
+    expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.'])
+  })
+
+  it('the terminal screen prints the same list line on a clean result', async () => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': SAFE_SETTINGS, '.claude/skills/a/SKILL.md': '# a\n' })
+    process.chdir(main)
+    out.length = 0
+    await scanCommand().parseAsync(['node', 'scan', '--all'])
+    process.chdir(prevCwd)
+    const screen = out.join('\n')
+    expect(screen).toContain('SAFE TO SHIP')
+    expect(screen.split('\n')).toContain('Agent setup in this project: 1 skill, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.')
+  })
+
+  it('the same repo with no agent files still prints the line (zeros), never a silent gap', async () => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}' })
+    const p = await push(main)
+    expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 0 settings files.'])
   })
 })
 

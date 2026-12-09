@@ -365,14 +365,14 @@ function launcherPackage(command: string, args: readonly string[]): { launcher: 
   return { launcher, spec: shown, pinned: exact }
 }
 
-function mcpFacts(file: string, servers: readonly Server[]): Fact[] {
+function mcpFacts(file: string, servers: readonly Server[], inlineCredential: boolean): Fact[] {
   const out: Fact[] = []
   for (const s of servers) {
     if (s.command !== undefined && s.args !== undefined) {
       const p = launcherPackage(s.command, s.args)
       if (p && !p.pinned) out.push(make('mcp.unpinned-package', file, s.path, `${p.launcher} ${p.spec}`))
     }
-    for (const k of credentialKeys(s)) out.push(make('mcp.inline-credential', file, `${s.path}.${k}`, 'present'))
+    if (inlineCredential) for (const k of credentialKeys(s)) out.push(make('mcp.inline-credential', file, `${s.path}.${k}`, 'present'))
     const b = bindsAll(s)
     if (b) out.push(make('mcp.binds-all-interfaces', file, `${s.path}.${b}`, 'all interfaces'))
   }
@@ -421,21 +421,30 @@ function parseJsonObject(text: string, jsonc = false): Record<string, unknown> |
   }
 }
 
+export interface ExtractOptions {
+  /**
+   * The MCP credential-in-a-file kind. OFF in every scan: it is not one of the kinds this release reports (its checks are not
+   * yet right on enough files). The extractor keeps the code, so a later release turns it on with one switch.
+   */
+  inlineCredential?: boolean
+}
+
 /**
  * The facts one file states. `rel` is the repo-relative path (classify.ts anchors), `kind` its ItemKind. Same input, same
  * output, order fixed (by kind, then key). A file that does not parse, or has no fact, gives [].
  */
-export function extractFacts(kind: ItemKind, rel: string, text: string): Fact[] {
+export function extractFacts(kind: ItemKind, rel: string, text: string, opts: ExtractOptions = {}): Fact[] {
+  const inline = opts.inlineCredential === true
   let facts: Fact[] = []
   if (kind === 'settings-json' && (rel === '.claude/settings.json' || rel === '.claude/settings.local.json')) {
     const root = parseJsonObject(text)
     if (root) facts = claudeFacts(rel, root)
   } else if (kind === 'mcp-json') {
     const root = parseJsonObject(text, true)
-    if (root) facts = mcpFacts(rel, serversFromJson(rel, root))
+    if (root) facts = mcpFacts(rel, serversFromJson(rel, root), inline)
   } else if (kind === 'settings-toml' && rel === '.codex/config.toml') {
     const t = parseTomlPartial(text)
-    if (t) facts = [...codexFacts(rel, t.root), ...mcpFacts(rel, serversFromToml(t.root))]
+    if (t) facts = [...codexFacts(rel, t.root), ...mcpFacts(rel, serversFromToml(t.root), inline)]
   }
   return facts
     .slice(0, MAX_FACTS_PER_FILE)

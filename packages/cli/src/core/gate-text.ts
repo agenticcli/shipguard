@@ -69,7 +69,7 @@ export interface ScanSummary {
    * The agent-setup facts and the change line since the last local scan (scan JSON `agentSetup`, only when the agent-inventory
    * module was on). Absent = the module was off: the text has no agent-setup lines.
    */
-  agentSetup?: { change: string | null; facts: string[] }
+  agentSetup?: { change: string | null; list?: string | null; facts: string[] }
 }
 
 /** What the gate checked, in words. */
@@ -230,12 +230,13 @@ function alsoFoundLines(scan: ScanSummary, ctx: GateTextContext): string[] {
 /** How many agent-setup facts the text names; the rest are in the JSON (`agentSetup.facts`). */
 const SETUP_FACTS_CAP = 5
 
-/** The agent-setup block: the change line on top, then the facts. Empty when the module was off or has nothing to say. */
+/** The agent-setup block: the change line on top, then the list line (what the setup holds, never empty), then the facts. Empty when the module was off or has nothing to say. */
 function agentSetupLines(scan: ScanSummary): string[] {
   const s = scan.agentSetup
   if (!s) return []
   const out: string[] = []
   if (s.change) out.push(s.change)
+  if (s.list) out.push(s.list)
   if (s.facts.length > 0) {
     const shown = s.facts.slice(0, SETUP_FACTS_CAP)
     const rest = s.facts.length - shown.length

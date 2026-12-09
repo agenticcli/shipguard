@@ -74,7 +74,7 @@ describe('in a scan', () => {
     expect(result.findings.some((f) => f.id === rule.id)).toBe(false)
   })
 
-  it('the lockfile stays out of the general scan: not counted, no virtual file counted, no `modules` key', async () => {
+  it('the lockfile stays out of the general scan: not counted, no virtual file counted, the `modules` report is the same', async () => {
     writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"^15.0.3"}}')
     const plain = await scan(options, [rule], undefined, shipped())
     writeFileSync(join(dir, 'package-lock.json'), lock('15.0.4'))
@@ -82,6 +82,6 @@ describe('in a scan', () => {
     expect(withLock.filesScanned).toBe(plain.filesScanned)
     expect(withLock.coverage.scanned).toBe(plain.coverage.scanned)
     expect(withLock.treeDigest).toBe(plain.treeDigest)
-    expect(withLock.modules).toBeUndefined()
+    expect(withLock.modules).toEqual(plain.modules)
   })
 })

@@ -34,10 +34,13 @@ describe('the off line and modules.off (scan)', () => {
     expect(settleModules(plan, undefined).report()).toEqual({ on: [], off: [{ id: 'receipts', reason: 'SHIPGUARD_OFF' }] })
   })
 
-  it('no SHIPGUARD_OFF: no line, no report', () => {
+  it('no SHIPGUARD_OFF: no line, and the only thing reported is the Pro module that has no switch rule served', () => {
     const plan = planModules({ env: {} })
     expect(offLines(plan)).toEqual([])
-    expect(settleModules(plan, undefined).report()).toBeUndefined()
+    expect(settleModules(plan, undefined).report()).toEqual({
+      on: ['agent-file-keys', 'free-agent-checks', 'packages'],
+      off: [{ id: 'agent-inventory', reason: 'NO_SWITCH_RULE' }],
+    })
   })
 
   it('every module can be switched off at once, and each is listed', () => {

@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { extractFacts } from '../../../src/modules/agent-inventory/facts.js'
 import { parseTomlLite } from '../../../src/modules/agent-inventory/toml-lite.js'
 
+/** The extractor with the credential kind on (the code is kept; a scan runs with it off, see the test at the end of this file). */
+const ON = { inlineCredential: true }
 const claude = (obj: unknown, rel = '.claude/settings.json') => extractFacts('settings-json', rel, JSON.stringify(obj))
-const mcp = (obj: unknown, rel = '.mcp.json') => extractFacts('mcp-json', rel, JSON.stringify(obj))
+const mcp = (obj: unknown, rel = '.mcp.json') => extractFacts('mcp-json', rel, JSON.stringify(obj), ON)
 const kinds = (f: Array<{ kind: string }>) => f.map((x) => x.kind)
 
 describe('Claude Code settings facts', () => {
@@ -44,7 +46,7 @@ describe('Claude Code settings facts', () => {
 })
 
 describe('Codex config.toml facts', () => {
-  const codex = (t: string) => extractFacts('settings-toml', '.codex/config.toml', t)
+  const codex = (t: string) => extractFacts('settings-toml', '.codex/config.toml', t, ON)
   it('approval_policy never and sandbox_mode danger-full-access', () => {
     const f = codex('model = "gpt-5"\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n')
     expect(f.map((x) => [x.kind, x.key, x.value])).toEqual([
@@ -129,7 +131,7 @@ describe('MCP server facts', () => {
   it('.vscode/mcp.json uses `servers`, Codex uses [mcp_servers.<name>] tables', () => {
     expect(mcp({ servers: { a: { command: 'npx', args: ['mcp-x'] } } }, '.vscode/mcp.json')).toHaveLength(1)
     expect(mcp({ mcpServers: { a: { command: 'npx', args: ['mcp-x'] } } }, '.vscode/mcp.json')).toEqual([])
-    const f = extractFacts('settings-toml', '.codex/config.toml', '[mcp_servers.db]\ncommand = "npx"\nargs = ["-y", "mcp-db"]\n[mcp_servers.db.env]\nDB_PASSWORD = "hunter2"\n')
+    const f = extractFacts('settings-toml', '.codex/config.toml', '[mcp_servers.db]\ncommand = "npx"\nargs = ["-y", "mcp-db"]\n[mcp_servers.db.env]\nDB_PASSWORD = "hunter2"\n', ON)
     expect(f.map((x) => [x.kind, x.key])).toEqual([['mcp.inline-credential', 'mcp_servers.db.env.DB_PASSWORD'], ['mcp.unpinned-package', 'mcp_servers.db']])
     expect(JSON.stringify(f)).not.toContain('hunter2')
   })
@@ -167,7 +169,7 @@ describe('MCP server facts', () => {
     expect(extractFacts('mcp-json', '.vscode/mcp.json', '{ /* open "servers": {} }')).toEqual([])
     // A "//" or a ",}" inside a string is text, not a comment or a trailing comma.
     const s = JSON.stringify({ mcpServers: { a: { command: 'node', args: ['--token', 'https://x//y,}'] } } })
-    expect(extractFacts('mcp-json', '.mcp.json', s).map((x) => x.kind)).toEqual(['mcp.inline-credential'])
+    expect(extractFacts('mcp-json', '.mcp.json', s, ON).map((x) => x.kind)).toEqual(['mcp.inline-credential'])
   })
   it('malformed MCP JSON gives no fact', () => {
     expect(extractFacts('mcp-json', '.mcp.json', '{"mcpServers": {')).toEqual([])
@@ -181,5 +183,14 @@ describe('toml-lite', () => {
   })
   it('refuses what it does not understand', () => {
     for (const bad of ['a = """x', 'a = 2026-01-01', '[[x]\na = 1', 'a = 1\na = 2', 'a = "x" junk', 'a']) expect(parseTomlLite(bad)).toBeNull()
+  })
+})
+
+describe('the credential kind is off by default', () => {
+  const body = JSON.stringify({ mcpServers: { s: { command: 'node', args: ['s.js'], env: { GITHUB_TOKEN: 'a-real-looking-value-123' } } } })
+  it('a file with a literal credential gives no fact unless the switch is on', () => {
+    expect(extractFacts('mcp-json', '.mcp.json', body)).toEqual([])
+    expect(extractFacts('mcp-json', '.mcp.json', body, { inlineCredential: false })).toEqual([])
+    expect(extractFacts('mcp-json', '.mcp.json', body, ON).map((x) => x.kind)).toEqual(['mcp.inline-credential'])
   })
 })

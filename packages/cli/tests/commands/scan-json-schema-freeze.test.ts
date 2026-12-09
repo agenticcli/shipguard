@@ -93,6 +93,10 @@ const OPTIONAL_TOP_LEVEL = [
   'coverageChanged',
   // Receipt (rec #8) — absent only when the scan read zero files.
   'treeDigest',
+  // Agent setup modules (0.15): `modules` is present when a module is on or off (the Pro one is off without its switch rule),
+  // `agentSetup` when the Free or Pro agent setup module ran.
+  'modules',
+  'agentSetup',
 ] as const
 
 const ALLOWED_TOP_LEVEL = new Set<string>([...REQUIRED_TOP_LEVEL, ...OPTIONAL_TOP_LEVEL])

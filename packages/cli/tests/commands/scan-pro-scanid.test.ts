@@ -124,7 +124,7 @@ describe('scanId idempotency — scan --pro passes its stable scanId into fetchP
 
     expect(mockFetchProRules).toHaveBeenCalledTimes(1)
     const args = vi.mocked(mockFetchProRules).mock.calls[0]
-    expect(args[0]).toEqual(['generic'])
+    expect(args[0]).toEqual(['generic', 'sgmod-agent-inventory'])
     expect(args[2]).toBe('https://agenticcli.dev') // CLI default endpoint (the Next route)
     // FAIL-BEFORE: args[3] was undefined — the command never forwarded its scanId.
     expect(args[3]).toBeDefined()

@@ -9,7 +9,7 @@ import { MODULE_IDS, REGISTRY, planModules, requestFrameworks, settleModules, wi
 
 const MODULES_DIR = join(__dirname, '..', '..', 'src', 'modules')
 /** Modules a WP has built since the seam (each switched on only by its token). The seam tests below look at the rest. */
-const BUILT = ['agent-file-keys', 'packages']
+const BUILT = ['agent-file-keys', 'free-agent-checks', 'agent-inventory', 'packages']
 const STUBS = REGISTRY.filter((m) => !BUILT.includes(m.id))
 
 describe('module registry', () => {
