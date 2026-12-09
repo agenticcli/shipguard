@@ -19,6 +19,12 @@ describe('placeholder credentials are not inline credentials', () => {
     expect(mcp({ mcpServers: { s: e } })).toEqual([])
     expect(mcp({ mcpServers: { s: { ...e, args: ['C:\\path\\to\\server\\index.js'] } } })).toEqual([])
   })
+  it('a key in a real provider format is still reported next to a /path/to/ path; the dummy next to it is not', () => {
+    const fake = ['sk', '_live_', 'Zq8Lm2Xv9Rt4Bn7Cw3Hd5Kp1'].join('')
+    const f = mcp({ mcpServers: { s: { command: 'node', args: ['/path/to/server.js'], env: { API_KEY: fake, OTHER_KEY: 'zq4-8812734' } } } })
+    expect(f.map((x) => x.key)).toEqual(['mcpServers.s.env.API_KEY'])
+    expect(JSON.stringify(f)).not.toContain('Zq8Lm2')
+  })
   it('a real-looking literal next to a real path is still a fact (shape only)', () => {
     const f = mcp({ mcpServers: { s: { command: 'node', args: ['/srv/app/index.js'], env: { API_KEY: 'zq4-8812734-wx91' } } } })
     expect(f.map((x) => x.kind)).toEqual(['mcp.inline-credential'])

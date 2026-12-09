@@ -16,6 +16,7 @@
  *  - Cursor and VS Code MCP files use the same `mcpServers` / `servers` object of command/args/env/url entries.
  */
 import { isStandInValue } from '../../checks/secrets.js'
+import { validateKey, type KeyVerdict } from '../../core/key-validators.js'
 import { parseTomlPartial, type TomlTable, type TomlValue } from './toml-lite.js'
 import type { ItemKind } from './classify.js'
 
@@ -211,23 +212,35 @@ const isLiteral = (v: string): boolean => {
 
 const ARG_SECRET_FLAG = /^--?(?:[a-z0-9-]*-)?(?:api-?key|token|secret|password|passwd|auth|authorization)(?:-[a-z0-9-]*)?$/i
 
-/** A launch line that points at a documentation path (`/path/to/server`): the whole entry is an example, so no value in it is a credential. */
+/** A launch line that points at a documentation path (`/path/to/server`): an example entry, so a stand-in value in it is not a credential. */
 const DOC_PATH = /(?:^|[/\\=])path[/\\]to[/\\]/i
 const isDocExample = (s: Server): boolean =>
   [s.command ?? '', ...(s.args ?? []), ...Object.values(s.env ?? {})].some((v) => DOC_PATH.test(v))
 
+/** A value in the exact format of a provider key (the CLI's key-format judge): reported even inside an example entry. */
+function hasProviderKeyShape(v: string): boolean {
+  const x = v.replace(/^(Bearer|Basic|Token)\s+/i, '').trim()
+  const ok = (r: KeyVerdict): boolean => r !== 'invalid'
+  if (/^gh[pousr]_/.test(x)) return ok(validateKey('github-token', x))
+  if (x.startsWith('github_pat_')) return ok(validateKey('github-fine-grained', x))
+  if (/^(?:AKIA|ASIA)/.test(x)) return ok(validateKey('aws-access-key-id', x))
+  if (/^[sr]k_live_/.test(x)) return ok(validateKey('stripe-secret', x))
+  return false
+}
+
 function credentialKeys(s: Server): string[] {
   const keys: string[] = []
-  if (isDocExample(s)) return keys
-  for (const [k, v] of Object.entries(s.env ?? {})) if (isSecretName(k) && isLiteral(v)) keys.push(`env.${k}`)
-  for (const [k, v] of Object.entries(s.headers ?? {})) if (isSecretName(k) && isLiteral(v)) keys.push(`headers.${k}`)
+  const doc = isDocExample(s)
+  const real = (v: string): boolean => isLiteral(v) && (!doc || hasProviderKeyShape(v))
+  for (const [k, v] of Object.entries(s.env ?? {})) if (isSecretName(k) && real(v)) keys.push(`env.${k}`)
+  for (const [k, v] of Object.entries(s.headers ?? {})) if (isSecretName(k) && real(v)) keys.push(`headers.${k}`)
   const a = s.args ?? []
   for (let i = 0; i < a.length; i++) {
     const eq = a[i].indexOf('=')
     const flag = eq > 0 ? a[i].slice(0, eq) : a[i]
     if (!ARG_SECRET_FLAG.test(flag)) continue
     const val = eq > 0 ? a[i].slice(eq + 1) : a[i + 1]
-    if (val !== undefined && !val.startsWith('-') && isLiteral(val)) keys.push(`args.${flag}`)
+    if (val !== undefined && !val.startsWith('-') && real(val)) keys.push(`args.${flag}`)
   }
   return keys
 }
