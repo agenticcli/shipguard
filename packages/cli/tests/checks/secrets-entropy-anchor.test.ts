@@ -171,4 +171,26 @@ describe('High-Entropy key check: anchored search', () => {
     expect(anchoredChars).toBeLessThan(content.length * 0.2)
     expect(wholeChars).toBeGreaterThan(anchoredChars * 5)
   })
+
+  it('a keyword-dense long line (a keyword every 10 characters) is searched whole, never read more than once', () => {
+    const r = rng(9)
+    const k = pick(r, 40)
+    const content = Array.from({ length: 30_000 }, (_, i) => (i === 20_000 ? `secret="${k}"` : `${pick(r, 4)}tok${oneOf(r, ['en', 'ens'])}`)).join(';')
+    const folded = foldContent(content)
+    let chars = 0
+    const orig = RE2JS.prototype.matcher
+    const spy = vi.spyOn(RE2JS.prototype, 'matcher').mockImplementation(function (this: RE2JS, input: unknown) {
+      chars += typeof input === 'string' ? input.length : 0
+      return orig.call(this, input as string)
+    })
+    let anchored: unknown[] = []
+    try {
+      anchored = highEntropyMatches(content, folded)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(anchored).toEqual(HIGH_ENTROPY_RE.matchAll(content))
+    expect(anchored.length).toBe(1)
+    expect(chars).toBeLessThanOrEqual(content.length) // the windows would have added up to about 7 times the line
+  })
 })

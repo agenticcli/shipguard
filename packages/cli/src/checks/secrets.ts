@@ -145,6 +145,8 @@ export function highEntropyMatches(line: string, folded: string): DetectorExecRe
   for (const word of HIGH_ENTROPY_WORDS) {
     for (let at = folded.indexOf(word); at !== -1; at = folded.indexOf(word, at + 1)) hits.push(at * 16 + word.length)
   }
+  // Windows would add up to at least the whole line (a keyword every few characters): the whole-line search is cheaper.
+  if (hits.length * HIGH_ENTROPY_TAIL >= line.length) return HIGH_ENTROPY_RE.matchAll(line)
   hits.sort((a, b) => a - b)
   const out: DetectorExecResult[] = []
   let next = 0
