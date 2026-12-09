@@ -88,10 +88,11 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
   }
 }
 
-// The 0.15.0 stop flips this ONE line to `createAgentInventory({ built: true })` (its own PR, after the privacy text is live).
+// Public builds stay the stub (an eval build, SHIPGUARD_EVAL_BUILD=1, builds it). The 0.15.0 stop flips this ONE line to `createAgentInventory({ built: true })` (its own PR, after the privacy text is live).
 // Everything else is wired: a built module asks for the `sgmod-agent-inventory` switch rule and turns on only when the
 // verified rulebook carries it; with no switch rule served a scan prints and writes exactly what it did before.
-const instance = createAgentInventory()
+declare const __SHIPGUARD_EVAL_BUILD__: boolean | undefined
+const instance = createAgentInventory({ built: typeof __SHIPGUARD_EVAL_BUILD__ !== 'undefined' && __SHIPGUARD_EVAL_BUILD__ === true })
 export const module: ScanModule = instance.module
 export const getInventory = instance.getInventory
 export const getSetup = instance.getSetup

@@ -58,7 +58,7 @@ try {
       }
       filesByKind[item.rel.replace(/^.*\//, '') + ' (' + item.kind + ')'] = (filesByKind[item.rel.replace(/^.*\//, '') + ' (' + item.kind + ')'] ?? 0) + 1
       for (const f of extractFacts(item.kind, item.rel, text)) {
-        lines.push(JSON.stringify({ repo: basename(root), file: f.file, kind: f.kind, key: f.key, value: f.value, tier: f.tier }))
+        lines.push(JSON.stringify({ id: `${f.kind}|${f.file}|${f.key}`, repo: basename(root), file: f.file, kind: f.kind, key: f.key, value: f.value, tier: f.tier }))
         factCount[f.kind] = (factCount[f.kind] ?? 0) + 1
         ;(factFiles[f.kind] ??= new Set()).add(`${basename(root)}/${f.file}`)
       }

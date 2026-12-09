@@ -23,7 +23,7 @@ describe('Free agent checks', () => {
     expect(h.module.token).toBeUndefined()
     await h.module.collect!(ctx)
     const s = h.getSetup()!
-    expect(s.rows).toEqual([{ kind: 'mcp.unpinned-package', file: '.mcp.json', key: 'mcpServers.db', value: 'npx mcp-db', tier: 'free' }])
+    expect(s.rows).toEqual([{ id: 'mcp.unpinned-package|.mcp.json|mcpServers.db', kind: 'mcp.unpinned-package', file: '.mcp.json', key: 'mcpServers.db', value: 'npx mcp-db', tier: 'free' }])
     expect(s.set.counts).toEqual({ settings: 1, skills: 0, plugins: 0, mcpFiles: 1 })
     const text = s.lines.join('\n')
     expect(text).toContain('MCP server runs a package with no pinned version')

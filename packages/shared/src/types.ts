@@ -473,7 +473,7 @@ export interface AgentSetupReport {
   counts: { settings: number; skills: number; plugins: number; mcpFiles: number }
   facts: string[]
   /** The exact agent-config facts (parsed settings and MCP files): never a secret value, never blocking. `tier` = who sees it. */
-  factRows: Array<{ kind: string; file: string; key: string; value: string; tier: 'free' | 'pro' }>
+  factRows: Array<{ id: string; kind: string; file: string; key: string; value: string; tier: 'free' | 'pro' }>
   change: string | null
   changeBasis: 'last-scan' | 'none'
 }

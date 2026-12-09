@@ -38,6 +38,8 @@ export interface SetupFinding {
 
 /** One exact agent-config fact (facts.ts) as it reaches the JSON: every text cleaned and capped. */
 export interface FactRow {
+  /** Stable id: kind|file|key (the same fact in two scans has the same id; a label per file attaches to it). */
+  id: string
   kind: string
   file: string
   key: string
@@ -83,8 +85,9 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
   const rows: FactRow[] = []
   const factLines: SetupFact[] = []
   for (const f of agentFacts) {
-    const row: FactRow = { kind: f.kind, file: clean(f.file, FILE_MAX), key: clean(f.key, FILE_MAX), value: clean(f.value, FILE_MAX), tier: f.tier }
-    const key = `fact|${row.kind}|${row.file}|${row.key}|${row.value}`
+    const row: FactRow = { id: '', kind: f.kind, file: clean(f.file, FILE_MAX), key: clean(f.key, FILE_MAX), value: clean(f.value, FILE_MAX), tier: f.tier }
+    row.id = `${row.kind}|${row.file}|${row.key}`
+    const key = `fact|${row.id}|${row.value}`
     if (byFact.has(key)) continue
     const fact = { key, text: `${FACT_WORDS[f.kind]} (${row.file}: ${row.key} = ${row.value})` }
     byFact.set(key, fact)
@@ -119,7 +122,7 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
   const sortedFacts = [...factLines].sort(byKey)
   for (const f of sortedFacts.slice(0, LINE_NAMES)) lines.push(`Agent setup fact: ${f.text}`)
   if (sortedFacts.length > LINE_NAMES) lines.push(`+${sortedFacts.length - LINE_NAMES} more agent setup facts: see the JSON (agentSetup.factRows)`)
-  return { rows: rows.sort((a, b) => (`${a.kind}|${a.file}|${a.key}` < `${b.kind}|${b.file}|${b.key}` ? -1 : 1)), set: { counts, facts }, lines, partial: c.partial }
+  return { rows: rows.sort((a, b) => (a.id < b.id ? -1 : 1)), set: { counts, facts }, lines, partial: c.partial }
 }
 
 /** How the change line was reached: compared with the last local scan, or no earlier scan was found (a fresh checkout, a first run). */

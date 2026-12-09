@@ -165,8 +165,8 @@ export function buildScanJsonSchema(): Record<string, unknown> {
             type: 'array',
             items: {
               type: 'object',
-              required: ['kind', 'file', 'key', 'value', 'tier'],
-              properties: { kind: { type: 'string' }, file: { type: 'string' }, key: { type: 'string' }, value: { type: 'string' }, tier: { enum: ['free', 'pro'] } },
+              required: ['id', 'kind', 'file', 'key', 'value', 'tier'],
+              properties: { id: { type: 'string' }, kind: { type: 'string' }, file: { type: 'string' }, key: { type: 'string' }, value: { type: 'string' }, tier: { enum: ['free', 'pro'] } },
             },
           },
           change: { type: ['string', 'null'] },

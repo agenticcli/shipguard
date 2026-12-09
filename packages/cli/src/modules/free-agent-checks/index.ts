@@ -40,7 +40,8 @@ export function createFreeAgentChecks(deps: { built?: boolean } = {}): FreeAgent
   }
 }
 
-// The 0.15.0 stop flips this ONE line to `createFreeAgentChecks({ built: true })`.
-const instance = createFreeAgentChecks()
+// Public builds stay the stub (an eval build, SHIPGUARD_EVAL_BUILD=1, builds it). The 0.15.0 stop flips this ONE line to `createFreeAgentChecks({ built: true })`.
+declare const __SHIPGUARD_EVAL_BUILD__: boolean | undefined
+const instance = createFreeAgentChecks({ built: typeof __SHIPGUARD_EVAL_BUILD__ !== 'undefined' && __SHIPGUARD_EVAL_BUILD__ === true })
 export const module: ScanModule = instance.module
 export const getSetup = instance.getSetup
