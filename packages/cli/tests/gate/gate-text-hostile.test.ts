@@ -39,7 +39,7 @@ function scanJsonWith(field: Field, value: string): string {
       notScanned: field === 'notScannedFile' ? [{ file: `src/${value}.ts`, code: 'SYMLINK_OUTSIDE_ROOT', bytes: null, counts: true, class: 'stop' }] : [],
     },
     rules: { corpus: 'rulebook', applied: 1 }, stack: { detected: [] },
-    agentSetup: { change: field === 'agentSetupChange' ? value : null, facts: field === 'agentSetupFact' ? [value] : ['MCP server "files" (project, .mcp.json)'], counts: { settings: 0, skills: 0, plugins: 0, mcpFiles: 1 }, changeBasis: 'last-scan' },
+    agentSetup: { change: field === 'agentSetupChange' ? value : null, facts: field === 'agentSetupFact' ? [value] : ['MCP server "files" (project, .mcp.json)'], counts: { settings: 0, skills: 0, plugins: 0, mcpFiles: 1, instructions: 0 }, changeBasis: 'last-scan' },
   }
   return JSON.stringify(json)
 }

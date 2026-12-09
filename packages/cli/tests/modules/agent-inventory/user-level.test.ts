@@ -43,7 +43,7 @@ describe('hand count', () => {
   it('counts every settings file, skill, plugin, MCP file and server, including user-level MCP servers', () => {
     hand()
     const r = collectUserLevelFiles(home)
-    expect(r.counts).toEqual({ settings: 5, skills: 3, plugins: 1, mcpFiles: 1, mcpServers: 5 })
+    expect(r.counts).toEqual({ settings: 5, skills: 3, plugins: 1, mcpFiles: 1, mcpServers: 5, instructions: 0 })
     expect(r.npmrc).toEqual({ present: true, registryOverride: true, tokenLine: true, insecure: false })
     expect(r.skipped).toEqual({ symlinks: 0, tooLarge: 0, unreadable: 0, unparsed: 0, partlyRead: 0, partlyReadTables: 0, overCap: 0 })
   })
@@ -51,7 +51,7 @@ describe('hand count', () => {
   it('a missing home folder is an empty inventory, not an error', () => {
     const r = collectUserLevelFiles(join(home, 'nothing-here'))
     expect(r.files).toEqual([])
-    expect(r.counts).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0 })
+    expect(r.counts).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0, instructions: 0 })
     expect(r.npmrc.present).toBe(false)
   })
 })
@@ -106,7 +106,7 @@ describe('symlinks are never followed', () => {
     symlinkSync(join(outside, 'secret.json'), join(home, '.claude.json'))
     symlinkSync(join(outside, 'secret.json'), join(home, '.npmrc'))
     const r = collectUserLevelFiles(home)
-    expect(r.counts).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0 })
+    expect(r.counts).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0, instructions: 0 })
     expect(r.files).toEqual([])
     expect(r.skipped.symlinks).toBe(7)
   })

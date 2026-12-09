@@ -8,12 +8,14 @@
  *    (repo root), and `<plugin>/skills/<name>/SKILL.md` inside a plugin
  *  - plugins: every `.claude-plugin/plugin.json` and `.cursor-plugin/plugin.json`, at any depth
  *  - MCP files: `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` at the repo root, and `<plugin>/.mcp.json` inside a plugin
+ *  - instruction files: `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` at the repo root or in a sub-folder (the tools load them from sub-folders too; a path with a
+ *    test, fixture or node_modules folder does not count), `.cursorrules`, `.cursor/rules/<file>.md|.mdc` and `.claude/agents/<name>.md` at the repo root. Counted, never parsed.
  *  - MCP servers: the keys of `mcpServers` (`servers` in `.vscode/mcp.json`) of an MCP file, plus the `[mcp_servers.<name>]`
  *    tables of `.codex/config.toml`. A file that does not parse is counted as a file and as `unparsed`, never as zero servers.
  * Names chosen by the repo (a skill folder called `docs` or `test`) change nothing: only the fixed anchors above count.
  */
 
-export type ItemKind = 'settings-json' | 'settings-toml' | 'skill-md' | 'plugin-json' | 'mcp-json'
+export type ItemKind = 'settings-json' | 'settings-toml' | 'skill-md' | 'plugin-json' | 'mcp-json' | 'instruction-md'
 
 export interface RepoItem {
   rel: string
@@ -30,6 +32,21 @@ const ROOT_SETTINGS: Readonly<Record<string, ItemKind>> = {
 const ROOT_MCP: readonly string[] = ['.mcp.json', '.cursor/mcp.json', '.vscode/mcp.json']
 const SKILL_ROOTS: readonly string[] = ['.claude/skills', '.codex/skills', '.cursor/skills', '.agents/skills']
 const PLUGIN_SUFFIXES: readonly string[] = ['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json']
+
+const INSTRUCTION_NAMES: readonly string[] = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md']
+/** A folder with one of these names holds samples or test data, not the project's own agent setup. */
+const NOT_THE_PROJECTS_OWN: ReadonlySet<string> = new Set(['node_modules', 'fixtures', '__fixtures__', 'testdata', 'test', 'tests', '__tests__'])
+
+/** Is this path an instruction file (see the counting rules above)? */
+function isInstructionFile(rel: string): boolean {
+  const parts = rel.split('/')
+  const name = parts[parts.length - 1]
+  if (INSTRUCTION_NAMES.includes(name)) return !parts.slice(0, -1).some((p) => NOT_THE_PROJECTS_OWN.has(p))
+  if (rel === '.cursorrules') return true
+  if (parts.length === 3 && parts[0] === '.cursor' && parts[1] === 'rules') return /\.(md|mdc)$/.test(name)
+  if (parts.length === 3 && parts[0] === '.claude' && parts[1] === 'agents') return name.endsWith('.md')
+  return false
+}
 
 /** The plugin folders in a path list: `''` for the repo root, else `dir/`. */
 function pluginDirs(rels: readonly string[]): Set<string> {
@@ -49,7 +66,8 @@ export function classifyRepoPaths(rels: readonly string[]): RepoItem[] {
   const out = new Map<string, ItemKind>()
   for (const rel of rels) {
     if (typeof rel !== 'string' || rel.length === 0) continue
-    if (ROOT_SETTINGS[rel]) out.set(rel, ROOT_SETTINGS[rel])
+    if (isInstructionFile(rel)) out.set(rel, 'instruction-md')
+    else if (ROOT_SETTINGS[rel]) out.set(rel, ROOT_SETTINGS[rel])
     else if (ROOT_MCP.includes(rel)) out.set(rel, 'mcp-json')
     else if (PLUGIN_SUFFIXES.some((s) => rel === s || rel.endsWith('/' + s))) out.set(rel, 'plugin-json')
     else if (rel.endsWith('/SKILL.md')) {

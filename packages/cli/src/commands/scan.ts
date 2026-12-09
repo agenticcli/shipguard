@@ -826,7 +826,7 @@ async function runScan(ctx: {
   }
 
   // Agent config files found in this repo (settings, skills, plugins, MCP files): a local count for the Free footer, never sent anywhere.
-  const agentFiles = agentSetup && !changedOnly ? agentSetup.counts.settings + agentSetup.counts.skills + agentSetup.counts.plugins + agentSetup.counts.mcpFiles : null
+  const agentFiles = agentSetup && !changedOnly ? agentSetup.counts.settings + agentSetup.counts.skills + agentSetup.counts.plugins + agentSetup.counts.mcpFiles + agentSetup.counts.instructions : null
 
   // The public JSON result. The skip/truncation counts used to be private `_skipped*` fields that
   // were deleted here, so the JSON never carried them. They now live in the public `coverage`

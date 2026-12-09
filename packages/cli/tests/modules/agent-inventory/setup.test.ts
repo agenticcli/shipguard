@@ -29,8 +29,8 @@ describe('buildSetup', () => {
 
   it('keeps the counts in the compared set and the counts line on the screen', () => {
     const s = buildSetup(inv(), [], [], IDS)
-    expect(s.set.counts).toEqual({ settings: 1, skills: 2, plugins: 0, mcpFiles: 1 })
-    expect(s.lines[0]).toBe('Agent setup in this project: 2 skills, 0 plugins, 2 MCP servers in 1 MCP file, 1 settings file.')
+    expect(s.set.counts).toEqual({ settings: 1, skills: 2, plugins: 0, mcpFiles: 1, instructions: 0 })
+    expect(s.lines[0]).toBe('Agent setup in this project: 2 skills, 0 plugins, 2 MCP servers in 1 MCP file, 1 settings file, 0 instruction files.')
   })
 
   it('a finding in a user-level (virtual) file is left out: the stored set never holds user-level facts', () => {
@@ -97,8 +97,8 @@ describe('setupJson', () => {
   it('carries the counts, the fact texts, the change line and what it was compared with', () => {
     const s = buildSetup(inv(), [], [TRUST], IDS)
     expect(setupJson(s, null, 'none')).toEqual({
-      counts: { settings: 1, skills: 2, plugins: 0, mcpFiles: 1 },
-      list: 'Agent setup in this project: 2 skills, 0 plugins, 2 MCP servers in 1 MCP file, 1 settings file.',
+      counts: { settings: 1, skills: 2, plugins: 0, mcpFiles: 1, instructions: 0 },
+      list: 'Agent setup in this project: 2 skills, 0 plugins, 2 MCP servers in 1 MCP file, 1 settings file, 0 instruction files.',
       facts: ['Claude settings trust every tool (.claude/settings.json)'],
       factRows: [],
       change: null,

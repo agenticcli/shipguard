@@ -23,7 +23,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-const counts = { settings: 1, skills: 0, plugins: 0, mcpFiles: 0 }
+const counts = { settings: 1, skills: 0, plugins: 0, mcpFiles: 0, instructions: 0 }
 const TRUST = { key: 'finding|demo.setup.alpha-check|.claude/settings.json', text: 'Claude settings trust every tool (.claude/settings.json)' }
 const SERVER = { key: 'mcp|.mcp.json|files', text: 'MCP server "files" (project, .mcp.json)' }
 const one: FactSet = { counts, facts: [SERVER] }
@@ -45,6 +45,14 @@ describe('compareAndRecord', () => {
     expect(compareAndRecord(root, 'c2', two)).toEqual({ change: LINE, basis: 'last-scan' })
     expect(compareAndRecord(root, 'c2', two)).toEqual({ change: LINE, basis: 'last-scan' })
     expect(compareAndRecord(root, 'c2', two)).toEqual({ change: LINE, basis: 'last-scan' })
+  })
+
+  it('a memory written before instruction files were counted is still read: its missing count is 0, so a repo with none shows no change', () => {
+    const root = mk()
+    mkdirSync(join(root, '.shipguard'), { recursive: true })
+    const old = { version: 1, current: { key: 'c1', set: { counts: { settings: 1, skills: 0, plugins: 0, mcpFiles: 0 }, facts: [SERVER] } }, previous: null }
+    writeFileSync(join(root, SETUP_FILE), JSON.stringify(old))
+    expect(compareAndRecord(root, 'c2', one)).toEqual({ change: null, basis: 'last-scan' })
   })
 
   it('a later state that changed nothing prints no line (the old change does not stay for ever)', () => {

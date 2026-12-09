@@ -8,6 +8,8 @@ export interface Counts {
   plugins: number
   mcpFiles: number
   mcpServers: number
+  /** CLAUDE.md, AGENTS.md, Cursor rules and Claude agent files of the project (classify.ts). Not read at user level: 0 there. */
+  instructions: number
 }
 
 export interface Skipped {
@@ -41,23 +43,24 @@ export interface Inventory {
   skipped: Skipped
 }
 
-export const emptyCounts = (): Counts => ({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0 })
+export const emptyCounts = (): Counts => ({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0, instructions: 0 })
 export const emptySkipped = (): Skipped => ({ symlinks: 0, tooLarge: 0, unreadable: 0, unparsed: 0, partlyRead: 0, partlyReadTables: 0, overCap: 0 })
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
-function countsLine(c: Counts): string {
+function countsLine(c: Counts, withInstructions = false): string {
   return [
     plural(c.skills, 'skill', 'skills'),
     plural(c.plugins, 'plugin', 'plugins'),
     plural(c.mcpServers, 'MCP server', 'MCP servers') + ` in ${plural(c.mcpFiles, 'MCP file', 'MCP files')}`,
     plural(c.settings, 'settings file', 'settings files'),
+    ...(withInstructions ? [plural(c.instructions, 'instruction file', 'instruction files')] : []),
   ].join(', ')
 }
 
 /** The plain lines of the human screen. Same numbers as the JSON (`inventory` is the JSON). */
 export function inventoryLines(inv: Inventory): string[] {
-  const lines = [`Agent setup in this project${inv.project.partial ? ' (changed files only)' : ''}: ${countsLine(inv.project)}.`]
+  const lines = [`Agent setup in this project${inv.project.partial ? ' (changed files only)' : ''}: ${countsLine(inv.project, true)}.`]
   if (inv.userState === 'read' && inv.user) {
     lines.push(`Agent setup on this machine: ${countsLine(inv.user)}.`)
     const n = inv.user.npmrc

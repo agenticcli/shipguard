@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { changeLine, type FactSet } from '../../../src/modules/agent-inventory/changes.js'
 
-const counts = (over: Partial<FactSet['counts']> = {}): FactSet['counts'] => ({ settings: 1, skills: 2, plugins: 0, mcpFiles: 1, ...over })
+const counts = (over: Partial<FactSet['counts']> = {}): FactSet['counts'] => ({ settings: 1, skills: 2, plugins: 0, mcpFiles: 1, instructions: 0, ...over })
 const set = (facts: Array<[string, string]>, c = counts()): FactSet => ({ counts: c, facts: facts.map(([key, text]) => ({ key, text })) })
 
 const TRUST = ['finding|demo.setup.alpha-check|.claude/settings.json', 'Claude settings trust every tool (.claude/settings.json)'] as [string, string]

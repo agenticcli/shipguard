@@ -156,8 +156,8 @@ export function buildScanJsonSchema(): Record<string, unknown> {
         properties: {
           counts: {
             type: 'object',
-            required: ['settings', 'skills', 'plugins', 'mcpFiles'],
-            properties: { settings: { type: 'integer' }, skills: { type: 'integer' }, plugins: { type: 'integer' }, mcpFiles: { type: 'integer' } },
+            required: ['settings', 'skills', 'plugins', 'mcpFiles', 'instructions'],
+            properties: { settings: { type: 'integer' }, skills: { type: 'integer' }, plugins: { type: 'integer' }, mcpFiles: { type: 'integer' }, instructions: { type: 'integer' } },
           },
           // The one list line ("Agent setup in this project: ..."), the same words the screen and the hook text print. Pro only.
           list: { type: 'string' },

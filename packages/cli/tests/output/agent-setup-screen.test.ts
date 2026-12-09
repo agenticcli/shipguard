@@ -8,7 +8,7 @@ import { result } from './_fixtures.js'
 
 const base = { elapsedMs: 200, strict: false, generalRuleCount: 36 }
 const CHANGE = 'Agent setup changed since the last scan: new: MCP server "files" (project, .mcp.json).'
-const LINES = ['Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 0 settings files.', 'MCP servers: "files" (project, .mcp.json)']
+const LINES = ['Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 0 settings files, 0 instruction files.', 'MCP servers: "files" (project, .mcp.json)']
 
 describe('agent setup on the scan screen', () => {
   it('prints the change line first, then the facts lines', () => {

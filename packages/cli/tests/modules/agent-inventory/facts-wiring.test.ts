@@ -24,7 +24,7 @@ describe('Free agent checks', () => {
     await h.module.collect!(ctx)
     const s = h.getSetup()!
     expect(s.rows).toEqual([{ id: 'mcp.unpinned-package|.mcp.json|mcpServers.db', kind: 'mcp.unpinned-package', file: '.mcp.json', key: 'mcpServers.db', value: 'npx mcp-db', tier: 'free' }])
-    expect(s.set.counts).toEqual({ settings: 1, skills: 0, plugins: 0, mcpFiles: 1 })
+    expect(s.set.counts).toEqual({ settings: 1, skills: 0, plugins: 0, mcpFiles: 1, instructions: 0 })
     const text = s.lines.join('\n')
     expect(text).toContain('MCP server runs a package with no pinned version')
     expect(text).not.toMatch(/bypass|hooks|credential|MCP servers:|on this machine|hunter2/)

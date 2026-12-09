@@ -42,7 +42,7 @@ describe('passText', () => {
   })
 
   it('prints the list line after the change line and before the facts, and on its own when there is nothing else', () => {
-    const LIST = 'Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 1 settings file.'
+    const LIST = 'Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 1 settings file, 0 instruction files.'
     const lines = passText({ ctx: ctx(), scan: summary({ agentSetup: { change: CHANGE, list: LIST, facts: [FACT] } }), gapLine: null }).text.split('\n')
     const at = lines.indexOf(CHANGE)
     expect(lines.slice(at, at + 3)).toEqual([CHANGE, LIST, `Agent setup facts: ${FACT}`])

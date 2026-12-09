@@ -470,7 +470,7 @@ export interface ModulesReport {
  * `none` = no earlier scan of this repo was found (a first run, or a fresh checkout such as CI), `last-scan` = compared.
  */
 export interface AgentSetupReport {
-  counts: { settings: number; skills: number; plugins: number; mcpFiles: number }
+  counts: { settings: number; skills: number; plugins: number; mcpFiles: number; instructions: number }
   /** The one line that lists what the agent setup holds, the same words the screen and the hook text print. Absent for Free (it does not list). */
   list?: string
   facts: string[]

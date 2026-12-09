@@ -16,6 +16,7 @@ export interface SetupCounts {
   skills: number
   plugins: number
   mcpFiles: number
+  instructions: number
 }
 
 export interface FactSet {
@@ -31,6 +32,7 @@ const COUNT_WORDS: ReadonlyArray<[keyof SetupCounts, string, string]> = [
   ['skills', 'skill', 'skills'],
   ['plugins', 'plugin', 'plugins'],
   ['mcpFiles', 'MCP file', 'MCP files'],
+  ['instructions', 'instruction file', 'instruction files'],
 ]
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`

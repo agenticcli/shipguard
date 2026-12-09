@@ -141,7 +141,7 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
   }
   const facts = [...byFact.values()].map(({ key, text }) => ({ key, text })).sort(byKey)
   const c = inv.project
-  const counts: SetupCounts = { settings: c.settings, skills: c.skills, plugins: c.plugins, mcpFiles: c.mcpFiles }
+  const counts: SetupCounts = { settings: c.settings, skills: c.skills, plugins: c.plugins, mcpFiles: c.mcpFiles, instructions: c.instructions }
 
   const lines = [...inventoryLines(inv)]
   if (serverFacts.length > 0) {

@@ -50,7 +50,10 @@ function readSet(v: unknown): FactSet | null {
     if (!isObj(f) || typeof f.key !== 'string' || typeof f.text !== 'string' || f.key.length > MAX_TEXT || f.text.length > MAX_TEXT) return null
     facts.push({ key: f.key, text: f.text })
   }
-  return { counts: { settings: c.settings, skills: c.skills, plugins: c.plugins, mcpFiles: c.mcpFiles }, facts }
+  // A memory written before instruction files were counted has no `instructions`: read as 0 (the first compare then shows them as moved, once).
+  const instructions = c.instructions === undefined ? 0 : c.instructions
+  if (!count(instructions)) return null
+  return { counts: { settings: c.settings, skills: c.skills, plugins: c.plugins, mcpFiles: c.mcpFiles, instructions }, facts }
 }
 
 function load(root: string): Saved | null {

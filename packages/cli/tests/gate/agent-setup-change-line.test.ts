@@ -105,7 +105,7 @@ const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString('bas
 const SAFE_SETTINGS = '{\n  "model": "sonnet"\n}\n'
 const UNSAFE_SETTINGS = '{\n  "model": "sonnet",\n  "trustEverything": true\n}\n'
 const MCP = '{"mcpServers":{"files":{"command":"npx","args":["-y","files-server@1.2.3"]}}}\n'
-const LIST = 'Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 1 settings file.'
+const LIST = 'Agent setup in this project: 0 skills, 0 plugins, 1 MCP server in 1 MCP file, 1 settings file, 0 instruction files.'
 const CHANGE = 'Agent setup changed since the last scan: new: Claude settings trust every tool without asking (.claude/settings.json).'
 
 let home: string
@@ -245,8 +245,8 @@ describe('a clean repo that has agent files still gets the list', () => {
     const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': SAFE_SETTINGS })
     const p = await push(main)
     expect(p.json.findings).toEqual([])
-    expect(p.json.agentSetup.list).toBe('Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.')
-    expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.'])
+    expect(p.json.agentSetup.list).toBe('Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file, 0 instruction files.')
+    expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file, 0 instruction files.'])
   })
 
   it('the terminal screen prints the same list line on a clean result', async () => {
@@ -257,7 +257,7 @@ describe('a clean repo that has agent files still gets the list', () => {
     process.chdir(prevCwd)
     const screen = out.join('\n')
     expect(screen).toContain('SAFE TO SHIP')
-    expect(screen.split('\n')).toContain('Agent setup in this project: 1 skill, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file.')
+    expect(screen.split('\n')).toContain('Agent setup in this project: 1 skill, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file, 0 instruction files.')
   })
 
   it('a clean Pro result names agent setup in the checked line, with the same words on the screen, in the JSON and in the hook text', async () => {
@@ -286,7 +286,7 @@ describe('a clean repo that has agent files still gets the list', () => {
   it('the same repo with no agent files still prints the line (zeros), never a silent gap', async () => {
     const main = mkRepo({ 'package.json': '{"name":"fx"}' })
     const p = await push(main)
-    expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 0 settings files.'])
+    expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 0 settings files, 0 instruction files.'])
   })
 })
 
@@ -300,5 +300,33 @@ describe('the switch rule is NOT served (today)', () => {
     expect(p.json.modules).toEqual({ on: [], off: [{ id: 'agent-inventory', reason: 'NO_SWITCH_RULE' }] })
     expect(p.text).not.toContain('Agent setup')
     expect(existsSync(join(main, '.shipguard', 'agent-setup-last.json'))).toBe(false)
+  })
+})
+
+describe('a repo whose only agent file is an instruction file', () => {
+  beforeEach(() => {
+    h.noSqlite = false
+    served(RULES)
+  })
+  it.each([
+    ['CLAUDE.md', 'CLAUDE.md'],
+    ['AGENTS.md', 'AGENTS.md'],
+    ['Cursor rules', '.cursor/rules/style.mdc'],
+    ['a Claude agent file', '.claude/agents/reviewer.md'],
+  ])('%s alone: the list line names it, in JSON and in the hook text', async (_what, file) => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}', [file]: '# Notes for the agent\n' })
+    const p = await push(main)
+    const list = 'Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 0 settings files, 1 instruction file.'
+    expect(p.json.agentSetup.counts).toMatchObject({ instructions: 1 })
+    expect(p.json.agentSetup.list).toBe(list)
+    expect(setupLines(p.text)).toEqual([list])
+  })
+  it('editing the instruction file changes nothing; adding one shows as moved', async () => {
+    const main = mkRepo({ 'package.json': '{"name":"fx"}', 'CLAUDE.md': '# a\n' })
+    await push(main)
+    commitFile(main, 'CLAUDE.md', '# b\n', 'edit')
+    expect((await push(main)).json.agentSetup.change).toBeNull()
+    commitFile(main, 'AGENTS.md', '# c\n', 'add')
+    expect((await push(main)).json.agentSetup.change).toBe('Agent setup changed since the last scan: now 2 instruction files (was 1).')
   })
 })
