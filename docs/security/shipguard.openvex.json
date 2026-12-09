@@ -4,8 +4,8 @@
   "author": "AgenticCLI",
   "role": "Document Creator",
   "timestamp": "2026-11-21T21:00:00Z",
-  "last_updated": "2026-11-21T22:00:00Z",
-  "version": 2,
+  "last_updated": "2026-12-09T05:46:35Z",
+  "version": 3,
   "tooling": "hand-written; checked by packages/cli/tests/release/gates-files.test.ts",
   "statements": [
     {
