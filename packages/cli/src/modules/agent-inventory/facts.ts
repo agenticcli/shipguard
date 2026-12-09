@@ -15,7 +15,8 @@
  *    not 0.0.0.0).
  *  - Cursor and VS Code MCP files use the same `mcpServers` / `servers` object of command/args/env/url entries.
  */
-import { parseTomlLite, type TomlTable, type TomlValue } from './toml-lite.js'
+import { isStandInValue } from '../../checks/secrets.js'
+import { parseTomlPartial, type TomlTable, type TomlValue } from './toml-lite.js'
 import type { ItemKind } from './classify.js'
 
 export type FactTier = 'free' | 'pro'
@@ -168,6 +169,9 @@ function strList(v: unknown): string[] | undefined {
   return v as string[]
 }
 
+/** No `args` at all is an empty list (the whole launch line may sit in `command`); a wrong shape stays unknown. */
+const argList = (v: unknown): string[] | undefined => (v === undefined ? [] : strList(v))
+
 function serversFromJson(rel: string, root: Record<string, unknown>): Server[] {
   const key = rel === '.vscode/mcp.json' ? 'servers' : 'mcpServers'
   const map = root[key]
@@ -175,7 +179,7 @@ function serversFromJson(rel: string, root: Record<string, unknown>): Server[] {
   return Object.keys(map).slice(0, MAX_SERVERS).flatMap((name) => {
     const e = map[name]
     if (!isObj(e)) return []
-    return [{ name, path: `${key}.${name}`, command: isStr(e.command) ? e.command : undefined, args: strList(e.args), env: strMap(e.env), headers: strMap(e.headers) }]
+    return [{ name, path: `${key}.${name}`, command: isStr(e.command) ? e.command : undefined, args: argList(e.args), env: strMap(e.env), headers: strMap(e.headers) }]
   })
 }
 
@@ -186,7 +190,7 @@ function serversFromToml(t: TomlTable): Server[] {
     const e = map[name]
     if (!isObj(e)) return []
     const v = e as Record<string, TomlValue>
-    return [{ name, path: `mcp_servers.${name}`, command: isStr(v.command) ? v.command : undefined, args: strList(v.args), env: strMap(v.env), headers: strMap(v.http_headers) }]
+    return [{ name, path: `mcp_servers.${name}`, command: isStr(v.command) ? v.command : undefined, args: argList(v.args), env: strMap(v.env), headers: strMap(v.http_headers) }]
   })
 }
 
@@ -197,16 +201,24 @@ const isSecretName = (k: string): boolean => SECRET_NAME.test(k) && !/[-_ ](file
 const REFERENCE = /(\$\{|\$[A-Za-z_(]|^%.*%$|^<.*>$)/
 
 const PLACEHOLDER = /(your|placeholder|example|changeme|change-me|replace|insert|xxx|todo|<|\*\*\*|\.\.\.)/i
+/** A word that only says what a value is (`value`, `token`, `key`), never a credential itself. */
+const BARE_WORD = /^(?:value|values|key|keys|token|tokens|secret|password|passwd|pass|apikey|api[-_ ]?key|string|text|none|null|undefined|foo|bar|test|abc|abc123|demo|default|redacted|hidden|secret[-_ ]?key|access[-_ ]?token)$/i
 /** A literal value: not empty, not a reference, not a placeholder (`Bearer YOUR_API_KEY`) and not the name of a variable (`API_KEY`). */
 const isLiteral = (v: string): boolean => {
   const bare = v.replace(/^(Bearer|Basic|Token)\s+/i, '').trim()
-  return bare !== '' && !REFERENCE.test(v) && !PLACEHOLDER.test(bare) && !/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(bare)
+  return bare !== '' && !REFERENCE.test(v) && !PLACEHOLDER.test(bare) && !BARE_WORD.test(bare) && !isStandInValue(bare) && !/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(bare)
 }
 
 const ARG_SECRET_FLAG = /^--?(?:[a-z0-9-]*-)?(?:api-?key|token|secret|password|passwd|auth|authorization)(?:-[a-z0-9-]*)?$/i
 
+/** A launch line that points at a documentation path (`/path/to/server`): the whole entry is an example, so no value in it is a credential. */
+const DOC_PATH = /(?:^|[/\\=])path[/\\]to[/\\]/i
+const isDocExample = (s: Server): boolean =>
+  [s.command ?? '', ...(s.args ?? []), ...Object.values(s.env ?? {})].some((v) => DOC_PATH.test(v))
+
 function credentialKeys(s: Server): string[] {
   const keys: string[] = []
+  if (isDocExample(s)) return keys
   for (const [k, v] of Object.entries(s.env ?? {})) if (isSecretName(k) && isLiteral(v)) keys.push(`env.${k}`)
   for (const [k, v] of Object.entries(s.headers ?? {})) if (isSecretName(k) && isLiteral(v)) keys.push(`headers.${k}`)
   const a = s.args ?? []
@@ -237,22 +249,73 @@ function bindsAll(s: Server): string | null {
   return null
 }
 
-const NPX_NO_VALUE = new Set(['-y', '--yes', '-n', '--no', '--no-install', '-q', '--quiet', '--prefer-online', '--prefer-offline', '--offline', '--no-yes'])
+const NPX_NO_VALUE = new Set(['-y', '--yes', '-n', '--no', '--no-install', '-q', '--quiet', '--prefer-online', '--prefer-offline', '--offline', '--no-yes', '--bun', '-b'])
 /** uv/PEP 440 exact release: digits with dots, optional pre/post/dev parts; no `*`. */
 const UV_EXACT = /^\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.(?:post|dev)\d+)*$/
 const SEMVER = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/
 
+const baseName = (p: string): string => (p.replace(/\\/g, '/').split('/').pop() ?? '').toLowerCase().replace(/\.exe$/, '')
+const LAUNCHERS = new Set(['npx', 'uvx', 'bunx'])
+const GIT_REF_PIN = /^(?:[0-9a-f]{40}|[0-9a-f]{64}|v?\d+(?:\.\d+)*)$/i
+
+/** Split a launch line written as one string into words; quotes group, a backslash is plain text (Windows paths). null = quotes not closed. */
+function splitLine(line: string): string[] | null {
+  const out: string[] = []
+  let cur = ''
+  let has = false
+  let q = ''
+  for (const c of line) {
+    if (q) {
+      if (c === q) q = ''
+      else cur += c
+    } else if (c === '"' || c === "'") {
+      q = c
+      has = true
+    } else if (/\s/.test(c)) {
+      if (has || cur !== '') out.push(cur)
+      cur = ''
+      has = false
+    } else cur += c
+  }
+  if (q) return null
+  if (has || cur !== '') out.push(cur)
+  return out
+}
+
+/** The words a server launches: `command` plus `args`, with a one-string command split and a Windows `cmd /c` wrapper removed. null = not readable for sure. */
+function launchWords(command: string, args: readonly string[]): string[] | null {
+  let words: string[] | null = [command]
+  // A path with spaces (`C:\Program Files\nodejs\npx`) is one command; anything else with blanks is a whole launch line.
+  if (/\s/.test(command.trim()) && !LAUNCHERS.has(baseName(command))) words = splitLine(command.trim())
+  if (!words || words.length === 0) return null
+  words = [...words, ...args]
+  if (baseName(words[0]) === 'cmd') {
+    const k = words.findIndex((w, i) => i > 0 && /^\/[ck]$/i.test(w))
+    if (k < 0) return null
+    words = words.slice(k + 1)
+    if (words.length === 1 && /\s/.test(words[0])) words = splitLine(words[0])
+    if (!words || words.length === 0) return null
+  }
+  return words
+}
+
 /** The registry package a launcher line runs and whether its version is exact; null = not a form we can read for sure. */
-function launcherPackage(command: string, args: readonly string[]): { launcher: 'npx' | 'uvx'; spec: string; pinned: boolean } | null {
-  const base = command.replace(/\\/g, '/').split('/').pop() ?? ''
-  const launcher = base === 'npx' ? 'npx' : base === 'uvx' ? 'uvx' : null
-  if (!launcher) return null
+function launcherPackage(command: string, args: readonly string[]): { launcher: string; spec: string; pinned: boolean } | null {
+  const words = launchWords(command, args)
+  if (!words) return null
+  let launcher = baseName(words[0])
+  let rest = words.slice(1)
+  if (launcher === 'pnpm' && rest[0] === 'dlx') {
+    launcher = 'pnpm dlx'
+    rest = rest.slice(1)
+  } else if (!LAUNCHERS.has(launcher)) return null
+  const isUv = launcher === 'uvx'
   let spec: string | undefined
-  for (let i = 0; i < args.length && spec === undefined; i++) {
-    const a = args[i]
-    if (launcher === 'npx') {
+  for (let i = 0; i < rest.length && spec === undefined; i++) {
+    const a = rest[i]
+    if (!isUv) {
       if (a === '-p' || a === '--package') {
-        spec = args[i + 1]
+        spec = rest[i + 1]
         break
       }
       if (a.startsWith('--package=')) spec = a.slice('--package='.length)
@@ -261,7 +324,7 @@ function launcherPackage(command: string, args: readonly string[]): { launcher: 
       else spec = a
     } else {
       if (a === '--from') {
-        spec = args[i + 1]
+        spec = rest[i + 1]
         break
       }
       if (a.startsWith('--from=')) spec = a.slice('--from='.length)
@@ -269,14 +332,23 @@ function launcherPackage(command: string, args: readonly string[]): { launcher: 
       else spec = a
     }
   }
-  const m = spec === undefined ? null : /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*)(?:(@|==|>=|<=|~=|!=|<|>)(\S*))?$/.exec(spec)
+  if (spec === undefined) return null
+  // A git source (uvx): pinned only by a commit or a version tag. The URL may hold a credential: it is never printed.
+  if (isUv && /^git\+[a-z]+:\/\//i.test(spec)) {
+    const noFragment = spec.split('#')[0]
+    const afterScheme = noFragment.slice(noFragment.indexOf('://') + 3)
+    const path = afterScheme.slice(afterScheme.indexOf('/') + 1)
+    const at = path.lastIndexOf('@')
+    return { launcher, spec: '<git source, not pinned to a commit>', pinned: at >= 0 && GIT_REF_PIN.test(path.slice(at + 1)) }
+  }
+  const m = /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*(?:\[[A-Za-z0-9._, -]{1,60}\])?)(?:(@|==|>=|<=|~=|!=|<|>)(\S*))?$/.exec(spec)
   if (!m) return null
-  const [, name, op, rest] = m
+  const [, name, op, rest2] = m
   if (op === undefined) return { launcher, spec: name, pinned: false }
   // Only a version, a dist-tag or a range is ever printed; a URL, path or git spec (it may hold a credential) never is.
-  const plain = /^[\^~<>=*A-Za-z0-9][\^~<>=*A-Za-z0-9._+|-]{0,39}$/.test(rest) && !rest.includes('..')
-  const shown = plain ? `${name}${op === '@' ? '@' : op}${rest}` : `${name}${op === '@' ? '@' : ' '}<non-version spec>`
-  const exact = launcher === 'npx' ? op === '@' && SEMVER.test(rest) : (op === '@' || op === '==') && UV_EXACT.test(rest)
+  const plain = /^[\^~<>=*A-Za-z0-9][\^~<>=*A-Za-z0-9._+|-]{0,39}$/.test(rest2) && !rest2.includes('..')
+  const shown = plain ? `${name}${op === '@' ? '@' : op}${rest2}` : `${name}${op === '@' ? '@' : ' '}<non-version spec>`
+  const exact = !isUv ? op === '@' && SEMVER.test(rest2) : (op === '@' || op === '==') && UV_EXACT.test(rest2)
   return { launcher, spec: shown, pinned: exact }
 }
 
@@ -349,10 +421,17 @@ export function extractFacts(kind: ItemKind, rel: string, text: string): Fact[] 
     const root = parseJsonObject(text, true)
     if (root) facts = mcpFacts(rel, serversFromJson(rel, root))
   } else if (kind === 'settings-toml' && rel === '.codex/config.toml') {
-    const t = parseTomlLite(text)
-    if (t) facts = [...codexFacts(rel, t), ...mcpFacts(rel, serversFromToml(t))]
+    const t = parseTomlPartial(text)
+    if (t) facts = [...codexFacts(rel, t.root), ...mcpFacts(rel, serversFromToml(t.root))]
   }
   return facts
     .slice(0, MAX_FACTS_PER_FILE)
     .sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+}
+
+/** How many parts of a Codex config could not be read (0 = all read; a file too large counts as 1): the scan says so, never silence. */
+export function unreadParts(kind: ItemKind, rel: string, text: string): number {
+  if (kind !== 'settings-toml' || rel !== '.codex/config.toml') return 0
+  const t = parseTomlPartial(text)
+  return t ? t.failed : 1
 }

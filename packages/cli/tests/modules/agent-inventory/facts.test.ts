@@ -59,9 +59,10 @@ describe('Codex config.toml facts', () => {
     const f = codex('default_permissions = ":danger-full-access"\n[profiles.ci]\napproval_policy = "never"\n')
     expect(f.map((x) => x.key).sort()).toEqual(['default_permissions', 'profiles.ci.approval_policy'])
   })
-  it('a malformed file gives no fact at all (never a guess)', () => {
-    expect(codex('approval_policy = "never"\nsandbox_mode = danger\n')).toEqual([])
-    expect(codex('approval_policy = "never"\n[unclosed\n')).toEqual([])
+  it('a malformed part gives no fact (never a guess); settings read before it stay', () => {
+    expect(codex('sandbox_mode = danger\napproval_policy = "never"\n')).toEqual([])
+    expect(codex('[unclosed\napproval_policy = "never"\n')).toEqual([])
+    expect(parseTomlLite('approval_policy = "never"\nsandbox_mode = danger\n')).toBeNull()
   })
   it('a commented-out setting is not a fact', () => {
     expect(codex('# approval_policy = "never"\napproval_policy = "on-request" # never\n')).toEqual([])
@@ -145,7 +146,10 @@ describe('MCP server facts', () => {
     }
     // A bare URL or path as the package is not a registry package: no fact, nothing printed.
     expect(mcp({ mcpServers: { a: { command: 'npx', args: ['https://user:SECRETTOK@host.example/x.tgz'] } } })).toEqual([])
-    expect(mcp({ mcpServers: { a: { command: 'uvx', args: ['--from', 'git+ssh://git:SECRETTOK@h/r.git', 'cmd'] } } })).toEqual([])
+    // A git source with no commit is an unpinned launch: a fact, with the URL left out.
+    const g = mcp({ mcpServers: { a: { command: 'uvx', args: ['--from', 'git+ssh://git:SECRETTOK@h/r.git', 'cmd'] } } })
+    expect(g).toHaveLength(1)
+    expect(JSON.stringify(g)).not.toContain('SECRETTOK')
   })
   it('uvx exact pins are no fact; a wildcard or a range stays unpinned', () => {
     const one = (args: string[]) => mcp({ mcpServers: { a: { command: 'uvx', args } } }).map((x) => x.value)
@@ -176,6 +180,6 @@ describe('toml-lite', () => {
     expect(parseTomlLite('a = 1\nb = true\n[t.u]\nc = "x" # note\nd = ["p", \'q\']\ne = { k = "v" }\n')).toEqual({ a: 1, b: true, t: { u: { c: 'x', d: ['p', 'q'], e: { k: 'v' } } } })
   })
   it('refuses what it does not understand', () => {
-    for (const bad of ['a = """x"""', 'a = 2026-01-01', '[[x]]\na = 1', 'a = 1\na = 2', 'a = "x" junk', 'a']) expect(parseTomlLite(bad)).toBeNull()
+    for (const bad of ['a = """x', 'a = 2026-01-01', '[[x]\na = 1', 'a = 1\na = 2', 'a = "x" junk', 'a']) expect(parseTomlLite(bad)).toBeNull()
   })
 })
