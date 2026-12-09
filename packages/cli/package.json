@@ -31,11 +31,11 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "chalk": "^5.4.0",
-    "commander": "^13.1.0",
+    "chalk": "^6.0.1",
+    "commander": "^15.1.0",
     "fast-glob": "^3.3.0",
     "minimatch": "^11.0.1",
-    "re2js": "2.8.7",
+    "re2js": "2.10.0",
     "yaml": "^2.9.1"
   },
   "overrides": {
@@ -45,13 +45,13 @@
   "devDependencies": {
     "@agenticcli/matcher-contract": "workspace:*",
     "@agenticcli/shared": "workspace:*",
-    "@types/node": "^22.0.0",
-    "@typescript-eslint/eslint-plugin": "^7",
-    "@typescript-eslint/parser": "^7",
-    "eslint": "^8",
-    "tsup": "^8.5.1",
-    "typescript": "^5.8.0",
-    "vitest": "^4.1.11"
+    "@types/node": "^26.6.7",
+    "@typescript-eslint/eslint-plugin": "^8",
+    "@typescript-eslint/parser": "^8",
+    "eslint": "^10",
+    "tsup": "^9.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
   },
   "keywords": [
     "shipguard",
