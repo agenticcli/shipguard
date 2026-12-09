@@ -6,7 +6,7 @@ import { foldContent } from '../core/rule-prefilter.js'
 // Single definition of the masked-secret format lives in core/redact.ts (also used centrally
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
-import { classifyPathRole, isEnvTemplatePath } from '../core/path-role.js'
+import { classifyPathRole, isEnvTemplatePath, type PathRole } from '../core/path-role.js'
 import { isGithubTokenPrefix, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
 
 // ---------------------------------------------------------------------------
@@ -864,13 +864,9 @@ function urlHasRealPassword(value: string): boolean {
   return !isPlaceholderValue(`://u:${pw}@`)
 }
 
-/**
- * True when a .env file carries something that could be a secret. Inverted on purpose (fail closed): ANY
- * non-empty value flags the file unless it is a known-public shape (anon JWT, pk_ / sb_publishable_ keys, a
- * NEXT_PUBLIC_-style variable that is not secret-named, booleans, ports, hostnames and URLs without
- * credentials) or a whole-value placeholder. Pure.
- */
-export function envFileHasSecret(content: string): boolean {
+/** The `KEY=value` lines of a .env file with a non-empty value: comments, blank lines and inline comments dropped, quotes removed. Pure. */
+function envAssignments(content: string): Array<{ key: string; value: string }> {
+  const out: Array<{ key: string; value: string }> = []
   for (const raw of content.split('\n')) {
     const line = raw.trim()
     if (line === '' || line.startsWith('#')) continue
@@ -884,7 +880,19 @@ export function envFileHasSecret(content: string): boolean {
       const c = INLINE_COMMENT_RE.exec(value)
       value = (c ? value.slice(0, c.index) : value).trim()
     }
-    if (value === '') continue
+    if (value !== '') out.push({ key, value })
+  }
+  return out
+}
+
+/**
+ * True when a .env file carries something that could be a secret. Inverted on purpose (fail closed): ANY
+ * non-empty value flags the file unless it is a known-public shape (anon JWT, pk_ / sb_publishable_ keys, a
+ * NEXT_PUBLIC_-style variable that is not secret-named, booleans, ports, hostnames and URLs without
+ * credentials) or a whole-value placeholder. Pure.
+ */
+export function envFileHasSecret(content: string): boolean {
+  for (const { key, value } of envAssignments(content)) {
     if (URL_USERINFO_RE.test(value)) {
       if (urlHasRealPassword(value)) return true
       continue
@@ -968,6 +976,96 @@ function looksRandomLetters(value: string): boolean {
   let flips = 0
   for (let i = 1; i < value.length; i++) if (UPPER_RE.test(value[i]) !== UPPER_RE.test(value[i - 1])) flips++
   return flips / value.length >= 0.3 && shannonEntropy(value) >= 4.5
+}
+
+// ---------------------------------------------------------------------------
+// Stand-ins: listed as a warning, never a stop. A real-format provider key (judged by core/key-validators) is never
+// decided here: it stops in every place below.
+// ---------------------------------------------------------------------------
+
+const PERCENT_ESCAPE_RE = compileDetectorRegex(`%[0-9a-fA-F]{2}`)
+
+/**
+ * A password that reads as made by a machine: 10+ characters, well spread, and letters with digits or both letter cases. A
+ * word, a name or `testpass` is not. A URL escape (`%40`) is not a character of it.
+ */
+function looksRandomPassword(password: string): boolean {
+  const pw = PERCENT_ESCAPE_RE.replace(password, '')
+  if (pw.length < 10 || shannonEntropy(pw) < 3.0) return false
+  return (HAS_DIGIT_RE.test(pw) && HAS_LETTER_RE.test(pw)) || (UPPER_RE.test(pw) && LOWER_RE.test(pw))
+}
+
+// Folders that hold test material by design. A private key block under one of them (below a test path) is a test certificate.
+const FIXTURE_DIRS = new Set(['spec', 'specs', 'fixtures', '__fixtures__', 'testdata', 'test-data', 'cert', 'certs', 'certificates'])
+
+/** True when a path has a fixture folder (spec, fixtures, cert...) above its file name. Pure. */
+function inFixtureDir(relativePath: string): boolean {
+  return relativePath.split('\\').join('/').split('/').slice(0, -1).some((dir) => FIXTURE_DIRS.has(dir.toLowerCase()))
+}
+
+/** User, password and first host of a `scheme://user:password@host` value (the password may hold `@`). null when it has no password. Pure. */
+function dbUrlParts(value: string): { password: string; host: string } | null {
+  const start = value.indexOf('://')
+  if (start < 0) return null
+  const rest = value.slice(start + 3)
+  let end = rest.length
+  for (const stop of ['/', '?', '#']) {
+    const at = rest.indexOf(stop)
+    if (at >= 0 && at < end) end = at
+  }
+  const authority = rest.slice(0, end)
+  const at = authority.lastIndexOf('@')
+  if (at < 0) return null
+  const info = authority.slice(0, at)
+  const colon = info.indexOf(':')
+  if (colon < 0) return null
+  return { password: info.slice(colon + 1), host: (authority.slice(at + 1).split(',')[0] ?? '').split(':')[0].toLowerCase() }
+}
+
+// A host with no dot is a container or service name (`db`, `postgres`): not reachable from outside the machine or network.
+const SERVICE_HOST_RE = compileDetectorRegex(`^[a-z][a-z0-9_\\-]*$`, 'i')
+
+/**
+ * True when a database URL with a password is a sample, not a credential: its password is not random-looking AND the URL
+ * sits in docs, in a test or spec path, or on a service host (`umami:umami@db`). A random-looking password or a real
+ * hostname outside docs and tests is not matched, and neither is a URL for this machine (isLocalDevDbUrl decides those). Pure.
+ */
+export function isSampleDbUrl(value: string, role: PathRole | null): boolean {
+  const parts = dbUrlParts(value)
+  if (parts === null || parts.password === '' || looksRandomPassword(parts.password)) return false
+  if (role === 'docs' || role === 'test') return true
+  return parts.host !== 'localhost' && SERVICE_HOST_RE.test(parts.host)
+}
+
+const DB_URL_PATTERN_NAME = 'Database URL with Credentials'
+const CHANGE_THIS_RE = compileDetectorRegex(`^change[_\\-]?this$`, 'i')
+const EXAMPLE_EMAIL_RE = compileDetectorRegex(`^[^@\\s]+@(?:example\\.(?:com|org|net)|localhost|[a-z0-9.\\-]*\\.example)$`, 'i')
+const LOCAL_HOST_VALUE_RE = compileDetectorRegex(`^(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|host\\.docker\\.internal)(?::[0-9]{1,5})?$`, 'i')
+const SWITCH_VALUE_RE = compileDetectorRegex(`^(?:true|false|yes|no|on|off)$`, 'i')
+const WHITESPACE_RE = compileDetectorRegex(`\\s`)
+
+/** True when one .env value is plainly not a credential: a placeholder, a local host, an example email, a sample URL, plain words. Pure. */
+function isHarmlessEnvValue(key: string, value: string): boolean {
+  if (keyKindOf(value) !== null) return false // a provider-prefixed key is judged by its own format, never as a placeholder
+  if (value.includes('hooks.slack.com/') || value.includes('/api/webhooks/')) return false
+  if (URL_USERINFO_RE.test(value)) return !urlHasRealPassword(value) || isLocalDevDbUrl(value) || isSampleDbUrl(value, null)
+  if (isPublicKeyValue(value) || isPlaceholderValue(value) || CHANGE_THIS_RE.test(value)) return true
+  if (LOCAL_HOST_VALUE_RE.test(value) || EXAMPLE_EMAIL_RE.test(value)) return true
+  if (SECRET_KEY_NAME_RE.test(key) && !(PUBLIC_PREFIX_KEY_RE.test(key) && !STRONG_SECRET_NAME_RE.test(key))) {
+    // A secret-named variable holds a secret unless its value is a stand-in, a well-known default or a switch.
+    return isStandInValue(value) || COMMON_DEV_PASSWORDS.has(value.toLowerCase()) || SWITCH_VALUE_RE.test(value)
+  }
+  if (value.includes('://')) return !value.includes('@') // a list of plain URLs; one with credentials is judged as a secret
+  return WHITESPACE_RE.test(value) || (!looksRandomPassword(value) && !looksRandomToken(value))
+}
+
+/**
+ * True when every value in a .env file is harmless (isHarmlessEnvValue): the file is committed but holds placeholders
+ * (`changethis`, localhost, example emails), not credentials. Any random-looking value, any provider-prefixed key and
+ * any secret-named value that is not a stand-in makes it false. Pure.
+ */
+export function envFileOnlyPlaceholders(content: string): boolean {
+  return envAssignments(content).every(({ key, value }) => isHarmlessEnvValue(key, value))
 }
 
 export interface SecretsResult {
@@ -1059,7 +1157,9 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           'A PEM private key block is embedded in the source file. This exposes cryptographic material that can be used to impersonate services, decrypt data, or forge signatures.',
         recommendation:
           'Remove the private key from the codebase immediately. Store keys in a secrets manager (e.g., AWS Secrets Manager, Vault) or as environment variables.',
-        blocking: policy.block.includes(id) && pkVerdict !== 'invalid',
+        // A block in a spec, fixtures or cert folder below a test path is a test certificate by default: listed, not a stop
+        // (`--include-tests` reads those paths as code again). The same block anywhere else stops, tests/ code files included.
+        blocking: policy.block.includes(id) && pkVerdict !== 'invalid' && !(role === 'test' && inFixtureDir(relativePath)),
       })
     }
 
@@ -1203,6 +1303,11 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           const verdict = pattern.kindOf === undefined ? null : judgeKey(pattern.kindOf(secretValue), secretValue)
           if (inComment && verdict === 'invalid') { ignoredTestValues++; continue } // a look-alike in a comment is only counted
           const fake = verdict === null ? looksFakeKey(secretPart(secretValue)) : verdict === 'invalid'
+          // Stand-ins that are listed and never stop (no provider format to prove them): a sample database URL (default password on a
+          // service host, a docs placeholder, a test fixture) and an unprefixed random-looking value in an env template.
+          const standIn = verdict === null && pattern.nameBased === true && (
+            pattern.name === DB_URL_PATTERN_NAME ? isSampleDbUrl(secretValue, role) : isEnvTemplatePath(relativePath)
+          )
           const secretFinding: Finding = {
             id: pattern.id,
             title: pattern.name,
@@ -1218,7 +1323,7 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             // blocks. A provider-prefixed look-alike never blocks anywhere; a key whose format is PROVEN (checksum, key
             // parse) or merely PLAUSIBLE (not a stand-in) blocks in every folder, test, example, docs and demo included
             // (a folder never hides a real-format key; only a look-alike there is non-blocking).
-            blocking: policy.block.includes(pattern.id) && (
+            blocking: policy.block.includes(pattern.id) && !standIn && (
               verdict === null ? !(fake && (role !== null || isEnvTemplatePath(relativePath)))
                 : verdict === 'valid' || verdict === 'plausible'
             ),
@@ -1236,6 +1341,9 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
     // value, a credential URL) or another finding of its own.
     if (envFindingIdx >= 0 && !envFileHasSecret(content) && !findings.slice(envFindingIdx + 1).some((f) => f.file === relativePath)) {
       findings.splice(envFindingIdx, 1)
+    } else if (envFindingIdx >= 0 && envFileOnlyPlaceholders(content)) {
+      // Committed, but every value is a placeholder (`changethis`, localhost, an example email): listed, not a stop.
+      findings[envFindingIdx].blocking = false
     }
   }
   settleReadingCounts()

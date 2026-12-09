@@ -224,7 +224,9 @@ describe('a proven key stops in any path; a look-alike never stops', () => {
 
   it('a private key stops only when a key is behind the header; a header alone is LOW', () => {
     expect(stops('src/k.ts', REAL_PEM('ec'))).toBe(true)
-    expect(stops('tests/fixtures/k.pem', REAL_PEM('ed25519'))).toBe(true)
+    expect(stops('tests/unit/k.pem', REAL_PEM('ed25519'))).toBe(true)
+    // a block in a fixtures, spec or cert folder is a test certificate: listed, not a stop (tests/checks/secrets-stand-in-warn.test.ts)
+    expect(stops('tests/fixtures/k.pem', REAL_PEM('ed25519'))).toBe(false)
     expect(stops('src/regex.ts', 'const RE = /-----BEGIN PRIVATE KEY-----/')).toBe(false)
     expect(shown('src/regex.ts', 'const RE = /-----BEGIN PRIVATE KEY-----/')).toHaveLength(1)
     // the first header is a mention, the second block is a real key: the real one wins
