@@ -74,7 +74,7 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInvent
         user: { ...r.counts, npmrc: r.npmrc },
         skipped: {
           symlinks: s.symlinks + r.skipped.symlinks, tooLarge: s.tooLarge + r.skipped.tooLarge, unreadable: s.unreadable + r.skipped.unreadable,
-          unparsed: s.unparsed + r.skipped.unparsed, overCap: s.overCap + r.skipped.overCap,
+          unparsed: s.unparsed + r.skipped.unparsed, partlyRead: s.partlyRead, partlyReadTables: s.partlyReadTables, overCap: s.overCap + r.skipped.overCap,
         },
       }
       return r.files

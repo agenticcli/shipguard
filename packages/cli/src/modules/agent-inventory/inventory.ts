@@ -19,6 +19,9 @@ export interface Skipped {
   unreadable: number
   /** A JSON file that is not valid JSON or has no object where one is needed: counted as a file, servers unknown. */
   unparsed: number
+  /** Codex configs read only in part: N tables in all could not be parsed (the rest was read). */
+  partlyRead: number
+  partlyReadTables: number
   /** Items beyond the per-kind or byte cap: counted, but not handed to the rules. */
   overCap: number
 }
@@ -39,7 +42,7 @@ export interface Inventory {
 }
 
 export const emptyCounts = (): Counts => ({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0 })
-export const emptySkipped = (): Skipped => ({ symlinks: 0, tooLarge: 0, unreadable: 0, unparsed: 0, overCap: 0 })
+export const emptySkipped = (): Skipped => ({ symlinks: 0, tooLarge: 0, unreadable: 0, unparsed: 0, partlyRead: 0, partlyReadTables: 0, overCap: 0 })
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
@@ -70,6 +73,7 @@ export function inventoryLines(inv: Inventory): string[] {
     s.tooLarge > 0 ? plural(s.tooLarge, 'file was too large to read', 'files were too large to read') : null,
     s.unreadable > 0 ? plural(s.unreadable, 'file could not be read', 'files could not be read') : null,
     s.unparsed > 0 ? plural(s.unparsed, 'file did not parse (its servers are not counted)', 'files did not parse (their servers are not counted)') : null,
+    s.partlyRead > 0 ? `partly read: ${plural(s.partlyReadTables, 'table', 'tables')} could not be parsed in ${plural(s.partlyRead, 'file', 'files')} (the rest was read)` : null,
     s.overCap > 0 ? plural(s.overCap, 'item is over the size or count cap and was not checked', 'items are over the size or count cap and were not checked') : null,
   ].filter((x): x is string => x !== null)
   if (notes.length > 0) lines.push(`Not fully checked: ${notes.join('; ')}.`)

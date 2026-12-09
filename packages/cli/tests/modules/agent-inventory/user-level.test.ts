@@ -45,7 +45,7 @@ describe('hand count', () => {
     const r = collectUserLevelFiles(home)
     expect(r.counts).toEqual({ settings: 5, skills: 3, plugins: 1, mcpFiles: 1, mcpServers: 5 })
     expect(r.npmrc).toEqual({ present: true, registryOverride: true, tokenLine: true, insecure: false })
-    expect(r.skipped).toEqual({ symlinks: 0, tooLarge: 0, unreadable: 0, unparsed: 0, overCap: 0 })
+    expect(r.skipped).toEqual({ symlinks: 0, tooLarge: 0, unreadable: 0, unparsed: 0, partlyRead: 0, partlyReadTables: 0, overCap: 0 })
   })
 
   it('a missing home folder is an empty inventory, not an error', () => {

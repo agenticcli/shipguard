@@ -1,6 +1,7 @@
 /** Agent-setup facts: placeholders are not credentials, one-string and wrapped launch lines are read, one odd TOML table never hides the rest. Made-up fixtures only. */
 import { describe, expect, it } from 'vitest'
 import { extractFacts, unreadParts } from '../../../src/modules/agent-inventory/facts.js'
+import { createFreeAgentChecks } from '../../../src/modules/free-agent-checks/index.js'
 import { parseTomlLite, parseTomlPartial } from '../../../src/modules/agent-inventory/toml-lite.js'
 
 const mcp = (obj: unknown, rel = '.mcp.json') => extractFacts('mcp-json', rel, JSON.stringify(obj))
@@ -85,5 +86,14 @@ describe('TOML: multi-line strings, array tables, one bad table', () => {
     expect(unreadParts('settings-toml', '.codex/config.toml', 'approval_policy = "never"\n')).toBe(0)
     expect(unreadParts('mcp-json', '.mcp.json', 'not json')).toBe(0)
     expect(unreadParts('settings-toml', '.codex/config.toml', '#'.repeat(300000))).toBe(1)
+  })
+  it('the screen says a Codex config was partly read, and how many tables were not', async () => {
+    const bad = '[mcp_servers.a]\ncommand = "npx"\nargs = ["made-up-a"]\n[odd]\nwhen = 2026-01-01\n[odd2]\nwhen = 2026-01-02\n'
+    const h = createFreeAgentChecks({ built: true })
+    await h.module.collect!({ root: '/r', mode: 'full', files: [{ path: '/r/.codex/config.toml', relativePath: '.codex/config.toml', content: bad }] })
+    expect(h.getSetup()!.lines.join('\n')).toContain('partly read: 2 tables could not be parsed in 1 file (the rest was read)')
+    const ok = createFreeAgentChecks({ built: true })
+    await ok.module.collect!({ root: '/r', mode: 'full', files: [{ path: '/r/.codex/config.toml', relativePath: '.codex/config.toml', content: 'approval_policy = "never"\n' }] })
+    expect(ok.getSetup()!.lines.join('\n')).not.toContain('partly read')
   })
 })

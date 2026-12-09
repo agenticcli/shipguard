@@ -24,16 +24,21 @@ export function readProject(ctx: CollectContext): ProjectRead {
   const byRel = new Map(entries.map((e) => [e.rel, e]))
   const servers: ProjectServer[] = []
   const facts: Fact[] = []
-  let unreadFiles = 0
+  let partlyRead = 0
+  let partlyReadTables = 0
   for (const item of items) {
     const text = byRel.get(item.rel)?.text
     if (text == null) continue
     for (const name of listServers(item.kind, item.rel, text).names) servers.push({ name, file: item.rel })
     facts.push(...extractFacts(item.kind, item.rel, text))
-    if (unreadParts(item.kind, item.rel, text) > 0) unreadFiles++
+    const unread = unreadParts(item.kind, item.rel, text)
+    if (unread > 0) {
+      partlyRead++
+      partlyReadTables += unread
+    }
   }
   return {
-    inventory: { project: { ...counts, partial: ctx.mode === 'changed' }, userState: 'not-read', user: null, skipped: { ...emptySkipped(), ...skipped, unparsed: skipped.unparsed + unreadFiles } },
+    inventory: { project: { ...counts, partial: ctx.mode === 'changed' }, userState: 'not-read', user: null, skipped: { ...emptySkipped(), ...skipped, partlyRead, partlyReadTables } },
     servers,
     facts,
   }
