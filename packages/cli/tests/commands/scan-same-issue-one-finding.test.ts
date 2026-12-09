@@ -80,12 +80,11 @@ const CORS_FILE =
   "export default function handler(req, res) {\n  res.setHeader('Access-Control-Allow-Origin', '*')\n  res.end('ok')\n}\n"
 
 describe('--json: one line of wildcard CORS is one finding', () => {
-  it('exactly one generic.cors.wildcard-origin finding, at the earliest column', () => {
+  // 0.14.0: generic.cors.wildcard-origin left the bundled Free set. The one-finding-per-line collapse is covered
+  // with an injected rule in tests/core/scanner-same-issue-collapse.test.ts; here the binary reports no such finding.
+  it('no generic.cors.wildcard-origin finding (rule removed from the Free set in 0.14.0)', () => {
     const json = scanJson(mkFixture({ 'api.ts': CORS_FILE }))
-    const cors = json.findings.filter((f) => f.id === 'generic.cors.wildcard-origin')
-    expect(cors).toHaveLength(1)
-    expect(cors[0].line).toBe(2)
-    expect(cors[0].column).toBe(7)
+    expect(json.findings.filter((f) => f.id === 'generic.cors.wildcard-origin')).toHaveLength(0)
   })
 
   it('score, totalFindings and the verdict are all derived from the ONE finding', () => {
@@ -99,17 +98,7 @@ describe('--json: one line of wildcard CORS is one finding', () => {
     expect(json.riskScore.recommendation).toBe(implied)
   })
 
-  it('a wildcard on two different lines is still two findings (no over-collapse)', () => {
-    const body =
-      "export function a(res) {\n  res.setHeader('Access-Control-Allow-Origin', '*')\n}\n" +
-      "export function b(res) {\n  res.setHeader('Access-Control-Allow-Origin', '*')\n}\n"
-    const json = scanJson(mkFixture({ 'api.ts': body }))
-    const lines = json.findings
-      .filter((f) => f.id === 'generic.cors.wildcard-origin')
-      .map((f) => f.line)
-      .sort()
-    expect(lines).toEqual([2, 5])
-  })
+  // The two-lines case (no over-collapse) runs with an injected rule in scanner-same-issue-collapse.test.ts.
 })
 
 describe('--json: the whole finding list has no (rule, file, line) repeated', () => {

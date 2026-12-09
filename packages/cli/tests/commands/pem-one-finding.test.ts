@@ -38,9 +38,11 @@ describe('a single PEM private key is a single finding', () => {
     const j = await scan(`const k = \`-----BEGIN PRIVATE KEY-----\n${BODY}\n-----END PRIVATE KEY-----\n\`\n`)
     expect(j.findings.map((f) => f.id), JSON.stringify(j.findings)).toEqual(['generic.secrets.private-key-pem'])
     expect(j.findings[0].severity).toBe('critical')
-    expect(j.findings[0].blocking).toBe(true)
+    // 0.14.0: this BODY is a truncated stand-in (does not parse as a key) and the corpus rule now warns, so it does
+    // not stop; a header followed by a key that parses still does (tests/checks/secrets-validators.test.ts).
+    expect(j.findings[0].blocking).toBe(false)
     // integrate: the 'Severity raised' sentence lived in the long `explanation`, which schema 7 drops from --json (stream owner: W2b).
-    expect(j.findings[0].why).toContain('PEM-encoded private key')
+    expect(j.findings[0].why).toContain('private key') // 0.14.0 bundle text: "Remove this private key from source ..."
     expect(j.riskScore.score).toBe(50)
   })
 

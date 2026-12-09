@@ -228,7 +228,7 @@ describe('corpus key rules: the key check verdict decides, the folder does not',
     dropPathRoleFindings(found, false)
     expect(found).toHaveLength(2) // reported in both places
     expect(at(found, 'src/pay.ts').blocking).toBe(true)
-    expect(at(found, 'src/pay.ts').confidence).toBe('HIGH')
+    expect(at(found, 'src/pay.ts').confidence).not.toBe('LOW') // the 0.14.0 bundle rates this rule MEDIUM, not HIGH
     expect(at(found, 'src/pay.spec.ts').blocking).toBe(true) // a real-format key stops in any folder
   })
 
@@ -290,8 +290,10 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
 
   it('a line that cannot be read back is not judged: the finding keeps its verdict', () => {
     const { f } = hit(REAL_FINE_GRAINED)
+    f.blocking = true // the verdict the finding came with (the bundle rule warns since 0.14.0; at the base it blocked)
     expect(judgeCorpusKeyFindings([f], [])).toBe(0)
     expect(f.blocking).toBe(true)
+    expect(f.confidence).toBe('MEDIUM')
   })
 
   it('a finding the built-in check proved is never demoted, whatever value the corpus rule matched', () => {
