@@ -132,6 +132,39 @@ describe('MCP server facts', () => {
     expect(f.map((x) => [x.kind, x.key])).toEqual([['mcp.inline-credential', 'mcp_servers.db.env.DB_PASSWORD'], ['mcp.unpinned-package', 'mcp_servers.db']])
     expect(JSON.stringify(f)).not.toContain('hunter2')
   })
+  it('a URL, git, file or tarball spec never reaches the fact value (it may hold a credential)', () => {
+    const specs = [
+      'pkg@https://user:SECRETTOK@host.example/x.tgz', 'pkg@git+ssh://git:SECRETTOK@host.example/r.git', 'pkg@file:../SECRETTOK/x',
+      'pkg@github:me/SECRETTOK', 'pkg@/abs/SECRETTOK.tgz', 'pkg@SECRETTOK:x',
+    ]
+    for (const spec of specs) {
+      const f = mcp({ mcpServers: { a: { command: 'npx', args: ['-y', spec] } } })
+      expect(f).toHaveLength(1)
+      expect(f[0].value).toBe('npx pkg@<non-version spec>')
+      expect(JSON.stringify(f)).not.toContain('SECRETTOK')
+    }
+    // A bare URL or path as the package is not a registry package: no fact, nothing printed.
+    expect(mcp({ mcpServers: { a: { command: 'npx', args: ['https://user:SECRETTOK@host.example/x.tgz'] } } })).toEqual([])
+    expect(mcp({ mcpServers: { a: { command: 'uvx', args: ['--from', 'git+ssh://git:SECRETTOK@h/r.git', 'cmd'] } } })).toEqual([])
+  })
+  it('uvx exact pins are no fact; a wildcard or a range stays unpinned', () => {
+    const one = (args: string[]) => mcp({ mcpServers: { a: { command: 'uvx', args } } }).map((x) => x.value)
+    expect(one(['pkg==1.0'])).toEqual([])
+    expect(one(['--from', 'pkg==2024.1', 'cmd'])).toEqual([])
+    expect(one(['pkg==1.0rc1'])).toEqual([])
+    expect(one(['pkg==1.*'])).toEqual(['uvx pkg==1.*'])
+    expect(one(['pkg>=1.0'])).toEqual(['uvx pkg>=1.0'])
+    expect(one(['pkg~=1.0'])).toEqual(['uvx pkg~=1.0'])
+    expect(one(['pkg@latest'])).toEqual(['uvx pkg@latest'])
+  })
+  it('JSONC MCP files (comments, trailing commas) are read; an unclosed comment gives no fact', () => {
+    const t = '{\n // servers\n "servers": { /* one */ "a": { "command": "npx", "args": ["-y", "mcp-x",], }, },\n}\n'
+    expect(extractFacts('mcp-json', '.vscode/mcp.json', t).map((x) => x.value)).toEqual(['npx mcp-x'])
+    expect(extractFacts('mcp-json', '.vscode/mcp.json', '{ /* open "servers": {} }')).toEqual([])
+    // A "//" or a ",}" inside a string is text, not a comment or a trailing comma.
+    const s = JSON.stringify({ mcpServers: { a: { command: 'node', args: ['--token', 'https://x//y,}'] } } })
+    expect(extractFacts('mcp-json', '.mcp.json', s).map((x) => x.kind)).toEqual(['mcp.inline-credential'])
+  })
   it('malformed MCP JSON gives no fact', () => {
     expect(extractFacts('mcp-json', '.mcp.json', '{"mcpServers": {')).toEqual([])
     expect(mcp({ mcpServers: [1, 2] })).toEqual([])

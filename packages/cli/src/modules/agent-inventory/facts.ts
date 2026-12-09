@@ -238,6 +238,8 @@ function bindsAll(s: Server): string | null {
 }
 
 const NPX_NO_VALUE = new Set(['-y', '--yes', '-n', '--no', '--no-install', '-q', '--quiet', '--prefer-online', '--prefer-offline', '--offline', '--no-yes'])
+/** uv/PEP 440 exact release: digits with dots, optional pre/post/dev parts; no `*`. */
+const UV_EXACT = /^\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.(?:post|dev)\d+)*$/
 const SEMVER = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/
 
 /** The registry package a launcher line runs and whether its version is exact; null = not a form we can read for sure. */
@@ -267,10 +269,15 @@ function launcherPackage(command: string, args: readonly string[]): { launcher: 
       else spec = a
     }
   }
-  if (spec === undefined || spec === '' || !/^(@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*(?:(?:@|==)[^\s]*)?$/.test(spec)) return null
-  const at = launcher === 'uvx' && spec.includes('==') ? spec.indexOf('==') : spec.indexOf('@', 1)
-  const version = at < 0 ? '' : spec.slice(at + (spec.startsWith('==', at) ? 2 : 1))
-  return { launcher, spec, pinned: SEMVER.test(version) }
+  const m = spec === undefined ? null : /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*)(?:(@|==|>=|<=|~=|!=|<|>)(\S*))?$/.exec(spec)
+  if (!m) return null
+  const [, name, op, rest] = m
+  if (op === undefined) return { launcher, spec: name, pinned: false }
+  // Only a version, a dist-tag or a range is ever printed; a URL, path or git spec (it may hold a credential) never is.
+  const plain = /^[\^~<>=*A-Za-z0-9][\^~<>=*A-Za-z0-9._+|-]{0,39}$/.test(rest) && !rest.includes('..')
+  const shown = plain ? `${name}${op === '@' ? '@' : op}${rest}` : `${name}${op === '@' ? '@' : ' '}<non-version spec>`
+  const exact = launcher === 'npx' ? op === '@' && SEMVER.test(rest) : (op === '@' || op === '==') && UV_EXACT.test(rest)
+  return { launcher, spec: shown, pinned: exact }
 }
 
 function mcpFacts(file: string, servers: readonly Server[]): Fact[] {
@@ -289,9 +296,40 @@ function mcpFacts(file: string, servers: readonly Server[]): Fact[] {
 
 // ---- entry point ----------------------------------------------------------------------------------------------------
 
-function parseJsonObject(text: string): Record<string, unknown> | null {
+/** JSON with `//` and `/* *​/` comments and trailing commas (VS Code and Cursor MCP files) as plain JSON. String-aware; null when a comment or string is not closed. */
+export function stripJsonc(text: string): string | null {
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c === '"') {
+      let j = i + 1
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1
+      if (j >= text.length) return null
+      out += text.slice(i, j + 1)
+      i = j + 1
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2)
+      if (end < 0) return null
+      i = end + 2
+      out += ' '
+    } else if (c === ',' && /^,(?:\s|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*[}\]]/.test(text.slice(i, i + 4000))) {
+      i++
+    } else {
+      out += c
+      i++
+    }
+  }
+  return out
+}
+
+function parseJsonObject(text: string, jsonc = false): Record<string, unknown> | null {
   try {
-    const v: unknown = JSON.parse(text)
+    const stripped = jsonc ? stripJsonc(text) : text
+    if (stripped === null) return null
+    const v: unknown = JSON.parse(stripped)
     return isObj(v) ? v : null
   } catch {
     return null
@@ -308,7 +346,7 @@ export function extractFacts(kind: ItemKind, rel: string, text: string): Fact[] 
     const root = parseJsonObject(text)
     if (root) facts = claudeFacts(rel, root)
   } else if (kind === 'mcp-json') {
-    const root = parseJsonObject(text)
+    const root = parseJsonObject(text, true)
     if (root) facts = mcpFacts(rel, serversFromJson(rel, root))
   } else if (kind === 'settings-toml' && rel === '.codex/config.toml') {
     const t = parseTomlLite(text)
