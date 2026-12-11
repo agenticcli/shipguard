@@ -102,7 +102,7 @@ export interface CleanChecked {
   line: string
   /** How many checks ran (the same count the `Rules ran:` line prints). */
   passed: number
-  /** `13 checks passed` */
+  /** `13 rules passed; webhook and route checks found nothing` */
   passedLine: string
 }
 
@@ -137,5 +137,5 @@ export function cleanChecked(i: CleanCheckedInput): CleanChecked | null {
   const passed = !r || (r.kind === 'general' && !r.signedOut) ? i.generalRuleCount : r.kind === 'rulebook' ? r.count : null
   if (passed === null || !Number.isInteger(passed) || passed <= 0) return null
   const groups = i.agentSetupChecked ? [...CHECKED_GROUPS, 'agent setup'] : CHECKED_GROUPS
-  return { line: `checked: ${groups.join(', ')}`, passed, passedLine: `${passed} ${passed === 1 ? 'check' : 'checks'} passed` }
+  return { line: `checked: ${groups.join(', ')}`, passed, passedLine: `${passed} ${passed === 1 ? 'rule' : 'rules'} passed; webhook and route checks found nothing` }
 }

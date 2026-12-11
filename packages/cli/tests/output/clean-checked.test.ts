@@ -1,5 +1,5 @@
 /**
- * The "checked" lines of a clean result: `checked: keys, env files, webhooks, routes, agent setup` and `N checks passed`.
+ * The "checked" lines of a clean result: `checked: keys, env files, webhooks, routes, agent setup` and `N rules passed; ...`.
  * True on a clean, complete result only; one source (core/rules-ran.ts) for the screen, the JSON and the hook text.
  */
 import { afterAll, describe, expect, it } from 'vitest'
@@ -19,12 +19,12 @@ const CLEAN: CleanCheckedInput = {
 
 describe('cleanChecked', () => {
   it('Free: the four groups and the general rule count; agent setup is not named', () => {
-    expect(cleanChecked(CLEAN)).toEqual({ line: 'checked: keys, env files, webhooks, routes', passed: 33, passedLine: '33 checks passed' })
+    expect(cleanChecked(CLEAN)).toEqual({ line: 'checked: keys, env files, webhooks, routes', passed: 33, passedLine: '33 rules passed; webhook and route checks found nothing' })
   })
 
   it('Pro: agent setup is named once its check ran, and the count is the rulebook count', () => {
     const c = cleanChecked({ ...CLEAN, rulesRan: { kind: 'rulebook', count: 41, proCount: 8 }, agentSetupChecked: true })
-    expect(c).toEqual({ line: 'checked: keys, env files, webhooks, routes, agent setup', passed: 41, passedLine: '41 checks passed' })
+    expect(c).toEqual({ line: 'checked: keys, env files, webhooks, routes, agent setup', passed: 41, passedLine: '41 rules passed; webhook and route checks found nothing' })
   })
 
   it('is null the moment anything did not run or anything was found', () => {
@@ -46,7 +46,7 @@ describe('cleanChecked', () => {
 })
 
 const base = { elapsedMs: 200, strict: false, generalRuleCount: 33 }
-const checked = { line: 'checked: keys, env files, webhooks, routes, agent setup', passedLine: '41 checks passed' }
+const checked = { line: 'checked: keys, env files, webhooks, routes, agent setup', passedLine: '41 rules passed; webhook and route checks found nothing' }
 
 describe('the screen', () => {
   it('prints both lines under the verdict on a clean result', () => {
@@ -58,7 +58,7 @@ describe('the screen', () => {
 
   it('prints nothing when there are findings, even if a caller hands the lines in', () => {
     const out = renderScanScreen({ ...base, result: result([finding({ blocking: false, severity: 'low' })]), checked })
-    expect(out).not.toContain('checks passed')
+    expect(out).not.toContain('rules passed')
     expect(out).not.toContain('checked:')
   })
 
@@ -81,11 +81,11 @@ describe('the hook text', () => {
     const text = passText({ ctx, scan: scan({ checked }), gapLine: null }).text.split('\n')
     expect(text).toContain(checked.line)
     expect(text[text.indexOf(checked.line) + 1]).toBe(checked.passedLine)
-    expect(passText({ ctx, scan: scan(), gapLine: null }).text).not.toContain('checks passed')
+    expect(passText({ ctx, scan: scan(), gapLine: null }).text).not.toContain('rules passed')
   })
 
   it('never prints them beside a review verdict', () => {
-    expect(passText({ ctx, scan: scan({ verdict: 'REVIEW_BEFORE_SHIP', checked }), gapLine: null }).text).not.toContain('checks passed')
+    expect(passText({ ctx, scan: scan({ verdict: 'REVIEW_BEFORE_SHIP', checked }), gapLine: null }).text).not.toContain('rules passed')
   })
 
   it('reads them from the scan JSON `rules.checked`, cleaned', () => {
@@ -104,7 +104,7 @@ describe('the built CLI, Free (screen, JSON and hook-style quiet use the same wo
     const json = (await runCli(['scan', '--json'], { cwd: dir })).json!
     const c = json.rules.checked as { line: string; passed: number; passedLine: string }
     expect(c.line).toBe('checked: keys, env files, webhooks, routes')
-    expect(c.passedLine).toBe(`${c.passed} checks passed`)
+    expect(c.passedLine).toBe(`${c.passed} rules passed; webhook and route checks found nothing`)
     expect(c.passed).toBe(json.rules.applied)
     const screen = (await runCli(['scan'], { cwd: dir })).stdout.split('\n')
     expect(screen).toContain(c.line)
@@ -116,7 +116,7 @@ describe('the built CLI, Free (screen, JSON and hook-style quiet use the same wo
     const run = await runCli(['scan', '--json'], { cwd: dir })
     expect(run.json!.findings.length).toBeGreaterThan(0)
     expect('checked' in run.json!.rules).toBe(false)
-    expect((await runCli(['scan'], { cwd: dir })).stdout).not.toMatch(/checks passed|checked: /)
+    expect((await runCli(['scan'], { cwd: dir })).stdout).not.toMatch(/rules passed|checked: /)
   })
 
   it('a category filter scans part of the rulebook: no lines', async () => {

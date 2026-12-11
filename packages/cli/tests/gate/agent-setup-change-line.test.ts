@@ -266,7 +266,7 @@ describe('a clean repo that has agent files still gets the list', () => {
     const c = p.json.rules.checked as { line: string; passed: number; passedLine: string }
     expect(c.line).toBe('checked: keys, env files, webhooks, routes, agent setup')
     expect(c.passed).toBe(p.json.rules.applied)
-    expect(c.passedLine).toBe(`${c.passed} ${c.passed === 1 ? 'check' : 'checks'} passed`)
+    expect(c.passedLine).toBe(`${c.passed} ${c.passed === 1 ? 'rule' : 'rules'} passed; webhook and route checks found nothing`)
     expect(p.text.split('\n')).toEqual(expect.arrayContaining([c.line, c.passedLine]))
     process.chdir(main)
     out.length = 0
@@ -280,7 +280,7 @@ describe('a clean repo that has agent files still gets the list', () => {
     const p = await push(main)
     expect(p.json.findings.length).toBeGreaterThan(0)
     expect('checked' in p.json.rules).toBe(false)
-    expect(p.text).not.toContain('checks passed')
+    expect(p.text).not.toContain('rules passed')
   })
 
   it('the same repo with no agent files still prints the line (zeros), never a silent gap', async () => {
