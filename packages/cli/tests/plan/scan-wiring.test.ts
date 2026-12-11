@@ -1,4 +1,4 @@
-/** W1b: the plan block through the real CLI (built dist): JSON recommendation, mute, setup of counters, upgrade, status, telemetry list. */
+/** : the plan block through the real CLI (built dist): JSON recommendation, mute, setup of counters, upgrade, status, telemetry list. */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'

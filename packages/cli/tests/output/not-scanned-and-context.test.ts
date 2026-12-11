@@ -1,4 +1,4 @@
-/** W2a acceptance tests: the Not scanned collector, shell quoting, and the read-only screen facts. */
+/** Acceptance tests: the Not scanned collector, shell quoting, and the read-only screen facts. */
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

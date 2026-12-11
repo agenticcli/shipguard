@@ -462,7 +462,7 @@ describe('first-run welcome banner (scan command integration)', () => {
 // ---------------------------------------------------------------------------
 
 describe('verbose human output (default)', () => {
-  it('default output has no links box and no tips (spec 01 rule 4); line 1 is the verdict', async () => {
+  it('default output has no links box and no tips (the output contract); line 1 is the verdict', async () => {
     const dir = makeProjectDir()
     const originalCwd = process.cwd()
     process.chdir(dir)

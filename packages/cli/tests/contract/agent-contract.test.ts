@@ -1,5 +1,5 @@
 /**
- * W2b: the agent contract, pure functions (spec 02 + 06).
+ * : the agent contract, pure functions (the output contract + 06).
  * outcome.ts (codes, template, agentAction precedence, nextSteps, loop state, occurrence key) and rerun.ts.
  */
 import { describe, it, expect } from 'vitest'
@@ -22,7 +22,7 @@ function finding(over: Partial<Finding> = {}): Finding {
 describe('error code table (one table, every code has cause + fix + agent action)', () => {
   const codes = Object.keys(ERROR_CODES) as ErrorCode[]
 
-  it('has every code of spec 02 and nothing else', () => {
+  it('has every code of the output contract and nothing else', () => {
     expect(codes.sort()).toEqual([
       'CONFIRMATION_REQUIRED', 'GATE_CONFIG_INVALID', 'GATE_NOT_STARTED', 'GATE_STARTUP_STALLED', 'GATE_TIMEOUT',
       'INTERNAL_ERROR', 'INVALID_POLICY', 'LOGIN_CANCELLED', 'LOGIN_CONFIRM_FAILED', 'LOGIN_EXPIRED', 'LOGIN_REQUIRED',
@@ -113,7 +113,7 @@ describe('occurrence key and redaction text', () => {
   })
 })
 
-describe('loop state (spec 04): runs = consecutive repeats of the same rule + file', () => {
+describe('loop state (the output contract): runs = consecutive repeats of the same rule + file', () => {
   const blocking = (...ids: Array<[string, string]>): Map<string, string> =>
     blockingOccurrences(ids.map(([id, file]) => finding({ id, file })))
 
@@ -241,7 +241,7 @@ describe('nextSteps', () => {
   })
 })
 
-describe('plan block with no plan data (spec 02 coverage branch): states no plan fact', () => {
+describe('plan block with no plan data (the output contract coverage branch): states no plan fact', () => {
   const input: Parameters<typeof buildPlanJson>[0] = {
     plan: { status: 'unavailable', reason: 'NOT_FETCHED', command: 'shipguard upgrade', link: null, server: null },
     signedIn: false, accountStatus: null,
@@ -276,7 +276,7 @@ describe('plan block with no plan data (spec 02 coverage branch): states no plan
   })
 })
 
-describe('re-run command builder (spec 01 rule 7): one function, one test per option', () => {
+describe('re-run command builder (the output contract): one function, one test per option', () => {
   const root = '/work/proj'
   const mk = (over: Partial<Parameters<typeof buildRerunCommand>[0]> = {}): string =>
     buildRerunCommand({ invocationCwd: root, scanRoot: root, ...over })

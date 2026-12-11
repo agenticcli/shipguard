@@ -680,7 +680,7 @@ describe('TC-RPT-01 — report markdown structure', () => {
 
     const { readFileSync } = await import('node:fs')
     const content = readFileSync(outputPath, 'utf-8')
-    expect(content).toMatch(/^# ShipGuard report: DO NOT SHIP \(run /)  // verdict title at the top (spec 01 layout)
+    expect(content).toMatch(/^# ShipGuard report: DO NOT SHIP \(run /)  // verdict title at the top (the output contract layout)
     expect(content).toContain('## Fix in this order')
     expect(content).toContain('## Not scanned (0)')
     expect(content).toContain('## Ignored (0)')

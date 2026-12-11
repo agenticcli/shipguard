@@ -1,5 +1,5 @@
 /**
- * B10 + B18 (end-to-end rows) + B19 (full-scan name aliasing, judge R3 MAJOR 3) + B22 (nested root).
+ * B10 + B18 (end-to-end rows) + B19 (full-scan name aliasing, review) + B22 (nested root).
  */
 import { execSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'

@@ -108,7 +108,7 @@ describe('generateReport', () => {
     await generateReport(result, outputPath)
 
     const content = readFileSync(outputPath, 'utf-8')
-    // Header line (spec 01): same field names and order as the screen; no score on the report
+    // Header line (the output contract): same field names and order as the screen; no score on the report
     expect(content.split('\n')[1]).toMatch(/^verdict: DO NOT SHIP {3}blocking: 1 {3}findings: 2 {3}incomplete: no {3}files: 42 {3}rules: \S+ {3}when: 2026-05-27 12:00 UTC$/)
     expect(content).not.toContain('65/100')
   })

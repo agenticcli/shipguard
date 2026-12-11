@@ -1,5 +1,5 @@
 /**
- * `shipguard setup` (W4a, spec 07): each agent target on a temp repo, dry-run and confirmation, announced writes
+ * `shipguard setup` (W4a, the output contract): each agent target on a temp repo, dry-run and confirmation, announced writes
  * equal actual writes, the Claude hook flags by Claude Code version, the CI template, offer-cache priming gates.
  * Real files and a real `sh` (the fail-closed check); no network (the priming fetch is a stub).
  */
@@ -406,7 +406,7 @@ describe('the CLI the hook runs', () => {
   })
 })
 
-describe('offer-cache priming (spec 07, G1)', () => {
+describe('offer-cache priming (the output contract, G1)', () => {
   it('after the yes: one generic fetch, no stack data in the request, named in the preview', async () => {
     const h = harness(dir)
     await run({ agent: 'claude' }, h)

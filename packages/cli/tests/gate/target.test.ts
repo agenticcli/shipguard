@@ -1,5 +1,5 @@
 /**
- * Which directory and commit does a hooked command target? (spec 03, owner decision A1)
+ * Which directory and commit does a hooked command target? (the output contract, decision A1)
  *
  * Parsing table for `cd X &&`, `git -C X`, nested shells and the cases that must fail closed.
  * Pure: no filesystem, no git.

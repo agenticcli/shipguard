@@ -1,4 +1,4 @@
-/** W2a acceptance tests: the per-finding fix record (spec 04): one sentence everywhere, stack handling, order. */
+/** Acceptance tests: the per-finding fix record (the output contract): one sentence everywhere, stack handling, order. */
 import { describe, it, expect } from 'vitest'
 import { fixGuidance, firstSentence, orderFindings } from '../../src/core/fix-guidance.js'
 import { stackDisplayName as outcomeDisplayName } from '../../src/core/outcome.js'
@@ -69,7 +69,7 @@ describe('firstSentence', () => {
   })
 })
 
-describe('orderFindings (spec 04 order)', () => {
+describe('orderFindings (the output contract order)', () => {
   it('exposed secrets first, then other blocking by severity (payments and auth first), then non-blocking, LOW last', () => {
     const ids = orderFindings([...a1Findings()].reverse()).map((f) => f.id)
     expect(ids).toEqual([

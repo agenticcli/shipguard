@@ -5,7 +5,7 @@
  *      (15 of the 17), which the screen does not show;
  *   2. the screen renderer prints `[<plan> rule]` only for a finding with `origin: 'rulebook'`, but scan.ts never set
  *      that on the findings it handed over (only the JSON builder knows `origin`), so no line was marked.
- * Spec: OUTPUT-SPEC 05 "First Pro scan: the receipt": the count is the findings shown, each ends with `[Pro rule]`.
+ * Spec: the output contract "First Pro scan: the receipt": the count is the findings shown, each ends with `[Pro rule]`.
  *
  * Harness: scanner, policy and the rulebook download are mocked at the module edge (as scan-pro-scanid.test.ts does);
  * a signed-in HOME, a terminal stdout and everything else are the real thing.

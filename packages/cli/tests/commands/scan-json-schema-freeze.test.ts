@@ -64,7 +64,7 @@ const REQUIRED_TOP_LEVEL = [
   'coverage',
   // 0.12: what this run's exit code means, always present. Additive (no schemaVersion bump).
   'exitMeaning',
-  // 7 (0.13, spec 02): the agent contract, all additive beside the 0.12 keys above.
+  // 7 (0.13, the output contract): the agent contract, all additive beside the 0.12 keys above.
   'ok',
   'verdict',
   'exit',

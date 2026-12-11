@@ -1,5 +1,5 @@
 /**
- * Plan W0 file checks: the OpenVEX statement (valid, linked from SECURITY.md, honest against the code),
+ * the release plan file checks: the OpenVEX statement (valid, linked from SECURITY.md, honest against the code),
  * the G-PLAN script (fail closed, exact-phrase allowlist) and the release workflow (no dist-tag step).
  */
 import { spawnSync } from 'node:child_process'
@@ -54,7 +54,7 @@ describe('OpenVEX statement (docs/security/shipguard.openvex.json)', () => {
     const reachable = patterns.some((p) => p.includes(hostile))
     const st = vex.statements.find((s: { vulnerability: { name: string } }) => s.vulnerability.name === 'GHSA-fc5q-39xc-vjpf')
     expect(st).toBeTruthy()
-    // The route is closed (W3 escapes both values), so the statement is not_affected and names its evidence.
+    // The route is closed (escapes both values), so the statement is not_affected and names its evidence.
     // If the route ever reopens, this fails until the statement is set back to under_investigation.
     expect(reachable).toBe(false)
     expect(st.status).toBe('not_affected')

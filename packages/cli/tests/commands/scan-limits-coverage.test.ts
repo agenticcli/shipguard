@@ -1,6 +1,6 @@
 /**
  * B8: limits are visible (cap name and count), the head-read shortcut for files over the size cap
- * is safe (judge R3 MAJOR 1), and binary files are counted but do not use the file cap.
+ * is safe (review), and binary files are counted but do not use the file cap.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { cleanupTrees, degradeCodes, noteCodes, TEST_ONLY_FAKE_AWS_KEY_CLI, mkTree, noise, scanJson, type FileMap } from '../helpers/cli-fixture.js'

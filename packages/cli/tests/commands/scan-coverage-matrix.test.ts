@@ -65,7 +65,7 @@ const rows: Row[] = [
   { id: 'ambiguous-a1001-key-nul', files: { [CFG]: Buffer.from('a'.repeat(1001) + '\n' + ENV_KEY_LINE + '\0') }, codes: [], key: CFG, scanned: 1, decoded: { multiReading: 1 } },
   { id: 'cjk-then-key-be', files: { [CFG]: utf16be('汉'.repeat(10_000) + '\n' + ENV_KEY_LINE) }, codes: [], key: CFG, scanned: 1, decoded: { utf16: 1 } },
   { id: 'cjk-utf8-magic-nul-key', files: { [CFG]: Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.from('汉字漢字'.repeat(300) + '\n'), bytes(0), Buffer.from(ENV_KEY_LINE)]) }, codes: [], key: CFG, scanned: 1 },
-  // ---- judge R3 MAJOR 2: mixed encodings -----------------------------------------------------
+  // ---- review: mixed encodings -----------------------------------------------------
   {
     id: 'ascii-env-then-utf16le-append',
     files: { [CFG]: Buffer.concat([Buffer.from((ENV_KEY_LINE + 'APP_NAME=demo\nDEBUG=false\nPORT=3000\n'.repeat(80)).slice(0, 2000)), utf16le('EXTRA=1\nMORE=2\nSTILL=3\nAND=4\nX=5\nY=6\nZ=7\n')]) },

@@ -1,5 +1,5 @@
 /**
- * Safe mode (spec 06, owner decision A6; plan W0): `--safe-mode` / SHIPGUARD_SAFE_MODE=1 is decided in ONE
+ * Safe mode (the output contract, decision A6; plan W0): `--safe-mode` / SHIPGUARD_SAFE_MODE=1 is decided in ONE
  * place, isSafeMode() (core/telemetry-config.ts). With it on: no usage ping, no network, and nothing new
  * written to ~/.config (the sign-in token is the only allowed write outside the project, by `login`).
  * The first-line text and flag registration are wired by W2b (cli.ts); here we test the decision, the

@@ -6,7 +6,7 @@
 #   scripts/g-plan.sh --self-test fixtures: price string and 'release gate' fail, clean passes
 # Exit 0 = clean, 1 = hits (printed file:line:match), 2 = usage/could not run.
 # A line carrying the marker g-plan:allow is skipped (use only with a reason next to it).
-# W0 wires this into scripts/release-gate.sh; this file is the first cut (regexes below are the contract).
+# The release gate wires this into scripts/release-gate.sh; this file is the first cut (regexes below are the contract).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

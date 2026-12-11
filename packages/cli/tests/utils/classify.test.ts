@@ -120,7 +120,7 @@ describe('classifyFile: text branches', () => {
   })
 })
 
-describe('classifyFile: mixed encodings (judge R3 MAJOR 2)', () => {
+describe('classifyFile: mixed encodings (review)', () => {
   it('(a) ASCII .env with a key, then an appended UTF-16LE block (PowerShell 5.1 >>): key found', () => {
     const head = ascii((ENV_KEY + 'APP_NAME=demo\nDEBUG=false\nPORT=3000\n'.repeat(80)).slice(0, 2000))
     expect(head.length % 2).toBe(0)
@@ -260,7 +260,7 @@ describe('headLooksLikeRealBinary (head-read shortcut for files over the size ca
     expect(headLooksLikeRealBinary(head(gzip, noise(4096, 5)))).toBe(true)
   })
 
-  it('judge R3 MAJOR 1: the magic bytes themselves are never part of the UTF-8 test', () => {
+  it('review: the magic bytes themselves are never part of the UTF-8 test', () => {
     // PNG 0x89, JPEG 0xFF and gzip 0x8B are not valid UTF-8 on their own. Testing them would make
     // every attack head "fail", so the strict-UTF-8 test must start AFTER the magic.
     expect(headLooksLikeRealBinary(head(png, Buffer.alloc(4096)))).toBe(false)

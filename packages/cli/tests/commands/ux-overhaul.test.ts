@@ -207,7 +207,7 @@ describe('generateReport — dual reports', () => {
     expect(parsed).not.toHaveProperty('_truncated')
   })
 
-  it('md starts with the verdict title and header line (verdict at top, spec 01 report layout)', async () => {
+  it('md starts with the verdict title and header line (verdict at top, the output contract report layout)', async () => {
     const dir = mkTemp()
     const paths = await generateReport(makeScanResult(), join(dir, 'report.md'))
     const content = readFileSync(paths.mdPath, 'utf-8')
@@ -299,7 +299,7 @@ describe('scan command — no footer tips', () => {
     vi.mocked(mockScan).mockResolvedValue(makeScanResult())
   })
 
-  it('human output carries no tips: no "What now?", no feedback or rate lines (spec 01 rule 4)', async () => {
+  it('human output carries no tips: no "What now?", no feedback or rate lines (the output contract)', async () => {
     const dir = makeProjectDir()
     const orig = process.cwd()
     process.chdir(dir)

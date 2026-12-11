@@ -1,6 +1,6 @@
 /**
  * `shipguard ignore`: a reason is required, critical only from a terminal, entries live in the
- * policy file (no inline markers), and the scanner honours them. (spec 03, 04; plan W3)
+ * policy file (no inline markers), and the scanner honours them. (the output contract, 04; plan W3)
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'

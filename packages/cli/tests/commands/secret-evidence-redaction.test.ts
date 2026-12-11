@@ -239,7 +239,7 @@ describe('SEC-EVID-1 — no raw secret on any output surface', () => {
     })
   }
 
-  it('the --json evidence of a secret is type and length only (spec 06: no character of the value)', () => {
+  it('the --json evidence of a secret is type and length only (the output contract: no character of the value)', () => {
     const json = JSON.parse(captured.json)
     const byId = (id: string): { kind: string; secretType: string; valueHidden: boolean } =>
       json.findings.find((f: { id: string }) => f.id === id)?.evidenceInfo

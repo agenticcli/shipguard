@@ -1,6 +1,6 @@
 /**
  * Gate memory and clock: loop-stop counters, the 150 s deadline plan, the unfinished-gate record
- * (host kill), stale hook detection. (spec 03, 04 "Fix loop")
+ * (host kill), stale hook detection. (the output contract, 04 "Fix loop")
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

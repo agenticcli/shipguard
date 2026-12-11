@@ -1,11 +1,10 @@
 /**
- * W5 expected-diff golden (decision G1 MF5). The 0.13 scan of the generated 812-file app plus the W5
- * overlay must equal tests/golden/expected-diff-0130.json:
+ * Expected-diff golden (decision G1 MF5). The 0.13 scan of the generated 812-file app plus the  * overlay must equal tests/golden/expected-diff-0130.json:
  *   - the scan digest equals `expected.sha256`
  *   - baseline minus scan == the listed `removed` rows (each with a reason); scan minus baseline == the listed `added` rows (the built-in key check only)
  *   - every true-positive row is still reported (0 lost)
  *
- * The baseline lines were recorded once from the pre-W5 CLI (cli-0130-20261121 at 7bea077). A later
+ * The baseline lines were recorded once from the earlier CLI (cli-0130-20261121 at 7bea077). A later
  * change that adds or removes any finding fails here until the golden is reviewed and re-written.
  */
 import { createHash } from 'node:crypto'
@@ -30,7 +29,7 @@ interface Golden {
 const golden = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../golden/expected-diff-0130.json'), 'utf8')) as Golden
 const sha = (lines: string[]): string => createHash('sha256').update([...lines].sort().join('\n')).digest('hex')
 
-describe('expected-diff golden: 812-file app vs the pre-W5 baseline', () => {
+describe('expected-diff golden: 812-file app vs the earlier baseline', () => {
   it('baseline lines are intact, every removed row has a known reason, none is added', () => {
     expect(sha(golden.baseline.lines)).toBe(golden.baseline.sha256)
     expect(golden.baseline.lines).toHaveLength(golden.baseline.findings)

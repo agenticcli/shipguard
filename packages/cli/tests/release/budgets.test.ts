@@ -1,5 +1,5 @@
 /**
- * Release gate G9 (plan W0): the budget rules, tested with fake measurements. The real measuring is
+ * Release gate G9 (the release plan): the budget rules, tested with fake measurements. The real measuring is
  * run by scripts/release-gate.sh on the built CLI.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -24,7 +24,7 @@ const GOOD = {
 const failing = (m: unknown): string[] => (evaluateBudgets(m) as Array<{ id: string; ok: boolean }>).filter((r) => !r.ok).map((r) => r.id)
 
 describe('the budget numbers are the plan numbers', () => {
-  it('match plan section 7 W0', () => {
+  it('match the the release plan', () => {
     expect(BUDGETS).toMatchObject({
       tarballBytes: 800 * 1024,
       unpackedBytes: 3 * 1024 * 1024,

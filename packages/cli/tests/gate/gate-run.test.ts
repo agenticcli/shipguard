@@ -1,8 +1,8 @@
 /**
  * `shipguard gate` end to end through runGate(): real git repos and worktrees, the real commit
- * extraction, a scan stand-in that reads the extracted tree. (spec 03; plan W3 acceptance tests)
+ * extraction, a scan stand-in that reads the extracted tree. (the output contract tests)
  *
- *  - worktree push scans the worktree, not main (the false-SAFE regression, owner decision A1);
+ *  - worktree push scans the worktree, not main (the false-SAFE regression, decision A1);
  *  - deadline: a slow or late scan fails closed inside the deadline, never passes;
  *  - machine line format; loop-stop on rule + file; host kill leaves a `running` record;
  *  - no plan line except the weekly clean-pass line; the gate never fetches.

@@ -1,4 +1,4 @@
-// Shared fixtures for the W2a output tests: pure ScanResult builders for the A1, A3 and A3d screens.
+// Shared fixtures for the output tests: pure ScanResult builders for the A1, A3 and A3d screens.
 import type { Finding, ScanResult, ScanCoverage } from '@agenticcli/shared'
 import type { NotScannedSummary } from '../../src/core/not-scanned.js'
 
@@ -44,7 +44,7 @@ export function result(findings: Finding[], o: Partial<ScanResult> = {}): ScanRe
   }
 }
 
-/** The five A1 findings (spec 01 / 04). */
+/** The five A1 findings (the output contract / 04). */
 export function a1Findings(): Finding[] {
   return [
     finding(),

@@ -243,7 +243,7 @@ describe('resolveScanId — end-to-end over a real git repo + real SQLite store'
     expect(afterCommit.scanIdReused).toBe(false)
   })
 
-  it('an empty non-git directory never throws and always returns a scanId (reuse is allowed since W2b non-git persistence)', async () => {
+  it('an empty non-git directory never throws and always returns a scanId (reuse is allowed since  non-git persistence)', async () => {
     const dir = mkTemp() // no git init at all
     const policy = makePolicy({ history: { path: join(dir, 'history.db') } })
     const input = { cwd: dir, policy, cliVersion: '0.4.1', changedOnly: false, categories: [], rulebookRequested: true, frameworks: [] }
@@ -254,7 +254,7 @@ describe('resolveScanId — end-to-end over a real git repo + real SQLite store'
     expect(second.scanId).toBeTruthy()
   })
 
-  it('W2b non-git persistence: a non-git folder with files reuses its scanId on a re-run (no double charge), and a changed file mints a fresh one', async () => {
+  it(' non-git persistence: a non-git folder with files reuses its scanId on a re-run (no double charge), and a changed file mints a fresh one', async () => {
     const dir = mkTemp() // no git init at all
     writeFileSync(join(dir, 'app.js'), 'console.log(1)\n', 'utf-8')
     const policy = makePolicy({ history: { path: join(dir, 'history.db') } })
@@ -272,7 +272,7 @@ describe('resolveScanId — end-to-end over a real git repo + real SQLite store'
     expect(third.scanId).not.toBe(first.scanId)
   })
 
-  it('W2b: "rulebook requested" is part of the key: asking for the rulebook mints a different scanId than not asking', async () => {
+  it(': "rulebook requested" is part of the key: asking for the rulebook mints a different scanId than not asking', async () => {
     const dir = mkTemp()
     writeFileSync(join(dir, 'app.js'), 'x\n', 'utf-8')
     const policy = makePolicy({ history: { path: join(dir, 'history.db') } })

@@ -1,4 +1,4 @@
-/** W2a acceptance tests: the report layout (spec 01) and the history table. */
+/** Acceptance tests: the report layout (the output contract) and the history table. */
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'

@@ -1,5 +1,5 @@
 /**
- * QA (2026-11-02, qa-final on ed3a6ae9): plan A5 / judge R3 decision 2, "EPIPE handlers installed AT
+ * QA (2026-11-02, qa-final on ed3a6ae9): review decision, "EPIPE handlers installed AT
  * STARTUP in cli.ts, before parseAsync, for stdout and stderr".
  *
  * Why this test exists: the plan's mutation row "EPIPE handlers installed late (in setExitCode instead

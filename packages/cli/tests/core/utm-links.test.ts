@@ -104,7 +104,7 @@ describe('README and package.json links', () => {
     expect(new URL(pkg.homepage).pathname).toBe('/shipguard')
   })
 
-  // 2026-11-04 owner decision: the GitHub README (root) uses clean canonical URLs, no UTM tags (GitHub adds nofollow, and
+  // 2026-11-04 decision: the GitHub README (root) uses clean canonical URLs, no UTM tags (GitHub adds nofollow, and
   // tagged variants only split analytics). Supersedes the github_readme row of the 2026-10-18 scheme above.
   it('README.md: agenticcli.dev links are clean canonical URLs (no utm_ tags)', () => {
     const bad = read('README.md').split('\n').flatMap((line, i) =>

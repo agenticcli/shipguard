@@ -1,5 +1,5 @@
 /**
- * Release gates G10 (npm audit with an allowlist) and G11 (picomatch pin), plan W0.
+ * Release gates G10 (npm audit with an allowlist) and G11 (picomatch pin), the release plan.
  * Logic: scripts/check-audit.mjs, scripts/check-picomatch-pin.mjs.
  */
 import { spawnSync } from 'node:child_process'
@@ -129,7 +129,7 @@ describe('this repository', () => {
     expect(Object.keys(pkg.dependencies)).not.toContain('jose')
     expect(readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf-8')).not.toMatch(/^ {2,6}jose[@:]/m)
   })
-  // The npm description is the short "Open source CLI ..." line (owner decision 2026-11-23, licence switch),
+  // The npm description is the short "Open source CLI ..." line (decision 2026-11-23, licence switch),
   // so the core line now lives in the npm README, which is the package page.
   it('the package README carries the core line', () => {
     expect(readFileSync(join(CLI, 'README.md'), 'utf-8')).toContain('Check code against a rulebook before you ship')

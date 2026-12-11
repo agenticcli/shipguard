@@ -174,7 +174,7 @@ async function runProScan(extraArgs: string[]): Promise<{ exitCode: number | und
 }
 
 describe('explicit --pro fetch-failure behavior matrix', () => {
-  // `code` = what pro-scanner.ts raises; `publicCode` = the 0.13 error-code table entry the CLI reports (spec 02).
+  // `code` = what pro-scanner.ts raises; `publicCode` = the 0.13 error-code table entry the CLI reports (the output contract).
   const FAILURE_CLASSES: Array<{ code: string; publicCode: string; message: string; retryAfterSeconds?: number }> = [
     { code: 'AUTH_FAILED', publicCode: 'TOKEN_EXPIRED', message: 'Auth expired. Run `shipguard login` again.' },
     { code: 'INSUFFICIENT_CREDITS', publicCode: 'RULEBOOK_WITHHELD', message: 'No credits. Buy at https://agenticcli.dev/dashboard/billing' },

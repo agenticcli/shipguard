@@ -7,7 +7,7 @@
  * (coverage.files.unknownBinary, or the INVALID_UTF8 detail). A file that is neither is a silent miss.
  *
  * Inputs: seeded random encoding mixes (tests/helpers/encoding-mix.ts) plus fixed rows for the
- * mixed-encoding case of judge R3 MAJOR 2 with an ODD-length ASCII part (the build fixture uses an
+ * mixed-encoding case of review with an ODD-length ASCII part (the build fixture uses an
  * even length; with an odd length the whole buffer is no longer valid UTF-16 in either byte order).
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'

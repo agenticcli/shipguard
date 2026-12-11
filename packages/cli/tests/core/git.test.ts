@@ -128,7 +128,7 @@ describe('getChangedFiles — genuine git failure throws GitCommandError (not sw
 })
 
 // ---------------------------------------------------------------------------
-// B19 / B22 (plan A2, judge R3 MAJOR 4): exact names, NUL-separated output, nested scan root.
+// B19 / B22 (review): exact names, NUL-separated output, nested scan root.
 // ---------------------------------------------------------------------------
 describe('getChangedFilesDetailed: exact names (B19)', () => {
   const tmp: string[] = []
