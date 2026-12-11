@@ -53,19 +53,43 @@ function isPaymentRoute(relativePath: string): boolean {
 }
 
 /**
- * True for client-side files: in app/, pages/, or components/ but NOT inside
- * an API sub-path (app/api/, pages/api/).
+ * True when a file starts with a `'use client'` directive: only comments, blank lines and other directives
+ * (`'use strict'`) may come before it. Plain string work, no regular expression.
  */
-function isClientSideFile(relativePath: string): boolean {
+function hasUseClientDirective(content: string): boolean {
+  let inBlockComment = false
+  for (const raw of content.split('\n')) {
+    let line = raw.trim()
+    if (inBlockComment) {
+      const end = line.indexOf('*/')
+      if (end < 0) continue
+      inBlockComment = false
+      line = line.slice(end + 2).trim()
+    }
+    if (line === '' || line.startsWith('//')) continue
+    if (line.startsWith('/*')) {
+      const end = line.indexOf('*/', 2)
+      if (end < 0) { inBlockComment = true; continue }
+      line = line.slice(end + 2).trim()
+      if (line === '') continue
+    }
+    if (line.startsWith("'use client'") || line.startsWith('"use client"')) return true
+    if (!(line.startsWith("'") || line.startsWith('"'))) return false // code before any directive
+  }
+  return false
+}
+
+/**
+ * True for client-side files: in pages/ or components/ (client by path), or in app/ with a `'use client'` directive
+ * (an app/ file without it is a server component), but NOT inside an API sub-path (app/api/, pages/api/).
+ */
+function isClientSideFile(relativePath: string, content: string): boolean {
   // eslint-disable-next-line no-restricted-syntax
   const p = relativePath.toLowerCase().replace(/\\/g, '/') // path normalizer — not content-scanning
   // Exclude API routes — they are server-side
   if (p.startsWith('app/api/') || p.startsWith('pages/api/')) return false
-  return (
-    p.startsWith('app/') ||
-    p.startsWith('pages/') ||
-    p.startsWith('components/')
-  )
+  if (p.startsWith('app/')) return hasUseClientDirective(content)
+  return p.startsWith('pages/') || p.startsWith('components/')
 }
 
 // ---------------------------------------------------------------------------
@@ -330,7 +354,7 @@ export const payments: CheckModule = {
       // ------------------------------------------------------------------
       // 4. STRIPE_SECRET_KEY or RAZORPAY_KEY_SECRET in client-side files
       // ------------------------------------------------------------------
-      if (isClientSideFile(relativePath)) {
+      if (isClientSideFile(relativePath, content)) {
         const stripeSecretInFile = RE_STRIPE_SECRET_KEY.test(content)
         const razorpaySecretInFile = RE_RAZORPAY_KEY_SECRET.test(content)
 

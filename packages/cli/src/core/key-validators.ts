@@ -83,6 +83,54 @@ function looksRandom(body: string): boolean {
   return new Set(body).size >= Math.min(8, Math.ceil(body.length / 3)) && shannonEntropy(body) >= 2.5
 }
 
+const isUpperCode = (c: number): boolean => c >= 65 && c <= 90
+const isLowerCode = (c: number): boolean => c >= 97 && c <= 122
+
+/** True when `seg` is one word: all lower-case letters (4 or more) or a Capitalised word (an upper-case letter, then 2 or more lower-case). */
+function isWordSegment(seg: string): boolean {
+  const first = seg.charCodeAt(0)
+  const start = isUpperCode(first) ? 1 : 0
+  if (seg.length - start < (start === 1 ? 2 : 4)) return false
+  for (let i = start; i < seg.length; i++) if (!isLowerCode(seg.charCodeAt(i))) return false
+  return true
+}
+
+/**
+ * True when a key-shaped value reads as typed by a person, not drawn at random. Any one signal is enough:
+ *  - a walk: 40% or more of the steps between neighbouring characters are one up or down in the character table
+ *    (`ABCDEFGHIJKLMNOPQRSTUVWXYZ012345`), on a value of 20 or more characters (a random 32-character key sits near 3%);
+ *  - a run of the same character 8 or more times (zero padding);
+ *  - three or more whole words between `_`, `-` or `.` that make up 60% or more of the value
+ *    (`deliberately-wrong-secret-scenario-13`).
+ * A random base62 key meets these about once in 100,000 or less. It is a judge for a value that already passed the format
+ * check as `plausible`; a checksum-valid key is never run through it. Pure; no regular expression.
+ */
+export function looksHumanChosen(value: string): boolean {
+  const n = value.length
+  if (n >= 20) {
+    let steps = 0
+    for (let i = 1; i < n; i++) if (Math.abs(value.charCodeAt(i) - value.charCodeAt(i - 1)) === 1) steps++
+    if (steps >= 0.4 * (n - 1)) return true
+  }
+  let run = 1
+  for (let i = 1; i < n; i++) {
+    run = value[i] === value[i - 1] ? run + 1 : 1
+    if (run >= 8) return true
+  }
+  let words = 0
+  let wordChars = 0
+  let seg = ''
+  for (let i = 0; i <= n; i++) {
+    const c = i < n ? value[i] : '_'
+    if (c === '_' || c === '-' || c === '.') {
+      if (seg !== '' && isWordSegment(seg)) { words++; wordChars += seg.length }
+      seg = ''
+    } else seg += c
+  }
+  if (words >= 3 && wordChars >= 0.6 * n) return true
+  return false
+}
+
 // ---------------------------------------------------------------------------
 // Per-provider rules
 // ---------------------------------------------------------------------------

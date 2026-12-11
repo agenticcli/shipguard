@@ -35,7 +35,7 @@ function blockedProject(): string {
   return commit(mkTree({
     'package.json': JSON.stringify({ name: 'my-app', dependencies: { next: '16.0.0', '@supabase/supabase-js': '2.45.4' } }),
     'app/api/admin/users/route.ts': 'export async function GET() { return Response.json({}) }\n',
-    'lib/stripe.ts': `const k = "${['sk', 'live', 'abcdefghijklmnopqrstuvwxyz1234'].join('_')}"\n`,
+    'lib/stripe.ts': `const k = "${['sk', 'live', 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA'].join('_')}"\n`,
   }, { git: true }))
 }
 const cleanProject = (): string => mkTree({ 'package.json': '{"name":"clean"}', 'index.js': 'console.log(1)\n' }, { git: true })

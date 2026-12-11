@@ -16,6 +16,7 @@
 - Changed: the scan, the hook text, the plugin and agent instructions and the docs say what the gate does today: a real key stops the push, the rest is reported to you, and the agent does not change code for a warning unless you ask.
 - Changed: agent-readable output. The `--json` result is schema version 8 and carries `agentAction` and `nextSteps` on every result and every error, with one error code per failure, so an agent knows whether to fix and re-run, proceed or report.
 - Fixed: the scan said ".env file tracked in git" for a project folder that is not a git repo. It now says that only when git tracks the file; otherwise it says ".env file present in the project (may be committed)" (or "not tracked by git yet" in a git repo). The finding still stops a push as before.
+- Fixed: fewer false stops on a real web app. A key-shaped value that a person typed (an alphabet walk, hyphenated words, a long run of zeros) is now listed as a low-confidence warning instead of stopping a push, also when it sits after a name such as `apiKey` or `webhookSecret`; a random key still stops in every folder and a key with a valid checksum is never demoted. "STRIPE_SECRET_KEY used in a client file" now needs a `'use client'` file (or a `pages/` or `components/` file); a server page under `app/` that only names it in text is no longer a stop.
 
 ## 0.14.0 - 2026-12-09
 

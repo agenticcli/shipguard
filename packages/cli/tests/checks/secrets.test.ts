@@ -37,7 +37,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
   it('detects hardcoded OPENAI_API_KEY with sk-proj- prefix', () => {
     const file = makeFile(
       'lib/ai.ts',
-      `const client = new OpenAI({ apiKey: 'sk${''}-proj-abc1234XYZabcXYZabc12345' })`
+      `const client = new OpenAI({ apiKey: 'sk${''}-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd' })`
     )
     const findings = secretsCheck.run([file], DEFAULT_POLICY)
     expect(findings.length).toBeGreaterThan(0)
@@ -47,7 +47,7 @@ describe('secretsCheck — positive cases (should trigger)', () => {
     expect(f.category).toBe('secrets')
     expect(f.blocking).toBe(true)
     // Evidence should be redacted — not expose the full key
-    expect(f.evidence).not.toContain('abc1234XYZabcXYZabc12345')
+    expect(f.evidence).not.toContain('Xk93mQ7vLp2ZrT8wNc4YbH6sJd')
   })
 
   it('detects hardcoded STRIPE_SECRET_KEY with sk_live_ prefix', () => {
@@ -237,13 +237,13 @@ describe('secretsCheck — blocking respects policy', () => {
       ...DEFAULT_POLICY,
       block: [], // nothing blocks
     }
-    const file = makeFile('lib/ai.ts', `const apiKey = 'sk${''}-proj-abc1234XYZabcXYZabc12345'`)
+    const file = makeFile('lib/ai.ts', `const apiKey = 'sk${''}-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd'`)
     const findings = secretsCheck.run([file], permissivePolicy)
     expect(findings.every(f => f.blocking === false)).toBe(true)
   })
 
   it('finding IS blocking when id is in policy.block', () => {
-    const file = makeFile('lib/ai.ts', `const apiKey = 'sk${''}-proj-abc1234XYZabcXYZabc12345'`)
+    const file = makeFile('lib/ai.ts', `const apiKey = 'sk${''}-proj-Xk93mQ7vLp2ZrT8wNc4YbH6sJd'`)
     const findings = secretsCheck.run([file], DEFAULT_POLICY) // block includes 'hardcoded_secret'
     const hardcoded = findings.filter(f => f.id === 'hardcoded_secret')
     expect(hardcoded.length).toBeGreaterThan(0)

@@ -29,7 +29,7 @@ beforeAll(() => {
 afterEach(cleanup)
 
 // Split so this file does not itself hold a live-looking key.
-const STRIPE = `sk_live_${'abcdefghijklmnopqrstuvwx1234567'}`
+const STRIPE = `sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}`
 const home = mkdtempSync(join(tmpdir(), 'sg-gate-merge-home-'))
 
 /** Install the pre-merge-commit hook the way `shipguard setup --agent git` does: it runs the real gate. */

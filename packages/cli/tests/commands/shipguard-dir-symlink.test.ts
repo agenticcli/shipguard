@@ -76,7 +76,7 @@ describe('.shipguard committed as a symlink is never written through', () => {
     expect(readdirSync(out), 'files created through runs/').toEqual([])
     expect(existsSync(join(p, '.shipguard', 'reports', 'latest.md'))).toBe(false)
     // The gate (blocked commit, so it has a report to copy) copies nothing through the link either.
-    const q = mkTree({ 'lib/k.ts': `export const k = "sk_live_${'abcdefghijklmnopqrstuvwx1234567'}"\n` }, { git: true })
+    const q = mkTree({ 'lib/k.ts': `export const k = "sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}"\n` }, { git: true })
     commitAll(q)
     mkdirSync(join(q, '.shipguard', 'reports'), { recursive: true })
     symlinkSync(out, join(q, '.shipguard', 'reports', 'runs'))

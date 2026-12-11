@@ -31,7 +31,7 @@ const HOOK = process.env.SG_PLUGIN_HOOK ?? join(PLUGIN, 'hooks/shipguard-gate.sh
 const PIN = '@agenticcli/shipguard@0.13.3'
 
 // Split so this file does not itself hold a live-looking key (same shape the gate tests use).
-const STRIPE = `sk_live_${'abcdefghijklmnopqrstuvwx1234567'}`
+const STRIPE = `sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}`
 
 // ---------------------------------------------------------------- 1. files
 
