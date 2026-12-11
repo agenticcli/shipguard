@@ -1494,6 +1494,33 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
       }
     }
 
+    // An env template (.example, .sample, .template) with a random-looking value on a password-named variable: a copied
+    // template is often a real password. Warn (never stops): the file is meant to be committed, so only the value is judged.
+    if (isEnvTemplatePath(relativePath)) {
+      const tplLines = content.split('\n')
+      for (let i = 0; i < tplLines.length; i++) {
+        const [a] = envAssignments(tplLines[i])
+        if (!a || !(STRONG_SECRET_NAME_RE.test(a.key) || PW_NAME_RE.test(a.key)) || PUBLIC_PREFIX_KEY_RE.test(a.key)) continue
+        if (!looksRandomPassword(a.value) || isHarmlessEnvValue(a.key, a.value)) continue
+        if (findings.some((x) => x.file === relativePath && x.line === i + 1)) continue
+        const tplFinding: Finding = {
+          id: 'hardcoded_secret',
+          title: 'Password-like value in an env template',
+          severity: 'medium',
+          category: 'secrets',
+          file: relativePath,
+          line: i + 1,
+          evidence: `${a.key}=${maskSecret('env_template_password', a.value)}`,
+          confidence: 'LOW',
+          explanation: 'A password-named variable in an env template holds a random-looking value. A template is committed and copied, so a real password here is exposed to everyone who can read the repository.',
+          recommendation: 'Put a placeholder such as change-me in the template and keep the real password in an untracked env file or a secrets manager. If this value is real, rotate it.',
+          blocking: false,
+        }
+        stampFindingIdentity(tplFinding, a.value)
+        findings.push(tplFinding)
+      }
+    }
+
     // A tracked .env that holds only public or placeholder values is not an exposed-secrets file:
     // drop the file-level finding unless the file has a real secret (a secret-named key with a real
     // value, a credential URL) or another finding of its own.
