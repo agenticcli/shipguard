@@ -2,6 +2,7 @@
  * A bare npm, DigitalOcean, Shopify or PyPI token is found in code, in a comment line, in a committed .npmrc and in JSON.
  * Tokens are built at run time from random characters, so no token-shaped text is stored in this file.
  */
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { FileInfo, Policy } from '@agenticcli/shared'
 import { secretsCheck } from '../../src/checks/secrets.js'
@@ -14,10 +15,15 @@ const POLICY = {
   report: {},
 } as unknown as Policy
 
-let seed = 7
+// A fixed pseudo-random stream (sha256 of a counter), so the test is repeatable and the values look random, not patterned:
+// a weak generator gives runs of one character, which the human-chosen check rightly treats as a stand-in.
+let counter = 0
 const rnd = (alphabet: string, n: number): string => {
   let out = ''
-  for (let i = 0; i < n; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; out += alphabet[(seed >> 8) % alphabet.length] }
+  while (out.length < n) {
+    const bytes = createHash('sha256').update(`bare-token-test-${counter++}`).digest()
+    for (const b of bytes) if (out.length < n) out += alphabet[b % alphabet.length]
+  }
   return out
 }
 const ALNUM = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -49,5 +55,13 @@ describe.each(Object.entries(TOKENS))('%s', (title, token) => {
     const fake = prefix + 'x'.repeat(token.length - prefix.length)
     const f = file('src/a.ts', `const t = "${fake}"\n`)
     expect(secretsCheck.run([f], POLICY).some((x) => x.title === title && x.blocking)).toBe(false)
+  })
+  it('a value typed by a person (an alphabet walk or a run of one digit) is listed, not a stop', () => {
+    const prefix = /^(?:npm_|dop_v1_|shpat_|pypi-)/.exec(token)![0]
+    const n = token.length - prefix.length
+    for (const body of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz'.slice(0, n).padEnd(n, 'a'), '0123456789abcdef'.repeat(5).slice(0, n), '0'.repeat(n)]) {
+      const f = file('src/a.ts', `const t = "${prefix + body}"\n`)
+      expect(secretsCheck.run([f], POLICY).some((x) => x.title === title && x.blocking), body).toBe(false)
+    }
   })
 })
