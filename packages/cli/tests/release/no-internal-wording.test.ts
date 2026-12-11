@@ -22,6 +22,8 @@ const INTERNAL = [
   /\bplan A\d\b/,
   /\bW\d[a-z]?\b(?! ?[=:(),])/,
   /\bP0 STUB\b/,
+  /\bWP-\d+[a-z]?\b/,
+  /\(WP-\d+\)|\b\d\.\d+ item\b/,
   /plan section \d/i,
   /\bdesign \d\.\d\b/,
   /for every stream|their own streams|every stream uses/,

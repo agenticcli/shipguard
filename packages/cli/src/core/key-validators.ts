@@ -1,5 +1,5 @@
 /**
- * key-validators.ts: OFFLINE format checks for keys that are blocking evidence (plan v9 WP-10, F2).
+ * key-validators.ts: OFFLINE format checks for keys that are blocking evidence.
  *
  * A validator answers one question about a key-shaped value: could a provider have issued it?
  *   'valid'     structure proves it (a checksum that adds up, a private key that parses). A stand-in word or a

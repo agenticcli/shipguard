@@ -137,8 +137,8 @@ describe('full scan: a real-format key in a test, spec, example, docs or demo pa
     expect(missing).toEqual([])
   })
 
-  // 0.15 only: a key whose format is merely plausible (no checksum) is reported but does not stop in test, example and
-  // docs files (secrets.ts, 0.15 item). The first set is plausible-only in every file type, the second in markdown only.
+  // A key whose format is merely plausible (no checksum) is reported but does not stop in test, example and
+  // docs files (secrets.ts). The first set is plausible-only in every file type, the second in markdown only.
   // A key whose format is only plausible is reported in these files; whether it stops is not asserted here.
   const PLAUSIBLE_ONLY = new Set(['anthropic', 'google-api'])
   const PLAUSIBLE_ONLY_IN_MARKDOWN = new Set(['stripe-secret', 'stripe-restricted', 'openai', 'huggingface', 'github-fine-grained', 'aws-access-key'])

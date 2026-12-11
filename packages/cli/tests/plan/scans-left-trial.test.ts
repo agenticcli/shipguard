@@ -1,5 +1,5 @@
 /**
- * WP-15 lines: "Rulebook scans left this month: N" and the trial lines (from the one shared overlap check).
+ * "Rulebook scans left this month: N" and the trial lines (from the one shared overlap check).
  * The CLI holds no plan fact: N, the reset date, the limit wording and the plan name are the server's.
  */
 import { describe, expect, it } from 'vitest'

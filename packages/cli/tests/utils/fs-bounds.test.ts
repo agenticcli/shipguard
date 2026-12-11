@@ -30,7 +30,7 @@ afterEach(() => {
 })
 
 // ---------------------------------------------------------------------------
-// A1: File-size cap — a file over maxFileSizeBytes is read in chunks up to the chunk ceiling (WP-10), and
+// A1: File-size cap — a file over maxFileSizeBytes is read in chunks up to the chunk ceiling, and
 // skipped as too large only past it
 // ---------------------------------------------------------------------------
 

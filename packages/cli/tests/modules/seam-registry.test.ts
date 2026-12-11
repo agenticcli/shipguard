@@ -1,5 +1,5 @@
 /**
- * WP-01 seam: the registry has one stub folder per planned module, and while every module is a stub the seam
+ * Module seam: the registry has one stub folder per planned module, and while every module is a stub the seam
  * does nothing (no token, no virtual file, no `modules` key, rule lists passed through untouched).
  */
 import { existsSync } from 'node:fs'

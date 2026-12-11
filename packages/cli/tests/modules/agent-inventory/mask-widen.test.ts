@@ -1,4 +1,4 @@
-/** WP-30 follow-up: more secret key names, auth headers in args, and encoded positional args are masked (JSON and TOML). */
+/** follow-up: more secret key names, auth headers in args, and encoded positional args are masked (JSON and TOML). */
 import { describe, expect, it } from 'vitest'
 import { looksLikeEncodedSecret, maskArgs } from '../../../src/modules/agent-inventory/mask-core.js'
 import { maskFile } from '../../../src/modules/agent-inventory/mask-file.js'

@@ -1,5 +1,5 @@
 /**
- * WP-15: a served rule's expression is memory-only (PG8) and the server's error wording is untrusted text.
+ * a served rule's expression is memory-only (PG8) and the server's error wording is untrusted text.
  *  - an invalid matcher says the rule id and an error code, nothing else: no pattern, no flags, no engine message
  *    (not in the degraded warning, not in a thrown error, not in a finding's evidence, not in a log line);
  *  - every server-provided error string kept in a ProFetchError passes safe-text.

@@ -1,4 +1,4 @@
-/** WP-30: the user-level collector on a fake HOME: hand count, names, symlinks, sizes, caps, odd files, determinism. */
+/** the user-level collector on a fake HOME: hand count, names, symlinks, sizes, caps, odd files, determinism. */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

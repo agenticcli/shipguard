@@ -1,5 +1,5 @@
 /**
- * WP-30 end to end through the real scanner: a Pro rule on `@agent-home/<kind>/<n>` finds user-level content, and a name
+ * end to end through the real scanner: a Pro rule on `@agent-home/<kind>/<n>` finds user-level content, and a name
  * chosen by the user-level item (a skill called `docs` or `test`, a suppression comment inside it, a token in a setting)
  * changes nothing about how the finding is treated or what it shows.
  */

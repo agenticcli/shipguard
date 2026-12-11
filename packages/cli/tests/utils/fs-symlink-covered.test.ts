@@ -1,6 +1,6 @@
 /**
  * A symlink whose target is inside the scan root and already scanned under its own path is not a hole
- * (plan v9 WP-10; judge F5: `AGENTS.md -> CLAUDE.md` degraded the whole scan and stopped a push for nothing).
+ *.
  * Every other link stays a loud skip: links are never followed.
  *
  * Fail-before / pass-after: on 0.13.x every symlink was SYMLINK_SKIPPED (degraded).

@@ -1,7 +1,7 @@
 /**
- * modules/types.ts: the ONE contract every engine module (0.14.x / 0.15.x) plugs into (WP-01 seam).
+ * modules/types.ts: the ONE contract every engine module (0.14.x / 0.15.x) plugs into (Module seam).
  *
- * Rules a module keeps (plan v9 section 1.1):
+ * Rules a module keeps:
  *  - `run` is a pure function of (files, policy): same input, same output, no fs, no network, no clock.
  *  - `collect` is the ONLY place a module may read outside the scan root. It returns files under a
  *    virtual prefix (modules/virtual-path.ts). It never starts or contacts any process or server.
@@ -12,7 +12,7 @@
 import type { Command } from 'commander'
 import type { FileInfo, Finding, Policy } from '@agenticcli/shared'
 
-/** Every planned module id. `SHIPGUARD_OFF=<id>` accepts exactly these (plan v9 section 7.0). */
+/** Every planned module id. `SHIPGUARD_OFF=<id>` accepts exactly these. */
 export const MODULE_IDS = [
   'agent-file-keys',
   'fact-rows',

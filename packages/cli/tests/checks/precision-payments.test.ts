@@ -151,7 +151,7 @@ describe('payments precision: real flaws that must still fire', () => {
     expect(sig([route, target]).map((x) => x.file)).toEqual(['app/api/webhooks/stripe/route.ts'])
   })
 
-  // WP-02 holes (tb-0042): an idiom that sits near the real thing must not count as the real thing.
+  // holes: an idiom that sits near the real thing must not count as the real thing.
   it('tp-008: timingSafeEqual that compares a bearer token (no HMAC computed) is not a signature check', () => {
     const f = file('app/api/webhooks/stripe/route.ts', `import { timingSafeEqual } from 'crypto'
 export async function POST(req: Request) {

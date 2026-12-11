@@ -346,7 +346,7 @@ export async function scan(
   const changedInvalidUtf8 = state.invalidUtf8Files
   const changedUnreadable = state.unreadableFiles
 
-  // Module seam (WP-01): virtual files from the modules' collectors (`@pkg/...`, `@change/...`, ...). They go to the
+  // Module seam: virtual files from the modules' collectors (`@pkg/...`, `@change/...`, ...). They go to the
   // Pro rules and the module checks only: never to the legacy checks, the tree digest, the coverage or `filesScanned`.
   // No module on = no virtual file and `moduleFiles` is the very same array as `files`.
   // Pieces of a file over the size cap (`chunk`) go to the key check only: every other check and rule source skips such

@@ -8,7 +8,7 @@ import { cleanupTrees, degradeCodes, noteCodes, TEST_ONLY_FAKE_AWS_KEY_CLI, mkTr
 vi.setConfig({ testTimeout: 90_000 })
 afterAll(cleanupTrees)
 
-// Past the 8 MB chunk ceiling: a text file between the 512 KB cap and 8 MB is scanned in chunks (WP-10), not skipped.
+// Past the 8 MB chunk ceiling: a text file between the 512 KB cap and 8 MB is scanned in chunks, not skipped.
 const OVER = 9 * 1024 * 1024
 const policy = (limits: string): string => `limits:\n${limits}\n`
 

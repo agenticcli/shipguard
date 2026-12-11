@@ -8,7 +8,7 @@
  *  - `collectUserLevel`: called by the seam only with a consent, and it checks the consent again itself. Returns
  *    `@agent-home/<kind>/<n>` virtual files with masked text; kinds: settings-json, settings-toml, skill-md, plugin-json,
  *    mcp-json, claude-json (rebuilt `mcpServers` only), npmrc (rebuilt risky facts only). Rules for them match on these kinds.
- *  - The counts for the agent card (WP-31) come from `getInventory()`: same numbers as the command's JSON.
+ *  - The counts for the agent card come from `getInventory()`: same numbers as the command's JSON.
  *  - No `run`: findings come from Pro rules over the virtual files. No process, no network, nothing in telemetry.
  */
 import { homedir } from 'node:os'

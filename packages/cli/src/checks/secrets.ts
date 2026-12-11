@@ -36,7 +36,7 @@ const SECRET_SEVERITY_RANK: Readonly<Record<string, number>> = { critical: 4, hi
 interface SecretSpan { start: number; end: number; value: string; idx: number; rank: number }
 
 /**
- * Strength of the evidence behind one finding, for "the survivor keeps the stronger evidence" (WP-10):
+ * Strength of the evidence behind one finding, for "the survivor keeps the stronger evidence":
  * 3 = a validator proved the format (checksum, key parse, decoded claim) · 2 = a provider-shaped key (plausible,
  * or proven a look-alike: either way a provider rule judged this exact value) · 1 = a variable name or a generic
  * shape decided it. A generic name-based hit on the same value therefore never displaces, or un-does, the
@@ -1040,7 +1040,7 @@ function looksRandomLetters(value: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Stand-ins: listed as a warning, never a stop. A real-format provider key (judged by core/key-validators) is never
+// Stand-ins: listed as a warning, never a stop. A real-format provider key is never
 // decided here: it stops in every place below.
 // ---------------------------------------------------------------------------
 

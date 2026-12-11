@@ -1,8 +1,8 @@
 /**
- * WP-01 seam through `shipguard scan` (commands/scan.ts): the token handshake end to end, and the CLI side of the
+ * Module seam through `shipguard scan` (commands/scan.ts): the token handshake end to end, and the CLI side of the
  * compat tests of plan v9 section 16 (fix 1): the rulebook RAN (no silent fallback to general rules, the served count is
  * what the JSON says, `sgmod-*` rules are in no count), and the `--pro` exit path stays exit 3 when the rulebook is
- * not served. The server side of the compat check (old CLIs against the real rulebook) is WP-05's.
+ * not served. The server side of the compat check (old CLIs against the real rulebook) is the other side's.
  *
  * Harness: scanner, policy and the rulebook download are mocked at the module edge (as receipt-visible-findings.test.ts
  * does); a signed-in HOME and everything else are the real thing. The registry is replaced per test.

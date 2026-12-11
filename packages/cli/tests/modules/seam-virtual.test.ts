@@ -1,5 +1,5 @@
 /**
- * WP-01 seam: virtual files. A collector returns files under `@agent-home/`, `@plugin/`, `@pkg/`, `@change/` or
+ * Module seam: virtual files. A collector returns files under `@agent-home/`, `@plugin/`, `@pkg/`, `@change/` or
  * `@mcp-desc/`; they reach the Pro rules (core/scanner.ts) and the module checks, and nothing else.
  */
 import { homedir } from 'node:os'

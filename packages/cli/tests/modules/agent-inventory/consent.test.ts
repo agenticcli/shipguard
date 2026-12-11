@@ -1,5 +1,5 @@
 /**
- * WP-30 consent (plan v9 section 5.1, edge 21): `--yes`, environment variables, a run without a terminal and a hand-written
+ * consent: `--yes`, environment variables, a run without a terminal and a hand-written
  * consent file cannot create consent. (A pseudo-terminal can; nothing here says otherwise.) Without consent nothing outside
  * the project is read; the answer comes from the person at a terminal.
  */

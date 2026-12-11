@@ -561,7 +561,7 @@ async function runScan(ctx: {
   } catch (err) {
     logger.warn(`Framework detection failed — using 'generic' for the scan scope: ${err instanceof Error ? err.message : err}`)
   }
-  // Module seam (WP-01): which engine modules may run, and the frameworks list the rulebook request sends
+  // Module seam: which engine modules may run, and the frameworks list the rulebook request sends
   // (the detected names plus the token of every built module that is not off; unchanged while all are stubs).
   // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
   const modulePlan = planModules()

@@ -1,5 +1,5 @@
 /**
- * WP-01 seam: the module token handshake (plan v9 section 5.1, final judge must-fix 1).
+ * Module seam: the module token handshake.
  * (a) a module sends its token only when built in and not SHIPGUARD_OFF;
  * (b) with its switch rule in the verified rules the module is on; without it (or no verified bundle) it is off with one
  *     line in `modules.off`, never degraded, never a block;

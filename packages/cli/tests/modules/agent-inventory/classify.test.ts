@@ -1,4 +1,4 @@
-/** WP-30: the repo-level counting rules (hand count) and the MCP server counts. */
+/** the repo-level counting rules (hand count) and the MCP server counts. */
 import { describe, expect, it } from 'vitest'
 import { classifyRepoPaths, countServers, listServers } from '../../../src/modules/agent-inventory/classify.js'
 import { countProject } from '../../../src/modules/agent-inventory/project.js'
