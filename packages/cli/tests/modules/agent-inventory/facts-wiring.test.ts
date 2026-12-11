@@ -32,6 +32,23 @@ describe('Free agent checks', () => {
   })
 })
 
+describe('Free allow-any-shell fact', () => {
+  const run = async (settings: unknown) => {
+    const h = createFreeAgentChecks({ built: true })
+    await h.module.collect!({ root: '/r', mode: 'full' as const, files: [file('.claude/settings.json', JSON.stringify(settings))] })
+    return h.getSetup()!
+  }
+  it('a bare Bash or Bash(*) allow rule is shown in Free; a scoped rule is not', async () => {
+    const s = await run({ permissions: { allow: ['Bash(*)', 'Read'] } })
+    expect(s.rows.map((r) => [r.kind, r.value, r.tier])).toEqual([['claude.permissions.allow-all', 'Bash', 'free']])
+    expect(s.lines.join('\n')).toContain('allow every use of a tool')
+    expect((await run({ permissions: { allow: ['Bash(git status)'] } })).rows).toEqual([])
+  })
+  it('the other Claude facts stay Pro: bypass is not shown in Free', async () => {
+    expect((await run({ permissions: { defaultMode: 'bypassPermissions' } })).rows).toEqual([])
+  })
+})
+
 describe('Pro inventory facts', () => {
   it('shows every tier, never a secret value, and the facts are part of the compared set', async () => {
     const h = createAgentInventory({ built: true })

@@ -49,7 +49,7 @@ export interface Fact {
 
 const TIER: Readonly<Record<FactKind, FactTier>> = {
   'claude.permissions.bypass': 'pro',
-  'claude.permissions.allow-all': 'pro',
+  'claude.permissions.allow-all': 'free',
   'claude.hooks.disabled': 'pro',
   'claude.sandbox.off': 'pro',
   'claude.api-key-helper': 'pro',
