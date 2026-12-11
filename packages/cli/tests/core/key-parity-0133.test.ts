@@ -237,8 +237,8 @@ describe('0.13.3 key parity per folder: a look-alike does not stop there either'
   }
 })
 
-// These four were never prefix-matched on their own (not in the 0.13.3 blocking list); the CHANGELOG says so.
-describe('npm, DigitalOcean, Shopify and PyPI tokens are found after a secret-sounding name, not as a bare value or in a comment', () => {
+// These four are found after a secret-sounding name and also by their own prefix: as a bare value and in a comment line.
+describe('npm, DigitalOcean, Shopify and PyPI tokens are found after a secret-sounding name, as a bare value and in a comment', () => {
   const tokens: Array<[string, string, () => string]> = [
     ['npm', 'NPM_TOKEN', () => withChecksum('np' + 'm_')],
     ['digitalocean', 'DIGITALOCEAN_TOKEN', () => 'dop' + '_v1_' + pick('0123456789abcdef', 64)],
@@ -249,11 +249,11 @@ describe('npm, DigitalOcean, Shopify and PyPI tokens are found after a secret-so
     it(name + ': stops after its name', async () => {
       expect(stops(await scanOne('src/lib/' + name + '.ts', 'export const ' + varName + ' = "' + build() + '"\n'))).toBe(true)
     })
-    it(name + ': a bare value is not matched by its prefix', async () => {
-      expect(stops(await scanOne('src/lib/' + name + '.ts', call(build())))).toBe(false)
+    it(name + ': a bare value is matched by its prefix', async () => {
+      expect(stops(await scanOne('src/lib/' + name + '.ts', call(build())))).toBe(true)
     })
-    it(name + ': a value after its name in a comment line is not found', async () => {
-      expect(stops(await scanOne('src/lib/' + name + '.ts', '// ' + varName + ' = "' + build() + '"\n'))).toBe(false)
+    it(name + ': a value after its name in a comment line is found', async () => {
+      expect(stops(await scanOne('src/lib/' + name + '.ts', '// ' + varName + ' = "' + build() + '"\n'))).toBe(true)
     })
   }
 })
