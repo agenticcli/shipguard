@@ -41,6 +41,7 @@ import { gateReuseFor } from '../core/history/scan-id.js'
 import { gateHealthWarnings, healthWarningLine } from '../core/gate-state.js'
 import { applyVerdict, effectiveRecommendation } from '../core/verdict.js'
 import type { FrameworkEntry } from '../core/framework.js'
+import { requestedStacks } from '../core/stack-request.js'
 import { sendTelemetry, telemetryState } from '../core/telemetry.js'
 import { isSafeMode } from '../core/telemetry-config.js'
 import { emitError, setExitCode } from '../utils/exit.js'
@@ -566,7 +567,7 @@ async function runScan(ctx: {
   // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
   const modulePlan = planModules()
   for (const line of offLines(modulePlan)) process.stderr.write(`${line}\n`)
-  const frameworkNames = requestFrameworks(modulePlan, detectedFrameworks.map((f) => f.name))
+  const frameworkNames = requestFrameworks(modulePlan, requestedStacks(detectedFrameworks.map((f) => f.name)))
 
   const planEnv = getPlanEnv({ policy, projectDir: cwd })
   const signedInForScanId = planEnv.apiKeyMode || existsSync(join(planEnv.configDir, 'credentials.json'))
@@ -612,7 +613,7 @@ async function runScan(ctx: {
   // One decision for every cause: general rules + what ran, or exit 3 for an explicit --pro. The rulebook is used only
   // when the server serves a verified, attested bundle; the plan block is display data and unlocks nothing.
   const explicitPro = Boolean(opts.pro)
-  const stackNames = detectedFrameworks.filter((f) => f.name !== 'generic').map((f) => f.name)
+  const stackNames = requestedStacks(detectedFrameworks.map((f) => f.name)).filter((n) => n !== 'generic')
   // The weekly public offer fetch (signed-out terminal scans only; stack names only) runs beside the scan itself.
   const weeklyOffer = !signedInForScanId && !explicitPro && !opts.general
     ? maybeFetchWeeklyOffer(nagCtx(planEnv), {

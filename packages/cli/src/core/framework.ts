@@ -17,8 +17,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const ORDER = [
   'nextjs', 'express', 'prisma', 'supabase', 'react', 'firebase', 'typescript-generic', 'postgresql', 'python-generic', 'fastapi',
 ];
-export const PYTHON_STACKS_ON = false;
-const MAX_WORKSPACE_DIRS = 50;
+export const PYTHON_STACKS_ON = false;const MAX_WORKSPACE_DIRS = 50;
 const PG_JS_DEPS = ['pg', 'postgres', '@neondatabase/serverless'];
 const PG_PY_DEPS = ['psycopg', 'psycopg2', 'psycopg2-binary', 'asyncpg'];
 
