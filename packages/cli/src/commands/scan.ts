@@ -38,7 +38,7 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
-import { allFixedLine, computeVerified, readTracking, stateFrom, verifiedLine, writeTracking } from '../core/tracking.js'
+import { allFixedLine, computeVerified, notCompared, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeTracking } from '../core/tracking.js'
 import type { Verified } from '../core/tracking.js'
 import { buildIgnoreRules, classifyIgnored } from '../core/ignore.js'
 import { gateReuseFor } from '../core/history/scan-id.js'
@@ -928,7 +928,7 @@ async function runScan(ctx: {
   const trackScope = `${rulebookRan ? `rulebook:${rulesVersion ?? ''}` : 'general'}|${[...categories].sort().join(',')}`
   let verified: Verified
   if (changedOnly) {
-    verified = { compared: false, note: 'changed files only, not compared', fixed: [], ignored: [], new: [], open: 0 }
+    verified = notCompared('changed files only, not compared')
   } else {
     const warnTrack = (m: string): void => logger.warn(m)
     const ignoreRules = buildIgnoreRules(policy)
@@ -1087,7 +1087,7 @@ async function runScan(ctx: {
       regressions: publicResult.regressions ?? [],
       coverageChanged: publicResult.coverageChanged ?? [],
       sinceLastRun,
-      verified: { ...verified, line: verifiedLine(verified) },
+      verified: verifiedJson(verified),
       treeDigest: result.treeDigest,
       riskScore: result.riskScore,
       policyUsed: result.policyUsed,
@@ -1241,7 +1241,7 @@ async function runScan(ctx: {
       ignoredTestValues,
       publicIdentifiers: result.coverage?.publicIdentifiers ?? 0,
       secretLabel,
-      verifiedLines: [verifiedLine(verified), allFixedLine(verified, blockingCount)].filter((l): l is string => l !== null),
+      verifiedLines: [verifiedLine(verified), warningsLine(verified), allFixedLine(verified, blockingCount)].filter((l): l is string => l !== null),
       fixLoop: sinceLastRun
         ? { fixed: sinceLastRun.fixed.length, added: sinceLastRun.new.length, repeatLine: repeatLineFor(sinceLastRun, blockingCount) }
         : undefined,

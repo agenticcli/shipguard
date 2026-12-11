@@ -41,13 +41,12 @@ export interface TrackingState {
   scope: string
   /** Active blocking findings of that run. */
   findings: Fingerprint[]
+  /** Active warnings (findings that do not block) of that run. Absent in a file written before warnings were tracked. */
+  warnings?: Fingerprint[]
 }
 
-export interface Verified {
-  /** false = nothing to compare against (first run, other rule scope, or a partial scan). */
-  compared: boolean
-  /** Why not compared; null when compared. */
-  note: string | null
+/** The comparison of one kind of finding (blocking, or warnings) with the earlier run. */
+export interface KindVerified {
   /** Earlier findings that are gone from the code. */
   fixed: FixedEntry[]
   /** Earlier findings now suppressed or no longer in scope: needs a person, not counted as fixed. */
@@ -56,16 +55,34 @@ export interface Verified {
   new: Array<{ rule: string; file: string }>
   /** Earlier findings still present. */
   open: number
+  /** Hashes of the new findings, for the SARIF output. Left out of the JSON. */
+  newHashes: string[]
 }
+
+export interface Verified extends KindVerified {
+  /** false = nothing to compare against (first run, other rule scope, or a partial scan). */
+  compared: boolean
+  /** Why not compared; null when compared. */
+  note: string | null
+  /** The same comparison for warnings; compared: false when the earlier file did not track warnings. */
+  warnings: KindVerified & { compared: boolean }
+}
+
+const emptyKind = (): KindVerified => ({ fixed: [], ignored: [], new: [], open: 0, newHashes: [] })
+
+export const notCompared = (note: string): Verified => ({ ...emptyKind(), compared: false, note, warnings: { ...emptyKind(), compared: false } })
+
+type Tracked = Fingerprint & { active: boolean; blocking: boolean }
 
 const hashOf = (rule: string, file: string, ordinal: number): string =>
   createHash('sha256').update(`${rule}\0${file}\0${ordinal}`).digest('hex').slice(0, 16)
 
 /**
  * Fingerprints of every finding (suppressed ones too). Ordinals count ALL findings of the rule in the file,
- * so a suppression (which also clears `blocking`) keeps its slot.
+ * so a suppression (which also clears `blocking`) keeps its slot, and a blocking finding and a warning of one
+ * rule and file never share a hash.
  */
-function fingerprint(findings: readonly Finding[]): { all: Map<string, Fingerprint & { active: boolean; blocking: boolean }> } {
+function fingerprint(findings: readonly Finding[]): Map<string, Tracked> {
   const groups = new Map<string, Finding[]>()
   for (const f of findings) {
     const k = `${f.id}\0${f.file}`
@@ -73,7 +90,7 @@ function fingerprint(findings: readonly Finding[]): { all: Map<string, Fingerpri
     if (g) g.push(f)
     else groups.set(k, [f])
   }
-  const all = new Map<string, Fingerprint & { active: boolean; blocking: boolean }>()
+  const all = new Map<string, Tracked>()
   for (const g of groups.values()) {
     g.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0))
     g.forEach((f, i) => {
@@ -81,17 +98,40 @@ function fingerprint(findings: readonly Finding[]): { all: Map<string, Fingerpri
       all.set(hash, { rule: f.id, file: cleanPath(f.file), hash, active: !f.suppressed, blocking: Boolean(f.blocking) })
     })
   }
-  return { all }
+  return all
 }
 
+const strip = ({ rule, file, hash }: Fingerprint): Fingerprint => ({ rule, file, hash })
+
 export function stateFrom(runId: string, scope: string, findings: readonly Finding[]): TrackingState {
-  const { all } = fingerprint(findings)
+  const active = [...fingerprint(findings).values()].filter((f) => f.active)
   return {
     version: 1,
     runId,
     scope,
-    findings: [...all.values()].filter((f) => f.active && f.blocking).map(({ rule, file, hash }) => ({ rule, file, hash })),
+    findings: active.filter((f) => f.blocking).map(strip),
+    warnings: active.filter((f) => !f.blocking).map(strip),
   }
+}
+
+/** Earlier findings of one kind against this run's findings of that kind. */
+function diffKind(prev: readonly Fingerprint[], all: Map<string, Tracked>, blocking: boolean, outOfScope: (file: string) => boolean): KindVerified {
+  const prevHashes = new Set(prev.map((f) => f.hash))
+  const out = emptyKind()
+  for (const p of prev) {
+    const now = all.get(p.hash)
+    if (now?.active && now.blocking === blocking) out.open++
+    else if (now?.active === false) out.ignored.push({ rule: p.rule, file: p.file, how: 'suppressed' })
+    else if (outOfScope(p.file)) out.ignored.push({ rule: p.rule, file: p.file, how: 'out of scope' })
+    else out.fixed.push({ rule: p.rule, file: p.file, how: 'gone' })
+  }
+  for (const f of all.values()) {
+    if (f.active && f.blocking === blocking && !prevHashes.has(f.hash)) {
+      out.new.push({ rule: f.rule, file: f.file })
+      out.newHashes.push(f.hash)
+    }
+  }
+  return out
 }
 
 /**
@@ -104,24 +144,12 @@ export function computeVerified(
   findings: readonly Finding[],
   outOfScope: (file: string) => boolean,
 ): Verified {
-  const empty = (note: string): Verified => ({ compared: false, note, fixed: [], ignored: [], new: [], open: 0 })
-  if (!prev) return empty('first run, nothing to compare')
-  if (prev.scope !== scope) return empty('the rules differ from the last run, not compared')
-
-  const { all } = fingerprint(findings)
-  const prevHashes = new Set(prev.findings.map((f) => f.hash))
-  const fixed: FixedEntry[] = []
-  const ignored: FixedEntry[] = []
-  let open = 0
-  for (const p of prev.findings) {
-    const now = all.get(p.hash)
-    if (now?.active && now.blocking) open++
-    else if (now?.active === false) ignored.push({ rule: p.rule, file: p.file, how: 'suppressed' })
-    else if (outOfScope(p.file)) ignored.push({ rule: p.rule, file: p.file, how: 'out of scope' })
-    else fixed.push({ rule: p.rule, file: p.file, how: 'gone' })
-  }
-  const added = [...all.values()].filter((f) => f.active && f.blocking && !prevHashes.has(f.hash)).map((f) => ({ rule: f.rule, file: f.file }))
-  return { compared: true, note: null, fixed, ignored, new: added, open }
+  if (!prev) return notCompared('first run, nothing to compare')
+  if (prev.scope !== scope) return notCompared('the rules differ from the last run, not compared')
+  const all = fingerprint(findings)
+  const blocking = diffKind(prev.findings, all, true, outOfScope)
+  const warnings = prev.warnings ? { ...diffKind(prev.warnings, all, false, outOfScope), compared: true } : { ...emptyKind(), compared: false }
+  return { ...blocking, compared: true, note: null, warnings }
 }
 
 /** The one printed line. N of N = earlier findings a person was not left with (fixed + still open). */
@@ -129,6 +157,27 @@ export function verifiedLine(v: Verified): string {
   const of = v.fixed.length + v.open
   const base = `Verified by rescan: ${v.fixed.length} of ${of} fixed, ${v.new.length} new, ${v.ignored.length} ignored`
   return v.compared ? base : `${base} (${v.note})`
+}
+
+/** The warnings line, only when there are warnings to talk about (earlier or now). Same counting as the blocking line. */
+export function warningsLine(v: Verified): string | null {
+  const w = v.warnings
+  if (!v.compared || !w.compared || w.fixed.length + w.ignored.length + w.new.length + w.open === 0) return null
+  return `Warnings: ${w.fixed.length} of ${w.fixed.length + w.open} fixed, ${w.new.length} new, ${w.ignored.length} ignored`
+}
+
+const kindJson = (k: KindVerified) => ({ fixed: k.fixed, ignored: k.ignored, new: k.new, open: k.open })
+
+/** The JSON form: the same comparison without the SARIF-only hashes. */
+export function verifiedJson(v: Verified): Record<string, unknown> {
+  return {
+    compared: v.compared,
+    note: v.note,
+    ...kindJson(v),
+    warnings: { compared: v.warnings.compared, ...kindJson(v.warnings) },
+    line: verifiedLine(v),
+    warningsLine: warningsLine(v),
+  }
 }
 
 /** Extra line when every earlier blocking finding is fixed and nothing blocks now. */
