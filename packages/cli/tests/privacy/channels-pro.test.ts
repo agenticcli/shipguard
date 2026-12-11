@@ -54,10 +54,10 @@ const RULES: FakeRule[] = [
   { id: SWITCH, title: 'The switch.', pattern: 'SWITCH_NEVER_MATCHES_ZZZ', action: 'warn' },
   { id: SETUP_LIST_RULE, title: 'The agent-setup rule list.', pattern: SETUP_IDS.join('|'), fileGlob: '**/never.json', action: 'warn' },
   { id: 'generic.secrets.seed-google-key', title: `A key is in source ${HOSTILE}`, pattern: 'AIza[0-9A-Za-z_-]{35}', tier: 'free', guidance: guidance('key') },
-  { id: 'demo.setup.alpha-check', title: `Claude settings trust every server ${HOSTILE}`, pattern: 'enableAllProjectMcp\\w+"?\\s*:\\s*true', fileGlob: '**/.claude/settings.json', guidance: guidance('trust') },
-  { id: 'demo.setup.gamma-check', title: `An MCP server binds all interfaces ${HOSTILE}`, pattern: '//0\\.0\\.0\\.0:3\\d00/mcp', fileGlob: '**/.mcp.json', guidance: guidance('bind') },
-  { id: 'demo.setup.delta-check', title: `Hidden text in agent instructions ${HOSTILE}`, pattern: '[\\x{E0020}-\\x{E007E}]+', guidance: guidance('hidden') },
-  { id: 'demo.setup.epsilon-check', title: `A credential is inline in MCP config ${HOSTILE}`, pattern: '"TOKEN"\\s*:\\s*"[^"]{9,}"', fileGlob: '**/.mcp.json', guidance: guidance('inline') },
+  { id: 'demo.setup.alpha-check', title: `Claude settings trust every server ${HOSTILE}`, pattern: 'DEMO_SETUP_ALPHA_ZQX"?\\s*:\\s*true', fileGlob: '**/demo-fixture/alpha.json', guidance: guidance('trust') },
+  { id: 'demo.setup.gamma-check', title: `An MCP server binds all interfaces ${HOSTILE}`, pattern: 'DEMO_SETUP_GAMMA_ZQX:7\\d00', fileGlob: '**/demo-fixture/gamma.json', guidance: guidance('bind') },
+  { id: 'demo.setup.delta-check', title: `Hidden text in agent instructions ${HOSTILE}`, pattern: 'DEMO_SETUP_DELTA_ZQX\\w*', fileGlob: '**/demo-fixture/delta.json', guidance: guidance('hidden') },
+  { id: 'demo.setup.epsilon-check', title: `A credential is inline in MCP config ${HOSTILE}`, pattern: '"DEMO_SETUP_EPSILON_ZQX"\\s*:\\s*"[^"]{9,}"', fileGlob: '**/demo-fixture/epsilon.json', guidance: guidance('inline') },
   { id: 'generic.injection.seed-payload-line', title: 'A line of the project holds a payload', pattern: 'SEED[A-Z0-9]+[^\\n]{0,80}', guidance: guidance('payload') },
 ]
 
