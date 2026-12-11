@@ -199,11 +199,11 @@ const SECRET_NAME = /(api[-_ ]?key|apikey|secret|token|passw|credential|bearer|a
 /** A name that holds a credential; a name that says it points at one (`TOKEN_FILE`, `KEY_PATH`, `AUTH_URL`) does not. */
 const isSecretName = (k: string): boolean => SECRET_NAME.test(k) && !/[-_ ](file|path|url|uri|env|var|name|helper|id)$/i.test(k)
 /** A value that points at something else (`${VAR}`, `$VAR`, `%VAR%`, `<placeholder>`) or is empty is not a literal credential. */
-const REFERENCE = /(\$\{|\$[A-Za-z_(]|^%.*%$|^<.*>$)/
+const REFERENCE = /(\$\{|\$[A-Za-z_(]|^%.*%$|^<.*>$|^\{\{?[^{}]*\}\}?$|^\{(?:env|secret|input):|^(?:op|vault|secret|secrets|keychain|file|env|ref):\/?\/?|^@(?:env|secret)|^process\.env\b|^env\(|^`)/i
 
 const PLACEHOLDER = /(your|placeholder|example|changeme|change-me|replace|insert|xxx|todo|<|\*\*\*|\.\.\.)/i
 /** A word that only says what a value is (`value`, `token`, `key`), never a credential itself. */
-const BARE_WORD = /^(?:value|values|key|keys|token|tokens|secret|password|passwd|pass|apikey|api[-_ ]?key|string|text|none|null|undefined|foo|bar|test|abc|abc123|demo|default|redacted|hidden|secret[-_ ]?key|access[-_ ]?token)$/i
+const BARE_WORD = /^(?:unset|empty|n\/a|na|""|''|value|values|key|keys|token|tokens|secret|password|passwd|pass|apikey|api[-_ ]?key|string|text|none|null|undefined|foo|bar|test|abc|abc123|demo|default|redacted|hidden|secret[-_ ]?key|access[-_ ]?token)$/i
 /** A literal value: not empty, not a reference, not a placeholder (`Bearer YOUR_API_KEY`) and not the name of a variable (`API_KEY`). */
 const isLiteral = (v: string): boolean => {
   const bare = v.replace(/^(Bearer|Basic|Token)\s+/i, '').trim()
