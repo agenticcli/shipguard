@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { Finding } from '@agenticcli/shared'
 import { cleanPath } from './safe-text.js'
 import { ensureShipguardDirIgnored, refuseWrite, saveProblem } from '../utils/paths.js'
@@ -206,17 +206,34 @@ export function allFixedLine(v: Verified, activeBlocking: number): string | null
 
 const TRACK_FILE = '.shipguard/tracked.json'
 
-export function readTracking(cwd: string, warn: (m: string) => void): TrackingState | null {
-  const p = join(cwd, TRACK_FILE)
-  if (!existsSync(p)) return null
+/** Read a tracking-state file. `what` names it in the warning; the shape is checked, nothing else in it is trusted. */
+function readState(p: string, what: string, outcome: string, warn: (m: string) => void): TrackingState | null {
   try {
     const j = JSON.parse(readFileSync(p, 'utf-8')) as TrackingState
     if (j?.version !== 1 || typeof j.runId !== 'string' || typeof j.scope !== 'string' || !Array.isArray(j.findings)) throw new Error('unexpected shape')
     return j
   } catch (err) {
-    warn(`Could not read ${TRACK_FILE} (${err instanceof Error ? err.message : err}); the fixed count starts again.`)
+    warn(`Could not read ${what} (${err instanceof Error ? err.message : err}); ${outcome}`)
     return null
   }
+}
+
+export function readTracking(cwd: string, warn: (m: string) => void): TrackingState | null {
+  const p = join(cwd, TRACK_FILE)
+  if (!existsSync(p)) return null
+  return readState(p, TRACK_FILE, 'the fixed count starts again.', warn)
+}
+
+/** The committed baseline named by --baseline: the same format as the local state file. Null (with a warning) when it cannot be read. */
+export function readBaseline(file: string, warn: (m: string) => void): TrackingState | null {
+  return readState(file, `the baseline ${file}`, 'nothing is compared.', warn)
+}
+
+function writeState(p: string, state: TrackingState, mode: number): void {
+  mkdirSync(dirname(p), { recursive: true })
+  const tmp = `${p}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(state), { encoding: 'utf-8', mode })
+  renameSync(tmp, p)
 }
 
 export function writeTracking(cwd: string, state: TrackingState, warn: (m: string) => void): void {
@@ -224,11 +241,18 @@ export function writeTracking(cwd: string, state: TrackingState, warn: (m: strin
   if (refuseWrite(cwd, TRACK_FILE, 'the fixed count')) return
   ensureShipguardDirIgnored(cwd)
   try {
-    mkdirSync(dirname(p), { recursive: true })
-    const tmp = `${p}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(state), { encoding: 'utf-8', mode: 0o600 })
-    renameSync(tmp, p)
+    writeState(p, state, 0o600)
   } catch (err) {
     if (!saveProblem(err)) warn(`Could not write ${TRACK_FILE} (${err instanceof Error ? err.message : err}); the fixed count is off for this run.`)
+  }
+}
+
+/** --write-baseline: the same state, for the user to commit. Inside the project only, never through a symbolic link. */
+export function writeBaseline(cwd: string, file: string, state: TrackingState, warn: (m: string) => void): void {
+  if (refuseWrite(cwd, file, 'the baseline')) return
+  try {
+    writeState(resolve(cwd, file), state, 0o644)
+  } catch (err) {
+    if (!saveProblem(err)) warn(`Could not write the baseline ${file} (${err instanceof Error ? err.message : err}).`)
   }
 }

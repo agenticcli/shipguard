@@ -38,7 +38,7 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
-import { allFixedLine, computeVerified, notCompared, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeTracking } from '../core/tracking.js'
+import { allFixedLine, computeVerified, notCompared, readBaseline, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeBaseline, writeTracking } from '../core/tracking.js'
 import type { Verified } from '../core/tracking.js'
 import { buildIgnoreRules, classifyIgnored } from '../core/ignore.js'
 import { gateReuseFor } from '../core/history/scan-id.js'
@@ -284,6 +284,8 @@ export function scanCommand(): Command {
     .option('--strict', 'Opt-in hard gate: exit 1 if blocking findings exist, the scan did not finish, OR the verdict is DO_NOT_SHIP (default exit is 0 — verdict is informational, read the JSON `recommendation`)')
     .option('--json', 'Output results as JSON (machine-readable; suppresses all decoration)')
     .option('--sarif', 'Output results as SARIF 2.1.0 (for GitHub Code Scanning)')
+    .option('--write-baseline <file>', 'Write this scan\'s finding fingerprints (rule id, file, hash; nothing else) to a file inside the project, to commit as a baseline')
+    .option('--baseline <file>', 'Compare this scan with a baseline file written by --write-baseline instead of the last local scan (fixed, new and ignored since it)')
     .option('-q, --quiet', 'One-line verdict only (suppresses progress, panel, and tips)')
     .option('--pro', 'Require the full rulebook; exit 3 if it is not used (signed out, unreachable, partial, withheld by the server, plan inactive). A plain scan uses the rulebook when it is served and otherwise runs general rules and says so; its exit code does not change. At the monthly limit, when the server says so in a signed reply, a plain scan and --pro both run general rules and the exit code does not change.')
     .option('--general', 'Run the general rules only (no rulebook request)')
@@ -927,16 +929,22 @@ async function runScan(ctx: {
   // A partial (--changed) scan never compares or writes: a blocker outside the changed files would look fixed.
   const trackScope = `${rulebookRan ? `rulebook:${rulesVersion ?? ''}` : 'general'}|${[...categories].sort().join(',')}`
   let verified: Verified
+  const baselineFile = typeof opts.baseline === 'string' ? opts.baseline : null
+  const writeBaselineFile = typeof opts.writeBaseline === 'string' ? opts.writeBaseline : null
   if (changedOnly) {
     verified = notCompared('changed files only, not compared')
+    if (baselineFile || writeBaselineFile) logger.warn('--baseline and --write-baseline need a full scan: with --changed (changed files only) nothing is compared and no baseline is written.')
   } else {
     const warnTrack = (m: string): void => logger.warn(m)
     const ignoreRules = buildIgnoreRules(policy)
     const notScannedNames = new Set(Object.values(result.coverage?.files ?? {}).flat())
     const outOfScope = (file: string): boolean =>
       !existsSync(join(cwd, file)) || classifyIgnored(file, ignoreRules) !== null || notScannedNames.has(file)
-    verified = computeVerified(readTracking(cwd, warnTrack), trackScope, result.findings, outOfScope)
-    writeTracking(cwd, stateFrom(scanId, trackScope, result.findings), warnTrack)
+    const earlier = baselineFile ? readBaseline(resolve(invocationCwd, baselineFile), warnTrack) : readTracking(cwd, warnTrack)
+    verified = baselineFile && !earlier ? notCompared('the baseline file could not be read, not compared') : computeVerified(earlier, trackScope, result.findings, outOfScope)
+    const state = stateFrom(scanId, trackScope, result.findings)
+    writeTracking(cwd, state, warnTrack)
+    if (writeBaselineFile) writeBaseline(cwd, resolve(invocationCwd, writeBaselineFile), state, warnTrack)
   }
 
   const verdictValue = effectiveRecommendation(result)
