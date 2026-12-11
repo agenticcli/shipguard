@@ -104,6 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          GO_SHA256: ${{ inputs.tarball_sha256 }}
         run: |
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" -f tarball_sha256="$GO_SHA256"
           echo "release.yml started on v$VERSION: watch it in the Actions tab"

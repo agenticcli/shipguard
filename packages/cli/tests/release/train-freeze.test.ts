@@ -205,3 +205,38 @@ describe('release-gate.sh stop checks', () => {
     expect(at('FAIL [G14]')).toBeLessThan(at('SENTINEL='))
   })
 })
+
+describe('release.yml publishes only the tarball the go names', () => {
+  type Step = { name?: string; run?: string; env?: Record<string, string> }
+  const w = parse(read('.github/workflows/release.yml')) as {
+    on: { workflow_dispatch: { inputs: Record<string, { type: string }> } }
+    jobs: { publish: { steps: Step[] }; 'verify-preflight': { steps: Step[] } }
+  }
+  const pub = w.jobs.publish.steps
+  const step = pub.find((s) => s.name === 'Tarball must equal the go sha256')!
+  const tryStep = (goSha: string, bytes: string): number => {
+    const d = mkdtempSync(join(tmpdir(), 'rp-'))
+    made.push(d)
+    writeFileSync(join(d, 'pkg.tgz'), bytes)
+    return spawnSync('bash', ['-c', step.run!], { cwd: d, env: { ...process.env, TARBALL: 'pkg.tgz', GO_SHA256: goSha }, encoding: 'utf-8' }).status ?? -1
+  }
+  it('takes the go sha256 as a dispatch input and checks it before the publish step', () => {
+    expect(w.on.workflow_dispatch.inputs.tarball_sha256.type).toBe('string')
+    expect(step.env?.GO_SHA256).toBe('${{ inputs.tarball_sha256 }}')
+    const at = pub.indexOf(step)
+    expect(at).toBeGreaterThan(-1)
+    expect(at).toBeLessThan(pub.findIndex((s) => s.name === 'Publish to npm with provenance'))
+  })
+  it('a tarball with a different sha256 is refused, an empty or malformed go is refused, the named one passes', () => {
+    const good = createHash('sha256').update('bytes').digest('hex')
+    expect(tryStep(good, 'other bytes')).not.toBe(0)
+    expect(tryStep('', 'bytes')).not.toBe(0)
+    expect(tryStep('A'.repeat(64), 'bytes')).not.toBe(0)
+    expect(tryStep(good, 'bytes')).toBe(0)
+  })
+  it('verify-preflight also binds the preflight tarball to the go, and release-tag.yml passes the go on', () => {
+    const s = w.jobs['verify-preflight'].steps.find((x) => x.run?.includes('--expect-sha256'))!
+    expect(s.env?.GO_SHA256).toBe('${{ inputs.tarball_sha256 }}')
+    expect(read('.github/workflows/release-tag.yml')).toContain('release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" -f tarball_sha256="$GO_SHA256"')
+  })
+})
