@@ -98,11 +98,13 @@ export interface SchemaContract {
 export function buildScanJsonSchema(): Record<string, unknown> {
   const finding = {
     type: 'object',
-    required: ['id', 'occurrence', 'title', 'severity', 'confidence', 'category', 'blocking', 'file', 'line', 'endLine', 'column', 'evidence', 'evidenceInfo', 'why', 'fix', 'fixInfo', 'notAVulnerabilityIf', 'suppressed', 'suppressionState', 'origin', 'matcherType', 'aiCodeTarget', 'cwe', 'recommendation'],
+    required: ['id', 'occurrence', 'title', 'severity', 'confidence', 'category', 'blocking', 'file', 'line', 'endLine', 'column', 'evidence', 'evidenceInfo', 'why', 'fix', 'fixInfo', 'notAVulnerabilityIf', 'suppressed', 'suppressionState', 'origin', 'matcherType', 'aiCodeTarget', 'agentFixable', 'cwe', 'recommendation'],
     properties: {
       occurrence: { type: 'string', pattern: '^[0-9a-f]{12}$' },
       severity: { enum: ['critical', 'high', 'medium', 'low', 'info'] },
       origin: { enum: ['general', 'rulebook'] },
+      // 0.15.3: true when a coding agent may fix this warning on its own (does not block, not suppressed, has fix text, check not low confidence).
+      agentFixable: { type: 'boolean' },
       // 0.12 shapes, unchanged: strings (evidence is null when the finding has none).
       evidence: { type: ['string', 'null'] },
       fix: { type: 'string' },

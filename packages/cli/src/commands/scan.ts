@@ -51,7 +51,7 @@ import { isSafeMode } from '../core/telemetry-config.js'
 import { emitError, setExitCode } from '../utils/exit.js'
 import {
   CORE_LINE, SCHEMA_VERSION, buildErrorEnvelope, buildScanEnvelope, buildVerdictJson, buildPlanJson,
-  buildNextSteps, buildCoverageJson, buildDegradedReasons, buildNotScanned, decideAgentAction, blockingOccurrences,
+  buildNextSteps, agentFixable, buildCoverageJson, buildDegradedReasons, buildNotScanned, decideAgentAction, blockingOccurrences,
   computeSinceLastRun, readLastRun, writeLastRun, maxRepeatRuns, REPEAT_LABELS, stackDisplayName,
 } from '../core/outcome.js'
 import type { ErrorCode, ExtraErrorFields, SinceLastRun } from '../core/outcome.js'
@@ -1019,6 +1019,7 @@ async function runScan(ctx: {
   const steps = buildNextSteps({
     value: verdictValue,
     blockingFindings,
+    fixableWarnings: result.findings.filter(agentFixable),
     degraded: result.degraded === true,
     degradedReasons: degradedJson,
     notScanned,

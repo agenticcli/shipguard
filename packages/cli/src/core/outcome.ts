@@ -109,13 +109,13 @@ export const OUTCOMES = [
   { precedence: 2, outcome: 'same blocking occurrence for the third time or more (runs 2 or more)', exit: '0 / 1 / block', agentAction: 'ask_human', nextStep: 'review step (stop string)' },
   { precedence: 3, outcome: 'DO_NOT_SHIP, INCOMPLETE_SCAN (alone or with blockers)', exit: '0 / 1 / block', agentAction: 'ask_human when a coverage step has askUser, else fix_and_rerun', nextStep: 'coverage steps, then rerun' },
   { precedence: 4, outcome: 'DO_NOT_SHIP, BLOCKING_FINDINGS', exit: '0 / 1 / block', agentAction: 'fix_and_rerun', nextStep: 'fix steps, then rerun or commit' },
-  { precedence: 5, outcome: 'REVIEW_BEFORE_SHIP (findings that do not block, or listed files that were not scanned: an unknown binary, a symlink inside the folder, a file over the size ceiling)', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'review step, then rerun' },
+  { precedence: 5, outcome: 'REVIEW_BEFORE_SHIP (findings that do not block, or listed files that were not scanned: an unknown binary, a symlink inside the folder, a file over the size ceiling)', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'fix_warning steps for warnings an agent can fix, review step, then rerun' },
   { precedence: 6, outcome: 'SAFE_TO_SHIP', exit: '0 / 0 / pass', agentAction: 'proceed', nextStep: 'first nextSteps entry (setup, update_hook or rerun)' },
   { precedence: null, outcome: 'rulebook not used on a default scan or the gate (modifier)', exit: 'unchanged', agentAction: 'none: the row above decides', nextStep: 'none' },
   { precedence: null, outcome: 'Free scan with no plan data (modifier)', exit: 'unchanged', agentAction: 'none: state no plan fact', nextStep: 'none' },
 ] as const
 
-export const NEXT_STEP_KINDS = ['fix', 'coverage', 'ignore', 'rerun', 'install', 'login', 'review', 'upgrade_info', 'retry', 'setup', 'update_hook', 'rerun_gate', 'commit'] as const
+export const NEXT_STEP_KINDS = ['fix', 'coverage', 'ignore', 'rerun', 'install', 'login', 'review', 'upgrade_info', 'retry', 'setup', 'update_hook', 'rerun_gate', 'commit', 'fix_warning'] as const
 export type NextStepKind = (typeof NEXT_STEP_KINDS)[number]
 
 export const WARNING_CODES = {
@@ -211,6 +211,16 @@ export interface FindingContext {
   rulebookRuleIds: ReadonlySet<string>
 }
 
+/**
+ * A finding a coding agent may fix on its own: it does not block, is not suppressed, has fix text, and its check is not
+ * low confidence. The fix is a code change; never an ignore comment (see FIX_WARNING_NOTE).
+ */
+export function agentFixable(f: Finding): boolean {
+  return !f.blocking && !f.suppressed && (f.fix ?? '').trim().length > 0 && f.confidence !== 'LOW'
+}
+
+export const FIX_WARNING_NOTE = 'Fix the code as the fix text says. Do not add an ignore comment or run shipguard ignore to hide it; if you cannot fix it, leave it and tell the user.'
+
 export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string, unknown> {
   const fixSummary = visibleEscapes((f.fix ?? f.recommendation ?? '').trim())
   const steps: string[] = []
@@ -252,6 +262,8 @@ export function buildFindingJson(f: Finding, ctx: FindingContext): Record<string
     origin: ctx.rulebookRuleIds.has(f.id) ? 'rulebook' : 'general',
     matcherType: f.matcherType ?? null,
     aiCodeTarget: f.aiCodeTarget ?? false,
+    // Additive: true when an agent may fix this warning on its own (see agentFixable).
+    agentFixable: agentFixable(f),
     cwe: f.cwe ?? [],
     // Deprecated alias (whole 0.13.x line): fix.summary plus fix.steps as one string.
     recommendation: [fixSummary, ...steps].filter(Boolean).join(' '),
@@ -433,6 +445,8 @@ export interface InstallHint {
 export interface OutcomeInput {
   value: Recommendation
   blockingFindings: Finding[]
+  /** Findings that pass agentFixable(): one fix_warning step per occurrence. Absent = none. */
+  fixableWarnings?: Finding[]
   degraded: boolean
   degradedReasons: Array<Record<string, unknown>>
   notScanned: NotScannedEntry[]
@@ -513,6 +527,19 @@ export function buildNextSteps(i: OutcomeInput): NextStep[] {
     steps.push({
       kind: 'coverage', file: n.file, code: n.code, label: `${cleanPath(n.file ?? '')}: not scanned; ${info?.fix ?? 'listed in the report'}`,
       command: null, safe: true, blocking: false, askUser: false, note: true,
+    })
+  }
+
+  // Warnings an agent can fix: after every blocking step, never blocking, never an ignore.
+  const seenWarn = new Set<string>()
+  for (const f of [...(i.fixableWarnings ?? [])].sort(fixOrder)) {
+    const occ = occurrenceKey(f.id, f.file)
+    if (seenWarn.has(occ)) continue
+    seenWarn.add(occ)
+    steps.push({
+      kind: 'fix_warning', findingId: f.id, occurrence: occ, label: visibleEscapes(f.title), file: cleanPath(f.file), line: f.line ?? null,
+      fix: visibleEscapes((f.fix ?? '').trim()), note: FIX_WARNING_NOTE,
+      command: null, safe: false, blocking: false,
     })
   }
 

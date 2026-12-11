@@ -133,6 +133,7 @@ const ALLOWED_FINDING_KEYS = new Set<string>([
   'fix',
   'confidence',
   'aiCodeTarget',
+  'agentFixable',
   'suppressed',
   'cwe',
   // Added 2026-08-04. These three are NOT new schema — they have always been declared
