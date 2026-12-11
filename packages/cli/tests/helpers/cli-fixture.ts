@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnNode, type SpawnResult } from './spawn-cli.js'
+import { cleanPath } from '../../src/core/safe-text.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const pkgRoot = resolve(here, '../../')
@@ -109,11 +110,18 @@ export function noise(n: number, seed = 12345): Buffer {
   return out
 }
 
-/** True when a hardcoded-secret finding names this file (the legacy rule, or the governed rule that replaces it on a real AWS key). */
+/** True when a hardcoded-secret finding names this file (the legacy rule, or the governed rule that replaces it on a real AWS key). The JSON shows a name with hidden characters as visible escapes (`cleanPath`); a normal name is as it is. */
 export function keyFoundIn(json: ScanJson | undefined, file: string): boolean {
-  return Boolean(json?.findings?.some((f: { id: string; file: string }) => (f.id === 'hardcoded_secret' || f.id.startsWith('generic.secrets.')) && f.file === file))
+  const shown = cleanPath(file)
+  return Boolean(json?.findings?.some((f: { id: string; file: string }) => (f.id === 'hardcoded_secret' || f.id.startsWith('generic.secrets.')) && f.file === shown))
 }
 
 export function degradeCodes(json: ScanJson | undefined): string[] {
   return ((json?.degradedReasons ?? []) as Array<{ code: string }>).map((r) => r.code).sort()
+}
+
+/** Codes of the files listed as not scanned for a NOTE reason (an unknown binary, a symlink inside the folder, a file over the size ceiling), sorted and unique. Not in degradedReasons: they do not stop. */
+export function noteCodes(json: ScanJson | undefined): string[] {
+  const entries = (json?.coverage?.notScanned ?? []) as Array<{ code: string; class?: string }>
+  return [...new Set(entries.filter((e) => e.class === 'note').map((e) => e.code))].sort()
 }

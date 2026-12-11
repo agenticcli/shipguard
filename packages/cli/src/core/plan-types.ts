@@ -20,7 +20,8 @@ export interface PlanServerBlock {
   capabilities: { rulebookDefault: boolean; rulebookTiers: string[] } | null;
   refreshAfter: number | null;
   updateNotice: string | null;
-  proAdds: { planName: string | null; rules: number | null; stacks: string[]; areas: string[] } | null;
+  /** `stackCounts` (public offer only): the stacks this scan detected that the server sent a served Pro rule count above zero for. A stack with no count is absent. */
+  proAdds: { planName: string | null; rules: number | null; stacks: string[]; stackCounts?: Record<string, number>; areas: string[] } | null;
   offer: { text: string; slot: string } | null;
 }
 

@@ -14,7 +14,10 @@ import type { Dirent } from 'node:fs'
 import type { FileInfo } from '@agenticcli/shared'
 import { logger } from '../../utils/logger.js'
 import { makeVirtualFile } from '../virtual-path.js'
-import { countServers, type ItemKind } from './classify.js'
+import { countServers, type ItemKind as RepoItemKind } from './classify.js'
+
+/** User-level items: the same kinds as a project's, but instruction files are a project count only (nothing outside the project is read for them). */
+type ItemKind = Exclude<RepoItemKind, 'instruction-md'>
 import { emptyCounts, emptySkipped, type Counts, type NpmrcFacts, type Skipped } from './inventory.js'
 import { claudeJsonSummary, maskFile, npmrcSummary } from './mask.js'
 import { listRealDir, MAX_CLAUDE_JSON_BYTES, MAX_ITEM_BYTES, MAX_NPMRC_BYTES, readRegularFile, realDirState } from './read.js'

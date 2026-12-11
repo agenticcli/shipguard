@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { FileInfo, Finding, Policy, QualityGateRule } from '@agenticcli/shared'
-import { loadBundledRules } from '../../src/core/bundled-rules.js'
+import { legacyFreeRules } from '../helpers/legacy-free-rules.js'
 import { categoryFromRuleId, runProRules } from '../../src/core/pro-scanner.js'
 import { dropPathRoleFindings, dropSqlSafeInterpolation } from '../../src/core/precision-filters.js'
 import { judgeCorpusKeyFindings } from '../../src/core/tidy-findings.js'
@@ -22,7 +22,7 @@ const POLICY = {
 } as unknown as Policy
 
 const SQL = 'generic.injection.sql-string-built'
-const rawSql = (files: FileInfo[]): Finding[] => runProRules(loadBundledRules(), files, POLICY).filter((f) => f.id === SQL)
+const rawSql = (files: FileInfo[]): Finding[] => runProRules(legacyFreeRules(), files, POLICY).filter((f) => f.id === SQL)
 const sqlFindings = (...files: FileInfo[]): Finding[] => {
   const found = rawSql(files)
   dropSqlSafeInterpolation(found, files)
@@ -112,7 +112,7 @@ describe('path roles: payments, auth, injection and config findings skip test, e
       file('src/a.test.ts', "import { exec } from 'child_process'\nexec(`ls ${dir}`)"),
       file('src/run.ts', "import { exec } from 'child_process'\nexec(`ls ${req.query.dir}`)"),
     ]
-    const found = runProRules(loadBundledRules(), files, POLICY).filter((f) => f.category === 'injection' || f.category === 'config')
+    const found = runProRules(legacyFreeRules(), files, POLICY).filter((f) => f.category === 'injection' || f.category === 'config')
     const inTest = found.filter((f) => f.file === 'src/a.test.ts').length
     const inSrc = found.filter((f) => f.file === 'src/run.ts').length
     expect(inSrc).toBeGreaterThan(0)
@@ -183,7 +183,7 @@ describe('path sense for every corpus category except secrets', () => {
   it('a real crypto rule hit in a test file is skipped, the same line in src/ is kept', () => {
     const code = "const c = crypto.createCipheriv('aes-128-ecb', key, null)"
     const files = [file('tests/crypto.test.ts', code), file('src/crypto.ts', code)]
-    const found = runProRules(loadBundledRules(), files, POLICY).filter((f) => f.category === 'crypto')
+    const found = runProRules(legacyFreeRules(), files, POLICY).filter((f) => f.category === 'crypto')
     expect(found.filter((f) => f.file === 'src/crypto.ts').length).toBeGreaterThan(0)
     expect(found.filter((f) => f.file === 'tests/crypto.test.ts').length).toBeGreaterThan(0) // fails before: only 4 categories skipped
     dropPathRoleFindings(found, false)
@@ -203,7 +203,7 @@ describe('corpus key rules: the key check verdict decides, the folder does not',
   const STAND_IN = 'h' + 'f_' + 'a'.repeat(34) // repeated characters: a stand-in, not a key
   const REAL_FORMAT = 'sk' + '_live_' + 'Xk93mQ7vLp2ZrT8wNc4YbH6s' // random-looking, no checksum exists: plausible
   const keyFindings = (...files: FileInfo[]): Finding[] => {
-    const found = runProRules(loadBundledRules(), files, POLICY).filter((f) => f.id.includes('.secrets.'))
+    const found = runProRules(legacyFreeRules(), files, POLICY).filter((f) => f.id.includes('.secrets.'))
     judgeCorpusKeyFindings(found, files)
     return found
   }
@@ -266,7 +266,7 @@ describe('corpus key rules: the length bound of a rule never makes a real key lo
   const REAL_FINE_GRAINED = 'github' + '_pat_' + body(22) + '_' + body(59)
   const hit = (text: string, id = 'generic.secrets.github-token'): { f: Finding; files: FileInfo[] } => {
     const files = [file('src/a.ts', `const t = "${text}"`)]
-    const f = runProRules(loadBundledRules(), files, POLICY).find((x) => x.id === id)!
+    const f = runProRules(legacyFreeRules(), files, POLICY).find((x) => x.id === id)!
     return { f, files }
   }
 
@@ -314,7 +314,7 @@ describe('corpus key rules: characters glued onto a real key never demote it', (
   const SLACK = 'xo' + 'xb-' + '2847193650' + '-' + '5920184736' + '-' + 'Qm7ZkR3vLp9XcT2wNb4YhD8s'
   const stops = (path: string, text: string): { blocking: boolean; confidence: string; n: number } => {
     const files = [file(path, `const k = "${text}"`)]
-    const found = runProRules(loadBundledRules(), files, POLICY).filter((f) => f.id.includes('.secrets.'))
+    const found = runProRules(legacyFreeRules(), files, POLICY).filter((f) => f.id.includes('.secrets.'))
     judgeCorpusKeyFindings(found, files)
     return { blocking: found.some((f) => f.blocking), confidence: found[0]?.confidence, n: found.length }
   }
@@ -336,7 +336,7 @@ describe('corpus key rules: characters glued onto a real key never demote it', (
   it('the same glued keys in a test path still stop (a real key with a word glued on is still a key)', () => {
     const found = [STRIPE + '-prod', SLACK + '-example'].flatMap((t) => {
       const files = [file('tests/a.test.ts', `const k = "${t}"`)]
-      const f = runProRules(loadBundledRules(), files, POLICY).filter((x) => x.id.includes('.secrets.'))
+      const f = runProRules(legacyFreeRules(), files, POLICY).filter((x) => x.id.includes('.secrets.'))
       judgeCorpusKeyFindings(f, files)
       return f
     })

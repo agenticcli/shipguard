@@ -1,6 +1,6 @@
 /**
  * npm page positioning: the README opening line (the npm package page shows packages/cli/README.md) leads
- * with the one line "The security scanner your coding agent runs before every commit"; the npm description
+ * with the one line "The security scanner your coding agent runs before every push and merge"; the npm description
  * leads with "Open source CLI" (licence switch, owner decision 2026-11-23); the package stays findable under
  * the category word "security scanner".
  */
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const pkg = JSON.parse(readFileSync(resolve(pkgRoot, 'package.json'), 'utf8'))
 const readme = readFileSync(resolve(pkgRoot, 'README.md'), 'utf8')
-const ONE_LINE = 'The security scanner your coding agent runs before every commit.'
+const ONE_LINE = 'The security scanner your coding agent runs before every push and merge.'
 
 describe('npm package positioning', () => {
   // Owner decision 2026-11-23 (licence switch, Apache-2.0): the npm description leads with "Open source CLI"

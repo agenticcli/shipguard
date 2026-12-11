@@ -31,14 +31,14 @@ const distCli = resolve(pkgRoot, 'dist/cli.js')
 
 const tempDirs: string[] = []
 
-/** A CLEAN project whose only problem is that one file was too big to read. */
+/** A CLEAN project whose only problem is a stop: one file is not valid text (0.15: an oversized file is only a note, so it cannot be the stop here). */
 function mkDegradedButCleanFixture(): string {
   const dir = mkdtempSync(join(tmpdir(), 'shipguard-failclosed-'))
   tempDirs.push(dir)
   writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}', 'utf-8')
   writeFileSync(join(dir, 'small.js'), 'const ok = 1\n', 'utf-8')
-  // 9 MB > the 8 MB chunk ceiling (a text file between 512 KB and 8 MB is scanned in chunks) → skipped unread → the scan is INCOMPLETE.
-  writeFileSync(join(dir, 'huge-bundle.js'), 'x'.repeat(9_000_000), 'utf-8')
+  // Invalid UTF-8 inside otherwise plain text: skipped unread (a secret split by bad bytes must not be mangled) → the scan is INCOMPLETE.
+  writeFileSync(join(dir, 'bad-text.js'), Buffer.concat([Buffer.from('const s = "'), Buffer.from([0xc3, 0x28]), Buffer.from('"\n')]))
   return dir
 }
 
@@ -90,7 +90,7 @@ describe('#1 — a degraded scan never says SAFE_TO_SHIP', () => {
     const { stdout } = runCli(['scan', mkDegradedButCleanFixture(), '--json'])
     const json = JSON.parse(stdout)
     expect(Array.isArray(json.degradedReasons)).toBe(true)
-    expect(json.degradedReasons.map((r: { code: string }) => r.code)).toContain('FILE_TOO_LARGE')
+    expect(json.degradedReasons.map((r: { code: string }) => r.code)).toContain('INVALID_UTF8')
   })
 
   it('--json: a genuinely clean scan is untouched — still SAFE_TO_SHIP, exit 0', () => {
@@ -104,7 +104,7 @@ describe('#1 — a degraded scan never says SAFE_TO_SHIP', () => {
   it('human mode: line 1 says the repo cannot be cleared because of coverage, names the file, never "SHIP IT"', () => {
     const { stdout } = runCli(['scan', mkDegradedButCleanFixture()])
     expect(stdout.split('\n')[0]).toMatch(/^DO NOT SHIP · cannot clear this repo: 1 of \d+ files were not scanned/)
-    expect(stdout).toContain('too large')
+    expect(stdout).toContain('not valid text')
     expect(stdout).not.toContain('SHIP IT')
     expect(stdout).not.toMatch(/fix the criticals/i)
   })

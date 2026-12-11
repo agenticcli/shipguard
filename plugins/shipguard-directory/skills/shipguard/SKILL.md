@@ -20,7 +20,7 @@ Always keep the `@agenticcli` scope and the version, because the unscoped npm pa
 The gate scans the commit, not the working tree, so an uncommitted fix does not count. Read the result:
 
 1. Exit 0: go ahead with the push or merge.
-2. Exit 2 with `agentAction=fix_and_rerun` on the last line: fix every blocking finding. Each finding names the file, the line, the rule and the fix. Move a leaked key into an environment variable and tell the user to rotate it, because it was committed. Add the missing auth check or the webhook signature check. Commit the fix and run the gate again.
+2. Exit 2 with `agentAction=fix_and_rerun` on the last line: fix every blocking finding. Each finding names the file, the line, the rule and the fix. Move a leaked key into an environment variable and tell the user to rotate it, because it was committed. Report the warnings (routes, webhooks, migrations, deploy settings) to the user; change code for a warning only when asked. Commit the fix and run the gate again.
 3. `agentAction=ask_human` or `stop`: do not retry or work around it. Tell the user what the message says.
 
 Never skip the check, use `--no-verify`, or add an ignore entry to get past a block. If a finding is a false positive, tell the user and let them decide. Ignoring a critical finding needs a person at a terminal.

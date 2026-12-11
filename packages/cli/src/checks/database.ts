@@ -2,6 +2,7 @@
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex, type CompiledDetectorRegex } from '../core/re2-detector-engine.js'
 import { logger } from '../utils/logger.js'
+import { cleanPath } from '../core/safe-text.js'
 
 // Migration file patterns to target (path classifiers — non-content, native RegExp is fine).
 // eslint-disable-next-line no-restricted-syntax
@@ -166,7 +167,7 @@ const PUSH_PATTERNS: CompiledDetectorRegex[] = [
   compileDetectorRegex('drizzle-kit\\s+push', 'i'),
 ]
 
-function checkSqlFile(file: FileInfo, findings: Finding[]): void {
+function checkSqlFile(file: FileInfo, findings: Finding[], blocking: boolean): void {
   const raw = file.content
   const stripped = stripSqlComments(raw)
   const statements = splitStatements(stripped)
@@ -220,7 +221,7 @@ function checkSqlFile(file: FileInfo, findings: Finding[]): void {
         confidence: pattern.confidence,
         explanation: pattern.explanation,
         recommendation: pattern.recommendation,
-        blocking: pattern.severity === 'critical' || pattern.severity === 'high',
+        blocking,
       })
     }
   }
@@ -244,10 +245,10 @@ function checkPackageJson(file: FileInfo, findings: Finding[]): void {
     // channel back to the scan result (they are pure (files, policy) =>
     // Finding[] — see CheckModule in @agenticcli/shared).
     const detail = err instanceof Error ? err.message : String(err)
-    logger.warn(`[database] Could not parse ${file.relativePath} as JSON — db-push-in-scripts check skipped for this file: ${detail}`)
+    logger.warn(`[database] Could not parse ${cleanPath(file.relativePath)} as JSON — db-push-in-scripts check skipped for this file: ${detail}`)
     findings.push({
       id: 'pkg-json-unparseable-database',
-      title: `Could not parse ${file.relativePath} — database checks skipped for this file`,
+      title: `Could not parse ${cleanPath(file.relativePath)} — database checks skipped for this file`,
       severity: 'info',
       category: 'database',
       file: file.relativePath,
@@ -327,12 +328,14 @@ export const databaseCheck: CheckModule = {
   id: 'database',
   name: 'Database & Migration Safety',
 
-  run(files: FileInfo[], _policy: Policy): Finding[] {
+  run(files: FileInfo[], policy: Policy): Finding[] {
     const findings: Finding[] = []
+    // One list decides what stops: the policy `block:` list (default: not this one), no longer the finding's severity.
+    const blocking = policy.block.includes('destructive_migration')
 
     for (const file of files) {
       if (isMigrationFile(file.relativePath)) {
-        checkSqlFile(file, findings)
+        checkSqlFile(file, findings, blocking)
       } else if (file.relativePath.endsWith('package.json')) {
         checkPackageJson(file, findings)
       }

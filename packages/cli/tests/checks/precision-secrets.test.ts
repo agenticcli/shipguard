@@ -98,10 +98,12 @@ describe('secrets precision: real leaks that must still fire', () => {
     expect(run(file('src/aws.ts', `const id = "${TEST_ONLY_FAKE_AKIA_KEY}"`))).toHaveLength(1)
   })
 
-  it('tp-003: a random provider key in a TEST path still fires and blocks (judged by value, not path)', () => {
+  it('a random provider key in a test path still fires and stops: a folder never hides a real-format key', () => {
     const f = run(file('tests/live.test.ts', `const k = "${TEST_ONLY_FAKE_AKIA_KEY}"`))
     expect(f).toHaveLength(1)
     expect(f[0].blocking).toBe(true)
+    // the same key outside a test path stops too
+    expect(run(file('src/live.ts', `const k = "${TEST_ONLY_FAKE_AKIA_KEY}"`))[0].blocking).toBe(true)
   })
 
   it('tp-004: a random AWS key in README.md still fires', () => {

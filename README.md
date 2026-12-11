@@ -1,15 +1,15 @@
 # ShipGuard by AgenticCLI
 
-**The security scanner your coding agent runs before every commit. On your machine. Flat price, no seats.**
+**The security scanner your coding agent runs before every push and merge. On your machine. Flat price, no seats.**
 
-Same code, same answer. Check code against a rulebook before you ship.
+Same findings every run. Check code against a rulebook before you ship.
 
 [![npm version](https://img.shields.io/npm/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Node.js 20+](https://img.shields.io/node/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![CI](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml/badge.svg)](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml)
 
-Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner that runs after each change your coding agent makes. It checks your project for leaked secrets, unprotected routes, risky database migrations, unverified payment webhooks and unsafe deploy settings. It runs on your machine and gives the same answer every time. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
+Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner your coding agent runs before every push and merge. A real leaked key stops the push. Warnings about routes, payment webhooks, database migrations and deploy settings are listed, not enforced. It runs on your machine. Same code, same ShipGuard version and same rulebook version give the same findings every run, and a re-run lists what is still there. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
 
 **Who it is for:** SaaS founders with paying customers, shipping with Claude Code, Codex and Cursor, without a security team.
 
@@ -44,21 +44,29 @@ Setup lists every file before it writes and asks you to confirm (an agent runnin
 
 ## Example output
 
-A real run on a small demo project that has a live Stripe key in a committed `.env` file and an unprotected admin route (output shortened):
+A real run of the packed 0.15.0 build on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route:
 
 ```text
-   CRITICAL  🛑 1 finding
-    Stripe Live Secret Key — .env:1 [low false-positive chance]
+DO NOT SHIP · 2 blocking of 4 findings · 3 files, 13 general rules, 0.2s
+This scan finished (exit 0). Add --strict to exit 1 on DO NOT SHIP.
 
-   HIGH      ⛔ 3 findings
-    .env file tracked in git — .env [low false-positive chance]
-    No Next.js middleware.ts found — middleware.ts [moderate — review]
-    Unprotected API route handler: app/api/admin/route.ts [moderate — review]
+Fix first (2 blocking):
+ 1. CRITICAL .env:1  Stripe Live Secret Key (42 chars, value hidden)
+    fix: Remove immediately
+ 2. HIGH     .env:1  .env file present in the project (may be committed) (value hidden)
+    fix: Add .env (and its variants like .env.local, .env.production) to .gitignore before you commit it
 
-⛔ DO NOT SHIP  score=100/100  findings=5  blocking=4  (informational — exit 0; use --strict to enforce)
+Also found (2 not blocking):
+    app/api/admin/route.ts:1  no sign-in check on an admin route
+      not a vulnerability if: middleware.ts (or a gateway) already enforces BOTH on this route before the handler runs: signed-out requests get 401 and signed-in non-admin users get 403
+    .env:1  .env file exists but .env.example is missing
+
+Report: .shipguard/reports/latest.md   (all fixes; agents: shipguard scan --json)
+Next: fix the 2 above, then: shipguard scan --strict
+Rules ran: 13 general rules (Free).
 ```
 
-Secret values are masked in the output. Add `--json` for the same result as data: read the verdict from the `recommendation` field.
+Secret values are masked in the output. Same findings every run at the same rulebook version; a newer rulebook can add or remove findings. Add `--json` for the same result as data: read the verdict from the `recommendation` field.
 
 ## Contents
 
@@ -74,13 +82,15 @@ Secret values are masked in the output. Add `--json` for the same result as data
 
 ## What it checks
 
-Five check groups run locally and are bundled in the CLI:
+Free runs on your machine and stays quiet on good code:
 
-- **Secrets**: committed `.env` files, and keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, and secrets exposed through `NEXT_PUBLIC_` variables.
-- **Auth**: unprotected routes and missing middleware.
-- **Database**: destructive SQL in migrations.
-- **Payments**: missing Stripe and Razorpay webhook verification.
-- **Deployment**: risky config such as open CORS, debug mode and exposed environment values.
+- **Leaked keys and secrets** (these stop a push): keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, committed `.env` files and secrets exposed through `NEXT_PUBLIC_` variables. A key that fails its format check does not stop a push. A real password on a real host stops in every file, README and notebooks included.
+- **Samples that are listed as warnings** (file and line, they do not stop a push): a default password on a database container name in a compose or env file (`user:user@db`); a placeholder database URL in docs (`user:pass@host`, or an example or local host); sample credentials and private key blocks under test, spec, fixtures and cert folders; unprefixed random-looking values in `.env.example`; a committed `.env` where every value is a placeholder or a plain default (`changethis`, `postgres`, `admin`). A real-format key stops in all of these places.
+- **Warnings** (listed, they do not stop a push): admin and API routes that skip a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL in migrations, and risky deploy settings.
+- **One agent setup check**: an MCP server started from a package with no pinned version. It is listed as a fact and does not stop a push.
+- **What passed**: a clean result says which checks ran and how many passed, for example `checked: keys, env files, webhooks, routes` and `N checks passed`. It is never printed when there is a finding or a check did not run.
+
+Pro adds the agent setup guard: a list of the MCP servers, skills, plugins, settings files and instruction files your agents use, a line that says what changed since your last scan (on your machine and in the hook; a fresh CI checkout has nothing to compare with), and 10 kinds of risky setting, such as a permission mode that skips every check, hooks turned off or the command sandbox turned off.
 
 ShipGuard is a focused security scanner, not a full SAST tool and not a code reviewer. Its checks are plain pattern rules (no AI model involved), so results are repeatable. It also runs in CI.
 
@@ -93,7 +103,7 @@ Add this step to a GitHub Actions job. It scans the whole checkout and fails the
 - uses: actions/setup-node@v4
   with:
     node-version: 20
-- run: npx --yes @agenticcli/shipguard@0.14.0 scan --json --strict
+- run: npx --yes @agenticcli/shipguard@0.15.0 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes this workflow for you. `shipguard hook` also installs a git hook, and `shipguard hook --target claude` adds a Claude Code hook. Setup for GitLab, Claude Code, Codex and Cursor is in [CI and agent setup](docs/ci-setup.md).
@@ -110,13 +120,15 @@ repos:
       - id: shipguard
 ```
 
-The hook runs `npx -y @agenticcli/shipguard@0.14.0 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
+The hook runs `npx -y @agenticcli/shipguard@0.15.0 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
 
 ## FAQ
 
-**What is ShipGuard?** A command-line security scanner that your coding agent runs before every commit (it also runs in CI). One command checks for leaked secrets, unprotected routes, destructive database migrations, unverified payment webhooks and risky deploy settings before you ship.
+**What is ShipGuard?** A command-line security scanner that your coding agent runs before every push and merge (it also runs in CI). A real leaked key stops the push; the agent fixes it and re-runs. Other findings are reported as warnings.
 
-**Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same answer every time. It does not use an AI model and it does not read your code for design problems.
+**Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same findings every run for the same code, ShipGuard version and rulebook version. It does not use an AI model and it does not read your code for design problems.
+
+**Does my agent fix things for me?** Your agent runs `shipguard scan --json --strict`, reads `agentAction` and the exit code, fixes real keys and reports the rest to you. The re-run lists what is still there. ShipGuard does not prove a fix.
 
 **Does my code leave my machine?** No. Rules come down; your code never goes up. See [Privacy](#privacy).
 

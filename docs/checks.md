@@ -1,18 +1,21 @@
 # What ShipGuard checks
 
-ShipGuard by AgenticCLI is the security scanner your coding agent runs before every commit. It is not a code reviewer and not a full SAST tool. It looks for a small set of failures that AI coding tools introduce often. Checks are plain pattern rules (no AI model), so the same project gives the same result every time.
+ShipGuard by AgenticCLI is the security scanner your coding agent runs before every push and merge. It is not a code reviewer and not a full SAST tool. It looks for a small set of failures that AI coding tools introduce often. Checks are plain pattern rules (no AI model), so the same project, ShipGuard version and rulebook version give the same findings every run, and a re-run lists what is still there.
 
-Five check groups are bundled in the CLI and run locally, with no account:
+Free runs on your machine with no account. Only a real leaked key stops a push. Everything else is listed as a warning.
 
-| Group | Looks for |
-|-------|-----------|
-| secrets | A `.env` file tracked in git; Stripe, AWS, OpenAI, Anthropic, GitHub, Google and Razorpay keys; JWT secrets; database URLs with a password; PEM private keys; high-entropy secrets; `NEXT_PUBLIC_` variables that hold secrets |
-| auth | Unprotected routes and missing middleware |
-| database | Destructive SQL in migrations (`DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, `DELETE` without `WHERE`), and schema changes pushed without a migration |
-| payments | Stripe and Razorpay webhooks that do not verify the signature |
-| deployment | Wildcard CORS, debug mode, exposed environment values, missing security headers |
+| Group | What it does | Stops a push? |
+|-------|--------------|---------------|
+| Keys and secrets | 13 Free key rules: keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with a password, a `.env` file tracked in git, and secrets in `NEXT_PUBLIC_` variables | Yes |
+| Samples | A default password on a database container name, a placeholder database URL in docs, sample credentials and key blocks in test, spec, fixtures and cert folders, random-looking values in `.env.example`, a committed `.env` where every value is a placeholder or a plain default | No, listed as a warning. A real-format key stops in all of these places, and a real password on a real host stops in every file. |
+| Routes, payments, migrations, deploy settings | Admin and API routes with no login check, Stripe and Razorpay webhooks that do not verify the signature, destructive SQL in migrations, risky deploy settings | No, listed as warnings |
+| Agent setup | One Free check: an MCP server started from a package with no pinned version | No, listed as a fact |
 
-Findings are printed with a severity (info, low, medium, high, critical), the file and line, and a suggested fix. Secret values are shortened in all output.
+A clean result says which checks ran and how many passed (`N checks passed`). Findings are printed with a severity (info, low, medium, high, critical), the file and line, and a suggested fix. Secret values are shortened in all output.
+
+## Pro
+
+Pro adds the agent setup guard and the rulebook scan. The guard lists the MCP servers, skills, plugins, settings files and instruction files your agents use, says what changed since your last scan (on your machine and in the hook; a fresh CI checkout has nothing to compare with), and checks 10 kinds of risky setting.
 
 ## Rule matching
 
@@ -20,7 +23,7 @@ Rules are matched with RE2JS, a linear-time engine, so a bad pattern cannot hang
 
 ## Rulebook scans
 
-On a Pro plan, after `shipguard login`, `shipguard scan --pro` downloads the full current rulebook, then checks your code on your machine. Rules come down; your code never goes up. Free runs the general rules only. See the [FAQ](faq.md) for plan limits.
+On a Pro plan, after `shipguard login`, `shipguard scan --pro` downloads the current rulebook, then checks your code on your machine. Rules come down; your code never goes up. See the [FAQ](faq.md) for plan limits.
 
 ## Full list
 

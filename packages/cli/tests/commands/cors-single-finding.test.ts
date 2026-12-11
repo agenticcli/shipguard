@@ -51,14 +51,15 @@ describe('a single wildcard-CORS line yields exactly one CORS finding (legacy <-
       // 0.14.0: the corpus twin left the bundle; the built-in finding stays under its own id.
       expect(found[0].id).toBe('deployment_config_cors_wildcard_origin')
       expect(found[0].severity).toBe('high')
-      // Behaviour preserved: the built-in check blocked and still does. The finding must still gate a ship.
-      expect(found[0].blocking).toBe(true)
-      expect(strictExit).toBe(1)
+      // 0.15: the built-in check no longer blocks (the default stop list has no deployment entry), so the one
+      // finding is reported and does not gate a ship.
+      expect(found[0].blocking).toBe(false)
+      expect(strictExit).toBe(0)
     })
   }
 })
 
-describe('wildcard CORS still blocks --strict where only the legacy check fires', () => {
+describe('wildcard CORS is reported and does not stop --strict where only the legacy check fires (0.15)', () => {
   const cases: Array<[string, string, string]> = [
     ['next.config.js headers()', 'next.config.js', "module.exports = { async headers() { return [{ source: '/(.*)', headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }] }] } }\n"],
     ['JSON header map', 'server.json', '{"Access-Control-Allow-Origin": "*"}\n'],
@@ -68,21 +69,21 @@ describe('wildcard CORS still blocks --strict where only the legacy check fires'
     it(`${label} (${file})`, async () => {
       const { cors: found, strictExit } = await corsFindings(file, content)
       expect(found.length, JSON.stringify(found)).toBeGreaterThanOrEqual(1)
-      expect(found.some((f) => f.blocking)).toBe(true)
-      expect(strictExit).toBe(1)
+      expect(found.some((f) => f.blocking)).toBe(false)
+      expect(strictExit).toBe(0)
     })
   }
 })
 
 describe('suppressed wildcard CORS does not fail --strict', () => {
   const REASON = '-- accepted for a public read-only API'
-  it('0.14.0: ignoring the removed corpus id no longer hides the built-in finding (it still blocks)', async () => {
+  it('0.14.0: ignoring the removed corpus id no longer hides the built-in finding (reported, active; 0.15: it does not stop)', async () => {
     const { cors: found, strictExit } = await corsFindings(
       'server.ts',
       `// shipguard-ignore: generic.cors.wildcard-origin ${REASON}\napp.use(cors({ origin: '*' }))\n`,
     )
-    expect(found.filter((f) => f.blocking), JSON.stringify(found)).toHaveLength(1)
-    expect(strictExit).toBe(1)
+    expect(found.filter((f) => !f.suppressed), JSON.stringify(found)).toHaveLength(1)
+    expect(strictExit).toBe(0)
   })
 
   it('both ids suppressed: recorded once (not double-counted), --strict exits 0', async () => {

@@ -1,5 +1,5 @@
 /**
- * The shipped Free bundle is the one the rulebook cut produced: 33 rules, none that blocks.
+ * The shipped Free bundle is the one rulebook cut produced: 13 rules, none that blocks.
  * The hash below is the contentHash of that bundle. A change to packages/cli/rules/free-bundle.json that is not a
  * deliberate re-sync fails here until the pin is updated in the same commit. The hash is recomputed from the rules
  * (the header field alone proves nothing: an edited rule with an untouched header must fail).
@@ -10,8 +10,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const PINNED_CONTENT_HASH = 'sha256:f1877f32f9a13a291c9ecbc08aab0f1bfe42659a5d41979c9a2ea7ba5e4de843'
-const PINNED_RULE_COUNT = 33
+const PINNED_CONTENT_HASH = 'sha256:19982b2daa84217548afe9e37cc7e33a3f818b684603da65405d9feb593871dc'
+const PINNED_RULE_COUNT = 13
 
 const bundle = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'rules', 'free-bundle.json'), 'utf-8'),

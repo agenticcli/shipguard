@@ -23,11 +23,8 @@ Install this skill on its own from the same marketplace:
 
 ## What it checks
 
-- leaked API keys and secrets
-- routes and admin pages with no auth
-- destructive database migrations
-- Stripe webhooks that do not verify signatures
-- risky deploy settings
+- leaked API keys and secrets: a real key stops the push
+- warnings, listed and not enforced: routes and admin pages without a login check, destructive database migrations, Stripe webhooks that do not verify signatures, risky deploy settings
 
 ## What it runs
 

@@ -26,6 +26,7 @@ import {
 } from './plan.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
 import { clearHint, writeHint } from './hint.js'
+import { SCHEMA_VERSION } from './outcome.js'
 import { isMuted, lastAccountStatus, loadNag, markMoment, momentDue, recordAccountStatus, repoKey, type NagContext, type NagData } from './nag.js'
 import { readOffer } from './offer-cache.js'
 import { buildRerunCommand } from './rerun.js'
@@ -364,12 +365,29 @@ export async function lastScanHere(dir: string): Promise<LastScan | null> {
   }
 }
 
+/** An earlier scan of this folder that used the rulebook and found something: the Pro rules were expected here. Read-only; never throws. */
+export async function earlierProFindingsHere(dir: string): Promise<boolean> {
+  try {
+    const policy = await loadPolicy(dir)
+    const opened = await openHistoryStore(dir, policy, CLI_VERSION)
+    if (!opened.ok) return false
+    try {
+      return opened.store.listRecentScans(resolveRepoIdentity(dir).repoId, 50).some((r) => r.rulesLabel !== null && r.rulesLabel.startsWith('rulebook') && r.findingCount > 0)
+    } finally {
+      opened.store.close()
+    }
+  } catch (err) {
+    logger.debug(`plan-client: no earlier Pro findings read (${err instanceof Error ? err.message : String(err)})`)
+    return false
+  }
+}
+
 export const generalRuleCount = (): number => bundledRulesMeta().ruleCount
 
 /** Header fields every plan command's `--json` envelope shares. */
 export function planEnvelope(cliVersion: string, plan: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: '7', cliVersion, runId: null, ok: true, agentAction: 'proceed',
+    schemaVersion: SCHEMA_VERSION, cliVersion, runId: null, ok: true, agentAction: 'proceed',
     exit: { code: 0, strict: null, strictWouldExit: null },
     plan, ...extra,
   }

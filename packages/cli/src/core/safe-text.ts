@@ -14,6 +14,8 @@ export const TEXT_CAPS = {
   account: 200,
   updateNotice: 200,
   item: 40,
+  /** A rule title (Pro rulebook). */
+  title: 300,
   items: 8,
 } as const
 
@@ -34,16 +36,16 @@ const ESCAPE_SEQUENCES = new RegExp(
 // (mailto:, javascript:, data:, ...), e-mail addresses, www.host names, and bare domains (evil.com, evil.com/x). A bare
 // domain needs a well-known top-level name, so "Next.js" and version numbers are not touched.
 const TLDS = 'com|net|org|io|dev|app|co|xyz|info|biz|ru|cn|tk|top|ly|me|sh|ai|gg|us|uk|de|fr|cc|link|click|site|online|store|shop|page|pw|ws|to|ink|club|live|tech|work|zip|mov'
-const URLS = new RegExp(
-  [
-    '\\b[a-z][a-z0-9+.-]{1,15}:\\/\\/\\S*',
-    '\\b(?:mailto|javascript|vbscript|data|file|tel|sms|blob|about):\\S*',
-    '[^\\s@]+@[^\\s@]+\\.[a-z]{2,}\\S*',
-    '\\bwww\\.\\S+',
-    `\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`,
-  ].join('|'),
-  'gi',
-)
+const URL_PARTS = [
+  '\\b[a-z][a-z0-9+.-]{1,15}:\\/\\/\\S*',
+  '\\b(?:mailto|javascript|vbscript|data|file|tel|sms|blob|about):\\S*',
+  '[^\\s@]+@[^\\s@]+\\.[a-z]{2,}\\S*',
+  '\\bwww\\.\\S+',
+]
+const BARE_DOMAIN = `\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`
+const URLS = new RegExp([...URL_PARTS, BARE_DOMAIN].join('|'), 'gi')
+// Same, without the bare-domain rule: for a text whose digest matched the signed release, where `setup.sh` is a file name.
+const URLS_KEEP_FILE_NAMES = new RegExp(URL_PARTS.join('|'), 'gi')
 
 // C0, DEL, C1, bidi controls, zero-width and tag characters.
 const UNSAFE_CHARS = new RegExp(
@@ -53,16 +55,17 @@ const UNSAFE_CHARS = new RegExp(
 
 /**
  * Returns the cleaned string, or null when the value is not a string or nothing printable is left.
+ * `keepFileNames` skips only the bare-domain rule (links with a scheme, mail addresses and www names are still removed).
  * Over the cap it is cut and ends with "..." (the result is never longer than maxLen).
  */
-export function safeServerText(value: unknown, maxLen: number): string | null {
+export function safeServerText(value: unknown, maxLen: number, opts: { keepFileNames?: boolean } = {}): string | null {
   if (typeof value !== 'string' || !Number.isInteger(maxLen) || maxLen < 4) return null
   // Bound the work on hostile input before any regex runs; the caps are far below this.
   const bounded = value.length > 8192 ? value.slice(0, 8192) : value
   const cleaned = bounded
     .normalize('NFC')
     .replace(ESCAPE_SEQUENCES, ' ')
-    .replace(URLS, ' ')
+    .replace(opts.keepFileNames ? URLS_KEEP_FILE_NAMES : URLS, ' ')
     .replace(UNSAFE_CHARS, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -82,13 +85,15 @@ const HIDDEN_CHARS = new RegExp(
 const NAMED_ESCAPES: Record<number, string> = { 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }
 
 /**
- * Text taken from the scanned repo (a file name, a branch name), with every hidden character shown as a visible escape
- * (`\n`, `\x1b`, `‮`): nothing is dropped, so the reader can still find the file or see WHAT was hidden.
+ * Text taken from the scanned repo (a file name, the matched evidence), with every hidden character shown as a visible escape
+ * (`\n`, `\x1b`, `‮`, `\u{e0041}`): nothing is dropped, so the reader can still find the file or see WHAT was hidden.
  * Everything else, including letters of any script, spaces and emoji, is returned unchanged.
+ * `keepLayout` leaves newline and tab as they are (evidence of a multi-line match); use it only where lines are layout.
  */
-export function visibleEscapes(text: string): string {
+export function visibleEscapes(text: string, opts: { keepLayout?: boolean } = {}): string {
   return text.replace(HIDDEN_CHARS, (ch) => {
     const code = ch.codePointAt(0) ?? 0
+    if (opts.keepLayout && (code === 0x0a || code === 0x09)) return ch
     const named = NAMED_ESCAPES[code]
     if (named) return named
     if (code < 0x100) return `\\x${code.toString(16).padStart(2, '0')}`
@@ -119,7 +124,7 @@ export function escapeLines(text: string): string {
   return text.split('\n').map((line) => visibleEscapes(line)).join('\n')
 }
 
-/** A file name from the scanned repo as it leaves the CLI: the ONE path cleaner. */
+/** A file name from the scanned repo as it leaves the CLI (screen, JSON, SARIF, reports, gate text): the ONE path cleaner. */
 export function cleanPath(file: string): string {
   return visibleEscapes(file)
 }

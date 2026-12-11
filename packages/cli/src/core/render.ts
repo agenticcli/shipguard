@@ -141,10 +141,17 @@ export interface ScanScreenInput {
   /** Number of bundled general rules, counted at run time (never typed). */
   generalRuleCount: number | null
   rulesRan?: RulesRan
+  /** The "checked" lines of a clean, complete result (core/rules-ran.ts `cleanChecked`); absent = not printed. */
+  checked?: { line: string; passedLine: string }
   notScanned?: NotScannedSummary
   next?: NextContext
   /** Free-to-Pro lines already decided by screen-plan-lines.ts; printed after `Rules ran:`. */
   planLines?: readonly string[]
+  /**
+   * Agent setup (agent-inventory module, only when it is on): the change line since the last local scan goes on top of the
+   * facts lines. Absent = the module is not on, and the screen is what it was.
+   */
+  agentSetup?: { change: string | null; lines: readonly string[] }
   /** Lines from the engine modules' `facts` (modules/index.ts); empty while every module is a stub. */
   moduleLines?: readonly string[]
   /** Name of the plan for the `[<plan> rule]` tag; null = `[rulebook rule]`. */
@@ -233,7 +240,7 @@ function verdictColor(rec: Recommendation, text: string): string {
 type FindingWithOrigin = Finding & { origin?: string }
 
 function locOf(f: Finding): string {
-  return cleanPath(f.line != null ? `${f.file}:${f.line}` : f.file)
+  return f.line != null ? `${cleanPath(f.file)}:${f.line}` : cleanPath(f.file)
 }
 
 function dropPeriod(s: string): string {
@@ -273,7 +280,10 @@ function nextText(input: ScanScreenInput, rerun: string, blocking: number, nonBl
   }
   if (rec === 'REVIEW_BEFORE_SHIP' || nonBlocking > 0) {
     const where = input.reportPath ?? 'the findings above'
-    return `Next: review the ${plural(nonBlocking, 'finding', 'findings')} in ${where} (nothing blocks a push), then: ${rerun}`
+    // A note-only scan (files listed as not scanned, no findings): the files are what to review.
+    if (nonBlocking === 0 && files > 0) return `Next: look at the ${plural(files, 'file', 'files')} not scanned (nothing blocks a push), then: ${rerun}`
+    const extra = files > 0 ? ` and the ${plural(files, 'file', 'files')} not scanned` : ''
+    return `Next: review the ${plural(nonBlocking, 'finding', 'findings')}${extra} in ${where} (nothing blocks a push), then: ${rerun}`
   }
   const c = input.next
   const AGENT_NAME: Record<NextAgent, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', git: 'a git repository' }
@@ -337,6 +347,9 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push('"Safe" here means no rule matched. It is not a security audit.')
   } else if (rec === 'DO_NOT_SHIP') {
     if (!input.strict) push('This scan finished (exit 0). Add --strict to exit 1 on DO NOT SHIP.')
+  } else if (ns && ns.fileCount > 0 && ns.entries.some((e) => e.class === 'note')) {
+    // REVIEW because files were not scanned (notes), not a stop: never SAFE while a file is unscanned.
+    push('Not scanned means not checked. Nothing here blocks a push. Review the files listed below.')
   } else {
     push('Nothing here blocks a push. Review the findings below.')
   }
@@ -344,6 +357,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     push(`This scan is also incomplete: ${ns.fileCount} of ${cov.scanned + ns.fileCount - (ns.keysOnlyCount ?? 0)} files were not scanned.`)
   }
   if (rr.runSentence) push(rr.runSentence)
+  if (input.checked && rec === 'SAFE_TO_SHIP') {
+    push(input.checked.line)
+    push(input.checked.passedLine)
+  }
 
   // ---- findings -------------------------------------------------------------
   const ordered = orderFindings(result.findings.filter((f) => !f.suppressed))
@@ -362,6 +379,11 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       const sev = f.severity.toUpperCase().padEnd(8)
       push(`${String(i + 1).padStart(2)}. ${sevColor(f.severity, sev)} ${locOf(f)}  ${what}${origin}`)
+      // A Pro finding also says which rule it is and, when the release carried it, why.
+      if ((f as FindingWithOrigin).origin === 'rulebook') {
+        push(`    id: ${visibleEscapes(f.id)}`)
+        if (g.why) push(`    why: ${visibleEscapes(g.why)}`)
+      }
       push(`    fix: ${visibleEscapes(g.summary)}`)
     })
     if (blockers.length > lim.fix) push(`    +${blockers.length - lim.fix} more, see report`)
@@ -377,6 +399,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
       const g = fixLabelFor(f)
       const origin = (f as FindingWithOrigin).origin === 'rulebook' ? ` [${input.planLabel && input.planLabel.length > 0 ? input.planLabel : 'rulebook'} rule]` : ''
       push(`    ${locOf(f)}  ${visibleEscapes(g.what)}${origin}`)
+      if ((f as FindingWithOrigin).origin === 'rulebook') {
+        push(`      id: ${visibleEscapes(f.id)}`)
+        if (f.why) push(`      why: ${visibleEscapes(f.why)}`)
+      }
       if (g.notAVulnerabilityIf) push(`      not a vulnerability if: ${dropPeriod(firstSentence(g.notAVulnerabilityIf))}`)
     })
     if (rest.length > lim.also) push(`    +${rest.length - lim.also} more in the report`)
@@ -423,6 +449,10 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
   }
   push(rr.line)
   for (const l of input.planLines ?? []) push(l)
+  if (input.agentSetup) {
+    if (input.agentSetup.change) push(input.agentSetup.change)
+    for (const l of input.agentSetup.lines) push(l)
+  }
   for (const l of input.moduleLines ?? []) push(l)
 
   if (input.strict && input.exitCode === 1) {
@@ -455,13 +485,15 @@ export function renderScanScreen(input: ScanScreenInput): string {
 
 /**
  * The one quiet line: pure `key=value` pairs after the fixed prefix.
- * Key order is fixed: verdict blocking findings incomplete notScanned fallback agentAction run report.
+ * Key order is fixed: verdict blocking findings incomplete notScanned fallback proRules agentAction run report.
  */
 export function renderQuietLine(input: {
   result: ScanResult
   agentAction?: string
   notScanned?: number
   fallbackCode?: string | null
+  /** When the Pro rules did not run, the line says so: `proRules=not_run(<reason>)`. Nothing is added when they ran. */
+  proRules?: { ran: boolean; reason: string | null } | null
   reportPath?: string | null
 }): string {
   const rec = effectiveRecommendation(input.result)
@@ -475,6 +507,7 @@ export function renderQuietLine(input: {
   ]
   if (input.notScanned && input.notScanned > 0) parts.push(`notScanned=${input.notScanned}`)
   if (input.fallbackCode) parts.push(`fallback=${input.fallbackCode}`)
+  if (input.proRules && !input.proRules.ran) parts.push(`proRules=not_run(${input.proRules.reason ?? 'unknown'})`)
   parts.push(`agentAction=${input.agentAction ?? simpleAgentAction(r)}`)
   if (r.runId) parts.push(`run=${r.runId.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`)
   if (input.reportPath && !/\s/.test(input.reportPath)) parts.push(`report=${input.reportPath}`)

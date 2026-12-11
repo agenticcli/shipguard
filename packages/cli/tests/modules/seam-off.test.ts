@@ -25,19 +25,22 @@ describe('SHIPGUARD_OFF parsing', () => {
 })
 
 describe('the off line and modules.off (scan)', () => {
-  it('a run with SHIPGUARD_OFF=packages prints one line naming it and lists it in the JSON report, even though it is a stub', () => {
+  it('a run with SHIPGUARD_OFF=receipts prints one line naming it and lists it in the JSON report, even though it is a stub', () => {
     // Stubs only: a module built since the seam is on and would be listed in `on`.
-    const plan = planModules({ env: { SHIPGUARD_OFF: 'packages' }, registry: REGISTRY.filter((m) => !m.built) })
+    const plan = planModules({ env: { SHIPGUARD_OFF: 'receipts' }, registry: REGISTRY.filter((m) => !m.built) })
     expect(offLines(plan)).toEqual([
-      'ShipGuard: modules switched off by SHIPGUARD_OFF: packages. This result does not include their checks.',
+      'ShipGuard: modules switched off by SHIPGUARD_OFF: receipts. This result does not include their checks.',
     ])
-    expect(settleModules(plan, undefined).report()).toEqual({ on: [], off: [{ id: 'packages', reason: 'SHIPGUARD_OFF' }] })
+    expect(settleModules(plan, undefined).report()).toEqual({ on: [], off: [{ id: 'receipts', reason: 'SHIPGUARD_OFF' }] })
   })
 
-  it('no SHIPGUARD_OFF: no line, no report', () => {
+  it('no SHIPGUARD_OFF: no line, and the only thing reported is the Pro module that has no switch rule served', () => {
     const plan = planModules({ env: {} })
     expect(offLines(plan)).toEqual([])
-    expect(settleModules(plan, undefined).report()).toBeUndefined()
+    expect(settleModules(plan, undefined).report()).toEqual({
+      on: ['agent-file-keys', 'free-agent-checks'],
+      off: [{ id: 'agent-inventory', reason: 'NO_SWITCH_RULE' }],
+    })
   })
 
   it('every module can be switched off at once, and each is listed', () => {

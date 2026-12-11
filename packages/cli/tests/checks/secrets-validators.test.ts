@@ -224,7 +224,9 @@ describe('a proven key stops in any path; a look-alike never stops', () => {
 
   it('a private key stops only when a key is behind the header; a header alone is LOW', () => {
     expect(stops('src/k.ts', REAL_PEM('ec'))).toBe(true)
-    expect(stops('tests/fixtures/k.pem', REAL_PEM('ed25519'))).toBe(true)
+    expect(stops('tests/unit/k.pem', REAL_PEM('ed25519'))).toBe(true)
+    // a block in a fixtures, spec or cert folder is a test certificate: listed, not a stop (tests/checks/secrets-stand-in-warn.test.ts)
+    expect(stops('tests/fixtures/k.pem', REAL_PEM('ed25519'))).toBe(false)
     expect(stops('src/regex.ts', 'const RE = /-----BEGIN PRIVATE KEY-----/')).toBe(false)
     expect(shown('src/regex.ts', 'const RE = /-----BEGIN PRIVATE KEY-----/')).toHaveLength(1)
     // the first header is a mention, the second block is a real key: the real one wins
@@ -366,8 +368,8 @@ describe('keys 0.13.3 stopped on stop again, with the format verdict', () => {
     for (const [place, path, text] of places.filter((p) => p[0] !== 'env file')) expect(stopping(file(path, text.split(k).join(bad))), `${place} look-alike`).toBe(false)
   })
 
-  it('a Hugging Face key stops in any file type, and a stand-in does not', () => {
-    for (const path of ['src/a.ts', 'config/service.json', 'docs/notes.md', '.cursor/rules/r.mdc', 'tests/a.test.ts', 'deploy.sh']) {
+  it('a Hugging Face key stops in every file type and folder, and a stand-in does not', () => {
+    for (const path of ['src/a.ts', 'config/service.json', '.cursor/rules/r.mdc', 'deploy.sh', 'docs/notes.md', 'tests/a.test.ts', 'examples/a.ts']) {
       expect(stops(path, `export HF_TOKEN="${HF()}"`), path).toBe(true)
     }
     for (const stand of ['h' + 'f_' + 'x'.repeat(34), 'h' + 'f_' + 'EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEE', 'h' + 'f_' + 'ab'.repeat(17)]) {

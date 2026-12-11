@@ -93,6 +93,10 @@ const OPTIONAL_TOP_LEVEL = [
   'coverageChanged',
   // Receipt (rec #8) — absent only when the scan read zero files.
   'treeDigest',
+  // Agent setup modules (0.15): `modules` is present when a module is on or off (the Pro one is off without its switch rule),
+  // `agentSetup` when the Free or Pro agent setup module ran.
+  'modules',
+  'agentSetup',
 ] as const
 
 const ALLOWED_TOP_LEVEL = new Set<string>([...REQUIRED_TOP_LEVEL, ...OPTIONAL_TOP_LEVEL])
@@ -192,9 +196,9 @@ beforeAll(() => {
 }, 120_000)
 
 describe('--json ScanResult schema freeze ', () => {
-  it('schemaVersion is exactly "7" (6 → 7: the 0.13 agent contract; no switch back to the 0.12 shape)', async () => {
+  it('schemaVersion is exactly "8" (7 → 8: degradedReasons lists stops only, notes are in coverage.notScanned[].class)', async () => {
     const result = (await scanJson(mkFixtureWithFinding()))
-    expect(result.schemaVersion).toBe('7')
+    expect(result.schemaVersion).toBe('8')
   })
 
   it('coverage has the exact frozen key set (including decoded.multiReading)', async () => {
@@ -209,7 +213,7 @@ describe('--json ScanResult schema freeze ', () => {
     )
     expect(Object.keys(cov.decoded).sort()).toEqual(['asciiStrings', 'binaryStringsScanned', 'multiReading', 'nulSubstituted', 'utf16'])
     expect(Object.keys(cov.files).sort()).toEqual(
-      ['binary', 'invalidUtf8', 'nulSubstituted', 'selfArtifacts', 'special', 'symlink', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),
+      ['binary', 'invalidUtf8', 'nulSubstituted', 'selfArtifacts', 'special', 'symlink', 'symlinkOutside', 'tooLarge', 'unknownBinary', 'unreadable'].sort(),
     )
     expect(cov.mode).toBe('full')
   })

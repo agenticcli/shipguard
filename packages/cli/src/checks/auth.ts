@@ -9,6 +9,7 @@
 
 import type { CheckModule, FileInfo, Finding, Policy } from '@agenticcli/shared'
 import { compileDetectorRegex } from '../core/re2-detector-engine.js'
+import { cleanPath } from '../core/safe-text.js'
 
 // ─── Path classifiers — native RegExp is fine (non-content) ──────────────────
 // These match FILE PATHS / ROUTE STRINGS, not arbitrary user-controlled content.
@@ -615,16 +616,23 @@ function isPageFile(rp: string): boolean {
  * session only to draw a nav bar, which protects nothing.
  */
 function layoutChain(pagePath: string, byPath: Map<string, FileInfo>): FileInfo[] {
+  const out: FileInfo[] = []
+  for (const p of layoutCandidatePaths(pagePath)) {
+    const f = byPath.get(p)
+    if (f) out.push(f)
+  }
+  return out
+}
+
+/** The paths a page's gating layouts could have (same folders and order as layoutChain), whether or not they exist. */
+export function layoutCandidatePaths(pagePath: string): string[] {
   const segs = pagePath.split('/').slice(0, -1)
   const start = segs.findIndex((x) => RE2_SENSITIVE_SEGMENT.test(x))
-  const out: FileInfo[] = []
+  const out: string[] = []
   if (start === -1) return out
   for (let n = start + 1; n <= segs.length; n++) {
     const dir = segs.slice(0, n).join('/')
-    for (const ext of ['tsx', 'ts', 'jsx', 'js']) {
-      const f = byPath.get(`${dir}/layout.${ext}`)
-      if (f) out.push(f)
-    }
+    for (const ext of ['tsx', 'ts', 'jsx', 'js']) out.push(`${dir}/layout.${ext}`)
   }
   return out
 }
@@ -769,6 +777,23 @@ function testsVariableThenTurnsAway(win: string, names: string[]): boolean {
   return false
 }
 
+// An admin or role check inside a handler of the page file (a server action, an exported handler) that the page
+// component does not call itself: the handler turns the caller away. It only counts while the page component body
+// reads no data of its own: a page that lists users and has an unrelated guarded action beside it is still open.
+// The helper names are an explicit list (no wildcard: a UI helper such as checkRoleBadge() is not a guard).
+const RE2_HANDLER_ADMIN_GUARD = compileDetectorRegex(
+  `\\b(?:requireAdmin|requireRole|requirePermission|assertAdmin|assertRole|ensureAdmin|ensureRole|verifyAdmin|verifyAdminToken|withAdmin|withRole)\\s*\\(`,
+)
+// A data read or write: a database or API client call, or a fetch.
+const RE2_DATA_ACCESS = compileDetectorRegex(
+  `\\b(?:db|prisma|supabase|sql|knex|drizzle|mongoose)\\s*[.(\`]|\\.(?:findMany|findUnique|findFirst|findAll|select|insert|update|delete|query|execute)\\s*\\(|\\bfetch\\s*\\(`,
+)
+function handlerChecksAdmin(src: string): boolean {
+  const exec = extractExecutableText(src)
+  if (!RE2_HANDLER_ADMIN_GUARD.test(exec)) return false
+  return !RE2_DATA_ACCESS.test(componentText(exec))
+}
+
 function gatesAccess(src: string): boolean {
   const text = componentText(extractExecutableText(src))
   if (RE2_ENFORCING_CALL.test(text)) return true
@@ -864,21 +889,21 @@ export const authCheck: CheckModule = {
         // Only the page itself is judged (helpers, styles and components in the folder are not routes), and
         // it counts as protected when the page OR a layout above it checks the session.
         if (!isPageFile(rp)) continue
-        if (!gatesAccess(content) && !layoutChain(rp, filesByPath).some((l) => gatesAccess(l.content))) {
+        if (!gatesAccess(content) && !handlerChecksAdmin(content) && !layoutChain(rp, filesByPath).some((l) => gatesAccess(l.content))) {
           // Check if auth was recently removed (commented out).
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({
             id: 'public_admin_route',
-            title: `Unprotected admin/dashboard page: ${rp}`,
+            title: `Unprotected admin/dashboard page: ${cleanPath(rp)}`,
             severity: 'high',
             category: 'auth',
             file: rp,
             confidence: 'MEDIUM',
             explanation:
               wasRemoved
-                ? `${rp} previously had an auth call that appears to have been commented out. ` +
+                ? `${cleanPath(rp)} previously had an auth call that appears to have been commented out. ` +
                   'This page is now accessible without authentication.'
-                : `${rp} is in a sensitive route segment (admin/dashboard/billing) but contains ` +
+                : `${cleanPath(rp)} is in a sensitive route segment (admin/dashboard/billing) but contains ` +
                   'no active auth call (auth(), getServerSession(), requireAuth(), etc.). ' +
                   'Server Components must verify the session even when middleware is in place — ' +
                   'middleware is not a security boundary (see CVE-2025-29927).',
@@ -899,16 +924,16 @@ export const authCheck: CheckModule = {
           const wasRemoved = hasCommentedAuthCall(content)
           findings.push({
             id: 'auth_route_without_guard',
-            title: `Unprotected API route handler: ${rp}`,
+            title: `Unprotected API route handler: ${cleanPath(rp)}`,
             severity: 'high',
             category: 'auth',
             file: rp,
             confidence: 'MEDIUM',
             explanation:
               wasRemoved
-                ? `${rp} previously had an auth call that appears to have been commented out. ` +
+                ? `${cleanPath(rp)} previously had an auth call that appears to have been commented out. ` +
                   'This API route now responds to requests without verifying the caller.'
-                : `${rp} is an API Route Handler under a sensitive path (admin/users/billing) ` +
+                : `${cleanPath(rp)} is an API Route Handler under a sensitive path (admin/users/billing) ` +
                   'but contains no auth guard. Any caller — including unauthenticated requests — ' +
                   'can invoke it.',
             recommendation:
@@ -930,13 +955,13 @@ export const authCheck: CheckModule = {
         if (hasUnsecuredExpressRoute(content)) {
           findings.push({
             id: 'auth_route_without_guard',
-            title: `Express route exposes sensitive path without auth middleware: ${rp}`,
+            title: `Express route exposes sensitive path without auth middleware: ${cleanPath(rp)}`,
             severity: 'medium',
             category: 'auth',
             file: rp,
             confidence: 'LOW',
             explanation:
-              `${rp} registers a route on a sensitive URL segment (admin/users/billing) ` +
+              `${cleanPath(rp)} registers a route on a sensitive URL segment (admin/users/billing) ` +
               'without an apparent auth middleware guard. In Express, protect routes by passing ' +
               'auth middleware before the handler or by calling router.use(authMiddleware) above ' +
               'the sensitive routes.',

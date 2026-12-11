@@ -40,7 +40,7 @@ describe('stack sets', () => {
 })
 
 describe('combined: the server-computed union count for a stack set', () => {
-  it('nextjs+supabase offer with combined: the gap line shows the number; counts are never added', async () => {
+  it('nextjs+supabase offer with combined: the gap line no longer sells a rule count or a stack; it says agent setup was not checked', async () => {
     const { dir, cleanup } = tempConfigDir()
     try {
       const tok = signer.sign(offerPayload({ offer: { text: 'Offer words', slot: 'checkout' }, counts, combined: { 'nextjs+supabase': 37 } }), { typ: OFFER })
@@ -49,8 +49,8 @@ describe('combined: the server-computed union count for a stack set', () => {
       const read = await readOffer({ configDir: dir, now: NOW_MS, safeMode: false }, ['nextjs', 'supabase'])
       const detected = [{ key: 'nextjs', display: 'Next.js', version: null }, { key: 'supabase', display: 'Supabase', version: null }]
       const line = gapLines(read.block, detected, true)[0]
-      expect(line).toContain('adds 37 rules for Next.js + Supabase')
-      expect(line).not.toContain('adds 41 rules') // 30 + 11: per-stack counts are never added
+      expect(line).toContain('Agent setup not checked here')
+      expect(line).not.toMatch(/\d|Next\.js|Supabase|rules for/)
     } finally { cleanup() }
   })
   it('the contract vector with a combined key verifies (the payload key list is not closed) and maps to the number', async () => {
@@ -82,7 +82,7 @@ describe('fetchPublicOffer', () => {
       }) as unknown as typeof fetch
       const r = await fetchPublicOffer({ configDir: dir, now: NOW_MS, stacks: ['supabase', 'nextjs'], safeMode: false, fetchImpl: f })
       expect(calls).toEqual(['https://agenticcli.dev/api/cli/v1/offer?stacks=nextjs%2Csupabase'])
-      expect(r.ok && r.block.server?.proAdds).toEqual({ planName: null, rules: 37, stacks: ['nextjs', 'supabase'], areas: ['Server actions', 'Row-level security', 'Webhooks'] })
+      expect(r.ok && r.block.server?.proAdds).toEqual({ planName: null, rules: 37, stacks: ['nextjs', 'supabase'], stackCounts: { nextjs: 30, supabase: 11 }, areas: ['Server actions', 'Row-level security', 'Webhooks'] })
       expect(r.ok && r.block.link).toBe('https://agenticcli.dev/go/checkout')
       expect(existsSync(join(dir, stackSetFile(['nextjs', 'supabase'])))).toBe(true)
       const read = await readOffer({ configDir: dir, now: NOW_MS, safeMode: false }, ['nextjs', 'supabase'])
@@ -117,7 +117,15 @@ describe('fetchPublicOffer', () => {
       expect(existsSync(join(dir, OFFER_GENERIC_FILE))).toBe(true)
       const read = await readOffer({ configDir: dir, now: NOW_MS, safeMode: false }, ['nextjs'])
       expect(read.source).toBe('generic')
-      expect(read.block.server?.proAdds).toEqual({ planName: null, rules: null, stacks: ['nextjs'], areas: [] })
+      expect(read.block.server?.proAdds).toEqual({ planName: null, rules: null, stacks: ['nextjs'], stackCounts: {}, areas: [] })
+    } finally { cleanup() }
+  })
+  it('stackCounts keeps only stacks the server sent a count above zero for (no count, or zero, is no stack claim)', async () => {
+    const { dir, cleanup } = tempConfigDir()
+    try {
+      const tok = signer.sign(offerPayload({ counts: { nextjs: { rules: 2, areas: ['Server actions'] }, supabase: { rules: 0, areas: ['Row-level security'] } } }), { typ: OFFER })
+      const r = await fetchPublicOffer({ configDir: dir, now: NOW_MS, stacks: ['nextjs', 'supabase', 'typescript'], safeMode: false, fetchImpl: fakeFetch(tok, []) })
+      expect(r.ok && r.block.server?.proAdds?.stackCounts).toEqual({ nextjs: 2 })
     } finally { cleanup() }
   })
   it('refuses tampered, expired, wrong-type and garbage replies and caches nothing', async () => {

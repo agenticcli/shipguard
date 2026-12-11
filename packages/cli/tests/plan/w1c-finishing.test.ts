@@ -59,7 +59,9 @@ describe('upgrade live output with a signed offer', () => {
     await upgradeCommand().parseAsync(['node', 'upgrade'])
     const text = out.join('\n')
     expect(text).toContain('Signed offer words')
-    expect(text).toContain('30 rules for this stack')
+    expect(text).toContain('Agent setup:')
+    expect(text).toContain('rulebook rules for Next.js (30 rules)')
+    expect(text).not.toMatch(/for this stack|more rules/)
     expect(text).toContain('Areas without those checks: Server actions, Row-level security')
     expect(text).toContain('https://agenticcli.dev/go/checkout')
     expect(text).toMatch(/3\. Run a scan again:\s+shipguard scan\s/)
@@ -117,9 +119,27 @@ describe('gate gap line from a real signed offer cache', () => {
     const dir = proj()
     seedCache()
     const first = await gateGapFromCache(dir)
-    expect(first).toContain('Next.js')
+    expect(first).toContain('Agent setup not checked here')
+    expect(first).not.toMatch(/Next\.js|\d/)
     expect(first).not.toContain('\n')
     expect(await gateGapFromCache(dir)).toBeNull()
+  })
+
+  it('the JSON recommendation says how many agent config files this scan found here (a local count), and never a stack or rule count', async () => {
+    const { scanCommand } = await import('../../src/commands/scan.js')
+    const dir = mkTree({
+      'package.json': JSON.stringify({ name: 'a', dependencies: { next: '16.0.0' } }), 'index.js': 'console.log(1)\n',
+      '.mcp.json': '{"mcpServers":{"a":{"command":"node","args":["a.js"]}}}', '.claude/settings.json': '{"model":"x"}',
+    }, { git: true })
+    seedCache()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
+    process.exitCode = undefined
+    await scanCommand().parseAsync(['node', 'scan', dir, '--json'])
+    const json = JSON.parse(out.join('\n')) as { plan: { recommendation: { kind: string; sentence: string } } }
+    expect(json.plan.recommendation.kind).toBe('offer')
+    expect(json.plan.recommendation.sentence).toContain('Agent setup was not checked here (2 agent config files found in this repo).')
+    expect(json.plan.recommendation.sentence).not.toMatch(/Next\.js|30 rules|rules for/)
+    process.exitCode = undefined
   })
 
   it('no cache, safe mode and CI each give no line', async () => {

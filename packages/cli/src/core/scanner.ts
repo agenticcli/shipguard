@@ -1,10 +1,10 @@
-import { lstat, realpath } from 'node:fs/promises'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { join } from 'node:path'
 import { loadPolicy } from './policy.js'
 import { computeRiskScore } from './risk-score.js'
 import { applyVerdict } from './verdict.js'
-import { isGitRepo, getChangedFilesDetailed } from './git.js'
+import { isGitRepo, getChangedFilesDetailed, listGitTracked } from './git.js'
 import {
   readFiles,
   readCandidate,
@@ -23,10 +23,11 @@ import { buildIgnoreRules, classifyIgnored, isShipguardArtifactPath, readIgnoreE
 import { logger } from '../utils/logger.js'
 import { assertCwdAlive } from '../utils/cwd-guard.js'
 import { secretsCheck, checkSecretsWithStats } from '../checks/secrets.js'
-import { authCheck } from '../checks/auth.js'
+import { authCheck, layoutCandidatePaths } from '../checks/auth.js'
 import { databaseCheck } from '../checks/database.js'
 import { payments } from '../checks/payments.js'
 import { deploymentCheck } from '../checks/deployment.js'
+import { degradeClassOf } from '@agenticcli/shared'
 import type { FileInfo, Finding, ScanOptions, ScanResult, QualityGateRule, DegradeReason, ScanCoverage } from '@agenticcli/shared'
 import { runProRulesWithDispatch, runProRules } from './pro-scanner.js'
 import { dropPathRoleFindings, dropSqlSafeInterpolation } from './precision-filters.js'
@@ -35,10 +36,11 @@ import { applyPolicyIgnores, applySuppressions, isLineSuppressed } from './suppr
 import { loadBundledRules } from './bundled-rules.js'
 import { dedupeLegacyAgainstCorpus } from './legacy-corpus-map.js'
 import { collapseSameIssueFindings } from './collapse-findings.js'
-import { fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, judgeCorpusKeyFindings, lowerFakeKeyConfidence } from './tidy-findings.js'
+import { wordEnvFindingsByGit, fillMissingLines, dropTestValueFindings, dropTestPathInjectionNoise, judgeCorpusKeyFindings, lowerFakeKeyConfidence } from './tidy-findings.js'
 import { getFindingKey, redactFindingsEvidence } from './redact.js'
 import type { ActiveModules } from '../modules/index.js'
 import { isVirtualPath } from '../modules/virtual-path.js'
+import { cleanPath } from './safe-text.js'
 
 const CHECK_MODULES = [secretsCheck, authCheck, databaseCheck, payments, deploymentCheck]
 
@@ -107,6 +109,35 @@ function dedupeAcrossReadings(findings: Finding[], files: FileInfo[]): Finding[]
   return out
 }
 
+/**
+ * `--changed` only: the layouts above a changed page that did NOT change. The auth check decides whether an admin or
+ * dashboard page is gated by reading the page and the layouts above it; with only the changed files it would call a page
+ * "unprotected" when the gating `layout.tsx` is simply unchanged. These files are read-only context for the auth check:
+ * never scanned, never counted, never a finding (findings on them are dropped by the caller). A symlink, a file over
+ * 1 MB or a file with NUL bytes is not read.
+ */
+async function unchangedLayoutContext(cwd: string, files: FileInfo[]): Promise<FileInfo[]> {
+  const have = new Set(files.map((f) => f.relativePath))
+  const wanted = new Set<string>()
+  // eslint-disable-next-line no-restricted-syntax -- path classifier, not content
+  const pageRe = /(?:^|\/)page\.[tj]sx?$/
+  for (const f of files) if (pageRe.test(f.relativePath)) for (const p of layoutCandidatePaths(f.relativePath)) if (!have.has(p)) wanted.add(p)
+  const out: FileInfo[] = []
+  for (const rel of wanted) {
+    const full = join(cwd, rel)
+    try {
+      const st = await lstat(full)
+      if (!st.isFile() || st.size > 1_000_000) continue
+      const content = await readFile(full, 'utf-8')
+      if (content.includes('\0')) continue
+      out.push({ path: full, relativePath: rel, content })
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logger.debug(`[shipguard] layout context ${rel} not read: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  return out
+}
+
 const sortedCapped = (names: string[]): string[] => [...names].sort(compareScanPaths).slice(0, MAX_SKIPPED_NAMES)
 
 function buildCoverage(
@@ -145,6 +176,7 @@ function buildCoverage(
       binary: sortedCapped(state.skippedBinaryFiles),
       tooLarge: sortedCapped(state.skippedTooLargeFiles),
       symlink: sortedCapped(state.skippedSymlinkFiles),
+      symlinkOutside: sortedCapped(state.skippedSymlinkOutsideFiles),
       unknownBinary: sortedCapped(state.skippedUnknownBinaryFiles),
       special: sortedCapped(state.skippedSpecialFiles),
       nulSubstituted: sortedCapped(state.nulSubstitutedFiles),
@@ -345,6 +377,8 @@ export async function scan(
   let ignoredTestValues = 0
   let publicIdentifiers = 0
   const secretsSkippedByRole = { test: 0, example: 0, docs: 0 }
+  // --changed: the auth check also sees the unchanged layouts above a changed page (context only, no finding on them).
+  const authContext = mode === 'changed' ? await unchangedLayoutContext(cwd, realRulable) : []
   const legacyFindings = applySuppressions(
     CHECK_MODULES.flatMap((mod) => {
       let found: Finding[]
@@ -355,6 +389,9 @@ export async function scan(
         publicIdentifiers += withStats.publicIdentifiers
         found = withStats.findings
         for (const f of found) sourceRedacted.add(f)
+      } else if (mod === authCheck && authContext.length > 0) {
+        const own = new Set(realRulable.map((f) => f.relativePath))
+        found = mod.run([...realRulable, ...authContext], policy).filter((f) => own.has(f.file))
       } else {
         found = mod.run(ruleFiles, policy)
       }
@@ -362,6 +399,8 @@ export async function scan(
     }),
     realRulable,
   )
+  // The dotenv check sees files on disk: say "tracked in git" only when git tracks the file.
+  wordEnvFindingsByGit(legacyFindings, listGitTracked(cwd))
 
   // Bundled corpus rules — the governed offline free set. These run
   // for EVERY scan including anonymous/offline ones: the bundle is compiled into this
@@ -390,7 +429,7 @@ export async function scan(
     })
   for (const n of dedupNotes) {
     logger.debug(
-      `[shipguard] ${n.file}:${n.line} — legacy finding "${n.legacyId}" superseded by governed ` +
+      `[shipguard] ${cleanPath(n.file)}:${n.line} — legacy finding "${n.legacyId}" superseded by governed ` +
       `corpus rule "${n.corpusId}" (same line, same defect).` +
       (n.blockingPromoted
         ? ` The legacy finding was blocking, so the corpus finding is reported as blocking to keep the gate behaviour.`
@@ -403,7 +442,7 @@ export async function scan(
   // severity, and a silent resolution is how a `critical` quietly becomes a `high`.
   for (const d of severityDisagreements) {
     logger.warn(
-      `[shipguard] ${d.file}:${d.line} — "${d.legacyId}" (${d.legacySeverity}) and ` +
+      `[shipguard] ${cleanPath(d.file)}:${d.line} — "${d.legacyId}" (${d.legacySeverity}) and ` +
       `"${d.corpusId}" (${d.corpusSeverity}) describe the same defect with different severities. ` +
       `They are folded into one finding at the higher severity.`,
     )
@@ -448,7 +487,7 @@ export async function scan(
   const collapsed = collapseSameIssueFindings(allFindings)
   for (const n of collapsed.notes) {
     logger.debug(
-      `[shipguard] ${n.file}:${n.line} — "${n.id}" matched more than once (columns ` +
+      `[shipguard] ${cleanPath(n.file)}:${n.line} — "${n.id}" matched more than once (columns ` +
       `${n.keptColumn ?? '?'} and ${n.droppedColumn ?? '?'}); reported as one finding.`,
     )
   }
@@ -535,17 +574,27 @@ export async function scan(
     })
   }
 
-  // Symlinks discovered but not followed: followSymbolicLinks:false means an entire subtree behind
-  // a symlinked directory - or a symlinked file - is never scanned. That is an INCOMPLETE-scan
-  // condition exactly like FILE_TOO_LARGE above (never silently SAFE over a tree ShipGuard never opened).
-  if (skippedSymlinks > 0) {
-    const named = skippedSymlinkFiles.slice(0, 10).join(', ')
-    const extra = skippedSymlinks > skippedSymlinkFiles.length || skippedSymlinkFiles.length > 10
-      ? ` (and others)`
-      : ''
+  // Symlinks discovered but not followed: followSymbolicLinks:false means a subtree behind a symlinked directory
+  // - or a symlinked file - is never scanned. One that stays inside the scan root is a listed note
+  // (SYMLINK_SKIPPED); one that points OUTSIDE the root (or cannot be resolved) stops the scan
+  // (SYMLINK_OUTSIDE_ROOT): never silently SAFE over a tree ShipGuard never opened. See DEGRADE_CLASS.
+  const symlinksInside = skippedSymlinks - state.skippedSymlinkOutside
+  if (symlinksInside > 0) {
+    const outsideSet = new Set(state.skippedSymlinkOutsideFiles)
+    const insideNames = skippedSymlinkFiles.filter((f) => !outsideSet.has(f))
+    const named = insideNames.slice(0, 10).join(', ')
+    const extra = symlinksInside > Math.min(10, insideNames.length) ? ` (and others)` : ''
     degradedReasons.push({
       code: 'SYMLINK_SKIPPED',
-      detail: `${skippedSymlinks} symlink(s) were not followed (privacy moat) and were not scanned: ${named}${extra}`,
+      detail: `${symlinksInside} symlink(s) pointing inside the scan folder were not followed (privacy moat) and were not scanned: ${named}${extra}`,
+    })
+  }
+  if (state.skippedSymlinkOutside > 0) {
+    const named = state.skippedSymlinkOutsideFiles.slice(0, 10).join(', ')
+    const extra = state.skippedSymlinkOutside > Math.min(10, state.skippedSymlinkOutsideFiles.length) ? ` (and others)` : ''
+    degradedReasons.push({
+      code: 'SYMLINK_OUTSIDE_ROOT',
+      detail: `${state.skippedSymlinkOutside} symlink(s) point outside the scan folder (or cannot be resolved), were not followed (privacy moat) and were not scanned: ${named}${extra}`,
     })
   }
 
@@ -617,7 +666,9 @@ export async function scan(
     })
   }
 
-  const isDegraded = degradedReasons.length > 0 || undefined
+  // `degraded` is set by a STOP reason only; a note (an unknown binary, an in-root symlink, a file over the size
+  // ceiling) is listed in degradedReasons but leaves the scan not degraded (verdict: REVIEW_BEFORE_SHIP at most).
+  const isDegraded = degradedReasons.some((r) => degradeClassOf(r.code) === 'stop') || undefined
 
   const coverage = { ...buildCoverage(state, mode, changedInfo), ignoredTestValues, skippedByPathRole, ...(publicIdentifiers > 0 ? { publicIdentifiers } : {}) }
 

@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os'
 
 vi.mock('../../src/core/git.js', () => ({
   listGitIgnored: vi.fn(() => null),
-  isGitRepo: vi.fn(() => false),
+  isGitRepo: vi.fn(() => false), listGitTracked: vi.fn(() => null),
   getChangedFiles: vi.fn(() => []),
 }))
 
@@ -101,6 +101,24 @@ describe('scan() — EDGE-1: symlinked src/ no longer scans silently near-clean'
     }
   })
 
+  it('SYMLINK run, target inside the project (an ignored folder): a listed note, REVIEW_BEFORE_SHIP, not degraded', async () => {
+    const project = mkTemp('shipguard-edge1-inside-')
+    writeFileSync(join(project, 'package.json'), '{"name":"fixture"}', 'utf-8')
+    mkdirSync(join(project, 'node_modules', 'pkg'), { recursive: true })
+    writeFileSync(join(project, 'node_modules', 'pkg', 'i.js'), 'x', 'utf-8')
+    symlinkSync(join(project, 'node_modules', 'pkg'), join(project, 'src'))
+    const originalCwd = process.cwd()
+    process.chdir(project)
+    try {
+      const result = await scan({ changedOnly: false, generateReport: false, strict: false, json: false, reportPath: '.shipguard/reports/latest.md' })
+      expect(result.degraded).toBeUndefined()
+      expect(result.degradedReasons?.map((r) => r.code)).toEqual(['SYMLINK_SKIPPED'])
+      expect(result.recommendation).toBe('REVIEW_BEFORE_SHIP')
+    } finally {
+      process.chdir(originalCwd)
+    }
+  })
+
   it('SYMLINK run: src/ is a symlink to an identical tree — scan is INCOMPLETE and LOUDLY degraded, not near-clean', async () => {
     // The real tree lives OUTSIDE the project root, exactly like the EDGE-1 repro
     // (a shared package checked out once, symlinked into the project as `src/`).
@@ -131,9 +149,9 @@ describe('scan() — EDGE-1: symlinked src/ no longer scans silently near-clean'
         result.findings.some((f) => f.evidence?.includes(PLANTED_SECRET)),
       ).toBe(false)
 
-      // THE FIX: degraded=true, with a SYMLINK_SKIPPED reason naming `src`.
+      // THE FIX: degraded=true, with a SYMLINK_OUTSIDE_ROOT reason naming `src` (the tree is outside the project root: a stop, 0.15).
       expect(result.degraded).toBe(true)
-      const symlinkReason = result.degradedReasons?.find((r) => r.code === 'SYMLINK_SKIPPED')
+      const symlinkReason = result.degradedReasons?.find((r) => r.code === 'SYMLINK_OUTSIDE_ROOT')
       expect(symlinkReason).toBeDefined()
       expect(symlinkReason?.detail).toContain('src')
 
@@ -220,7 +238,7 @@ describe('scan() — binary-file fixture: named but NOT wired into degraded (sco
     }
   })
 
-  it('an unknown NUL blob with no real-binary evidence DEGRADES (UNSCANNED_UNKNOWN_BINARY)', async () => {
+  it('an unknown NUL blob with no real-binary evidence is a listed note (UNSCANNED_UNKNOWN_BINARY): REVIEW_BEFORE_SHIP', async () => {
     const project = mkTemp('shipguard-edge1-unknown-')
     writeFileSync(join(project, 'asset.bin'), Buffer.from([0x00, 0x01, 0x02, 0xff]))
     writeFileSync(join(project, 'clean.ts'), 'const a = 1', 'utf-8')
@@ -235,8 +253,10 @@ describe('scan() — binary-file fixture: named but NOT wired into degraded (sco
         json: false,
         reportPath: '.shipguard/reports/latest.md',
       })
-      expect(result.degraded).toBe(true)
+      // 0.15: a listed note, not a stop
+      expect(result.degraded).toBeUndefined()
       expect(result.degradedReasons?.map((r) => r.code)).toContain('UNSCANNED_UNKNOWN_BINARY')
+      expect(result.recommendation).toBe('REVIEW_BEFORE_SHIP')
     } finally {
       process.chdir(originalCwd)
     }

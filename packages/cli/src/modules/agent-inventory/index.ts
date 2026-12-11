@@ -1,5 +1,5 @@
 /**
- * modules/agent-inventory (WP-30): the agent inventory. The REGISTERED module is a stub until the 0.15.0 stop (see below). Finds the settings, skills, plugins and MCP files of the project
+ * modules/agent-inventory: the agent inventory. Finds the settings, skills, plugins and MCP files of the project
  * and, only after a consent recorded from a terminal, of the user-level agent folders (modules/agent-inventory/user-level.ts).
  *
  *  - Pro switch: token `sgmod-agent-inventory`. The module runs in a scan only when `sgmod-agent-inventory.switch.on` is in
@@ -14,29 +14,39 @@
 import { homedir } from 'node:os'
 import { stubModule, type ScanModule } from '../types.js'
 import { hasConsent as realHasConsent } from '../consent.js'
-import { classifyRepoPaths } from './classify.js'
 import { inventoryCommand } from './command.js'
+import type { Fact } from './facts.js'
 import { emptyCounts, emptySkipped, type Inventory } from './inventory.js'
-import { countProject, type RepoEntry } from './project.js'
+import { readProject } from './read-project.js'
+import { buildSetup, type AgentSetup, type ProjectServer, type SetupFinding } from './setup.js'
 import { collectUserLevelFiles } from './user-level.js'
 
 export const TOKEN = 'sgmod-agent-inventory'
 
 export interface AgentInventoryDeps {
   /**
-   * false (the default) = the registered module is a stub: not built, no token, no command, so a release before the 0.15.0
-   * stop shows nothing of it (`--help`, `modules.off` and the rulebook request are as without it). Tests build it with `true`.
+   * false (the default) = a stub: not built, no token, no command, so nothing of it shows (`--help`, `modules.off` and the
+   * rulebook request are as without it). The registered module is built.
    */
   built?: boolean
   home?: () => string
   hasConsent?: typeof realHasConsent
 }
 
-export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: ScanModule; getInventory: () => Inventory | undefined } {
-  if (!deps.built) return { module: stubModule('agent-inventory'), getInventory: () => undefined }
+export interface AgentInventoryHandle {
+  module: ScanModule
+  getInventory: () => Inventory | undefined
+  /** The agent-setup facts of the scan that just ran (counts, MCP servers, the findings of the agent-setup rules the rulebook names); undefined when the module did not run. */
+  getSetup: (findings: readonly SetupFinding[], ruleIds: readonly string[]) => AgentSetup | undefined
+}
+
+export function createAgentInventory(deps: AgentInventoryDeps = {}): AgentInventoryHandle {
+  if (!deps.built) return { module: stubModule('agent-inventory'), getInventory: () => undefined, getSetup: () => undefined }
   const home = deps.home ?? homedir
   const consented = deps.hasConsent ?? realHasConsent
   let last: Inventory | undefined
+  let servers: ProjectServer[] = []
+  let facts: Fact[] = []
 
   const blank = (): Inventory => ({ project: { ...emptyCounts(), partial: false }, userState: 'not-read', user: null, skipped: emptySkipped() })
 
@@ -46,10 +56,10 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: S
     token: TOKEN,
     consent: 'user-level-read',
     collect(ctx) {
-      const wanted = new Set(classifyRepoPaths(ctx.files.map((f) => f.relativePath)).map((i) => i.rel))
-      const entries: RepoEntry[] = ctx.files.filter((f) => wanted.has(f.relativePath)).map((f) => ({ rel: f.relativePath, text: f.content }))
-      const { counts, skipped } = countProject(entries)
-      last = { ...blank(), project: { ...counts, partial: ctx.mode === 'changed' }, skipped }
+      const read = readProject(ctx)
+      last = read.inventory
+      servers = read.servers
+      facts = read.facts
       return []
     },
     collectUserLevel() {
@@ -64,17 +74,23 @@ export function createAgentInventory(deps: AgentInventoryDeps = {}): { module: S
         user: { ...r.counts, npmrc: r.npmrc },
         skipped: {
           symlinks: s.symlinks + r.skipped.symlinks, tooLarge: s.tooLarge + r.skipped.tooLarge, unreadable: s.unreadable + r.skipped.unreadable,
-          unparsed: s.unparsed + r.skipped.unparsed, overCap: s.overCap + r.skipped.overCap,
+          unparsed: s.unparsed + r.skipped.unparsed, partlyRead: s.partlyRead, partlyReadTables: s.partlyReadTables, overCap: s.overCap + r.skipped.overCap,
         },
       }
       return r.files
     },
     command: () => inventoryCommand({ home }),
   }
-  return { module: mod, getInventory: () => (last ? structuredClone(last) : undefined) }
+  return {
+    module: mod,
+    getInventory: () => (last ? structuredClone(last) : undefined),
+    getSetup: (findings, ruleIds) => (last ? buildSetup(structuredClone(last), servers, findings, ruleIds, facts) : undefined),
+  }
 }
 
-// The 0.15.0 stop flips this ONE line to `createAgentInventory({ built: true })` (its own PR, after the privacy text is live).
-const instance = createAgentInventory()
+// Built. A scan turns it on only when the verified rulebook carries the `sgmod-agent-inventory.switch.on` rule: with no switch rule
+// served (Free, offline, an older rulebook) a scan prints and writes exactly what it did without it.
+const instance = createAgentInventory({ built: true })
 export const module: ScanModule = instance.module
 export const getInventory = instance.getInventory
+export const getSetup = instance.getSetup

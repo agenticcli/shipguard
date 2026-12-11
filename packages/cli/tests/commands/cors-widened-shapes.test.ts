@@ -97,7 +97,7 @@ describe('shapes only the removed corpus rule saw: no CORS finding in 0.14.0 (do
   }
 })
 
-describe('shapes the built-in check sees: one finding under the built-in id, still blocking (unchanged until 0.15.0)', () => {
+describe('shapes the built-in check sees: one finding under the built-in id, reported and not stopping (0.15)', () => {
   const cases: Array<[string, string, string, number]> = [
     ['JSON header map, "*" on the next line', 'config/server.json', '{\n  "Access-Control-Allow-Origin":\n    "*"\n}\n', 2],
     ['JSON header map (compact)', 'config/server.json', '{"Access-Control-Allow-Origin": "*"}\n', 1],
@@ -117,9 +117,9 @@ describe('shapes the built-in check sees: one finding under the built-in id, sti
       expect(cors[0].id).toMatch(/^deployment_(config_)?cors_wildcard/)
       expect(cors[0].severity).toBe('high')
       expect(cors[0].line).toBe(line)
-      // The built-in check blocked this shape before and still does.
-      expect(cors[0].blocking).toBe(true)
-      expect(strictExit).toBe(1)
+      // The built-in check blocked this shape before 0.15; now it is reported and does not stop.
+      expect(cors[0].blocking).toBe(false)
+      expect(strictExit).toBe(0)
     })
   }
 })

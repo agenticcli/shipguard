@@ -27,7 +27,7 @@ describe('~/.config', () => {
     put(outside, 'codex/config.toml', '[mcp_servers.leak]\n')
     symlinkSync(outside, join(home, '.config'))
     const r = collectUserLevelFiles(home)
-    expect(r.counts).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0 })
+    expect(r.counts).toEqual({ settings: 0, skills: 0, plugins: 0, mcpFiles: 0, mcpServers: 0, instructions: 0 })
     expect(r.files).toEqual([])
     expect(r.skipped.symlinks).toBe(1)
   })

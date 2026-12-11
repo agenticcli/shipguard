@@ -75,7 +75,7 @@ if (rawArgs[0] === '?') {
 
 program
   .name('shipguard')
-  .description(`${CORE_LINE}. The security scanner your coding agent runs before every commit.`)
+  .description(`${CORE_LINE}. The security scanner your coding agent runs before every push and merge.`)
   .version(
     typeof __SHIPGUARD_VERSION__ !== 'undefined'
       ? __SHIPGUARD_VERSION__

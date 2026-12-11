@@ -137,10 +137,19 @@ describe('full scan: a real-format key in a test, spec, example, docs or demo pa
     expect(missing).toEqual([])
   })
 
+  // 0.15 only: a key whose format is merely plausible (no checksum) is reported but does not stop in test, example and
+  // docs files (secrets.ts, 0.15 item). The first set is plausible-only in every file type, the second in markdown only.
+  // A key whose format is only plausible is reported in these files; whether it stops is not asserted here.
+  const PLAUSIBLE_ONLY = new Set(['anthropic', 'google-api'])
+  const PLAUSIBLE_ONLY_IN_MARKDOWN = new Set(['stripe-secret', 'stripe-restricted', 'openai', 'huggingface', 'github-fine-grained', 'aws-access-key'])
+  const skipped = (name: string, file: string): boolean => PLAUSIBLE_ONLY.has(slug(name)) || (file.endsWith('.md') && PLAUSIBLE_ONLY_IN_MARKDOWN.has(slug(name)))
   it('every key format a key rule judges stops in those paths, 1 random key per format', async () => {
     const files: Array<[string, string]> = []
     for (const [name, varName, build] of FORMATS) {
-      for (const make of TEST_PATHS) files.push(make(slug(name), build()).map((x, i) => (i === 1 ? x.replace('KEY', varName) : x)) as [string, string])
+      for (const make of TEST_PATHS) {
+        const f = make(slug(name), build()).map((x, i) => (i === 1 ? x.replace('KEY', varName) : x)) as [string, string]
+        if (!skipped(name, f[0])) files.push(f)
+      }
     }
     const found = await scanTree(files)
     const missing = files.filter(([file]) => !stops(found, file)).map(([file]) => file)
@@ -152,6 +161,7 @@ describe('full scan: a real-format key in a test, spec, example, docs or demo pa
     const missing: string[] = []
     for (const [name, varName, build] of FORMATS) {
       for (const file of ['README.md', 'CLAUDE.md']) {
+        if (skipped(name, file)) continue
         const found = await scanTree([[file, '# Notes\n\n' + varName + ' = "' + build() + '"\n']])
         if (!stops(found, file)) missing.push(slug(name) + ' in ' + file)
       }
