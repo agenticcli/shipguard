@@ -95,6 +95,15 @@ function isWordSegment(seg: string): boolean {
   return true
 }
 
+/** True when every character is a lowercase hex digit. */
+function isHexBody(body: string): boolean {
+  for (let i = 0; i < body.length; i++) {
+    const c = body.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) return false
+  }
+  return body.length > 0
+}
+
 // Prefixes a provider always fills with random characters. Anything after them that reads as words is a stand-in.
 const RANDOM_ISSUED_PREFIXES = [
   'sk-proj-', 'sk-svcacct-', 'sk-admin-', 'sk-ant-', 'sk_live_', 'rk_live_', 'whsec_', 'sb_secret_', 'github_pat_',
@@ -105,7 +114,8 @@ const RANDOM_ISSUED_PREFIXES = [
  * True when a key-shaped value reads as typed by a person, not drawn at random. It looks at the part after the provider
  * prefix. Any one signal is enough:
  *  - a walk: 40% or more of the steps between neighbouring characters are one up or down in the character table
- *    (`ABCDEFGHIJKLMNOPQRSTUVWXYZ012345`), on a body of 20 or more characters (a random 32-character key sits near 3%);
+ *    (`ABCDEFGHIJKLMNOPQRSTUVWXYZ012345`), on a body of 20 or more characters (a random 32-character key sits near 3%).
+ *    A body of hex digits only has fewer characters to choose from, so a random one sits near 11%: it needs 60%;
  *  - a run of the same character 8 or more times (zero padding);
  *  - three or more whole words between `_`, `-` or `.` that make up 60% or more of the body
  *    (`deliberately-wrong-secret-scenario-13`). Not used after the bare `sk-` prefix: some proxies take a master key a
@@ -122,7 +132,7 @@ export function looksHumanChosen(value: string): boolean {
   if (n >= 20) {
     let steps = 0
     for (let i = 1; i < n; i++) if (Math.abs(body.charCodeAt(i) - body.charCodeAt(i - 1)) === 1) steps++
-    if (steps >= 0.4 * (n - 1)) return true
+    if (steps >= (isHexBody(body) ? 0.6 : 0.4) * (n - 1)) return true
   }
   let run = 1
   for (let i = 1; i < n; i++) {
