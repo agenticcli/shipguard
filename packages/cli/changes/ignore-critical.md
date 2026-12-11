@@ -1,0 +1,1 @@
+- Fixed: a `shipguard-ignore` comment no longer clears a critical finding, and a policy entry clears one only when `shipguard ignore` wrote it for a person at a terminal.

@@ -3,7 +3,7 @@
  * fail-closed paths only; the real pack-and-scan run is part of the release step, not of the fast suite).
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -96,11 +96,13 @@ describe('assemble-changelog.mjs', () => {
     made.push(root)
     expect(run(root, ['--check-consumed']).code).toBe(0)
   })
-  it('the live repo check runs: it reports f3.md as waiting while that fragment is on main (G13 fails until a release consumes it), and passes once it is gone', () => {
+  it('the live repo check runs: it names every waiting fragment (G13 fails until a release consumes them), and passes once none is left', () => {
     const r = spawnSync('node', [SCRIPT, '--check-consumed'], { cwd: ROOT, encoding: 'utf-8' })
-    if (existsSync(join(ROOT, 'packages/cli/changes/f3.md'))) {
+    const dir = join(ROOT, 'packages/cli/changes')
+    const waiting = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.md') && n !== 'README.md') : []
+    if (waiting.length > 0) {
       expect(r.status).toBe(1)
-      expect(r.stderr).toMatch(/not assembled into CHANGELOG\.md:.*f3\.md/)
+      for (const n of waiting) expect(r.stderr).toContain(n)
     } else {
       expect(r.status, r.stderr).toBe(0)
     }

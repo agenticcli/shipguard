@@ -1,0 +1,3 @@
+- Added: the Free scan says when Claude settings allow every use of Bash or PowerShell.
+- Added: after a scan, "Rulebook updated: N new checks since your last scan" appears when checks were added since the last scan of the same scope.
+- Changed: the clean-result line now reads "N rules passed; webhook and route checks found nothing".
