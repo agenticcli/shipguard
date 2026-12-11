@@ -34,7 +34,7 @@ export const MODULE_IDS = [
 export type ModuleId = (typeof MODULE_IDS)[number]
 
 /** Where a consent is asked once and stored (modules/consent.ts). */
-export type ConsentScope = 'user-level-read'
+export type ConsentScope = 'user-level-read' | 'machine-settings-read'
 
 export interface CollectContext {
   /** The scan root (absolute). */

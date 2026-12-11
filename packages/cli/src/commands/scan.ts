@@ -1,5 +1,6 @@
 import { Command, Option } from 'commander'
 import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
 import { scan } from '../core/scanner.js'
@@ -62,6 +63,7 @@ import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
 import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
 import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
 import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/index.js'
+import { runMachine } from '../modules/agent-inventory/machine.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
 import { setupJson, setupRuleIds } from '../modules/agent-inventory/setup.js'
 
@@ -287,6 +289,8 @@ export function scanCommand(): Command {
     .option('--beta', 'Include beta-stage rules')
     .option('--all', 'Scan any directory, even without package.json or .git')
     .option('--allow-degraded', 'With --pro: fall back to local-only rules if the rulebook download fails, instead of failing loud (opt-in; restores the pre-2026-07-14 fallback behavior — see exit code 3 below)')
+    .option('--machine', 'Check a short fixed list of agent settings on this machine (Claude Code, Codex, MCP files) after one yes from a terminal; reads only, shows setting names and file paths, never values, sends nothing')
+    .option('--no-machine', 'Do not check agent settings on this machine, and remove the stored yes')
     .option('--check-regressions', 'Opt-in hard gate: exit 1 if a previously-passing blocking rule now fails under the same scan scope + rulebook release (informational-only in --json unless this flag is set)')
     .addHelpText('after', `
 Output modes:
@@ -595,6 +599,16 @@ async function runScan(ctx: {
     includeTests: Boolean(opts.includeTests),
     reportPath: policy.report.output ?? DEFAULT_REPORT_FILE,
   }
+
+  // The machine check (modules/agent-inventory/machine.ts): after one recorded consent, a short fixed list of agent settings files on
+  // this machine is read. A person at a terminal is asked once; a run without a terminal never reads a home file without that consent.
+  // The findings are kept apart from the repo findings (JSON `machine`, own screen lines) and never change the verdict or the exit code.
+  const machine = await runMachine({
+    home: homedir(),
+    flag: typeof opts.machine === 'boolean' ? opts.machine : undefined,
+    interactive: !machineOutput && !quiet && Boolean(process.stdout.isTTY),
+  })
+  if (!machineOutput && !quiet) for (const n of machine.notes) logger.info(n)
 
   // Print header (skip in machine-output and --quiet modes)
   if (!machineOutput && !quiet) {
@@ -1059,6 +1073,7 @@ async function runScan(ctx: {
       scanIdReused,
       modules: result.modules,
       agentSetup,
+      machine: machine.report,
       legacy: {
         stateStatus: result.stateStatus,
         regressionCheckSkipped: result.regressionCheckSkipped,
@@ -1198,6 +1213,7 @@ async function runScan(ctx: {
       },
       planLines: [...pitch.lines, ...receiptOut, ...scanLines, ...(rulebookUpdated ? [rulebookUpdated] : [])],
       agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
+      machineLines: machine.lines,
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
       ignoredTestValues,

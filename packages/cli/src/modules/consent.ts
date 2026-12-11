@@ -28,6 +28,9 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
   'user-level-read':
     'ShipGuard can read your agent setup folders on this machine (for example ~/.claude and ~/.codex) to count skills, plugins and MCP servers. ' +
     'It reads only, starts nothing, and sends nothing. Allow it? [y/N] ',
+  'machine-settings-read':
+    'ShipGuard can check a short fixed list of agent settings on this machine: your Claude Code settings (~/.claude/settings.json and the managed settings file), ' +
+    '~/.codex/config.toml, the MCP servers in ~/.claude.json and ~/.cursor/mcp.json. It reads only those files, shows setting names and file paths (never values), and sends nothing. Allow it? [y/N] ',
 }
 
 export interface ConsentDeps {
@@ -38,6 +41,8 @@ export interface ConsentDeps {
   isTerminal?: () => boolean
   /** Ask the question and return the person's answer. */
   ask?: (question: string) => Promise<boolean>
+  /** Store a "no" so the same question is not asked again by a scan (default: not stored). */
+  rememberDecline?: boolean
 }
 
 const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
@@ -52,20 +57,37 @@ function readKey(dir: string): string | null {
   return read.state === 'ok' && /^[0-9a-f]{64}$/.test(read.text.trim()) ? read.text.trim() : null
 }
 
-function readGrants(dir: string): Record<string, { at: string; proof: string }> {
+type Grants = Record<string, { at: string; proof: string }>
+/** A recorded "no" (scope -> time): it only stops the question being asked again; it grants nothing, so a hand-written one is harmless. */
+type Declines = Record<string, string>
+
+function readStore(dir: string): { grants: Grants; declines: Declines } {
   const read = readConfigText(join(dir, CONSENT_FILE), MAX_BYTES)
   if (read.state !== 'ok') {
     if (read.state === 'unsafe') logger.warn(`[shipguard] consent file ignored (${read.why}); no consent is recorded`)
-    return {}
+    return { grants: {}, declines: {} }
   }
   try {
-    const parsed: unknown = JSON.parse(read.text)
-    const grants = (parsed as { grants?: unknown })?.grants
-    return typeof grants === 'object' && grants !== null && !Array.isArray(grants) ? (grants as Record<string, { at: string; proof: string }>) : {}
+    const parsed = JSON.parse(read.text) as { grants?: unknown; declines?: unknown }
+    const obj = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v)
+    return { grants: obj(parsed?.grants) ? (parsed.grants as Grants) : {}, declines: obj(parsed?.declines) ? (parsed.declines as Declines) : {} }
   } catch (err) {
     logger.warn(`[shipguard] consent file is not valid JSON and is ignored: ${err instanceof Error ? err.message : String(err)}`)
-    return {}
+    return { grants: {}, declines: {} }
   }
+}
+
+const readGrants = (dir: string): Grants => readStore(dir).grants
+
+function writeStore(dir: string, grants: Grants, declines: Declines): boolean {
+  if (Object.keys(grants).length === 0 && Object.keys(declines).length === 0) return removeConfigFile(join(dir, CONSENT_FILE))
+  const body = { version: 1, grants, ...(Object.keys(declines).length > 0 ? { declines } : {}) }
+  return writeConfigText(dir, CONSENT_FILE, JSON.stringify(body, null, 2) + '\n')
+}
+
+/** True when the person answered "no" to this question before (so a scan does not ask again). */
+export function hasDeclined(scope: ConsentScope, deps: Pick<ConsentDeps, 'dir'> = {}): boolean {
+  return typeof readStore(deps.dir ?? getConfigDir()).declines[scope] === 'string'
 }
 
 /** True only for a consent that `recordConsent` wrote on this machine (valid proof). Reads nothing outside the config dir. */
@@ -96,23 +118,33 @@ export async function recordConsent(scope: ConsentScope, deps: ConsentDeps = {})
   const isTerminal = deps.isTerminal ?? defaultIsTerminal
   if (!isTerminal()) return { ok: false, reason: 'NOT_A_TERMINAL' }
   const answered = await (deps.ask ?? askOnTerminal)(CONSENT_QUESTIONS[scope])
-  if (!answered) return { ok: false, reason: 'DECLINED' }
   const dir = deps.dir ?? getConfigDir()
+  const at = new Date((deps.now ?? Date.now)()).toISOString()
+  if (!answered) {
+    // Remember the "no" only when the caller asked for it (a scan asks once); the write may fail, and then the question simply comes back.
+    if (deps.rememberDecline) {
+      const store = readStore(dir)
+      writeStore(dir, store.grants, { ...store.declines, [scope]: at })
+    }
+    return { ok: false, reason: 'DECLINED' }
+  }
   let key = readKey(dir)
   if (key === null) {
     key = randomBytes(32).toString('hex')
     if (!writeConfigText(dir, KEY_FILE, key + '\n')) return { ok: false, reason: 'WRITE_FAILED' }
   }
-  const at = new Date((deps.now ?? Date.now)()).toISOString()
-  const grants = { ...readGrants(dir), [scope]: { at, proof: proofFor(key, scope, at) } }
-  return writeConfigText(dir, CONSENT_FILE, JSON.stringify({ version: 1, grants }, null, 2) + '\n') ? { ok: true } : { ok: false, reason: 'WRITE_FAILED' }
+  const store = readStore(dir)
+  const declines = { ...store.declines }
+  delete declines[scope]
+  const grants = { ...store.grants, [scope]: { at, proof: proofFor(key, scope, at) } }
+  return writeStore(dir, grants, declines) ? { ok: true } : { ok: false, reason: 'WRITE_FAILED' }
 }
 
-/** Remove one consent (the file is rewritten without it). */
-export function revokeConsent(scope: ConsentScope, deps: Pick<ConsentDeps, 'dir'> = {}): boolean {
+/** Remove one consent (the file is rewritten without it). With `declined`, also record a "no" so a scan does not ask again. */
+export function revokeConsent(scope: ConsentScope, deps: Pick<ConsentDeps, 'dir' | 'now'> & { declined?: boolean } = {}): boolean {
   const dir = deps.dir ?? getConfigDir()
-  const grants = readGrants(dir)
-  delete grants[scope]
-  if (Object.keys(grants).length === 0) return removeConfigFile(join(dir, CONSENT_FILE))
-  return writeConfigText(dir, CONSENT_FILE, JSON.stringify({ version: 1, grants }, null, 2) + '\n')
+  const store = readStore(dir)
+  delete store.grants[scope]
+  const declines = deps.declined ? { ...store.declines, [scope]: new Date((deps.now ?? Date.now)()).toISOString() } : store.declines
+  return writeStore(dir, store.grants, declines)
 }
