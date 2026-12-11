@@ -1154,7 +1154,7 @@ async function runScan(ctx: {
 
   // Machine-readable output — exactly one format emitted to stdout
   if (opts.sarif) {
-    console.log(JSON.stringify(toSarif(publicResult, proStatus.message, agentSetup?.factRows), null, 2))
+    console.log(JSON.stringify(toSarif(publicResult, proStatus.message, agentSetup?.factRows, verified), null, 2))
   } else if (scanOptions.json) {
     console.log(JSON.stringify(envelope, null, 2))
     // What this JSON read told an agent is marked as shown (its own counters: the terminal never loses its window).

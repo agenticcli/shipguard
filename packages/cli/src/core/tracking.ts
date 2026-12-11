@@ -72,7 +72,7 @@ const emptyKind = (): KindVerified => ({ fixed: [], ignored: [], new: [], open: 
 
 export const notCompared = (note: string): Verified => ({ ...emptyKind(), compared: false, note, warnings: { ...emptyKind(), compared: false } })
 
-type Tracked = Fingerprint & { active: boolean; blocking: boolean }
+type Tracked = Fingerprint & { active: boolean; blocking: boolean; source: Finding }
 
 const hashOf = (rule: string, file: string, ordinal: number): string =>
   createHash('sha256').update(`${rule}\0${file}\0${ordinal}`).digest('hex').slice(0, 16)
@@ -95,7 +95,7 @@ function fingerprint(findings: readonly Finding[]): Map<string, Tracked> {
     g.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0))
     g.forEach((f, i) => {
       const hash = hashOf(f.id, f.file, i)
-      all.set(hash, { rule: f.id, file: cleanPath(f.file), hash, active: !f.suppressed, blocking: Boolean(f.blocking) })
+      all.set(hash, { rule: f.id, file: cleanPath(f.file), hash, active: !f.suppressed, blocking: Boolean(f.blocking), source: f })
     })
   }
   return all
@@ -164,6 +164,25 @@ export function warningsLine(v: Verified): string | null {
   const w = v.warnings
   if (!v.compared || !w.compared || w.fixed.length + w.ignored.length + w.new.length + w.open === 0) return null
   return `Warnings: ${w.fixed.length} of ${w.fixed.length + w.open} fixed, ${w.new.length} new, ${w.ignored.length} ignored`
+}
+
+export type BaselineState = 'new' | 'unchanged'
+
+/**
+ * For the SARIF output: the state of each active finding of this run (new, or unchanged since the earlier run), and the
+ * earlier findings that are gone (SARIF "absent"). Nothing is said when there was nothing to compare against, and warnings
+ * get no state when the earlier run did not track them. Suppressed and out-of-scope findings are not "absent": they are not fixed.
+ */
+export function baselineOf(findings: readonly Finding[], v: Verified): { states: Map<Finding, BaselineState>; absent: FixedEntry[] } {
+  const states = new Map<Finding, BaselineState>()
+  if (!v.compared) return { states, absent: [] }
+  for (const t of fingerprint(findings).values()) {
+    if (!t.active) continue
+    const kind = t.blocking ? v : v.warnings
+    if (!t.blocking && !v.warnings.compared) continue
+    states.set(t.source, kind.newHashes.includes(t.hash) ? 'new' : 'unchanged')
+  }
+  return { states, absent: [...v.fixed, ...(v.warnings.compared ? v.warnings.fixed : [])] }
 }
 
 const kindJson = (k: KindVerified) => ({ fixed: k.fixed, ignored: k.ignored, new: k.new, open: k.open })
