@@ -28,7 +28,7 @@ const tmp = (): string => {
   dirs.push(d)
   return d
 }
-const node = (args: string[]) => spawnSync('node', ['-I', SCRIPT, ...args], { encoding: 'utf8' })
+const node = (args: string[]) => spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' })
 
 describe('same-result workflow file', () => {
   it('runs on a published release only', () => {
@@ -81,6 +81,18 @@ describe('scripts/same-result.mjs', () => {
     const r = node(['run', '--dir', project(), '--cli', cli, '--runs', '4'])
     expect(r.status, r.stderr).toBe(0)
     expect(r.stdout).toMatch(/^SAME-RESULT\|PASS\|.*\|runs=4\|distinct=1\|/)
+  })
+
+  it('the once-per-machine upgrade line (plan.recommendation) may differ between runs; the rest of plan may not', () => {
+    const cli = (field: string) =>
+      fakeCli(`import { existsSync, writeFileSync } from 'node:fs'
+const mark = process.env.HOME + '/seen'
+const seen = existsSync(mark); if (!seen) writeFileSync(mark, '1')
+console.log(JSON.stringify({ findings: [], plan: { ${field}: seen ? 'b' : 'a', other: 'same' } }))`)
+    const shown = node(['run', '--dir', project(), '--cli', cli('recommendation'), '--runs', '3'])
+    expect(shown.status, shown.stderr).toBe(0)
+    const planChange = node(['run', '--dir', project(), '--cli', cli('tier'), '--runs', '3'])
+    expect(planChange.status).toBe(1)
   })
 
   it('a finding that appears in only some runs fails', () => {
