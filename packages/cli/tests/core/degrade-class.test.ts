@@ -1,3 +1,6 @@
+/**
+ * Degrade table: which scan problems are notes and which stop the scan (unknown codes stop).
+ */
 import { describe, it, expect } from 'vitest'
 import { DEGRADE_CLASS, degradeClassOf, type DegradeCode, type ScanResult } from '@agenticcli/shared'
 import { applyVerdict, computeVerdict } from '../../src/core/verdict.js'

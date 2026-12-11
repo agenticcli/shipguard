@@ -1,3 +1,6 @@
+/**
+ * Admin route check: an admin or role check inside a handler counts as a guard, so no finding.
+ */
 import { describe, it, expect } from 'vitest'
 import { authCheck } from '../../src/checks/auth.js'
 import type { FileInfo, Policy } from '@agenticcli/shared'
