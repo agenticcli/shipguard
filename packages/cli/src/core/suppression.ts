@@ -27,6 +27,16 @@ import type { IgnoreEntry } from './ignore.js'
 export const SUPPRESS_RE = /\/\/\s*shipguard-ignore:\s*([\w.-]+)\s*--\s*(.+)/
 
 /**
+ * A critical finding cannot be dismissed by a file edit: a `shipguard-ignore` comment never clears it, and a policy
+ * entry clears it only when `shipguard ignore` wrote it for a person at a terminal (`by: user`; see commands/ignore.ts).
+ * An agent that edits files could otherwise silence the one finding that must stop it. The finding stays blocking and
+ * visible; the comment or entry has no effect on it.
+ */
+export function canBeDismissedByEdit(f: Pick<Finding, 'severity'>): boolean {
+  return f.severity !== 'critical'
+}
+
+/**
  * True if the given rule id is suppressed at lineIndex (0-based) — checking the
  * same line and the line immediately above.
  */
@@ -82,7 +92,7 @@ export function applySuppressions(findings: Finding[], files: FileInfo[]): Findi
     const lines = linesFor(finding.file)
     if (!lines || lines.length === 0) continue
     // finding.line is 1-based; isLineSuppressed expects a 0-based index.
-    if (isLineSuppressed(lines, finding.line - 1, finding.id)) {
+    if (canBeDismissedByEdit(finding) && isLineSuppressed(lines, finding.line - 1, finding.id)) {
       finding.suppressed = true
       finding.blocking = false
     }
@@ -107,7 +117,7 @@ export function applyPolicyIgnores(findings: Finding[], entries: readonly Ignore
   for (const f of findings) {
     const shown = internalRealPaths?.has(f.file) ? f.file.slice(1) : f.file
     const hit = byFinding.find((e) => e.finding === f.id && (e.file === undefined || e.file === shown))
-    if (hit) {
+    if (hit && (canBeDismissedByEdit(f) || hit.by === 'user')) {
       f.suppressed = true
       f.suppressionReason = hit.reason
       f.blocking = false

@@ -87,3 +87,29 @@ describe('applySuppressions', () => {
     expect(() => applySuppressions(findings, files)).not.toThrow()
   })
 })
+
+describe('a critical finding is not cleared by a file edit', () => {
+  const files: FileInfo[] = [
+    { path: '/abs/config.js', relativePath: 'config.js', content: "// shipguard-ignore: hardcoded_secret -- reviewed\nconst k = 'x'\n" },
+  ]
+  it('an ignore comment leaves a critical finding blocking and unsuppressed (a high one is still cleared)', async () => {
+    const { applySuppressions: apply } = await import('../../src/core/suppression.js')
+    const crit = apply([mkFinding({ severity: 'critical' })], files)[0]!
+    expect(crit.suppressed).not.toBe(true)
+    expect(crit.blocking).toBe(true)
+    const high = apply([mkFinding({ severity: 'high' })], files)[0]!
+    expect(high.suppressed).toBe(true)
+    expect(high.blocking).toBe(false)
+  })
+  it('a policy ignore entry leaves a critical finding blocking (a high one is still cleared)', async () => {
+    const { applyPolicyIgnores } = await import('../../src/core/suppression.js')
+    const entry = (by: string) => [{ finding: 'hardcoded_secret', reason: 'accepted', by, date: 'd' }]
+    const crit = applyPolicyIgnores([mkFinding({ severity: 'critical' })], entry('agent'))[0]!
+    expect(crit.suppressed).not.toBe(true)
+    expect(crit.blocking).toBe(true)
+    // written by `shipguard ignore` for a person at a terminal: still clears it
+    expect(applyPolicyIgnores([mkFinding({ severity: 'critical' })], entry('user'))[0]!.suppressed).toBe(true)
+    const high = applyPolicyIgnores([mkFinding({ severity: 'high' })], entry('agent'))[0]!
+    expect(high.suppressed).toBe(true)
+  })
+})

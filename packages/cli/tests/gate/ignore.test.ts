@@ -351,7 +351,7 @@ describe('the scanner honours the entries (built CLI)', () => {
     const dir = project({ 'lib/a.ts': `export const k = "${KEY}"\n`, 'lib/b.ts': `export const k = "${KEY}"\n` })
     execFileSync('git', ['init', '-q'], { cwd: dir })
     recordFinding(dir, 'generic.secrets.stripe-live-key', 'lib/a.ts', 'high')
-    expect((await runIgnore('generic.secrets.stripe-live-key', { file: 'lib/a.ts', reason: 'placeholder' }, deps(dir))).exitCode).toBe(0)
+    expect((await runIgnore('generic.secrets.stripe-live-key', { file: 'lib/a.ts', reason: 'placeholder' }, deps(dir, { isTerminal: () => true }))).exitCode).toBe(0)
     const out = scan(dir)
     expect(out.status).toBe(1)
     const json = JSON.parse(out.stdout) as { findings: Array<{ file: string; suppressed?: boolean; blocking: boolean }> }
@@ -359,6 +359,18 @@ describe('the scanner honours the entries (built CLI)', () => {
     expect(byFile['lib/a.ts'].suppressed).toBe(true)
     expect(byFile['lib/a.ts'].blocking).toBe(false)
     expect(byFile['lib/b.ts'].blocking).toBe(true)
+  })
+
+  it('a hand-written entry (not from a person at a terminal) does not clear a critical finding, and neither does an ignore comment', () => {
+    const entry = (by: string) => `version: 1\nignore:\n  paths: []\n  entries:\n    - { finding: generic.secrets.stripe-live-key, reason: "placeholder", by: ${by}, date: 2026-12-01 }\n`
+    const dir = project({ 'lib/a.ts': `export const k = "${KEY}"\n`, 'shipguard.policy.yml': entry('agent') })
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    const agent = JSON.parse(scan(dir).stdout) as { findings: Array<{ suppressed?: boolean; blocking: boolean }> }
+    expect(agent.findings.some((x) => x.blocking && x.suppressed !== true)).toBe(true)
+    const commented = project({ 'lib/a.ts': `// shipguard-ignore: generic.secrets.stripe-live-key -- placeholder\nexport const k = "${KEY}"\n` })
+    execFileSync('git', ['init', '-q'], { cwd: commented })
+    const c = JSON.parse(scan(commented).stdout) as { findings: Array<{ suppressed?: boolean; blocking: boolean }> }
+    expect(c.findings.some((x) => x.blocking && x.suppressed !== true)).toBe(true)
   })
 
   it('an entry with no reason in the file changes nothing: the scan still blocks', () => {
