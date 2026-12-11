@@ -29,6 +29,7 @@ export function countProject(entries: readonly RepoEntry[]): { counts: Counts; s
       skipped.unreadable++
       continue
     }
+    if (item.kind === 'plugin-hooks') continue // read for the change alert (facts.ts), not a counted item
     if (item.kind === 'skill-md') counts.skills++
     else if (item.kind === 'plugin-json') counts.plugins++
     else if (item.kind === 'mcp-json') counts.mcpFiles++
@@ -48,7 +49,7 @@ export function countProject(entries: readonly RepoEntry[]): { counts: Counts; s
 }
 
 const PROJECT_GLOBS = [
-  '**/.claude-plugin/plugin.json', '**/.cursor-plugin/plugin.json', '**/SKILL.md', '**/.mcp.json',
+  '**/.claude-plugin/plugin.json', '**/.cursor-plugin/plugin.json', '**/SKILL.md', '**/.mcp.json', '**/hooks/hooks.json',
   '.claude/settings.json', '.claude/settings.local.json', '.codex/config.toml', '.cursor/hooks.json', '.cursor/cli.json',
   '.cursor/mcp.json', '.vscode/mcp.json',
   '**/CLAUDE.md', '**/CLAUDE.local.md', '**/AGENTS.md', '.cursorrules', '.cursor/rules/*.md', '.cursor/rules/*.mdc', '.claude/agents/*.md',
