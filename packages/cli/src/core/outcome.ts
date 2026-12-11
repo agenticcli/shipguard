@@ -784,6 +784,8 @@ export interface ScanEnvelopeInput {
   regressions: unknown[]
   coverageChanged: unknown[]
   sinceLastRun: SinceLastRun | null
+  /** "Verified by rescan": earlier blocking findings fixed, new, ignored (fingerprints only). */
+  verified: Record<string, unknown>
   treeDigest: string | undefined
   riskScore: RiskScore
   policyUsed: string
@@ -834,6 +836,7 @@ export function buildScanEnvelope(i: ScanEnvelopeInput): Record<string, unknown>
     regressions: i.regressions,
     coverageChanged: i.coverageChanged,
     sinceLastRun: i.sinceLastRun,
+    verified: i.verified,
     treeDigest: i.treeDigest,
     policyUsed: i.policyUsed,
     scanIdReused: i.scanIdReused,

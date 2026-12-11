@@ -106,6 +106,7 @@ function normaliseJson(raw: string): string {
   // carries the previous run id); the findings, verdict and steps stay compared byte for byte.
   if ('elapsedMs' in parsed) parsed['elapsedMs'] = '<normalised>'
   if ('sinceLastRun' in parsed) parsed['sinceLastRun'] = '<normalised>'
+  if ('verified' in parsed) parsed['verified'] = '<normalised>'
   // Repeating the same blocking result is counted (the third run stops and asks the human), so the action and
   // the steps depend on the run number by design; findings and the verdict are still compared exactly.
   for (const k of ['agentAction', 'nextSteps', 'scanIdReused', 'report']) if (k in parsed) parsed[k] = '<normalised>'

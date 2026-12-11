@@ -76,6 +76,8 @@ const REQUIRED_TOP_LEVEL = [
   'warnings',
   'nextSteps',
   'sinceLastRun',
+  // 0.15.3: "Verified by rescan", always present (compared: false on a first run).
+  'verified',
   'elapsedMs',
   'scanIdReusedReason',
   // 0.15.2: the machine check, always present, additive. `machine.consent` is false until a person said yes at a terminal.

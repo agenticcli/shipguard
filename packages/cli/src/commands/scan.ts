@@ -38,6 +38,9 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
+import { computeVerified, readTracking, stateFrom, verifiedLine, writeTracking } from '../core/tracking.js'
+import type { Verified } from '../core/tracking.js'
+import { buildIgnoreRules, classifyIgnored } from '../core/ignore.js'
 import { gateReuseFor } from '../core/history/scan-id.js'
 import { gateHealthWarnings, healthWarningLine } from '../core/gate-state.js'
 import { applyVerdict, effectiveRecommendation } from '../core/verdict.js'
@@ -920,6 +923,22 @@ async function runScan(ctx: {
     writeLastRun(cwd, loop.next, warnLoop)
   }
 
+  // "Verified by rescan": earlier blocking findings against this run's. Fingerprints only (core/tracking.ts).
+  // A partial (--changed) scan never compares or writes: a blocker outside the changed files would look fixed.
+  const trackScope = `${rulebookRan ? `rulebook:${rulesVersion ?? ''}` : 'general'}|${[...categories].sort().join(',')}`
+  let verified: Verified
+  if (changedOnly) {
+    verified = { compared: false, note: 'changed files only, not compared', fixed: [], ignored: [], new: [], open: 0 }
+  } else {
+    const warnTrack = (m: string): void => logger.warn(m)
+    const ignoreRules = buildIgnoreRules(policy)
+    const notScannedNames = new Set(Object.values(result.coverage?.files ?? {}).flat())
+    const outOfScope = (file: string): boolean =>
+      !existsSync(join(cwd, file)) || classifyIgnored(file, ignoreRules) !== null || notScannedNames.has(file)
+    verified = computeVerified(readTracking(cwd, warnTrack), trackScope, result.findings, outOfScope)
+    writeTracking(cwd, stateFrom(scanId, trackScope, result.findings), warnTrack)
+  }
+
   const verdictValue = effectiveRecommendation(result)
   // The "checked" lines: only on a clean, complete result where every check ran. One object for the screen, the JSON and the hook text.
   const checked = verdictValue === 'SAFE_TO_SHIP'
@@ -1068,6 +1087,7 @@ async function runScan(ctx: {
       regressions: publicResult.regressions ?? [],
       coverageChanged: publicResult.coverageChanged ?? [],
       sinceLastRun,
+      verified: { ...verified, line: verifiedLine(verified) },
       treeDigest: result.treeDigest,
       riskScore: result.riskScore,
       policyUsed: result.policyUsed,

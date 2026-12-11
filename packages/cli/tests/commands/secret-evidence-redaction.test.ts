@@ -264,7 +264,7 @@ describe('SEC-EVID-1 — no raw secret on any output surface', () => {
       'agentAction', 'agentSetup', 'cliVersion', 'coverage', 'coverageChanged', 'creditsWarning', 'degraded', 'degradedReasons',
       'elapsedMs', 'exit', 'exitMeaning', 'filesScanned', 'findings', 'machine', 'modules', 'nextSteps', 'ok', 'plan', 'policyUsed',
       'recommendation', 'regressionCheckSkipped', 'regressionCheckSkippedReason', 'regressions', 'report',
-      'riskScore', 'rules', 'runId', 'scanIdReused', 'scanIdReusedReason', 'schemaVersion', 'sinceLastRun',
+      'riskScore', 'rules', 'runId', 'scanIdReused', 'scanIdReusedReason', 'schemaVersion', 'sinceLastRun', 'verified',
       'stack', 'stateStatus', 'telemetry', 'timestamp', 'treeDigest', 'verdict', 'warnings',
     ].sort())
     // schema 7: every finding carries the SAME keys (nullable, never absent).
