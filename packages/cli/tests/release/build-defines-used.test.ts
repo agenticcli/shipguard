@@ -18,3 +18,12 @@ describe('build defines', () => {
     expect(names.filter((n) => !src.includes(n))).toEqual([])
   })
 })
+
+describe('CI installs without dependency scripts', () => {
+  it('every pnpm install in a workflow or action passes --ignore-scripts', () => {
+    const root = join(__dirname, '..', '..', '..', '..')
+    const files = [...readdirSync(join(root, '.github', 'workflows')).map((n) => join(root, '.github', 'workflows', n)), join(root, '.github', 'actions', 'release-build', 'action.yml')]
+    const bad = files.flatMap((f) => readFileSync(f, 'utf-8').split('\n').filter((l) => /pnpm install/.test(l) && !l.trim().startsWith('#') && !l.includes('--ignore-scripts')).map((l) => `${f}: ${l.trim()}`))
+    expect(bad).toEqual([])
+  })
+})
