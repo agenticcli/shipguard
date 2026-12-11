@@ -1,0 +1,3 @@
+- Added: the change line under "Agent setup" now names a changed, added or removed plugin hook (`hooks/hooks.json` or hooks inside `plugin.json`). Pro only.
+- Added: a project that uses the official MCP SDK is named "MCP SDK" in the scan report. No rules are requested for it yet.
+- Changed: only stacks with proven rules (Next.js, Express, Prisma, Supabase, React, Firebase) are sent to the rulebook service and the public offer. TypeScript and PostgreSQL are still detected locally but are no longer requested until their rules are proven.

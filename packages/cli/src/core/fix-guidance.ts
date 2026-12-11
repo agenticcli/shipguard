@@ -159,6 +159,7 @@ const STACK_DISPLAY: Record<string, string> = {
   'python-generic': 'Python',
   fastapi: 'FastAPI',
   postgresql: 'PostgreSQL',
+  'mcp-sdk': 'MCP SDK',
 }
 
 export function stackDisplayName(name: string): string {
