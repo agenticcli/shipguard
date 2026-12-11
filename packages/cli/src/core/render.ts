@@ -163,6 +163,8 @@ export interface ScanScreenInput {
   /** Firebase web config apiKeys noted (public identifiers, not findings). */
   publicIdentifiers?: number
   /** Fix loop: the "since the last run" header and the repeat line above `Next:`. */
+  /** "Verified by rescan" line (and the all-fixed line when it applies), printed on every run. */
+  verifiedLines?: readonly string[]
   fixLoop?: { fixed: number; added: number; repeatLine?: string | null }
   /** Terminal width when stdout is a terminal; undefined = piped (no wrapping at all). */
   columns?: number | null
@@ -443,6 +445,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
   if (input.reportPath) {
     push(result.findings.length > 0 ? `Report: ${input.reportPath}   (all fixes; agents: shipguard scan --json)` : `Report: ${input.reportPath}`)
   }
+  for (const l of input.verifiedLines ?? []) push(l)
   if (input.fixLoop?.repeatLine) push(input.fixLoop.repeatLine)
   push(nextText(input, rerun, blocking, rest.length, rec, incomplete))
   const manifest = input.manifest
