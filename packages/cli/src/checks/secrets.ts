@@ -7,7 +7,7 @@ import { foldContent } from '../core/rule-prefilter.js'
 // by scan() for corpus/Pro findings): evidence is `<type>, <length> characters, value hidden`.
 import { maskSecret, stampFindingIdentity } from '../core/redact.js'
 import { classifyPathRole, isEnvTemplatePath, type PathRole } from '../core/path-role.js'
-import { isGithubTokenPrefix, isTwilioApiKeyShape, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
+import { isGithubTokenPrefix, isTwilioApiKeyShape, looksHumanChosen, shannonEntropy, validateKey, validatePrivateKeyBlock, type KeyKind, type KeyVerdict } from '../core/key-validators.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -758,12 +758,13 @@ function assignedLiteral(rest: string): string {
 
 /**
  * The format verdict for one provider-prefixed value. A value that only 'plausible' by shape but reads as a
- * stand-in (documentation words, repeated characters, an alphabet run) is a look-alike. A 'valid' value is
- * never overridden: its checksum or structure is the proof.
+ * stand-in (documentation words, repeated characters, an alphabet run) or was typed by a person (a walk, words, a
+ * zero run: looksHumanChosen) is a look-alike. A 'valid' value is never overridden: its checksum or structure is the proof.
  */
 function judgeKey(kind: KeyKind, value: string): KeyVerdict {
   const verdict = validateKey(kind, value)
-  return verdict === 'plausible' && looksFakeKey(withoutChanceWord(value)) ? 'invalid' : verdict
+  if (verdict !== 'plausible') return verdict
+  return looksFakeKey(withoutChanceWord(value)) || looksHumanChosen(value) ? 'invalid' : verdict
 }
 
 // Provider prefixes whose random part has no checksum: judged on the random part and the stand-in words only.
@@ -829,13 +830,15 @@ export function judgeProviderKey(value: string): KeyVerdict | null {
 
 /**
  * A long random key can hold the four letters `fake` by chance (about 1 key in 10,000 at 100 characters, any
- * case). In a value that is plainly random (30 characters or more and 4.2 bits of entropy per character or
- * more) that word alone is not a stand-in signal, so it is blanked before the stand-in check. A sentence like
- * `fake-key-for-testing-1234` is far below that entropy and stays a stand-in. The longer markers (`example`,
- * `placeholder`, `your-key`...) are too long to occur by chance and always count.
+ * case). In a value that is plainly random (30 characters or more, 4.2 bits of entropy per character or
+ * more, and not typed by a person: looksHumanChosen) that word alone is not a stand-in signal, so it is blanked
+ * before the stand-in check. Camel-case words (`FakeShipGuardFixtureKey...`) have high entropy too, so entropy alone
+ * cannot tell them from a random key; looksHumanChosen does. A sentence like `fake-key-for-testing-1234` is far
+ * below that entropy and stays a stand-in. The longer markers (`example`, `placeholder`, `your-key`...) are too
+ * long to occur by chance and always count.
  */
 function withoutChanceWord(value: string): string {
-  if (value.length < 30 || shannonEntropy(value) < 4.2) return value
+  if (value.length < 30 || shannonEntropy(value) < 4.2 || looksHumanChosen(value)) return value
   const low = value.toLowerCase()
   let out = ''
   let i = 0
@@ -1379,14 +1382,16 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           let reversedVerdict: KeyVerdict | null = null
           // Public keys and placeholder text are not leaked secrets (see isPublicKeyValue).
           if (isTestValue(secretValue)) { ignoredTestValues++; continue }
+          const nameBasedKind = pattern.nameBased === true && pattern.kindOf === undefined ? keyKindOf(secretValue) : null
           if (pattern.nameBased) {
             // A name-based match (a variable called secret/token/password holding a long string) is decided by the
             // name, so a stand-in value or a test/example/docs file is not a leak. A value with a known provider
             // prefix (npm_, dop_v1_, shpat_, xox*, ...) is the exception: it is judged by its format below, so a
             // test, example or docs file never hides it.
             if (isStandInValue(secretValue) || (pattern.name === 'Database URL with Credentials' && isLocalDevDbUrl(secretValue))) { ignoredTestValues++; continue }
-            if (pattern.name === 'High-Entropy Secret String' && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
-            if (role !== null && keyKindOf(secretValue) === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) {
+            // A prefixed value skips this gate: its format judges it below, so a look-alike is listed at LOW, not dropped.
+            if (pattern.name === 'High-Entropy Secret String' && nameBasedKind === null && !looksRandomToken(secretValue)) { ignoredTestValues++; continue }
+            if (role !== null && nameBasedKind === null && !(pattern.name === 'Database URL with Credentials' && !isLocalDevDbUrl(secretValue))) {
               // A provider key written backwards is still a leaked key: judged by its format read forwards, it is not skipped.
               // The name-based capture stops at 64 characters, so read the whole quoted value (a long key is 80+).
               reversedVerdict = reversedKeyVerdict(literalAfter(line, lineMatch) || secretValue)
@@ -1403,7 +1408,14 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
           // Provider-prefixed key: its format decides (core/key-validators.ts). A look-alike (wrong checksum,
           // impossible characters, a documentation key, a stand-in word) is shown at LOW and never stops, in any
           // path. A key whose format is proven stops in any path, whatever words sit inside it.
-          const verdict = pattern.kindOf === undefined ? reversedVerdict : judgeKey(pattern.kindOf(secretValue), secretValue)
+          // A name-based match whose value carries a provider prefix (`apiKey = 'sk_live_...'`) is judged by the same format
+          // rule, on the whole quoted value; a random value stays 'plausible' and stops, a look-alike is listed at LOW.
+          let verdict: KeyVerdict | null = reversedVerdict
+          if (pattern.kindOf !== undefined) verdict = judgeKey(pattern.kindOf(secretValue), secretValue)
+          else if (nameBasedKind !== null) {
+            const whole = literalAfter(line, lineMatch)
+            verdict = judgeKey(nameBasedKind, whole.startsWith(secretValue) ? whole : secretValue)
+          }
           if (inComment && verdict === 'invalid') { ignoredTestValues++; continue } // a look-alike in a comment is only counted
           const fake = verdict === null ? looksFakeKey(secretPart(secretValue)) : verdict === 'invalid'
           // Stand-ins that are listed and never stop (no provider format to prove them): a sample database URL (default password on a

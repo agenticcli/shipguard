@@ -586,7 +586,7 @@ function gateSelfTest(script: string, env: NodeJS.ProcessEnv, cliEntry: string |
       })
       return { code: r.status, last: (r.stderr ?? '').trim().split('\n').pop() ?? '' }
     }
-    const key = ['sk', 'live', 'abcdefghijklmnopqrstuvwx1234567'].join('_') // assembled: this file holds no live-looking key
+    const key = ['sk', 'live', 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'].join('_') // assembled: this file holds no live-looking key
     return {
       blocked: run('planted', { 'lib/pay.ts': `export const k = "${key}"\n` }),
       clean: run('clean', { 'lib/a.ts': 'export const a = 1\n' }),

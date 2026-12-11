@@ -718,8 +718,9 @@ describe('PART 4 — Targeted mutation tests', () => {
 
   // Dimension 3: Per-line vs whole-content and mid-content detection
   describe('Dimension 3 — Mid-content detection: secrets in multi-line files', () => {
-    it('STRIPE_SECRET_KEY on line 3 of 5 is still detected by detector', () => {
+    it('STRIPE_SECRET_KEY on line 4 of 6 is still detected by detector', () => {
       const content = [
+        `'use client'`, // an app/ file is client code only with this directive
         `import Stripe from 'stripe'`,
         `export async function POST() {`,
         `  const stripe = loadStripe(process.env.STRIPE_SECRET_KEY!)`,

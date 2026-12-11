@@ -12,7 +12,7 @@ import { cleanupTrees, mkTree, pkgRoot, runCli } from '../helpers/cli-fixture.js
 vi.setConfig({ testTimeout: 60_000 })
 
 const env = { SHIPGUARD_TELEMETRY: '0', DO_NOT_TRACK: '1' }
-const stripe = `const k = "${['sk', 'live', 'abcdefghijklmnopqrstuvwxyz1234'].join('_')}"\n`
+const stripe = `const k = "${['sk', 'live', 'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA'].join('_')}"\n`
 // A warning that does not stop a push: a Dockerfile base image with no pinned version (the SQL-string rule left the Free bundle).
 const WARN_FILE = 'Dockerfile'
 const WARN = 'FROM node:latest\nUSER node\n'

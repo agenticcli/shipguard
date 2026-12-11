@@ -25,7 +25,7 @@ afterEach(cleanup)
 
 const realScan: GateDeps['runScan'] = ({ dir, budgetMs, host, top, sha }) => runScanChild({ cliEntry: distCli, dir, budgetMs, host, top, sha })
 // Split so this file does not itself hold a live-looking key.
-const STRIPE = `sk_live_${'abcdefghijklmnopqrstuvwx1234567'}`
+const STRIPE = `sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}`
 
 describe('gate with the real scan', () => {
   it('blocks a commit with a live key, names the file and the fix, copies the report; passes once it is fixed', async () => {

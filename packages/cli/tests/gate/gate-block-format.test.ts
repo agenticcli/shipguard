@@ -20,7 +20,7 @@ beforeAll(() => {
 afterEach(cleanup)
 
 // Split so this file does not itself hold a live-looking key.
-const KEY = `sk_live_${'abcdefghijklmnopqrstuvwx1234567'}`
+const KEY = `sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}`
 const realScan: GateDeps['runScan'] = ({ dir, budgetMs, host, top, sha }) => runScanChild({ cliEntry: distCli, dir, budgetMs, host, top, sha })
 
 describe('gate block = the scan screen, finding for finding', () => {

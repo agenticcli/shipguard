@@ -53,19 +53,224 @@ function isPaymentRoute(relativePath: string): boolean {
 }
 
 /**
- * True for client-side files: in app/, pages/, or components/ but NOT inside
- * an API sub-path (app/api/, pages/api/).
+ * True when a file starts with a `'use client'` directive: only comments, blank lines and other directives
+ * (`'use strict'`) may come before it. Plain string work, no regular expression.
  */
-function isClientSideFile(relativePath: string): boolean {
+function hasUseClientDirective(content: string): boolean {
+  let inBlockComment = false
+  for (const raw of content.split('\n')) {
+    let line = raw.trim()
+    for (;;) {
+      if (inBlockComment) {
+        const end = line.indexOf('*/')
+        if (end < 0) { line = ''; break }
+        inBlockComment = false
+        line = line.slice(end + 2).trim()
+      }
+      if (!line.startsWith('/*')) break
+      inBlockComment = true
+      line = line.slice(2)
+    }
+    if (line === '' || line.startsWith('//')) continue
+    if (line.startsWith("'use client'") || line.startsWith('"use client"')) return true
+    if (!(line.startsWith("'") || line.startsWith('"'))) return false // code before any directive
+  }
+  return false
+}
+
+/**
+ * Where a file runs, for the "secret key in a client file" check: 'client' = pages/ or components/ (client by path) or an
+ * app/ file with a `'use client'` directive; 'server' = an app/ file without the directive (a server component);
+ * null = not under those folders, or an API route (app/api/, pages/api/).
+ */
+function clientSideKind(relativePath: string, content: string): 'client' | 'server' | null {
   // eslint-disable-next-line no-restricted-syntax
   const p = relativePath.toLowerCase().replace(/\\/g, '/') // path normalizer — not content-scanning
   // Exclude API routes — they are server-side
-  if (p.startsWith('app/api/') || p.startsWith('pages/api/')) return false
-  return (
-    p.startsWith('app/') ||
-    p.startsWith('pages/') ||
-    p.startsWith('components/')
-  )
+  if (p.startsWith('app/api/') || p.startsWith('pages/api/')) return null
+  if (p.startsWith('app/')) return hasUseClientDirective(content) ? 'client' : 'server'
+  return p.startsWith('pages/') || p.startsWith('components/') ? 'client' : null
+}
+
+// Bounds for the text scans below, so a huge generated file costs a fixed amount of work.
+const MAX_BRACKET_HITS = 2000
+const MAX_BRACKET_SPAN = 2000
+
+const isIdentCode = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36
+const isSpace = (c: string | undefined): boolean => c === ' ' || c === '\t' || c === '\n' || c === '\r'
+
+/** Index of the bracket that closes the one opened at `open` (`(`, `[` or `{`); -1 if none within MAX_BRACKET_SPAN characters. */
+function matchingClose(content: string, open: number): number {
+  let depth = 0
+  const end = Math.min(content.length, open + MAX_BRACKET_SPAN)
+  for (let i = open; i < end; i++) {
+    const c = content[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') { depth--; if (depth === 0) return i }
+  }
+  return -1
+}
+
+/** True when `ident` occurs in `text` as a whole identifier. */
+function hasIdent(text: string, ident: string): boolean {
+  for (let at = text.indexOf(ident); at >= 0; at = text.indexOf(ident, at + ident.length)) {
+    const before = at > 0 ? text.charCodeAt(at - 1) : 32
+    const after = at + ident.length < text.length ? text.charCodeAt(at + ident.length) : 32
+    if (!isIdentCode(before) && !isIdentCode(after)) return true
+  }
+  return false
+}
+
+/** The secret itself (`name` anywhere) or one of the identifiers that hold it. */
+function holdsSecret(text: string, name: string, holders: string[]): boolean {
+  return text.includes(name) || holders.some((h) => hasIdent(text, h))
+}
+
+/** The identifier written just before `end` (skipping spaces), with the index where it starts; null if none. */
+function identBefore(content: string, end: number): { ident: string; start: number } | null {
+  let i = end
+  while (i > 0 && isSpace(content[i - 1])) i--
+  const stop = i
+  while (i > 0 && isIdentCode(content.charCodeAt(i - 1))) i--
+  return stop > i ? { ident: content.slice(i, stop), start: i } : null
+}
+
+/** True when the text between `{` and `}` is an object literal body (`k: v`, `...x`, `a, b`), not a JSX expression. */
+function looksLikeObjectBody(inner: string): boolean {
+  const t = inner.trim()
+  if (t.startsWith('...')) return true
+  let i = 0
+  if (t[0] === "'" || t[0] === '"') {
+    const close = t.indexOf(t[0], 1)
+    if (close < 0) return false
+    i = close + 1
+  } else {
+    while (i < t.length && isIdentCode(t.charCodeAt(i))) i++
+  }
+  if (i === 0) return false
+  while (isSpace(t[i])) i++
+  return t[i] === ':' || t[i] === ','
+}
+
+/** Each `=` followed by `{` (spaces allowed) that is not a variable declaration: [identifier, index of `{`]. */
+function braceAssignments(content: string, wantDeclarations: boolean): Array<{ ident: string; open: number }> {
+  const out: Array<{ ident: string; open: number }> = []
+  let hits = 0
+  for (let eq = content.indexOf('='); eq >= 0 && hits < MAX_BRACKET_HITS; eq = content.indexOf('=', eq + 1)) {
+    let j = eq + 1
+    while (isSpace(content[j])) j++
+    if (content[j] !== '{' || content[eq + 1] === '=' || content[eq + 1] === '>') continue
+    const id = identBefore(content, eq)
+    if (id === null) continue
+    hits++
+    const word = identBefore(content, id.start)
+    const isDeclaration = word !== null && (word.ident === 'const' || word.ident === 'let' || word.ident === 'var')
+    if (isDeclaration === wantDeclarations) out.push({ ident: id.ident, open: j })
+  }
+  return out
+}
+
+/** The env read of `name` as written in code: `process.env.NAME` or `process.env['NAME']`. */
+function envReads(name: string): string[] {
+  return [`process.env.${name}`, `process.env['${name}']`, `process.env["${name}"]`]
+}
+
+/**
+ * Identifiers that hold the secret, one hop: `const k = process.env.NAME!` (nothing but the read after `=`), and an object
+ * literal that holds the secret or one of those (`const props = { k: process.env.NAME }`).
+ */
+function secretHolders(content: string, name: string): string[] {
+  const holders: string[] = []
+  const reads = envReads(name)
+  for (const read of reads) {
+    for (let at = content.indexOf(read); at >= 0 && holders.length < 50; at = content.indexOf(read, at + read.length)) {
+      const lineStart = content.lastIndexOf('\n', at) + 1
+      const before = content.slice(lineStart, at).trimEnd()
+      if (!before.endsWith('=') || before.endsWith('==')) continue
+      let lineEnd = content.indexOf('\n', at)
+      if (lineEnd < 0) lineEnd = content.length
+      if (content.slice(at + read.length, lineEnd).includes('(')) continue // a call on the value: not the bare secret
+      let id = identBefore(content, lineStart + before.length - 1)
+      if (id === null) continue
+      let colon = id.start
+      while (colon > 0 && isSpace(content[colon - 1])) colon--
+      if (content[colon - 1] === ':') id = identBefore(content, colon - 1) // `const k: string = ...`
+      if (id === null) continue
+      const word = identBefore(content, id.start)
+      if (word !== null && (word.ident === 'const' || word.ident === 'let' || word.ident === 'var')) holders.push(id.ident)
+    }
+  }
+  for (const { ident, open } of braceAssignments(content, true)) {
+    const close = matchingClose(content, open)
+    if (close > 0 && holdsSecret(content.slice(open, close), name, holders)) holders.push(ident)
+  }
+  return holders
+}
+
+/** True when the secret is the value of a JSX prop: `prop={ ... }` or `prop = { ... }` with the secret or a holder inside. */
+function secretAsJsxProp(content: string, name: string, holders: string[]): boolean {
+  for (const { open } of braceAssignments(content, false)) {
+    const close = matchingClose(content, open)
+    if (close < 0) continue
+    const inner = content.slice(open + 1, close)
+    if (!looksLikeObjectBody(inner) && holdsSecret(inner, name, holders)) return true
+  }
+  return false
+}
+
+/** True when a JSX child is exactly the secret read or a holder: `<pre>{process.env.NAME}</pre>`, `{k}`; or a spread `{...holder}`. */
+function secretAsChildOrSpread(content: string, name: string, holders: string[]): boolean {
+  const reads = envReads(name)
+  let hits = 0
+  for (let at = content.indexOf('{'); at >= 0 && hits < MAX_BRACKET_HITS; at = content.indexOf('{', at + 1)) {
+    const prev = at > 0 ? content[at - 1] : ' '
+    if (prev === '=' || prev === '$' || prev === '{') continue
+    const close = content.indexOf('}', at)
+    if (close < 0) continue
+    hits++
+    let inner = content.slice(at + 1, close).trim()
+    if (inner.length > 200) continue
+    if (inner.startsWith('...')) { if (holders.includes(inner.slice(3).trim())) return true; continue }
+    if (inner.endsWith('!')) inner = inner.slice(0, -1).trim()
+    if (reads.includes(inner)) return true
+    if (holders.includes(inner)) {
+      const word = identBefore(content, at)
+      const afterClose = content.slice(close + 1).trimStart()
+      const declared = word !== null && ['const', 'let', 'var', 'return', 'export'].includes(word.ident)
+      if (!declared && !afterClose.startsWith('=') && !'(,:['.includes(content.slice(0, at).trimEnd().slice(-1))) return true
+    }
+  }
+  return false
+}
+
+/** True when the secret or a holder sits inside the brackets that open at the first `(` or `{` after each place `marker` occurs. */
+function secretInsideCall(content: string, marker: string, name: string, holders: string[]): boolean {
+  let hits = 0
+  for (let at = content.indexOf(marker); at >= 0 && hits < MAX_BRACKET_HITS; at = content.indexOf(marker, at + marker.length)) {
+    hits++
+    let open = -1
+    for (let i = at + marker.length; i < Math.min(content.length, at + marker.length + 40); i++) {
+      if (content[i] === '(' || content[i] === '{') { open = i; break }
+    }
+    const close = open < 0 ? -1 : matchingClose(content, open)
+    if (close > 0 && holdsSecret(content.slice(open, close), name, holders)) return true
+  }
+  return false
+}
+
+/**
+ * For a server component (an app/ file without `'use client'`): how the secret clearly reaches the browser, or null when the
+ * file only names or reads it on the server. Clear leaks: the secret (or an identifier that holds it) as a JSX prop, a JSX
+ * child or a props spread, a `NEXT_PUBLIC_` variable with SECRET in its name, or the secret inside dangerouslySetInnerHTML or
+ * JSON.stringify. Text scans, not a parser; each is bounded (MAX_BRACKET_HITS, MAX_BRACKET_SPAN).
+ */
+function serverComponentLeak(content: string, name: string): string | null {
+  if (content.includes('NEXT_PUBLIC_') && RE_PUBLIC_SECRET_NAME.test(content)) return 'read through a NEXT_PUBLIC_ variable'
+  const holders = secretHolders(content, name)
+  if (secretAsJsxProp(content, name, holders)) return 'passed as a prop to a component'
+  if (secretAsChildOrSpread(content, name, holders)) return 'written into the page'
+  if (secretInsideCall(content, 'dangerouslySetInnerHTML', name, holders) || secretInsideCall(content, 'JSON.stringify', name, holders)) return 'written into the page'
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +335,8 @@ const RE_CATCH_NOOP = compileDetectorRegex('\\.catch\\s*\\(\\s*(?:(?:async\\s*)?
 // Lines 199–200: client-side secret-key exposure
 const RE_STRIPE_SECRET_KEY   = compileDetectorRegex('STRIPE_SECRET_KEY', 'i')
 const RE_RAZORPAY_KEY_SECRET = compileDetectorRegex('RAZORPAY_KEY_SECRET', 'i')
+// A NEXT_PUBLIC_ variable with SECRET in its name: Next.js puts it in the browser bundle.
+const RE_PUBLIC_SECRET_NAME = compileDetectorRegex('NEXT_PUBLIC_[A-Z0-9_]*SECRET')
 
 // ---------------------------------------------------------------------------
 // Content analyzers
@@ -330,20 +537,26 @@ export const payments: CheckModule = {
       // ------------------------------------------------------------------
       // 4. STRIPE_SECRET_KEY or RAZORPAY_KEY_SECRET in client-side files
       // ------------------------------------------------------------------
-      if (isClientSideFile(relativePath)) {
+      const clientKind = clientSideKind(relativePath, content)
+      if (clientKind !== null) {
         const stripeSecretInFile = RE_STRIPE_SECRET_KEY.test(content)
         const razorpaySecretInFile = RE_RAZORPAY_KEY_SECRET.test(content)
+        // A server component only names the key: listed at LOW, never a stop, unless the secret clearly reaches the browser.
+        const stripeLeak = clientKind === 'server' ? serverComponentLeak(content, 'STRIPE_SECRET_KEY') : null
+        const razorpayLeak = clientKind === 'server' ? serverComponentLeak(content, 'RAZORPAY_KEY_SECRET') : null
 
         if (stripeSecretInFile) {
           const id = 'exposed_env'
           findings.push({
             id,
-            title: 'STRIPE_SECRET_KEY referenced in client-side file',
-            severity: 'critical',
+            title: clientKind === 'client' || stripeLeak !== null ? 'STRIPE_SECRET_KEY referenced in client-side file' : 'STRIPE_SECRET_KEY named in a server component',
+            severity: clientKind === 'client' || stripeLeak !== null ? 'critical' : 'medium',
             category: 'payments',
             file: relativePath,
-            evidence: 'Reference to STRIPE_SECRET_KEY found in a client-bundle file',
-            confidence: 'MEDIUM',
+            evidence: clientKind === 'client' ? 'Reference to STRIPE_SECRET_KEY found in a client-bundle file'
+              : stripeLeak !== null ? `STRIPE_SECRET_KEY ${stripeLeak} in a file under app/`
+              : "STRIPE_SECRET_KEY named in an app/ file without a 'use client' directive (a server component); listed only",
+            confidence: clientKind === 'client' || stripeLeak !== null ? 'MEDIUM' : 'LOW',
             explanation:
               'STRIPE_SECRET_KEY is a server-only secret. If it is bundled into client-side code ' +
               'it will be exposed in the browser, allowing anyone to make API calls on your behalf — ' +
@@ -351,7 +564,7 @@ export const payments: CheckModule = {
             recommendation:
               'Move Stripe secret key usage exclusively to API routes (app/api/ or pages/api/). ' +
               'Use NEXT_PUBLIC_ prefix only for the Stripe publishable key.',
-            blocking: isBlocking(id, policy),
+            blocking: (clientKind === 'client' || stripeLeak !== null) && isBlocking(id, policy),
           })
         }
 
@@ -359,19 +572,21 @@ export const payments: CheckModule = {
           const id = 'exposed_env'
           findings.push({
             id,
-            title: 'RAZORPAY_KEY_SECRET referenced in client-side file',
-            severity: 'critical',
+            title: clientKind === 'client' || razorpayLeak !== null ? 'RAZORPAY_KEY_SECRET referenced in client-side file' : 'RAZORPAY_KEY_SECRET named in a server component',
+            severity: clientKind === 'client' || razorpayLeak !== null ? 'critical' : 'medium',
             category: 'payments',
             file: relativePath,
-            evidence: 'Reference to RAZORPAY_KEY_SECRET found in a client-bundle file',
-            confidence: 'MEDIUM',
+            evidence: clientKind === 'client' ? 'Reference to RAZORPAY_KEY_SECRET found in a client-bundle file'
+              : razorpayLeak !== null ? `RAZORPAY_KEY_SECRET ${razorpayLeak} in a file under app/`
+              : "RAZORPAY_KEY_SECRET named in an app/ file without a 'use client' directive (a server component); listed only",
+            confidence: clientKind === 'client' || razorpayLeak !== null ? 'MEDIUM' : 'LOW',
             explanation:
               'RAZORPAY_KEY_SECRET is a server-only secret. Exposure in client-side code allows ' +
               'attackers to forge payment signatures and verify payments without completing them.',
             recommendation:
               'Use RAZORPAY_KEY_SECRET only in server-side API routes. ' +
               'For the client, only use the Razorpay key_id (public).',
-            blocking: isBlocking(id, policy),
+            blocking: (clientKind === 'client' || razorpayLeak !== null) && isBlocking(id, policy),
           })
         }
       }

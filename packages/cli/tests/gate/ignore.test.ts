@@ -333,7 +333,7 @@ describe('the scanner honours the entries (built CLI)', () => {
   }, 240_000)
 
   const scan = (dir: string) => spawnSync(process.execPath, [distCli, 'scan', '--all', '--json', '--strict'], { cwd: dir, encoding: 'utf-8' })
-  const KEY = `sk_live_${'abcdefghijklmnopqrstuvwx1234567'}`
+  const KEY = `sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}`
 
   it('a path entry removes the file from the scan and is counted as ignored by the user', async () => {
     const dir = project({ 'lib/stripe.ts': `export const k = "${KEY}"\n` })
