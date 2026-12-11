@@ -164,3 +164,25 @@ describe('C2: a prefixed value after a secret-sounding name is judged by its for
     }
   })
 })
+
+describe('a self-chosen key with the generic sk- prefix is not a look-alike', () => {
+  // A proxy master key someone chose by hand (words, no random part): it is a real secret for that proxy.
+  const MASTER = 'sk' + '-acme-prod-litellm-master-2026'
+
+  it('the words signal does not apply to the generic sk- prefix: judged plausible, stops', () => {
+    expect(judgeProviderKey(MASTER)).toBe('plausible')
+    expect(stops(run(file('src/proxy.ts', `const apiKey = '${MASTER}'\n`)))).toBe(true)
+    expect(stops(run(file('e2e/proxy.spec.ts', `const apiKey = '${MASTER}'\n`)))).toBe(true)
+  })
+
+  it('the same words after a prefix that is always random are still a stand-in', () => {
+    for (const p of [LIVE, PROJ, WHSEC]) expect(judgeProviderKey(p + 'acme-prod-litellm-master-2026'), p).toBe('invalid')
+  })
+
+  it('the signals look at the body only: a prefix that looks like a walk or words does not count', () => {
+    expect(looksHumanChosen('sk' + '-proj-' + RANDOM_BODY_32)).toBe(false)
+    expect(looksHumanChosen(WHSEC + 'Xk93mQ7vLp2ZrT8wNc4Y')).toBe(false)
+    expect(looksHumanChosen(WHSEC + 'deliberately-wrong-secret-scenario-13')).toBe(true)
+    expect(looksHumanChosen(LIVE + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345')).toBe(true)
+  })
+})

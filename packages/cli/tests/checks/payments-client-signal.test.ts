@@ -94,3 +94,54 @@ describe('payments: a clear leak in an app/ file without the directive still sto
     listedLow(file('app/x/page.tsx', 'const cfg = {k: process.env.STRIPE_SECRET_KEY}\nconst c2 = { k: process.env.STRIPE_SECRET_KEY }\n'))
   })
 })
+
+describe('payments: more leak shapes in an app/ file without the directive still stop', () => {
+  const page = (body: string) => file('app/x/page.tsx', body)
+  const ENV = 'process.env.STRIPE_SECRET_KEY'
+
+  it('a one-hop alias passed as a prop', () => {
+    expect(stopsPush(page(`const stripeKey = ${ENV}!\nexport default () => <CheckoutForm stripeKey={stripeKey} />\n`))).toBe(true)
+    expect(stopsPush(page(`const stripeKey: string = ${ENV} ?? ''\nexport default () => <Form k={ stripeKey } />\n`))).toBe(true)
+  })
+
+  it('an alias that is only used on the server (a Stripe client) stays LOW', () => {
+    listedLow(page(`const stripe = new Stripe(${ENV}!)\nconst key = ${ENV}\nexport default () => <Form s={stripe} />\nconst x = new Stripe(key)\n`))
+  })
+
+  it('a JSX text child', () => {
+    expect(stopsPush(page(`export default () => <pre>{${ENV}}</pre>\n`))).toBe(true)
+    expect(stopsPush(page(`const k = ${ENV}\nexport default () => (\n  <pre>\n    {k}\n  </pre>\n)\n`))).toBe(true)
+  })
+
+  it('a props spread of an object that holds the key', () => {
+    expect(stopsPush(page(`const props={k: ${ENV}}\nexport default () => <Checkout {...props}/>\n`))).toBe(true)
+    expect(stopsPush(page(`const props = {\n  k: ${ENV},\n}\nexport default () => <Checkout a="1" {...props} />\n`))).toBe(true)
+  })
+
+  it('spaces around = in a JSX prop', () => {
+    expect(stopsPush(page(`export default () => <Pay secret = {${ENV}} />\n`))).toBe(true)
+    expect(stopsPush(page(`export default () => <Pay secret ={${ENV}} />\n`))).toBe(true)
+  })
+
+  it('an alias inside JSON.stringify or dangerouslySetInnerHTML', () => {
+    expect(stopsPush(page(`const k = ${ENV}\nconst j = JSON.stringify({ k })\n`))).toBe(true)
+    expect(stopsPush(page(`const k = ${ENV}\nexport default () => <script dangerouslySetInnerHTML={{ __html: k }} />\n`))).toBe(true)
+  })
+
+  it('a plain server-only object and a spaced object literal stay LOW', () => {
+    listedLow(page(`const cfg = { k: ${ENV} }\nconst other = {k: ${ENV}}\nexport default () => <div>{cfg.x}</div>\n`))
+    listedLow(page(`const stripe = new Stripe(${ENV}!, { apiVersion: '2024-06-20' })\nconst o = JSON.stringify({ n: 1 })\n`))
+  })
+
+  it("a directive after several block comments is still the directive", () => {
+    expect(stopsPush(file('app/x/page.tsx', `/* a */ /* b */ 'use client'\n${READ}`))).toBe(true)
+    expect(stopsPush(file('app/x/page.tsx', `/* a\n b */ /* c */\n'use client'\n${READ}`))).toBe(true)
+  })
+
+  it('a file with thousands of braces is scanned in bounded time', () => {
+    const noise = Array.from({ length: 20000 }, (_, i) => `<A b${i}={x${i}} />`).join('\n')
+    const t0 = Date.now()
+    payments.run([page(`${noise}\nconst s = ${ENV}\n`)], POLICY)
+    expect(Date.now() - t0).toBeLessThan(3000)
+  })
+})

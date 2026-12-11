@@ -60,19 +60,18 @@ function hasUseClientDirective(content: string): boolean {
   let inBlockComment = false
   for (const raw of content.split('\n')) {
     let line = raw.trim()
-    if (inBlockComment) {
-      const end = line.indexOf('*/')
-      if (end < 0) continue
-      inBlockComment = false
-      line = line.slice(end + 2).trim()
+    for (;;) {
+      if (inBlockComment) {
+        const end = line.indexOf('*/')
+        if (end < 0) { line = ''; break }
+        inBlockComment = false
+        line = line.slice(end + 2).trim()
+      }
+      if (!line.startsWith('/*')) break
+      inBlockComment = true
+      line = line.slice(2)
     }
     if (line === '' || line.startsWith('//')) continue
-    if (line.startsWith('/*')) {
-      const end = line.indexOf('*/', 2)
-      if (end < 0) { inBlockComment = true; continue }
-      line = line.slice(end + 2).trim()
-      if (line === '') continue
-    }
     if (line.startsWith("'use client'") || line.startsWith('"use client"')) return true
     if (!(line.startsWith("'") || line.startsWith('"'))) return false // code before any directive
   }
@@ -93,10 +92,17 @@ function clientSideKind(relativePath: string, content: string): 'client' | 'serv
   return p.startsWith('pages/') || p.startsWith('components/') ? 'client' : null
 }
 
-/** Index of the bracket that closes the one opened at `open` (`(`, `[` or `{`), scanning at most `limit` characters; -1 if none. */
-function matchingClose(content: string, open: number, limit = 2000): number {
+// Bounds for the text scans below, so a huge generated file costs a fixed amount of work.
+const MAX_BRACKET_HITS = 2000
+const MAX_BRACKET_SPAN = 2000
+
+const isIdentCode = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36
+const isSpace = (c: string | undefined): boolean => c === ' ' || c === '\t' || c === '\n' || c === '\r'
+
+/** Index of the bracket that closes the one opened at `open` (`(`, `[` or `{`); -1 if none within MAX_BRACKET_SPAN characters. */
+function matchingClose(content: string, open: number): number {
   let depth = 0
-  const end = Math.min(content.length, open + limit)
+  const end = Math.min(content.length, open + MAX_BRACKET_SPAN)
   for (let i = open; i < end; i++) {
     const c = content[i]
     if (c === '(' || c === '[' || c === '{') depth++
@@ -105,40 +111,165 @@ function matchingClose(content: string, open: number, limit = 2000): number {
   return -1
 }
 
-/** True when `name` sits inside the brackets that open at the first `(` or `{` after each place `marker` occurs. */
-function secretInsideCall(content: string, marker: string, name: string): boolean {
-  for (let at = content.indexOf(marker); at >= 0; at = content.indexOf(marker, at + marker.length)) {
+/** True when `ident` occurs in `text` as a whole identifier. */
+function hasIdent(text: string, ident: string): boolean {
+  for (let at = text.indexOf(ident); at >= 0; at = text.indexOf(ident, at + ident.length)) {
+    const before = at > 0 ? text.charCodeAt(at - 1) : 32
+    const after = at + ident.length < text.length ? text.charCodeAt(at + ident.length) : 32
+    if (!isIdentCode(before) && !isIdentCode(after)) return true
+  }
+  return false
+}
+
+/** The secret itself (`name` anywhere) or one of the identifiers that hold it. */
+function holdsSecret(text: string, name: string, holders: string[]): boolean {
+  return text.includes(name) || holders.some((h) => hasIdent(text, h))
+}
+
+/** The identifier written just before `end` (skipping spaces), with the index where it starts; null if none. */
+function identBefore(content: string, end: number): { ident: string; start: number } | null {
+  let i = end
+  while (i > 0 && isSpace(content[i - 1])) i--
+  const stop = i
+  while (i > 0 && isIdentCode(content.charCodeAt(i - 1))) i--
+  return stop > i ? { ident: content.slice(i, stop), start: i } : null
+}
+
+/** True when the text between `{` and `}` is an object literal body (`k: v`, `...x`, `a, b`), not a JSX expression. */
+function looksLikeObjectBody(inner: string): boolean {
+  const t = inner.trim()
+  if (t.startsWith('...')) return true
+  let i = 0
+  if (t[0] === "'" || t[0] === '"') {
+    const close = t.indexOf(t[0], 1)
+    if (close < 0) return false
+    i = close + 1
+  } else {
+    while (i < t.length && isIdentCode(t.charCodeAt(i))) i++
+  }
+  if (i === 0) return false
+  while (isSpace(t[i])) i++
+  return t[i] === ':' || t[i] === ','
+}
+
+/** Each `=` followed by `{` (spaces allowed) that is not a variable declaration: [identifier, index of `{`]. */
+function braceAssignments(content: string, wantDeclarations: boolean): Array<{ ident: string; open: number }> {
+  const out: Array<{ ident: string; open: number }> = []
+  let hits = 0
+  for (let eq = content.indexOf('='); eq >= 0 && hits < MAX_BRACKET_HITS; eq = content.indexOf('=', eq + 1)) {
+    let j = eq + 1
+    while (isSpace(content[j])) j++
+    if (content[j] !== '{' || content[eq + 1] === '=' || content[eq + 1] === '>') continue
+    const id = identBefore(content, eq)
+    if (id === null) continue
+    hits++
+    const word = identBefore(content, id.start)
+    const isDeclaration = word !== null && (word.ident === 'const' || word.ident === 'let' || word.ident === 'var')
+    if (isDeclaration === wantDeclarations) out.push({ ident: id.ident, open: j })
+  }
+  return out
+}
+
+/** The env read of `name` as written in code: `process.env.NAME` or `process.env['NAME']`. */
+function envReads(name: string): string[] {
+  return [`process.env.${name}`, `process.env['${name}']`, `process.env["${name}"]`]
+}
+
+/**
+ * Identifiers that hold the secret, one hop: `const k = process.env.NAME!` (nothing but the read after `=`), and an object
+ * literal that holds the secret or one of those (`const props = { k: process.env.NAME }`).
+ */
+function secretHolders(content: string, name: string): string[] {
+  const holders: string[] = []
+  const reads = envReads(name)
+  for (const read of reads) {
+    for (let at = content.indexOf(read); at >= 0 && holders.length < 50; at = content.indexOf(read, at + read.length)) {
+      const lineStart = content.lastIndexOf('\n', at) + 1
+      const before = content.slice(lineStart, at).trimEnd()
+      if (!before.endsWith('=') || before.endsWith('==')) continue
+      let lineEnd = content.indexOf('\n', at)
+      if (lineEnd < 0) lineEnd = content.length
+      if (content.slice(at + read.length, lineEnd).includes('(')) continue // a call on the value: not the bare secret
+      let id = identBefore(content, lineStart + before.length - 1)
+      if (id === null) continue
+      let colon = id.start
+      while (colon > 0 && isSpace(content[colon - 1])) colon--
+      if (content[colon - 1] === ':') id = identBefore(content, colon - 1) // `const k: string = ...`
+      if (id === null) continue
+      const word = identBefore(content, id.start)
+      if (word !== null && (word.ident === 'const' || word.ident === 'let' || word.ident === 'var')) holders.push(id.ident)
+    }
+  }
+  for (const { ident, open } of braceAssignments(content, true)) {
+    const close = matchingClose(content, open)
+    if (close > 0 && holdsSecret(content.slice(open, close), name, holders)) holders.push(ident)
+  }
+  return holders
+}
+
+/** True when the secret is the value of a JSX prop: `prop={ ... }` or `prop = { ... }` with the secret or a holder inside. */
+function secretAsJsxProp(content: string, name: string, holders: string[]): boolean {
+  for (const { open } of braceAssignments(content, false)) {
+    const close = matchingClose(content, open)
+    if (close < 0) continue
+    const inner = content.slice(open + 1, close)
+    if (!looksLikeObjectBody(inner) && holdsSecret(inner, name, holders)) return true
+  }
+  return false
+}
+
+/** True when a JSX child is exactly the secret read or a holder: `<pre>{process.env.NAME}</pre>`, `{k}`; or a spread `{...holder}`. */
+function secretAsChildOrSpread(content: string, name: string, holders: string[]): boolean {
+  const reads = envReads(name)
+  let hits = 0
+  for (let at = content.indexOf('{'); at >= 0 && hits < MAX_BRACKET_HITS; at = content.indexOf('{', at + 1)) {
+    const prev = at > 0 ? content[at - 1] : ' '
+    if (prev === '=' || prev === '$' || prev === '{') continue
+    const close = content.indexOf('}', at)
+    if (close < 0) continue
+    hits++
+    let inner = content.slice(at + 1, close).trim()
+    if (inner.length > 200) continue
+    if (inner.startsWith('...')) { if (holders.includes(inner.slice(3).trim())) return true; continue }
+    if (inner.endsWith('!')) inner = inner.slice(0, -1).trim()
+    if (reads.includes(inner)) return true
+    if (holders.includes(inner)) {
+      const word = identBefore(content, at)
+      const afterClose = content.slice(close + 1).trimStart()
+      const declared = word !== null && ['const', 'let', 'var', 'return', 'export'].includes(word.ident)
+      if (!declared && !afterClose.startsWith('=') && !'(,:['.includes(content.slice(0, at).trimEnd().slice(-1))) return true
+    }
+  }
+  return false
+}
+
+/** True when the secret or a holder sits inside the brackets that open at the first `(` or `{` after each place `marker` occurs. */
+function secretInsideCall(content: string, marker: string, name: string, holders: string[]): boolean {
+  let hits = 0
+  for (let at = content.indexOf(marker); at >= 0 && hits < MAX_BRACKET_HITS; at = content.indexOf(marker, at + marker.length)) {
+    hits++
     let open = -1
     for (let i = at + marker.length; i < Math.min(content.length, at + marker.length + 40); i++) {
       if (content[i] === '(' || content[i] === '{') { open = i; break }
     }
     const close = open < 0 ? -1 : matchingClose(content, open)
-    if (close > 0 && content.slice(open, close).includes(name)) return true
-  }
-  return false
-}
-
-/** True when `name` is the value of a JSX prop: `prop={ ... name ... }` (no space around `=`, which keeps `const a = { k: name }` out). */
-function secretAsJsxProp(content: string, name: string): boolean {
-  for (let at = content.indexOf('={'); at >= 0; at = content.indexOf('={', at + 2)) {
-    const before = content.charCodeAt(at - 1)
-    const isIdent = (before >= 48 && before <= 57) || (before >= 65 && before <= 90) || (before >= 97 && before <= 122) || before === 95 || before === 45
-    if (!isIdent) continue
-    const close = matchingClose(content, at + 1)
-    if (close > 0 && content.slice(at + 1, close).includes(name)) return true
+    if (close > 0 && holdsSecret(content.slice(open, close), name, holders)) return true
   }
   return false
 }
 
 /**
  * For a server component (an app/ file without `'use client'`): how the secret clearly reaches the browser, or null when the
- * file only names or reads it on the server. Clear leaks: the secret as a JSX prop, a `NEXT_PUBLIC_` variable with SECRET in
- * its name, or the secret inside dangerouslySetInnerHTML or JSON.stringify.
+ * file only names or reads it on the server. Clear leaks: the secret (or an identifier that holds it) as a JSX prop, a JSX
+ * child or a props spread, a `NEXT_PUBLIC_` variable with SECRET in its name, or the secret inside dangerouslySetInnerHTML or
+ * JSON.stringify. Text scans, not a parser; each is bounded (MAX_BRACKET_HITS, MAX_BRACKET_SPAN).
  */
 function serverComponentLeak(content: string, name: string): string | null {
-  if (secretAsJsxProp(content, name)) return 'passed as a prop to a component'
   if (content.includes('NEXT_PUBLIC_') && RE_PUBLIC_SECRET_NAME.test(content)) return 'read through a NEXT_PUBLIC_ variable'
-  if (secretInsideCall(content, 'dangerouslySetInnerHTML', name) || secretInsideCall(content, 'JSON.stringify', name)) return 'written into the page'
+  const holders = secretHolders(content, name)
+  if (secretAsJsxProp(content, name, holders)) return 'passed as a prop to a component'
+  if (secretAsChildOrSpread(content, name, holders)) return 'written into the page'
+  if (secretInsideCall(content, 'dangerouslySetInnerHTML', name, holders) || secretInsideCall(content, 'JSON.stringify', name, holders)) return 'written into the page'
   return null
 }
 
