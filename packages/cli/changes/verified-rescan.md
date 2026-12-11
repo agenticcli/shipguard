@@ -1,0 +1,2 @@
+- Added: each scan compares its blocking findings with the previous scan of the same rules and lists what is fixed, new or ignored in a new `verified` key of the scan JSON. Findings that do not block are counted the same way under `verified.warnings`. The state file `.shipguard/tracked.json` holds fingerprints only (rule id, file and a hash), never match text or fix text. A changed-files scan or a scan with other rules is not compared.
+- Added: the scan screen always prints `Verified by rescan: N of N fixed, M new, K ignored`, with the reason when nothing could be compared.
