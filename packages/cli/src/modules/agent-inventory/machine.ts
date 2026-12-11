@@ -13,6 +13,7 @@
  * Zero trust: a symlink is refused (the file or its settings folder), a file over the size cap is skipped, every skip is counted.
  * The output carries file paths and setting NAMES only, never a value; a name is cleaned and masked first. Facts are warnings:
  * they never change the verdict or the exit code. No detection logic lives here: the facts come from facts.ts as they are.
+ * The MCP inline-credential fact stays off here as it does in a repo scan: the same bar, so a key typed into an MCP server entry is not listed.
  */
 import { dirname, join } from 'node:path'
 import { logger } from '../../utils/logger.js'
@@ -29,7 +30,7 @@ export const MACHINE_NEXT = 'Not checked: no consent for the machine check. To a
 /** Only these facts are reported for the machine (facts.ts has more; they stay with the project scan). */
 const MACHINE_FACTS: ReadonlySet<FactKind> = new Set<FactKind>([
   'claude.permissions.bypass', 'claude.permissions.allow-all', 'claude.sandbox.off', 'claude.mcp.approve-all',
-  'codex.approval.never', 'codex.sandbox.full-access', 'mcp.unpinned-package', 'mcp.inline-credential', 'mcp.binds-all-interfaces',
+  'codex.approval.never', 'codex.sandbox.full-access', 'mcp.unpinned-package', 'mcp.binds-all-interfaces',
 ])
 
 const MAX_SHOWN = 5
@@ -136,7 +137,7 @@ export function readMachineSettings(deps: MachineDeps): MachineRead {
       continue
     }
     out.files.push(t.display)
-    for (const f of extractFacts(t.kind, t.rel, text, { inlineCredential: true })) {
+    for (const f of extractFacts(t.kind, t.rel, text, { inlineCredential: false })) {
       if (!MACHINE_FACTS.has(f.kind)) continue
       const setting = clean(f.key)
       out.facts.push({ kind: f.kind, file: t.display, setting, text: `${FACT_WORDS[f.kind]} (${t.display}: ${setting})`, severity: 'warning' })

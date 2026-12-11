@@ -194,11 +194,18 @@ describe('what it reports', () => {
     const r = readMachineSettings({ home, managedPath: managed })
     expect(kinds(home)).toEqual([
       'claude.mcp.approve-all', 'claude.permissions.allow-all', 'claude.permissions.bypass', 'claude.sandbox.off', 'claude.sandbox.off',
-      'codex.approval.never', 'codex.sandbox.full-access', 'mcp.binds-all-interfaces', 'mcp.inline-credential', 'mcp.unpinned-package',
+      'codex.approval.never', 'codex.sandbox.full-access', 'mcp.binds-all-interfaces', 'mcp.unpinned-package',
     ])
     const files = new Set(r.facts.map((f) => f.file))
     expect(files).toEqual(new Set(['~/.claude/settings.json', managed, '~/.codex/config.toml', '~/.cursor/mcp.json']))
     for (const f of r.facts) expect(f.severity).toBe('warning')
+  })
+
+  it('a credential typed into an MCP server entry is not listed, as in a repo scan, and its value is never shown', () => {
+    putAll(home, { '.cursor/mcp.json': BAD_MCP })
+    const r = readMachineSettings({ home, managedPath: managed })
+    expect(r.facts.map((f) => f.kind)).not.toContain('mcp.inline-credential')
+    expect(JSON.stringify(r)).not.toContain(FAKE_PASSWORD)
   })
 
   it('does not report facts outside the list (API key helper, base URL, hooks switched off)', () => {

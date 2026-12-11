@@ -85,7 +85,7 @@ describe('scan with the machine check', () => {
     expect(jb.machine.next).toBeNull()
     expect(jb.machine.files.sort()).toEqual(['~/.claude/settings.json', '~/.cursor/mcp.json'])
     const kinds = jb.machine.facts.map((f: { kind: string }) => f.kind).sort()
-    expect(kinds).toEqual(['claude.permissions.bypass', 'mcp.inline-credential'])
+    expect(kinds).toEqual(['claude.permissions.bypass'])
     expect(jb.machine.facts.find((f: { kind: string }) => f.kind === 'claude.permissions.bypass')).toMatchObject({ file: '~/.claude/settings.json', setting: 'permissions.defaultMode', severity: 'warning' })
     for (const secret of [FAKE_LITERAL, 'bypassPermissions']) expect(b.stdout).not.toContain(secret)
     // Kept apart from the repo findings; nothing about the verdict or the exit code moves.
@@ -99,7 +99,7 @@ describe('scan with the machine check', () => {
     const { project, home, cfg } = fixture()
     expect((await grant(cfg)).ok).toBe(true)
     const res = await scan(project, home, [])
-    expect(res.stdout).toContain('On this machine (not this repo): 2 warnings in 2 agent settings files.')
+    expect(res.stdout).toContain('On this machine (not this repo): 1 warning in 2 agent settings files.')
     expect(res.stdout).toContain('Warning: Claude settings set the permission mode to bypass all permission checks (~/.claude/settings.json: permissions.defaultMode)')
     for (const secret of [FAKE_LITERAL, 'bypassPermissions']) expect(res.stdout + res.stderr).not.toContain(secret)
   })
