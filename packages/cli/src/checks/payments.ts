@@ -80,16 +80,66 @@ function hasUseClientDirective(content: string): boolean {
 }
 
 /**
- * True for client-side files: in pages/ or components/ (client by path), or in app/ with a `'use client'` directive
- * (an app/ file without it is a server component), but NOT inside an API sub-path (app/api/, pages/api/).
+ * Where a file runs, for the "secret key in a client file" check: 'client' = pages/ or components/ (client by path) or an
+ * app/ file with a `'use client'` directive; 'server' = an app/ file without the directive (a server component);
+ * null = not under those folders, or an API route (app/api/, pages/api/).
  */
-function isClientSideFile(relativePath: string, content: string): boolean {
+function clientSideKind(relativePath: string, content: string): 'client' | 'server' | null {
   // eslint-disable-next-line no-restricted-syntax
   const p = relativePath.toLowerCase().replace(/\\/g, '/') // path normalizer — not content-scanning
   // Exclude API routes — they are server-side
-  if (p.startsWith('app/api/') || p.startsWith('pages/api/')) return false
-  if (p.startsWith('app/')) return hasUseClientDirective(content)
-  return p.startsWith('pages/') || p.startsWith('components/')
+  if (p.startsWith('app/api/') || p.startsWith('pages/api/')) return null
+  if (p.startsWith('app/')) return hasUseClientDirective(content) ? 'client' : 'server'
+  return p.startsWith('pages/') || p.startsWith('components/') ? 'client' : null
+}
+
+/** Index of the bracket that closes the one opened at `open` (`(`, `[` or `{`), scanning at most `limit` characters; -1 if none. */
+function matchingClose(content: string, open: number, limit = 2000): number {
+  let depth = 0
+  const end = Math.min(content.length, open + limit)
+  for (let i = open; i < end; i++) {
+    const c = content[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') { depth--; if (depth === 0) return i }
+  }
+  return -1
+}
+
+/** True when `name` sits inside the brackets that open at the first `(` or `{` after each place `marker` occurs. */
+function secretInsideCall(content: string, marker: string, name: string): boolean {
+  for (let at = content.indexOf(marker); at >= 0; at = content.indexOf(marker, at + marker.length)) {
+    let open = -1
+    for (let i = at + marker.length; i < Math.min(content.length, at + marker.length + 40); i++) {
+      if (content[i] === '(' || content[i] === '{') { open = i; break }
+    }
+    const close = open < 0 ? -1 : matchingClose(content, open)
+    if (close > 0 && content.slice(open, close).includes(name)) return true
+  }
+  return false
+}
+
+/** True when `name` is the value of a JSX prop: `prop={ ... name ... }` (no space around `=`, which keeps `const a = { k: name }` out). */
+function secretAsJsxProp(content: string, name: string): boolean {
+  for (let at = content.indexOf('={'); at >= 0; at = content.indexOf('={', at + 2)) {
+    const before = content.charCodeAt(at - 1)
+    const isIdent = (before >= 48 && before <= 57) || (before >= 65 && before <= 90) || (before >= 97 && before <= 122) || before === 95 || before === 45
+    if (!isIdent) continue
+    const close = matchingClose(content, at + 1)
+    if (close > 0 && content.slice(at + 1, close).includes(name)) return true
+  }
+  return false
+}
+
+/**
+ * For a server component (an app/ file without `'use client'`): how the secret clearly reaches the browser, or null when the
+ * file only names or reads it on the server. Clear leaks: the secret as a JSX prop, a `NEXT_PUBLIC_` variable with SECRET in
+ * its name, or the secret inside dangerouslySetInnerHTML or JSON.stringify.
+ */
+function serverComponentLeak(content: string, name: string): string | null {
+  if (secretAsJsxProp(content, name)) return 'passed as a prop to a component'
+  if (content.includes('NEXT_PUBLIC_') && RE_PUBLIC_SECRET_NAME.test(content)) return 'read through a NEXT_PUBLIC_ variable'
+  if (secretInsideCall(content, 'dangerouslySetInnerHTML', name) || secretInsideCall(content, 'JSON.stringify', name)) return 'written into the page'
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -154,6 +204,8 @@ const RE_CATCH_NOOP = compileDetectorRegex('\\.catch\\s*\\(\\s*(?:(?:async\\s*)?
 // Lines 199–200: client-side secret-key exposure
 const RE_STRIPE_SECRET_KEY   = compileDetectorRegex('STRIPE_SECRET_KEY', 'i')
 const RE_RAZORPAY_KEY_SECRET = compileDetectorRegex('RAZORPAY_KEY_SECRET', 'i')
+// A NEXT_PUBLIC_ variable with SECRET in its name: Next.js puts it in the browser bundle.
+const RE_PUBLIC_SECRET_NAME = compileDetectorRegex('NEXT_PUBLIC_[A-Z0-9_]*SECRET')
 
 // ---------------------------------------------------------------------------
 // Content analyzers
@@ -354,20 +406,26 @@ export const payments: CheckModule = {
       // ------------------------------------------------------------------
       // 4. STRIPE_SECRET_KEY or RAZORPAY_KEY_SECRET in client-side files
       // ------------------------------------------------------------------
-      if (isClientSideFile(relativePath, content)) {
+      const clientKind = clientSideKind(relativePath, content)
+      if (clientKind !== null) {
         const stripeSecretInFile = RE_STRIPE_SECRET_KEY.test(content)
         const razorpaySecretInFile = RE_RAZORPAY_KEY_SECRET.test(content)
+        // A server component only names the key: listed at LOW, never a stop, unless the secret clearly reaches the browser.
+        const stripeLeak = clientKind === 'server' ? serverComponentLeak(content, 'STRIPE_SECRET_KEY') : null
+        const razorpayLeak = clientKind === 'server' ? serverComponentLeak(content, 'RAZORPAY_KEY_SECRET') : null
 
         if (stripeSecretInFile) {
           const id = 'exposed_env'
           findings.push({
             id,
-            title: 'STRIPE_SECRET_KEY referenced in client-side file',
-            severity: 'critical',
+            title: clientKind === 'client' || stripeLeak !== null ? 'STRIPE_SECRET_KEY referenced in client-side file' : 'STRIPE_SECRET_KEY named in a server component',
+            severity: clientKind === 'client' || stripeLeak !== null ? 'critical' : 'medium',
             category: 'payments',
             file: relativePath,
-            evidence: 'Reference to STRIPE_SECRET_KEY found in a client-bundle file',
-            confidence: 'MEDIUM',
+            evidence: clientKind === 'client' ? 'Reference to STRIPE_SECRET_KEY found in a client-bundle file'
+              : stripeLeak !== null ? `STRIPE_SECRET_KEY ${stripeLeak} in a file under app/`
+              : "STRIPE_SECRET_KEY named in an app/ file without a 'use client' directive (a server component); listed only",
+            confidence: clientKind === 'client' || stripeLeak !== null ? 'MEDIUM' : 'LOW',
             explanation:
               'STRIPE_SECRET_KEY is a server-only secret. If it is bundled into client-side code ' +
               'it will be exposed in the browser, allowing anyone to make API calls on your behalf — ' +
@@ -375,7 +433,7 @@ export const payments: CheckModule = {
             recommendation:
               'Move Stripe secret key usage exclusively to API routes (app/api/ or pages/api/). ' +
               'Use NEXT_PUBLIC_ prefix only for the Stripe publishable key.',
-            blocking: isBlocking(id, policy),
+            blocking: (clientKind === 'client' || stripeLeak !== null) && isBlocking(id, policy),
           })
         }
 
@@ -383,19 +441,21 @@ export const payments: CheckModule = {
           const id = 'exposed_env'
           findings.push({
             id,
-            title: 'RAZORPAY_KEY_SECRET referenced in client-side file',
-            severity: 'critical',
+            title: clientKind === 'client' || razorpayLeak !== null ? 'RAZORPAY_KEY_SECRET referenced in client-side file' : 'RAZORPAY_KEY_SECRET named in a server component',
+            severity: clientKind === 'client' || razorpayLeak !== null ? 'critical' : 'medium',
             category: 'payments',
             file: relativePath,
-            evidence: 'Reference to RAZORPAY_KEY_SECRET found in a client-bundle file',
-            confidence: 'MEDIUM',
+            evidence: clientKind === 'client' ? 'Reference to RAZORPAY_KEY_SECRET found in a client-bundle file'
+              : razorpayLeak !== null ? `RAZORPAY_KEY_SECRET ${razorpayLeak} in a file under app/`
+              : "RAZORPAY_KEY_SECRET named in an app/ file without a 'use client' directive (a server component); listed only",
+            confidence: clientKind === 'client' || razorpayLeak !== null ? 'MEDIUM' : 'LOW',
             explanation:
               'RAZORPAY_KEY_SECRET is a server-only secret. Exposure in client-side code allows ' +
               'attackers to forge payment signatures and verify payments without completing them.',
             recommendation:
               'Use RAZORPAY_KEY_SECRET only in server-side API routes. ' +
               'For the client, only use the Razorpay key_id (public).',
-            blocking: isBlocking(id, policy),
+            blocking: (clientKind === 'client' || razorpayLeak !== null) && isBlocking(id, policy),
           })
         }
       }
