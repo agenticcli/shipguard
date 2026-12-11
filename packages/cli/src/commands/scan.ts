@@ -20,6 +20,7 @@ import {
 import type { RulesRan } from '../core/render.js'
 import { collectNotScanned } from '../core/not-scanned.js'
 import { probeGate, detectNextAgent, detectManifest } from '../core/screen-context.js'
+import { rulebookUpdatedLine } from '../core/rulebook-update-line.js'
 import { runRulebookStep, readPublicOffer } from '../core/rulebook-step.js'
 import type { RulebookStepResult, StepError } from '../core/rulebook-step.js'
 import { earlierProFindingsHere, getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
@@ -825,6 +826,8 @@ async function runScan(ctx: {
     }
   }
 
+  const rulebookUpdated = rulebookUpdatedLine(result.coverageChanged)
+
   // Agent config files found in this repo (settings, skills, plugins, MCP files): a local count for the Free footer, never sent anywhere.
   const agentFiles = agentSetup && !changedOnly ? agentSetup.counts.settings + agentSetup.counts.skills + agentSetup.counts.plugins + agentSetup.counts.mcpFiles + agentSetup.counts.instructions : null
 
@@ -1192,7 +1195,7 @@ async function runScan(ctx: {
         // The setup suggestion is shown once per 7 days; JSON always carries the setup step.
         suggestionShownRecently: !setupDue,
       },
-      planLines: [...pitch.lines, ...receiptOut, ...scanLines],
+      planLines: [...pitch.lines, ...receiptOut, ...scanLines, ...(rulebookUpdated ? [rulebookUpdated] : [])],
       agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
