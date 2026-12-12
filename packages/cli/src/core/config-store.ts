@@ -42,10 +42,13 @@ export function readConfigText(file: string, maxBytes: number): ConfigRead {
   }
 }
 
-/** Atomic 0600 write into a 0700 directory. Returns false (and logs) when it could not write. */
-export function writeConfigText(dir: string, name: string, data: string): boolean {
+/**
+ * Atomic 0600 write into a 0700 directory. Returns false (and logs) when it could not write.
+ * `narrowing`: the write only takes something away (a consent is removed); it is the one write safe mode allows.
+ */
+export function writeConfigText(dir: string, name: string, data: string, narrowing = false): boolean {
   // Safe mode: nothing new is written under ~/.config. One guard here covers nag, hint, plan and offer cache.
-  if (isSafeMode()) {
+  if (isSafeMode() && !narrowing) {
     logger.debug(`config-store: safe mode, not writing ${join(dir, name)}`)
     return false
   }

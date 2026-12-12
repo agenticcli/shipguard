@@ -24,7 +24,7 @@ const GOOD = {
 const failing = (m: unknown): string[] => (evaluateBudgets(m) as Array<{ id: string; ok: boolean }>).filter((r) => !r.ok).map((r) => r.id)
 
 describe('the budget numbers are the plan numbers', () => {
-  it('match the the release plan', () => {
+  it('match the release budgets', () => {
     expect(BUDGETS).toMatchObject({
       tarballBytes: 800 * 1024,
       unpackedBytes: 3 * 1024 * 1024,

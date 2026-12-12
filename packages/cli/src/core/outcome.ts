@@ -18,6 +18,7 @@ import { decideRecommendation, planJson, receiptNote, usageNote } from './plan-l
 import type { DetectedStack, Receipt } from './plan-lines.js'
 import type { AccountStatus, PlanBlock } from './plan-types.js'
 import { degradeClassOf } from '@agenticcli/shared'
+import type { MachineReport } from '../modules/agent-inventory/machine.js'
 import type { AgentSetupReport, DegradeReason, Finding, ModulesReport, Recommendation, RiskScore, ScanCoverage } from '@agenticcli/shared'
 
 /**
@@ -791,6 +792,8 @@ export interface ScanEnvelopeInput {
   modules?: ModulesReport
   /** The agent-setup facts and change line (agent-inventory module). Absent = the module is not on: the key is left out. */
   agentSetup?: AgentSetupReport
+  /** The machine check (modules/agent-inventory/machine.ts): `consent`, what was read, the warnings kept apart from the repo findings. Always present on a scan. */
+  machine?: MachineReport
   /** Result fields kept as additive 0.12 keys (stateStatus etc.). */
   legacy: {
     stateStatus?: string
@@ -837,6 +840,7 @@ export function buildScanEnvelope(i: ScanEnvelopeInput): Record<string, unknown>
     scanIdReusedReason: i.scanIdReused ? 'Same folder content and options as an earlier run: this run reused its scan id.' : null,
     ...(i.modules ? { modules: i.modules } : {}),
     ...(i.agentSetup ? { agentSetup: i.agentSetup } : {}),
+    ...(i.machine ? { machine: i.machine } : {}),
     // Deprecated aliases for the whole 0.13.x line (gone in schema "8").
     recommendation: i.verdictValue,
     riskScore: i.riskScore,

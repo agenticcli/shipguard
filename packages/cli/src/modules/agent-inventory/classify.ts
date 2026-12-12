@@ -15,7 +15,7 @@
  * Names chosen by the repo (a skill folder called `docs` or `test`) change nothing: only the fixed anchors above count.
  */
 
-export type ItemKind = 'settings-json' | 'settings-toml' | 'skill-md' | 'plugin-json' | 'mcp-json' | 'instruction-md'
+export type ItemKind = 'settings-json' | 'settings-toml' | 'skill-md' | 'plugin-json' | 'mcp-json' | 'instruction-md' | 'plugin-hooks'
 
 export interface RepoItem {
   rel: string
@@ -75,6 +75,9 @@ export function classifyRepoPaths(rels: readonly string[]): RepoItem[] {
       const underRoot = SKILL_ROOTS.some((root) => rel.startsWith(root + '/') && parts.length === root.split('/').length + 2)
       const underPlugin = parts.length >= 3 && parts[parts.length - 3] === 'skills' && plugins.has(parts.slice(0, -3).join('/') + (parts.length > 3 ? '/' : ''))
       if (underRoot || underPlugin) out.set(rel, 'skill-md')
+    } else if (rel === 'hooks/hooks.json' || rel.endsWith('/hooks/hooks.json')) {
+      // Read for the change alert (facts.ts), never counted.
+      if (plugins.has(rel.slice(0, rel.length - 'hooks/hooks.json'.length))) out.set(rel, 'plugin-hooks')
     } else if (rel === '.mcp.json' || rel.endsWith('/.mcp.json')) {
       if (plugins.has(rel.slice(0, rel.length - '.mcp.json'.length))) out.set(rel, 'mcp-json')
     }

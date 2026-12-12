@@ -1,5 +1,6 @@
 import { Command, Option } from 'commander'
 import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
 import { scan } from '../core/scanner.js'
@@ -41,7 +42,8 @@ import { gateReuseFor } from '../core/history/scan-id.js'
 import { gateHealthWarnings, healthWarningLine } from '../core/gate-state.js'
 import { applyVerdict, effectiveRecommendation } from '../core/verdict.js'
 import type { FrameworkEntry } from '../core/framework.js'
-import { sendTelemetry, telemetryState } from '../core/telemetry.js'
+import { requestedStacks } from '../core/stack-request.js'
+import { detectAgent, detectCi, sendTelemetry, telemetryState } from '../core/telemetry.js'
 import { isSafeMode } from '../core/telemetry-config.js'
 import { emitError, setExitCode } from '../utils/exit.js'
 import {
@@ -61,6 +63,7 @@ import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
 import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
 import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
 import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/index.js'
+import { machineCounts, runMachine } from '../modules/agent-inventory/machine.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
 import { setupJson, setupRuleIds } from '../modules/agent-inventory/setup.js'
 
@@ -286,6 +289,8 @@ export function scanCommand(): Command {
     .option('--beta', 'Include beta-stage rules')
     .option('--all', 'Scan any directory, even without package.json or .git')
     .option('--allow-degraded', 'With --pro: fall back to local-only rules if the rulebook download fails, instead of failing loud (opt-in; restores the pre-2026-07-14 fallback behavior — see exit code 3 below)')
+    .option('--machine', 'Check a short fixed list of agent settings on this machine (Claude Code, Codex, MCP files) after one yes from a terminal; asked on its own only when no coding agent runs the scan (an agent must pass --machine); reads only, shows setting names and file paths, never values, sends nothing; saved reports keep counts only')
+    .option('--no-machine', 'Do not check agent settings on this machine, and remove the stored yes')
     .option('--check-regressions', 'Opt-in hard gate: exit 1 if a previously-passing blocking rule now fails under the same scan scope + rulebook release (informational-only in --json unless this flag is set)')
     .addHelpText('after', `
 Output modes:
@@ -566,7 +571,7 @@ async function runScan(ctx: {
   // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
   const modulePlan = planModules()
   for (const line of offLines(modulePlan)) process.stderr.write(`${line}\n`)
-  const frameworkNames = requestFrameworks(modulePlan, detectedFrameworks.map((f) => f.name))
+  const frameworkNames = requestFrameworks(modulePlan, requestedStacks(detectedFrameworks.map((f) => f.name)))
 
   const planEnv = getPlanEnv({ policy, projectDir: cwd })
   const signedInForScanId = planEnv.apiKeyMode || existsSync(join(planEnv.configDir, 'credentials.json'))
@@ -595,6 +600,17 @@ async function runScan(ctx: {
     reportPath: policy.report.output ?? DEFAULT_REPORT_FILE,
   }
 
+  // The machine check (modules/agent-inventory/machine.ts): after one recorded consent, a short fixed list of agent settings files on
+  // this machine is read. A person at a terminal is asked once. A coding agent, CI or a run without a terminal is never asked
+  // unprompted (only an explicit --machine may ask); a run without that consent never reads a home file.
+  // The findings are kept apart from the repo findings (JSON `machine`, own screen lines) and never change the verdict or the exit code.
+  const machine = await runMachine({
+    home: homedir(),
+    flag: typeof opts.machine === 'boolean' ? opts.machine : undefined,
+    interactive: !machineOutput && !quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && detectAgent() === 'none' && !detectCi(),
+  })
+  if (!machineOutput && !quiet) for (const n of machine.notes) logger.info(n)
+
   // Print header (skip in machine-output and --quiet modes)
   if (!machineOutput && !quiet) {
     logger.divider()
@@ -612,7 +628,7 @@ async function runScan(ctx: {
   // One decision for every cause: general rules + what ran, or exit 3 for an explicit --pro. The rulebook is used only
   // when the server serves a verified, attested bundle; the plan block is display data and unlocks nothing.
   const explicitPro = Boolean(opts.pro)
-  const stackNames = detectedFrameworks.filter((f) => f.name !== 'generic').map((f) => f.name)
+  const stackNames = requestedStacks(detectedFrameworks.map((f) => f.name)).filter((n) => n !== 'generic')
   // The weekly public offer fetch (signed-out terminal scans only; stack names only) runs beside the scan itself.
   const weeklyOffer = !signedInForScanId && !explicitPro && !opts.general
     ? maybeFetchWeeklyOffer(nagCtx(planEnv), {
@@ -1058,6 +1074,7 @@ async function runScan(ctx: {
       scanIdReused,
       modules: result.modules,
       agentSetup,
+      machine: machine.report,
       legacy: {
         stateStatus: result.stateStatus,
         regressionCheckSkipped: result.regressionCheckSkipped,
@@ -1099,7 +1116,8 @@ async function runScan(ctx: {
         notScanned: notScannedSummary,
         ignoredTestValues,
         secretEvidence,
-        agentJson: envelope ?? undefined,
+        // The saved report keeps counts of the machine check only; the screen and the --json output keep the full section.
+        agentJson: envelope ? { ...envelope, machine: machineCounts(machine.report) } : undefined,
       })
     } catch (error) {
       // Loud. A failed report write never changes the verdict or the exit
@@ -1197,6 +1215,7 @@ async function runScan(ctx: {
       },
       planLines: [...pitch.lines, ...receiptOut, ...scanLines, ...(rulebookUpdated ? [rulebookUpdated] : [])],
       agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
+      machineLines: machine.lines,
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
       ignoredTestValues,

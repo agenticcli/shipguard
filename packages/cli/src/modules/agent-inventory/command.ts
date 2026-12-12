@@ -34,6 +34,7 @@ export async function runInventory(deps: RunDeps): Promise<RunResult> {
     if (r.ok) consent = 'recorded'
     else if (r.reason === 'NOT_A_TERMINAL') notes.push('Consent can only be given from a terminal, by answering the question. Nothing outside this project was read.')
     else if (r.reason === 'DECLINED') notes.push('No consent recorded. Nothing outside this project was read.')
+    else if (r.reason === 'TIMED_OUT') notes.push('No answer in time, so no consent was recorded. Nothing outside this project was read.')
     else notes.push('The consent could not be saved. Nothing outside this project was read.')
   }
   const { counts, skipped } = countProject(await walkProject(deps.cwd))

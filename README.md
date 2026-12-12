@@ -88,6 +88,7 @@ Free runs on your machine and stays quiet on good code:
 - **Samples that are listed as warnings** (file and line, they do not stop a push): a default password on a database container name in a compose or env file (`user:user@db`); a placeholder database URL in docs (`user:pass@host`, or an example or local host); sample credentials and private key blocks under test, spec, fixtures and cert folders; unprefixed random-looking values in `.env.example`; a committed `.env` where every value is a placeholder or a plain default (`changethis`, `postgres`, `admin`). A real-format key stops in all of these places.
 - **Warnings** (listed, they do not stop a push): admin and API routes that skip a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL in migrations, and risky deploy settings.
 - **One agent setup check**: an MCP server started from a package with no pinned version. It is listed as a fact and does not stop a push.
+- **Agent settings on this machine** (optional, off until you say yes): `shipguard scan --machine` asks once, in a terminal, then reads a short fixed list of agent settings files in your home folder (Claude Code, Codex, Cursor and MCP server settings). A plain scan asks on its own only at a terminal when no coding agent runs it; an agent has to pass `--machine`. Nothing is uploaded, and values are never shown, only the file and the setting name. The results are shown on screen and in the `--json` output; saved reports keep only counts. The warnings are listed apart and never change the result. `shipguard scan --no-machine` turns it off again.
 - **What passed**: a clean result says which checks ran and how many passed, for example `checked: keys, env files, webhooks, routes` and `N checks passed`. It is never printed when there is a finding or a check did not run.
 
 Pro adds the agent setup guard: a list of the MCP servers, skills, plugins, settings files and instruction files your agents use, a line that says what changed since your last scan (on your machine and in the hook; a fresh CI checkout has nothing to compare with), and 10 kinds of risky setting, such as a permission mode that skips every check, hooks turned off or the command sandbox turned off.
@@ -103,7 +104,7 @@ Add this step to a GitHub Actions job. It scans the whole checkout and fails the
 - uses: actions/setup-node@v4
   with:
     node-version: 20
-- run: npx --yes @agenticcli/shipguard@0.15.1 scan --json --strict
+- run: npx --yes @agenticcli/shipguard@0.15.2 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes this workflow for you. `shipguard hook` also installs a git hook, and `shipguard hook --target claude` adds a Claude Code hook. Setup for GitLab, Claude Code, Codex and Cursor is in [CI and agent setup](docs/ci-setup.md).
@@ -120,7 +121,7 @@ repos:
       - id: shipguard
 ```
 
-The hook runs `npx -y @agenticcli/shipguard@0.15.1 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
+The hook runs `npx -y @agenticcli/shipguard@0.15.2 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
 
 ## FAQ
 

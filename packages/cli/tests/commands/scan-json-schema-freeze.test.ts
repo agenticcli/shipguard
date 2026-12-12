@@ -78,6 +78,8 @@ const REQUIRED_TOP_LEVEL = [
   'sinceLastRun',
   'elapsedMs',
   'scanIdReusedReason',
+  // 0.15.2: the machine check, always present, additive. `machine.consent` is false until a person said yes at a terminal.
+  'machine',
 ] as const
 
 /** Additional OPTIONAL top-level keys allowed (present only with --pro or on degraded scans). */
@@ -240,6 +242,15 @@ describe('--json ScanResult schema freeze ', () => {
     for (const forbidden of FORBIDDEN_KEYS) {
       expect(result, `internal key leaked into --json: ${forbidden}`).not.toHaveProperty(forbidden)
     }
+  })
+
+  it('machine has the exact frozen key set, and with no consent it reads nothing and gives one next step', async () => {
+    const result = (await scanJson(mkFixtureWithFinding()))
+    const machine = result.machine as Record<string, unknown>
+    expect(Object.keys(machine).sort()).toEqual(['checked', 'consent', 'facts', 'files', 'next', 'skipped'])
+    expect(machine).toMatchObject({ consent: false, checked: false, facts: [], files: [], skipped: 0 })
+    expect(typeof machine.next).toBe('string')
+    expect(String(machine.next)).toContain('shipguard scan --machine')
   })
 
   it('riskScore has the exact frozen key set', async () => {

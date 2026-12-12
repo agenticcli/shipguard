@@ -87,7 +87,7 @@ jobs:
         with:
           node-version: '20'
       - name: Run ShipGuard
-        run: npx --yes @agenticcli/shipguard@0.15.1 scan --json --strict
+        run: npx --yes @agenticcli/shipguard@0.15.2 scan --json --strict
 ```
 
 Turn on branch protection for the **ShipGuard verdict** check. Without it the job is

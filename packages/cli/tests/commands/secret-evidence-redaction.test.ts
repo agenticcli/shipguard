@@ -262,7 +262,7 @@ describe('SEC-EVID-1 — no raw secret on any output surface', () => {
     // `coverage` was added deliberately with schemaVersion 6 (honest coverage); `exitMeaning` in 0.12 (additive).
     expect(Object.keys(json).sort()).toEqual([
       'agentAction', 'agentSetup', 'cliVersion', 'coverage', 'coverageChanged', 'creditsWarning', 'degraded', 'degradedReasons',
-      'elapsedMs', 'exit', 'exitMeaning', 'filesScanned', 'findings', 'modules', 'nextSteps', 'ok', 'plan', 'policyUsed',
+      'elapsedMs', 'exit', 'exitMeaning', 'filesScanned', 'findings', 'machine', 'modules', 'nextSteps', 'ok', 'plan', 'policyUsed',
       'recommendation', 'regressionCheckSkipped', 'regressionCheckSkippedReason', 'regressions', 'report',
       'riskScore', 'rules', 'runId', 'scanIdReused', 'scanIdReusedReason', 'schemaVersion', 'sinceLastRun',
       'stack', 'stateStatus', 'telemetry', 'timestamp', 'treeDigest', 'verdict', 'warnings',

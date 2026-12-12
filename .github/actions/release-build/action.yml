@@ -43,7 +43,7 @@ runs:
         test "v$ver" = "$TAG" \
           || { echo "::error::tag $TAG != package.json version v$ver"; exit 1; }
 
-    # W12: before anything is installed or built, tag, package.json, the top CHANGELOG entry (version + date),
+    # Before anything is installed or built, tag, package.json, the top CHANGELOG entry (version + date),
     # CITATION.cff, the OpenVEX product purl and every pinned version in README/docs/REBUILD.md must agree.
     - name: Release facts agree (fail closed)
       shell: bash

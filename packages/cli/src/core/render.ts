@@ -152,6 +152,8 @@ export interface ScanScreenInput {
    * facts lines. Absent = the module is not on, and the screen is what it was.
    */
   agentSetup?: { change: string | null; lines: readonly string[] }
+  /** The machine check lines ("On this machine"): kept apart from the repo findings; empty without a consent. */
+  machineLines?: readonly string[]
   /** Lines from the engine modules' `facts` (modules/index.ts); empty while every module is a stub. */
   moduleLines?: readonly string[]
   /** Name of the plan for the `[<plan> rule]` tag; null = `[rulebook rule]`. */
@@ -453,6 +455,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     if (input.agentSetup.change) push(input.agentSetup.change)
     for (const l of input.agentSetup.lines) push(l)
   }
+  for (const l of input.machineLines ?? []) push(l)
   for (const l of input.moduleLines ?? []) push(l)
 
   if (input.strict && input.exitCode === 1) {
