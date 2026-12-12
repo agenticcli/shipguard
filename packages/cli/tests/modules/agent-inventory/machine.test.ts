@@ -2,7 +2,7 @@
  * The machine check: after one recorded consent, Free reads a short FIXED list of agent settings files and reports setting names
  * and file paths (never values). No consent = no read (fs spy). Only the listed files are opened. A symlink is refused. Nothing is sent.
  */
-import { mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasConsent, hasDeclined } from '../../../src/modules/consent.js'
@@ -157,6 +157,60 @@ describe('asking once', () => {
     expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(false)
     expect(hasDeclined('machine-settings-read', { dir: cfg })).toBe(true)
     expect(touched()).toEqual([])
+  })
+})
+
+describe('a coding agent or safe mode is never asked', () => {
+  it('--machine with an agent detected and a terminal asks nothing, records nothing and says a person must run it', async () => {
+    putAll(home, { '.claude/settings.json': BAD_CLAUDE })
+    const ask = vi.fn(async () => true)
+    const r = await runMachine({ ...base(), flag: true, interactive: false, agent: true, consent: consentDeps({ isTerminal: () => true, ask }) })
+    expect(ask).not.toHaveBeenCalled()
+    expect(r.report).toMatchObject({ consent: false, checked: false, facts: [], files: [] })
+    expect(r.notes).toHaveLength(1)
+    expect(r.notes[0]).toContain('person')
+    expect(r.notes[0]).toContain('`shipguard scan --machine`')
+    expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(false)
+    expect(existsSync(join(cfg, 'consent.json'))).toBe(false)
+    expect(existsSync(join(cfg, 'consent.key'))).toBe(false)
+    expect(touched()).toEqual([])
+  })
+
+  it('an unprompted terminal run with an agent detected asks nothing', async () => {
+    const ask = vi.fn(async () => true)
+    const r = await runMachine({ ...base(), interactive: true, agent: true, consent: consentDeps({ ask }) })
+    expect(ask).not.toHaveBeenCalled()
+    expect(r.report.consent).toBe(false)
+    expect(existsSync(join(cfg, 'consent.json'))).toBe(false)
+  })
+
+  it('safe mode asks nothing, even with --machine, and writes no consent file', async () => {
+    putAll(home, { '.claude/settings.json': BAD_CLAUDE })
+    const ask = vi.fn(async () => true)
+    for (const flag of [true, undefined]) {
+      const r = await runMachine({ ...base(), flag, interactive: true, safeMode: true, consent: consentDeps({ ask }) })
+      expect(r.report).toMatchObject({ consent: false, checked: false, facts: [] })
+    }
+    expect(ask).not.toHaveBeenCalled()
+    expect(existsSync(join(cfg, 'consent.json'))).toBe(false)
+    expect(touched()).toEqual([])
+  })
+
+  it('a yes a person gave earlier keeps working when an agent runs the scan', async () => {
+    putAll(home, { '.claude/settings.json': BAD_CLAUDE })
+    await runMachine({ ...base(), flag: true, interactive: true })
+    expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(true)
+    const ask = vi.fn(async () => true)
+    const r = await runMachine({ ...base(), flag: true, interactive: false, agent: true, consent: consentDeps({ ask }) })
+    expect(ask).not.toHaveBeenCalled()
+    expect(r.report).toMatchObject({ consent: true, checked: true })
+    expect(r.notes).toEqual([])
+  })
+
+  it('the scan command hands the agent and safe-mode state to the machine check', () => {
+    const src = readFileSync(join(__dirname, '../../../src/commands/scan.ts'), 'utf8')
+    expect(src).toMatch(/agent:\s*detectAgent\(\) !== 'none'/)
+    expect(src).toMatch(/safeMode:\s*isSafeMode\(\)/)
   })
 })
 

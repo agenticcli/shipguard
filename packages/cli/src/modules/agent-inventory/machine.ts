@@ -25,6 +25,8 @@ import { MAX_CLAUDE_JSON_BYTES, MAX_ITEM_BYTES, readRegularFile, realDirState } 
 
 const SCOPE = 'machine-settings-read'
 /** The one-line next step shown while there is no consent. */
+export const NOT_FOR_AGENT = 'A person must run `shipguard scan --machine` themselves in their own terminal to allow the machine check. It is not asked while a coding agent runs the scan, so nothing on this machine was read.'
+export const NOT_IN_SAFE_MODE = 'The machine check is not asked in safe mode, so nothing on this machine was read. A person can run `shipguard scan --machine` themselves in their own terminal, without safe mode, to allow it.'
 export const MACHINE_NEXT = 'Not checked: no consent for the machine check. To allow it once, run `shipguard scan --machine` in a terminal.'
 
 /** Only these facts are reported for the machine (facts.ts has more; they stay with the project scan). */
@@ -181,6 +183,10 @@ export interface MachineRunDeps extends MachineDeps {
   flag?: boolean
   /** The caller allows a question (a person at a terminal reading a human screen: not --json, --sarif or --quiet). */
   interactive: boolean
+  /** A coding agent runs the scan. It is never asked and never records a consent, even with `--machine`. */
+  agent?: boolean
+  /** Safe mode is on. It is never asked and records nothing, even with `--machine`. */
+  safeMode?: boolean
   consent?: Pick<ConsentDeps, 'dir' | 'isTerminal' | 'ask' | 'now'>
 }
 
@@ -206,6 +212,11 @@ export async function runMachine(deps: MachineRunDeps): Promise<MachineRun> {
     return { report: none(MACHINE_NEXT), lines: [], notes }
   }
   let consented = hasConsent(SCOPE, deps.consent)
+  if (!consented && (deps.agent || deps.safeMode)) {
+    // Only a person answers the question, in their own terminal. An agent or safe mode never asks and never writes a consent.
+    if (deps.flag === true) notes.push(deps.agent ? NOT_FOR_AGENT : NOT_IN_SAFE_MODE)
+    return { report: none(MACHINE_NEXT), lines: [], notes }
+  }
   const ask = deps.flag === true || (deps.interactive && !hasDeclined(SCOPE, deps.consent))
   if (!consented && ask) {
     const r = await recordConsent(SCOPE, { ...deps.consent, rememberDecline: true })

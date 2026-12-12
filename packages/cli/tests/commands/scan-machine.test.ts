@@ -201,9 +201,21 @@ describe('scan with the machine check', () => {
     expect(out).not.toContain('[y/N]')
   })
 
-  it('an explicit --machine in a coding-agent terminal may still ask', async () => {
-    const { project, home } = fixture()
+  it('an explicit --machine in a coding-agent terminal never asks, records nothing and says a person must run it', async () => {
+    const { project, home, cfg } = fixture()
     const out = await scanInTerminal(project, home, { CLAUDECODE: '1' }, ['--machine'])
-    expect(out).toContain('short fixed list of agent settings')
+    expect(out).not.toContain('[y/N]')
+    expect(out).not.toContain('short fixed list of agent settings')
+    expect(out).toContain('A person must run `shipguard scan --machine` themselves')
+    expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(false)
+    expect(existsSync(join(cfg, 'consent.json'))).toBe(false)
+  })
+
+  it('--machine in safe mode never asks and records nothing', async () => {
+    const { project, home, cfg } = fixture()
+    const out = await scanInTerminal(project, home, {}, ['--machine', '--safe-mode'])
+    expect(out).not.toContain('[y/N]')
+    expect(out).not.toContain('short fixed list of agent settings')
+    expect(existsSync(join(cfg, 'consent.json'))).toBe(false)
   })
 })
