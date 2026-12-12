@@ -3,7 +3,7 @@
 # "Google Cloud" is the provider's own name in the Google API key rule text (checks/secrets.ts); shown to the user as-is.
 packages/cli/src/checks/secrets.ts|access Google Cloud services or Google Maps
 packages/cli/src/checks/secrets.ts|Restrict key usage in the Google Cloud Console
-# Comment in core/verdict.ts about the headline; the file belongs to W2a, which can reword it and delete this line.
+# Comment in core/verdict.ts about the headline; reword it and delete this line when the file changes.
 packages/cli/src/core/verdict.ts|release gate can produce
 # Rule texts in the shipped free bundle (generated from the rule corpus) that name cloud providers or cloud accounts
 # in the generic sense, plus one provider documentation URL. Not product claims. Exact phrases only.

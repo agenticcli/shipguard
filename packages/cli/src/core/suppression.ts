@@ -110,6 +110,7 @@ export function applySuppressions(findings: Finding[], files: FileInfo[]): Findi
  * A critical finding is cleared only by an entry marked `by: user`; an entry marked anything else leaves it blocking.
  *
  * Note: `by` is a plain field of the policy file. The code does not check who wrote it.
+ *
  * `internalRealPaths`: paths a REAL file is scanned under (`/@pkg/x`, see core/scanner.ts). An entry names the path
  * the user saw (`@pkg/x`), so such a finding is compared with its leading `/` removed; the internal form itself
  * never matches an entry.

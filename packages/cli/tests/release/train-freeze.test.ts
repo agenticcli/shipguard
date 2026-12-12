@@ -101,20 +101,20 @@ describe('merge freeze: check-preflight.sh --require-main-head', () => {
   })
 })
 
-describe('the go binds to the build: check-preflight.sh --expect-sha256', () => {
+describe('the approval binds to the build: check-preflight.sh --expect-sha256', () => {
   const ARGS = [SHA, '--require-main-head', '--expect-sha256']
-  it('passes when the go names the sha256 of the tarball the green preflight run uploaded', () => {
+  it('passes when the approval names the sha256 of the tarball the green preflight run uploaded', () => {
     const bin = fakeGh(SHA)
     const r = run([...ARGS, TARBALL_SHA], bin)
     expect(r.code, r.out).toBe(0)
-    expect(r.out).toMatch(/tarball sha256 equals the go/)
+    expect(r.out).toMatch(/tarball sha256 equals the approved sha256/)
     expect(readFileSync(join(bin, 'calls'), 'utf-8')).toContain('run download 1 --repo o/r --name release-preflight-tarball')
   })
-  it('refuses when the go names a different sha256 (fixture: the go is for another build)', () => {
+  it('refuses when the approval names a different sha256 (fixture: the approval is for another build)', () => {
     const other = createHash('sha256').update('another build').digest('hex')
     const r = run([...ARGS, other], fakeGh(SHA))
     expect(r.code, r.out).toBe(1)
-    expect(r.out).toMatch(/the go names tarball sha256/)
+    expect(r.out).toMatch(/the approved tarball sha256 is/)
     expect(r.out).toContain(other)
     expect(r.out).toContain(TARBALL_SHA)
   })
@@ -133,7 +133,7 @@ describe('the go binds to the build: check-preflight.sh --expect-sha256', () => 
     writeFileSync(join(bin, 'runs.json'), JSON.stringify({ workflow_runs: [] }))
     expect(run([...ARGS, TARBALL_SHA], bin).code).toBe(1)
   })
-  it('rejects a malformed or EMPTY sha256 with exit 2 and makes no call (an empty go is never "no binding")', () => {
+  it('rejects a malformed or EMPTY sha256 with exit 2 and makes no call (an empty sha256 is never "no binding")', () => {
     const bin = fakeGh(SHA)
     for (const bad of ['', 'abc', 'A'.repeat(64), `${TARBALL_SHA}0`]) expect(run([...ARGS, bad], bin).code, `'${bad}'`).toBe(2)
     expect(existsSync(join(bin, 'calls'))).toBe(false)
@@ -144,12 +144,12 @@ describe('the go binds to the build: check-preflight.sh --expect-sha256', () => 
   it('release-tag.yml refuses an empty or malformed tarball_sha256 before it calls the script', () => {
     const w = parse(read('.github/workflows/release-tag.yml')) as { jobs: { tag: { steps: { name?: string; run?: string; env?: Record<string, string> }[] } } }
     const steps = w.jobs.tag.steps
-    const v = steps.findIndex((s) => s.env?.GO_SHA256 && !s.run?.includes('check-preflight'))
+    const v = steps.findIndex((s) => s.env?.APPROVED_SHA256 && !s.run?.includes('check-preflight'))
     const c = steps.findIndex((s) => s.run?.includes('check-preflight'))
     expect(v).toBeGreaterThanOrEqual(0)
     expect(v).toBeLessThan(c)
     for (const [input, ok] of [['', false], ['abc', false], ['A'.repeat(64), false], [TARBALL_SHA, true]] as const) {
-      const r = spawnSync('bash', ['-c', steps[v].run!], { env: { ...process.env, GO_SHA256: input }, encoding: 'utf-8' })
+      const r = spawnSync('bash', ['-c', steps[v].run!], { env: { ...process.env, APPROVED_SHA256: input }, encoding: 'utf-8' })
       expect(r.status === 0, `'${input}'`).toBe(ok)
     }
   })
@@ -165,8 +165,8 @@ describe('the go binds to the build: check-preflight.sh --expect-sha256', () => 
     }
     expect(w.on.workflow_dispatch.inputs.tarball_sha256).toMatchObject({ required: true, type: 'string' })
     const s = w.jobs.tag.steps.find((x) => x.run?.includes('check-preflight.sh'))!
-    expect(s.env?.GO_SHA256).toBe('${{ inputs.tarball_sha256 }}')
-    expect(s.run).toBe('bash scripts/check-preflight.sh "$GITHUB_SHA" --require-main-head --expect-sha256 "$GO_SHA256"')
+    expect(s.env?.APPROVED_SHA256).toBe('${{ inputs.tarball_sha256 }}')
+    expect(s.run).toBe('bash scripts/check-preflight.sh "$GITHUB_SHA" --require-main-head --expect-sha256 "$APPROVED_SHA256"')
   })
   it('release-preflight.yml uploads the tarball (not only its sha) as release-preflight-tarball for 30 days', () => {
     const w = parse(read('.github/workflows/release-preflight.yml')) as { jobs: { preflight: { steps: { uses?: string; with?: Record<string, unknown> }[] } } }
@@ -206,37 +206,37 @@ describe('release-gate.sh stop checks', () => {
   })
 })
 
-describe('release.yml publishes only the tarball the go names', () => {
+describe('release.yml publishes only the tarball the approval names', () => {
   type Step = { name?: string; run?: string; env?: Record<string, string> }
   const w = parse(read('.github/workflows/release.yml')) as {
     on: { workflow_dispatch: { inputs: Record<string, { type: string }> } }
     jobs: { publish: { steps: Step[] }; 'verify-preflight': { steps: Step[] } }
   }
   const pub = w.jobs.publish.steps
-  const step = pub.find((s) => s.name === 'Tarball must equal the go sha256')!
+  const step = pub.find((s) => s.name === 'Tarball must equal the approved sha256')!
   const tryStep = (goSha: string, bytes: string): number => {
     const d = mkdtempSync(join(tmpdir(), 'rp-'))
     made.push(d)
     writeFileSync(join(d, 'pkg.tgz'), bytes)
-    return spawnSync('bash', ['-c', step.run!], { cwd: d, env: { ...process.env, TARBALL: 'pkg.tgz', GO_SHA256: goSha }, encoding: 'utf-8' }).status ?? -1
+    return spawnSync('bash', ['-c', step.run!], { cwd: d, env: { ...process.env, TARBALL: 'pkg.tgz', APPROVED_SHA256: goSha }, encoding: 'utf-8' }).status ?? -1
   }
-  it('takes the go sha256 as a dispatch input and checks it before the publish step', () => {
+  it('takes the approved sha256 as a dispatch input and checks it before the publish step', () => {
     expect(w.on.workflow_dispatch.inputs.tarball_sha256.type).toBe('string')
-    expect(step.env?.GO_SHA256).toBe('${{ inputs.tarball_sha256 }}')
+    expect(step.env?.APPROVED_SHA256).toBe('${{ inputs.tarball_sha256 }}')
     const at = pub.indexOf(step)
     expect(at).toBeGreaterThan(-1)
     expect(at).toBeLessThan(pub.findIndex((s) => s.name === 'Publish to npm with provenance'))
   })
-  it('a tarball with a different sha256 is refused, an empty or malformed go is refused, the named one passes', () => {
+  it('a tarball with a different sha256 is refused, an empty or malformed sha256 is refused, the named one passes', () => {
     const good = createHash('sha256').update('bytes').digest('hex')
     expect(tryStep(good, 'other bytes')).not.toBe(0)
     expect(tryStep('', 'bytes')).not.toBe(0)
     expect(tryStep('A'.repeat(64), 'bytes')).not.toBe(0)
     expect(tryStep(good, 'bytes')).toBe(0)
   })
-  it('verify-preflight also binds the preflight tarball to the go, and release-tag.yml passes the go on', () => {
+  it('verify-preflight also binds the preflight tarball to the approved sha256, and release-tag.yml passes it on', () => {
     const s = w.jobs['verify-preflight'].steps.find((x) => x.run?.includes('--expect-sha256'))!
-    expect(s.env?.GO_SHA256).toBe('${{ inputs.tarball_sha256 }}')
-    expect(read('.github/workflows/release-tag.yml')).toContain('release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" -f tarball_sha256="$GO_SHA256"')
+    expect(s.env?.APPROVED_SHA256).toBe('${{ inputs.tarball_sha256 }}')
+    expect(read('.github/workflows/release-tag.yml')).toContain('release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" -f tarball_sha256="$APPROVED_SHA256"')
   })
 })

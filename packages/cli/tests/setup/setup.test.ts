@@ -1,5 +1,5 @@
 /**
- * `shipguard setup` (W4a, the output contract): each agent target on a temp repo, dry-run and confirmation, announced writes
+ * `shipguard setup`: each agent target on a temp repo, dry-run and confirmation, announced writes
  * equal actual writes, the Claude hook flags by Claude Code version, the CI template, offer-cache priming gates.
  * Real files and a real `sh` (the fail-closed check); no network (the priming fetch is a stub).
  */

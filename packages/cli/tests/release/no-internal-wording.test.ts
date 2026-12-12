@@ -27,6 +27,11 @@ const INTERNAL = [
   /plan section \d/i,
   /\bdesign \d\.\d\b/,
   /for every stream|their own streams|every stream uses/,
+  /\bplan W\d/,
+  /\bW\d[a-z]?[,)]/,
+  /\bdecision A\d/,
+  /\beval ledger/i,
+  /\b(?:the|release) go\b(?! (?:build|test|tool|module|run|vet|install|mod|get|1\.))/,
 ]
 
 describe('public source comments carry no internal wording', () => {
@@ -42,10 +47,10 @@ describe('public source comments carry no internal wording', () => {
   })
 
   // Tests, scripts, release files and the changelog are public too: here every line is read, not only comments.
-  it('no line in tests/, scripts/, release/ or the changelog matches an internal-process pattern', () => {
+  it('no line in tests/, scripts/, release/, .github/ or the changelog matches an internal-process pattern', () => {
     const files = [
       ...walk(join(__dirname, '..'), ['.ts', '.mjs']),
-      ...['scripts', 'release'].flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d), ['.sh', '.mjs', '.ts', '.json', '.md', '.yml']) : [])),
+      ...['scripts', 'release', '.github'].flatMap((d) => (existsSync(join(ROOT, d)) ? walk(join(ROOT, d), ['.sh', '.mjs', '.ts', '.json', '.md', '.yml', '.allow']) : [])),
       join(__dirname, '..', '..', 'CHANGELOG.md'),
     ].filter((f) => existsSync(f))
     const hits: string[] = []
@@ -57,8 +62,9 @@ describe('public source comments carry no internal wording', () => {
     expect(hits).toEqual([])
   })
   it('the widened check really catches a planted internal word in each path', () => {
-    const planted = 'see the owner decision on this'
-    expect(INTERNAL.some((re) => re.test(planted))).toBe(true)
+    for (const planted of ['see the owner decision on this', '(plan W3)', 'step W4b, then', 'decision A6', 'the eval ledger', 'waits for the go', 'after the release go']) {
+      expect(INTERNAL.some((re) => re.test(planted)), planted).toBe(true)
+    }
     for (const dir of ['tests', 'scripts', 'release']) expect(existsSync(dir === 'tests' ? join(__dirname, '..') : join(ROOT, dir)), dir).toBe(true)
   })
 })

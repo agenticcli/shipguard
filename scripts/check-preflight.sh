@@ -3,9 +3,9 @@
 #
 #   check-preflight.sh <40-hex sha> [--repo OWNER/REPO] [--require-main-head] [--expect-sha256 <64-hex>]
 #
-# --expect-sha256 (release-tag.yml only) binds the owner's go to the build: the sha256 named in the go must equal the
+# --expect-sha256 (release-tag.yml only) binds the approved sha256 to the build: it must equal the
 # sha256 of the tarball the green preflight run uploaded (artifact release-preflight-tarball, hashed here, not read from
-# a summary). Mismatch or a missing artifact = exit 1: the go is for another build.
+# a summary). Mismatch or a missing artifact = exit 1: the approval is for another build.
 #
 # Exit 0 only when release-preflight.yml has a completed, successful run on branch main whose head_sha is exactly
 # <sha>. Exit 1 when there is none; exit 2 on bad usage. Fails closed: a missing gh, a gh error or an
@@ -62,8 +62,8 @@ if [[ "$EXPECT_SET" == "1" ]]; then
   TGZ=("$TMP"/*.tgz)
   [[ ${#TGZ[@]} -eq 1 && -f "${TGZ[0]}" ]] || die "the preflight artifact must hold exactly one .tgz"
   GOT="$(sha256sum "${TGZ[0]}" | cut -d' ' -f1)"
-  [[ "$GOT" == "$EXPECT_SHA256" ]] || die "the go names tarball sha256 $EXPECT_SHA256 but the preflight tarball (run $RUN_ID) is $GOT: the owner's go is for another build. Stop and tell the owner."
-  echo "check-preflight: tarball sha256 equals the go ($GOT)"
+  [[ "$GOT" == "$EXPECT_SHA256" ]] || die "the approved tarball sha256 is $EXPECT_SHA256 but the preflight tarball (run $RUN_ID) is $GOT: the approval is for another build. Stop and tell the owner."
+  echo "check-preflight: tarball sha256 equals the approved sha256 ($GOT)"
 fi
 if [[ "$REQUIRE_HEAD" == "1" ]]; then
   MAIN_HEAD="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" || die "could not read main HEAD (gh api failed)"

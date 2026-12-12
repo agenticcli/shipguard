@@ -84,7 +84,7 @@ describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
     expect(r).toMatchObject({ kind: null, reason: 'NO_GAP', eligible: false })
     expect(screenPitch(pitch({ plan: offerBlock({ proAdds: { ...proAdds, stacks: ['django'] } }) })).kind).toBeNull()
   })
-  it('JSON recommendation for the offer: eligible, relay, fixed sentence, next is `shipguard upgrade --json` + the go-link', () => {
+  it('JSON recommendation for the offer: eligible, relay, fixed sentence, next is `shipguard upgrade --json` + the checkout link', () => {
     const r = decideRecommendation(rec())
     expect(r).toEqual({
       eligible: true, relay: true, kind: 'offer', reason: null,

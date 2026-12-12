@@ -9,6 +9,7 @@
 - Fixed: a bare npm, DigitalOcean, Shopify or PyPI token is now found in code, in a comment line, in a committed `.npmrc` and in JSON, and stops a push.
 - Added: a random-looking password on a password-named variable in `.env.example`, `.env.sample` or `.env.template` is now listed as a warning. It never stops a push.
 - Fixed: in an `app/` page without `'use client'`, a Stripe or Razorpay secret key shown on the page still stops a push in more shapes: a child with a fallback, a template literal, a second alias, a declaration split over two lines, a rename out of `process.env` and an inline props spread. A key that is only tested (`key ? a : b`, `key && a`) or used by a server client stays a warning.
+- Changed: the release workflow publishes only the tarball whose sha256 matches the approved one; any other tarball, or a missing value, stops the release before anything is published.
 - Fixed: scanning a very large page file for those shapes takes bounded time.
 - Fixed: a provider key made of hex digits only is no longer taken for a typed placeholder unless most of it is a walk of neighbouring digits.
 

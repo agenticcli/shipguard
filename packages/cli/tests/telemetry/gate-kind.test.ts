@@ -1,5 +1,5 @@
 /**
- * Usage ping schema 5 (plan W0, client side; the server relay is W6): the run ping carries `gateKind`,
+ * Usage ping schema 5 (client side): the run ping carries `gateKind`,
  * which gate ran the scan. An allowlisted label only.
  */
 import { mkdtempSync, rmSync } from 'node:fs'

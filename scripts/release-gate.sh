@@ -230,7 +230,7 @@ if ! (cd "$CLI_DIR" && VITEST_SLOW=1 npx --no-install vitest run tests/slow >&2)
 fi
 echo "PASS [G8] shipped-tree self-scan: no blocking findings, --strict exit 0"
 
-# Gate 9: size, speed and network budgets (plan W0). Tarball <= 800 KB, unpacked <= 3 MB, install <= 7 MB,
+# Gate 9: size, speed and network budgets. Tarball <= 800 KB, unpacked <= 3 MB, install <= 7 MB,
 # direct runtime deps <= 7 and none new, --version <= 250 ms, 812-file scan <= 8 s Free (Pro <= 10 s is
 # measured on the release candidate and committed in release/pro-scan-measure.json), RSS <= 300 MB, and 0 public
 # fetches in CI, quiet, safe mode and DO_NOT_TRACK. Logic + tests: scripts/check-budgets.mjs, tests/release/budgets.test.ts.

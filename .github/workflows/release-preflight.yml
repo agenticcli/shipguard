@@ -48,7 +48,7 @@ jobs:
         with:
           tag: ${{ steps.ver.outputs.tag }}
 
-      # The go names this tarball's sha256; release-tag.yml downloads it and refuses on a mismatch
+      # The approval names this tarball's sha256; release-tag.yml downloads it and refuses on a mismatch
       # (scripts/check-preflight.sh --expect-sha256). Same upload action as release.yml.
       - name: Upload the preflight tarball + sha256
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
