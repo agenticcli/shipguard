@@ -99,13 +99,14 @@ function targets(deps: MachineDeps): Target[] {
 const clean = (s: string): string => scrubSecretShapes(s.replace(/[^A-Za-z0-9 ._@/:+-]/g, '?')).slice(0, MAX_TEXT)
 
 /** Only the `mcpServers` object of a big state file; null when it does not parse (the file is then not used at all). */
-function mcpServersOnly(text: string): string | null {
+function mcpServersOnly(text: string, label: string): string | null {
   try {
     const parsed: unknown = JSON.parse(text)
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
     return JSON.stringify({ mcpServers: (parsed as Record<string, unknown>).mcpServers ?? {} })
-  } catch (err) {
-    logger.debug(`machine check: a file did not parse (${err instanceof Error ? err.message : String(err)})`)
+  } catch {
+    // The parser's message can quote the file text, so only the file label is logged.
+    logger.debug(`machine check: ${label} did not parse`)
     return null
   }
 }
@@ -131,7 +132,7 @@ export function readMachineSettings(deps: MachineDeps): MachineRead {
       out.skipped++
       continue
     }
-    const text = t.mcpOnly ? mcpServersOnly(read.text) : read.text
+    const text = t.mcpOnly ? mcpServersOnly(read.text, t.display) : read.text
     if (text === null) {
       out.skipped++
       continue
@@ -156,6 +157,16 @@ export interface MachineReport {
   /** One line: what to do to turn the check on. null once it is on. */
   next: string | null
 }
+
+/** What a saved report keeps of the machine check: counts only, never a file path, setting name or server name. */
+export interface MachineCounts {
+  consent: boolean
+  checked: boolean
+  files: number
+  facts: number
+}
+
+export const machineCounts = (r: MachineReport): MachineCounts => ({ consent: r.consent, checked: r.checked, files: r.files.length, facts: r.facts.length })
 
 export interface MachineRun {
   report: MachineReport

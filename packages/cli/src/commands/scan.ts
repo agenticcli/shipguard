@@ -63,7 +63,7 @@ import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
 import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
 import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
 import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/index.js'
-import { runMachine } from '../modules/agent-inventory/machine.js'
+import { machineCounts, runMachine } from '../modules/agent-inventory/machine.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
 import { setupJson, setupRuleIds } from '../modules/agent-inventory/setup.js'
 
@@ -1115,7 +1115,8 @@ async function runScan(ctx: {
         notScanned: notScannedSummary,
         ignoredTestValues,
         secretEvidence,
-        agentJson: envelope ?? undefined,
+        // The saved report keeps counts of the machine check only; the screen and the --json output keep the full section.
+        agentJson: envelope ? { ...envelope, machine: machineCounts(machine.report) } : undefined,
       })
     } catch (error) {
       // Loud. A failed report write never changes the verdict or the exit

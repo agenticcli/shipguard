@@ -3,7 +3,7 @@
  * (names and paths only, never values), kept apart from the repo findings and with no effect on the verdict or the exit code.
  * Without a consent, or with --no-machine, a scan reads no file of the home folder.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -110,5 +110,32 @@ describe('scan with the machine check', () => {
     const res = await scan(project, home, ['--json', '--no-machine'])
     expect(JSON.parse(res.stdout).machine).toMatchObject({ consent: false, checked: false, facts: [] })
     expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(false)
+  })
+
+  it('a saved report keeps counts of the machine check only; the --json output keeps the full section', async () => {
+    const { project, home, cfg } = fixture()
+    // A server with an unpinned package gives a fact whose setting name carries the server name.
+    const SERVER = 'zq' + 'srv' + 'name'
+    put(home, '.cursor/mcp.json', JSON.stringify({ mcpServers: { [SERVER]: { command: 'npx', args: ['-y', 'some-unpinned-package'] } } }))
+    expect((await grant(cfg)).ok).toBe(true)
+    const res = await scan(project, home, ['--json', '--report'])
+    const live = JSON.parse(res.stdout)
+    expect(live.machine.facts.length).toBeGreaterThan(1)
+    expect(res.stdout).toContain(SERVER)
+    const reportDir = join(project, '.shipguard')
+    const files: string[] = []
+    const walk = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n)
+        if (statSync(p).isDirectory()) walk(p)
+        else files.push(p)
+      }
+    }
+    walk(reportDir)
+    expect(files.length).toBeGreaterThan(0)
+    const stored = files.map((f) => readFileSync(f, 'utf8')).join('\n')
+    for (const word of [SERVER, 'permissions.defaultMode', 'claude.permissions.bypass', '~/.claude/settings.json', '.cursor/mcp.json', 'mcpServers']) expect(stored).not.toContain(word)
+    const run = JSON.parse(readFileSync(files.find((f) => f.endsWith('.json') && f.includes('runs'))!, 'utf8'))
+    expect(run.machine).toEqual({ consent: true, checked: true, files: live.machine.files.length, facts: live.machine.facts.length })
   })
 })

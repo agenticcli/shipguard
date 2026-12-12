@@ -326,3 +326,23 @@ describe('no network, no process', () => {
     expect(src).not.toMatch(/\bfetch\(/)
   })
 })
+
+describe('a file that does not parse', () => {
+  it('the debug line names the file only, never text from the file or the parser message', () => {
+    const MARK = 'zq' + 'marker' + 'text'
+    put(home, '.claude.json', `{"mcpServers": ${MARK} oops`)
+    vi.stubEnv('SHIPGUARD_DEBUG', '1')
+    const lines: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(' ')) })
+    try {
+      const r = readMachineSettings({ home, managedPath: managed })
+      expect(r.skipped).toBe(1)
+    } finally {
+      spy.mockRestore()
+    }
+    const all = lines.join('\n')
+    expect(all).toContain('~/.claude.json did not parse')
+    expect(all).not.toContain(MARK)
+    expect(all).not.toMatch(/Unexpected|JSON/)
+  })
+})
