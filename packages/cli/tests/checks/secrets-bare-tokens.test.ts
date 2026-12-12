@@ -65,3 +65,14 @@ describe.each(Object.entries(TOKENS))('%s', (title, token) => {
     }
   })
 })
+
+describe('PyPI API Token length', () => {
+  // Real tokens run to well over 150 characters; a short body and long bodies are all found and stop. The body has no
+  // dash, so no word boundary lets a shorter prefix of it match: the whole token has to be matched.
+  it.each([70, 170, 220])('a token with a %i character body is found and stops', (n) => {
+    const token = ['py', 'pi-'].join('') + rnd(ALNUM + '_', n)
+    for (const f of [file('src/a.ts', `const t = "${token}"\n`), file('tools/c.py', `# ${token}\n`)]) {
+      expect(secretsCheck.run([f], POLICY).some((x) => x.title === 'PyPI API Token' && x.blocking), f.relativePath).toBe(true)
+    }
+  })
+})

@@ -430,7 +430,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     id: 'hardcoded_secret',
     name: 'PyPI API Token',
     kindOf: () => 'random-token',
-    compiled: compileDetectorRegex(`['"]?\\b(pypi-[A-Za-z0-9_\\-]{50,150})\\b['"]?`, 'm'),
+    compiled: compileDetectorRegex(`['"]?\\b(pypi-[A-Za-z0-9_\\-]{50,1000})\\b['"]?`, 'm'),
     severity: 'high',
     confidence: 'HIGH',
     explanation: 'Hardcoded PyPI API token detected. Anyone who can read the repository can use it with the permissions of its owner.',
@@ -832,7 +832,7 @@ const FULL_KEY_SHAPE_RE = compileDetectorRegex(
     'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\\-]{20,200}','sk-ant-(?:api\\d+-)?[A-Za-z0-9_\\-]{20,150}', 'sk-[A-Za-z0-9]{48}', 'AIza[0-9A-Za-z_\\-]{35}',
     'hf_[A-Za-z0-9]{34}', 're_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{20,40}', 'xox[bpoasr]-[0-9A-Za-z\\-]{10,120}', 'sb_secret_[A-Za-z0-9_\\-]{20,150}',
     'whsec_[A-Za-z0-9]{32,64}', 'SK[0-9a-f]{32}', 'npm_[A-Za-z0-9]{36}', 'glpat-[A-Za-z0-9_\\-]{20,64}', 'shpat_[0-9a-f]{32}',
-    'SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}', 'dop_v1_[0-9a-f]{64}', 'pypi-[A-Za-z0-9_\\-]{50,150}',
+    'SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}', 'dop_v1_[0-9a-f]{64}', 'pypi-[A-Za-z0-9_\\-]{50,1000}',
   ].join('|') + ')$',
 )
 
