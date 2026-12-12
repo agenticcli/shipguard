@@ -375,6 +375,18 @@ describe('upgrade', () => {
     expect(out).toContain('Stop these hints: shipguard upgrade --mute')
     expect(out).toContain('exits 3 when there is no signed server reply')
   })
+  it('"Asked the rulebook service for" lists only the stacks that are sent, not every detected one', () => {
+    const detected = [
+      { key: 'typescript-generic', display: 'TypeScript' }, { key: 'postgresql', display: 'PostgreSQL' }, { key: 'mcp-sdk', display: 'MCP SDK' },
+      { key: 'nextjs', display: 'Next.js' },
+    ]
+    const line = upgradeLines(up({ detected })).find((l) => l.startsWith('Asked the rulebook service for')) ?? ''
+    expect(line).toContain('for: nextjs (framework names only')
+    for (const held of ['typescript', 'postgresql', 'mcp-sdk']) expect(line).not.toContain(held)
+    const none = upgradeLines(up({ detected: detected.slice(0, 3) })).find((l) => l.startsWith('Asked the rulebook service for')) ?? ''
+    expect(none).toContain('for: no framework names (')
+    for (const held of ['typescript', 'postgresql', 'mcp-sdk']) expect(none).not.toContain(held)
+  })
   it('no served count: upgrade leads with agent setup and prints no "Did not run here" or area line', () => {
     const out = upgradeLines(up({ plan: offerBlock({ proAdds: noCounts }) })).join('\n')
     expect(out).toContain('Agent setup:                not checked in Free. Pro lists the MCP servers')
