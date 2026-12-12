@@ -289,7 +289,7 @@ export function scanCommand(): Command {
     .option('--beta', 'Include beta-stage rules')
     .option('--all', 'Scan any directory, even without package.json or .git')
     .option('--allow-degraded', 'With --pro: fall back to local-only rules if the rulebook download fails, instead of failing loud (opt-in; restores the pre-2026-07-14 fallback behavior — see exit code 3 below)')
-    .option('--machine', 'Check a short fixed list of agent settings on this machine (Claude Code, Codex, MCP files) after one yes from a terminal; reads only, shows setting names and file paths, never values, sends nothing')
+    .option('--machine', 'Check a short fixed list of agent settings on this machine (Claude Code, Codex, MCP files) after one yes from a terminal; asked on its own only when no coding agent runs the scan (an agent must pass --machine); reads only, shows setting names and file paths, never values, sends nothing; saved reports keep counts only')
     .option('--no-machine', 'Do not check agent settings on this machine, and remove the stored yes')
     .option('--check-regressions', 'Opt-in hard gate: exit 1 if a previously-passing blocking rule now fails under the same scan scope + rulebook release (informational-only in --json unless this flag is set)')
     .addHelpText('after', `

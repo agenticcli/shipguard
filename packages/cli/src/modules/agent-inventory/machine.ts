@@ -1,7 +1,7 @@
 /**
  * agent-inventory/machine.ts: the machine check. After ONE recorded consent (modules/consent.ts, scope `machine-settings-read`),
  * Free reads a short, FIXED list of agent settings files on this machine and reports the exact-setting facts of facts.ts about
- * them. Nothing is uploaded and nothing is stored: the result goes to the screen and the scan JSON (`machine`) only.
+ * them. Nothing is uploaded. The result goes to the screen and the scan JSON (`machine`); a saved report keeps counts only (`machineCounts`).
  *
  * The list (no folder is walked, nothing else in the home folder is opened):
  *  - Claude Code user settings `~/.claude/settings.json` and the managed settings file of the platform
