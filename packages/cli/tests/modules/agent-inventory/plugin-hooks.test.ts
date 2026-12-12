@@ -22,7 +22,7 @@ describe('plugin hook facts', () => {
     const base = await setupOf([PLUGIN])
     const s = await setupOf([PLUGIN, file('hooks/hooks.json', hooks('node check.js'))])
     expect(s.rows.map((r) => r.kind)).toEqual(['plugin.hook'])
-    expect(s.rows[0].value).toContain('node check.js')
+    expect(s.rows[0].value).toMatch(/^event:PreToolUse matcher:Bash run:node id:[0-9a-f]{10}$/)
     expect(s.set.counts).toEqual(base.set.counts)
   })
   it('inline hooks in plugin.json are read', async () => {
@@ -83,6 +83,24 @@ describe('change alert bar', () => {
   it('the change line names the hook', async () => {
     const line = changeLine((await setupOf(before)).set, (await setupOf([PLUGIN, file('hooks/hooks.json', hooks('node other.js'))])).set)!
     expect(line).toContain('Plugin runs a hook command')
-    expect(line).toContain('node other.js')
+    expect(line).toContain('node')
+  })
+  it('the shown value never carries the arguments, a folder or an inline secret of the command', async () => {
+    const SECRET = 'zq' + 'secret' + 'tail9'
+    const cmds = [`/home/someone/tools/run-it.sh --token=${SECRET}`, `API_KEY=${SECRET} node check.js`, `node check.js ${SECRET}`]
+    for (const cmd of cmds) {
+      const s = await setupOf([PLUGIN, file('hooks/hooks.json', hooks(cmd))])
+      const row = s.rows[0]
+      expect(row.value).not.toContain(SECRET)
+      expect(row.value).not.toContain('someone')
+      expect(row.value).not.toContain('check.js')
+      expect(JSON.stringify(s)).not.toContain(SECRET)
+      expect(row.value).toMatch(/^event:PreToolUse matcher:Bash run:\S+ id:[0-9a-f]{10}$/)
+    }
+    expect((await setupOf([PLUGIN, file('hooks/hooks.json', hooks(cmds[0]))])).rows[0].value).toContain('run-it.sh')
+    // The full command is still inside the hash: a changed argument is a different fact.
+    const a = (await setupOf([PLUGIN, file('hooks/hooks.json', hooks('node check.js --a'))])).rows[0].value
+    const b = (await setupOf([PLUGIN, file('hooks/hooks.json', hooks('node check.js --b'))])).rows[0].value
+    expect(a).not.toBe(b)
   })
 })

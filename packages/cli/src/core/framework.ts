@@ -19,7 +19,8 @@ const ORDER = [
 ];
 // The official MCP SDK packages (TypeScript): the older single package and the split server package of the newer SDK.
 const MCP_SDK_DEPS = ['@modelcontextprotocol/sdk', '@modelcontextprotocol/server'];
-export const PYTHON_STACKS_ON = false;const MAX_WORKSPACE_DIRS = 50;
+export const PYTHON_STACKS_ON = false;
+const MAX_WORKSPACE_DIRS = 50;
 const PG_JS_DEPS = ['pg', 'postgres', '@neondatabase/serverless'];
 const PG_PY_DEPS = ['psycopg', 'psycopg2', 'psycopg2-binary', 'asyncpg'];
 

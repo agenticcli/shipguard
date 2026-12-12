@@ -387,6 +387,13 @@ function mcpFacts(file: string, servers: readonly Server[], inlineCredential: bo
 
 const MAX_HOOK_EVENTS = 50
 
+/** The first word of a command, without its folder; an `NAME=value` first word (it can hold a secret) is shown as `command`. */
+function programName(command: string): string {
+  const first = command.trim().split(/\s+/)[0] ?? ''
+  if (first === '' || first.includes('=')) return 'command'
+  return first.split(/[\\/]/).pop() || 'command'
+}
+
 /**
  * The hooks a plugin declares (`hooks/hooks.json`, or `hooks` inline in plugin.json): `{ "<Event>": [{ matcher?, hooks: [{ type, command }] }] }`.
  * One fact per hook. The key carries a short hash of matcher + hook, so a changed command, matcher or event is a new fact (the change
@@ -404,9 +411,10 @@ function pluginHookFacts(file: string, hooks: unknown): Fact[] {
       const matcher = isStr(g.matcher) ? g.matcher : ''
       for (const h of g.hooks.slice(0, MAX_ARGS)) {
         if (!isObj(h) || !isStr(h.type)) continue
-        const body = isStr(h.command) ? h.command : `${h.type} hook`
         const id = createHash('sha256').update(`${matcher}\0${h.type}\0${isStr(h.command) ? h.command : JSON.stringify(h)}`).digest('hex').slice(0, 10)
-        out.push(make('plugin.hook', file, `hooks.${event}.${id}`, matcher === '' ? body : `[${matcher}] ${body}`))
+        // The shown value never carries the command's arguments or paths (they can hold a token or a folder name): the event, the matcher,
+        // the program name and the id. The full command is only inside the hash, so any change to it is still a new fact.
+        out.push(make('plugin.hook', file, `hooks.${event}.${id}`, `event:${event} ${matcher === '' ? '' : `matcher:${matcher} `}run:${isStr(h.command) ? programName(h.command) : `${h.type}-hook`} id:${id}`))
       }
     }
   }
