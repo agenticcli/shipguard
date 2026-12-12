@@ -1,7 +1,7 @@
 /**
- * WP-01 seam: SHIPGUARD_OFF is never silent (plan v9 section 5.1 "SHIPGUARD_OFF visibility test", edge 61).
+ * Module seam: SHIPGUARD_OFF is never silent.
  * `SHIPGUARD_OFF=packages` prints the off line on scan, gate and the git pre-push path, and `modules.off` lists it in
- * the JSON. (The receipt records it from 0.15.2, WP-35.)
+ * the JSON. (The receipt records it from 0.15.2.)
  */
 import { afterEach, describe, it, expect } from 'vitest'
 import { MODULE_IDS, REGISTRY, offLines, parseShipguardOff, planModules, settleModules } from '../../src/modules/index.js'

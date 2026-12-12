@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rc-qa.sh - release candidate (rc) QA of the packed CLI tarball (plan WP-06).
+# rc-qa.sh - release candidate (rc) QA of the packed CLI tarball 
 #
 #   rc-qa.sh [--out DIR] [--offline]
 #

@@ -1,5 +1,5 @@
 /**
- * W2b e2e: the built CLI's `--json` contract (spec 02). Spawns dist/cli.js.
+ *  e2e: the built CLI's `--json` contract (the output contract). Spawns dist/cli.js.
  * Covers: schema snapshot of every outcome, additive check against the real 0.12.0 shape, error codes with the
  * one template, the re-run command round trip, scanId reuse on a gate-style re-run, `next.command`, the
  * exit-code table, loop-stop, `schema --json`, no plugin/explain/offline strings.
@@ -94,7 +94,7 @@ describe('scan --json: schema 7 snapshot of every outcome', () => {
     const run = await runCli(['scan', '--json'], { cwd: cleanProject(), env })
     const j = run.json!
     expect(j).toMatchObject({ verdict: { value: 'SAFE_TO_SHIP', reason: 'SAFE_TO_SHIP', complete: true }, agentAction: 'proceed', degraded: false })
-    // The first step comes from the detected agent and the install state (spec 02): no gate here, a git repo -> setup for git.
+    // The first step comes from the detected agent and the install state (the output contract): no gate here, a git repo -> setup for git.
     expect(j.nextSteps[0].kind).toBe('setup')
     expect(j.nextSteps[0].command).toMatch(/^shipguard setup --agent (git|claude|codex|cursor)$/)
     expect(j.findings).toEqual([])
@@ -158,7 +158,7 @@ describe('recommendation block and plan: no plan facts, fixed next command', () 
     for (const dir of [blockedProject(), cleanProject()]) {
       const { j } = await json(dir)
       expect(Object.keys(j.plan.recommendation).sort()).toEqual(['eligible', 'kind', 'mute', 'next', 'reason', 'relay', 'sentence'])
-      // spec 02 check 2: `next.command` is `shipguard upgrade --json` on every scan-JSON recommendation that has a `next`
+      // the output contract: `next.command` is `shipguard upgrade --json` on every scan-JSON recommendation that has a `next`
       if (j.plan.recommendation.next) expect(j.plan.recommendation.next.command).toBe('shipguard upgrade --json')
     }
   })

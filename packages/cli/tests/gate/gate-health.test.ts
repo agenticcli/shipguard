@@ -1,7 +1,7 @@
 /**
  * QA fix 4 (QA-CLI-0130 FAIL 4): gate health is reported outside the gate. FAIL-BEFORE: `scan --json` warnings[] was
  * always [], neither `scan` nor `status` said anything about a stale 0.12 hook or a gate the host killed, and
- * `status` had no "Installed here / Last gate run / Gate strength" lines (spec 03, spec 07).
+ * `status` had no "Installed here / Last gate run / Gate strength" lines (the output contract, the output contract).
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

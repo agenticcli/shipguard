@@ -595,7 +595,7 @@ export async function runGate(opts: GateOptions, deps: GateDeps = defaultDeps())
     const results: JobResult[] = []
     for (const job of jobs) results.push(...(await gateJob(job, host, deps)))
     if (results.length === 0) return 0
-    // Module seam (WP-01): a module switched off by SHIPGUARD_OFF is named in the text of every gate answer, block or pass.
+    // Module seam: a module switched off by SHIPGUARD_OFF is named in the text of every gate answer, block or pass.
     // The text keeps its last line (`shipguard-gate: code=...`); the off line goes first.
     const modulesOff = offLines(planModules({ env: deps.env }))
     const withOff = (text: string): string => (modulesOff.length > 0 ? `${modulesOff.join('\n')}\n${text}` : text)

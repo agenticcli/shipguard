@@ -117,7 +117,7 @@ describe('welcomeBanner', () => {
     expect(banner).toBe('')
   })
 
-  it('the first-run notice is the one shared write notice (spec 06), not a banner', () => {
+  it('the first-run notice is the one shared write notice (the output contract), not a banner', () => {
     const configDir = mkTemp()
     const banner = welcomeBanner(configDir)
     const stripped = banner.replace(/\x1b\[[0-9;]*m/g, '')

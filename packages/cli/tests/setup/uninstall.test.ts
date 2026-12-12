@@ -1,5 +1,5 @@
 /**
- * `shipguard uninstall` (W4b, spec 07): setup then uninstall leaves the tree as it was, user-edited content is kept
+ * `shipguard uninstall`: setup then uninstall leaves the tree as it was, user-edited content is kept
  * and named, a preview writes nothing, a tampered record cannot reach another file. Real files, real git.
  */
 import { execFileSync } from 'node:child_process'

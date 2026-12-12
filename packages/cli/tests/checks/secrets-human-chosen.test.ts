@@ -185,4 +185,14 @@ describe('a self-chosen key with the generic sk- prefix is not a look-alike', ()
     expect(looksHumanChosen(WHSEC + 'deliberately-wrong-secret-scenario-13')).toBe(true)
     expect(looksHumanChosen(LIVE + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345')).toBe(true)
   })
+
+  it('a body of hex digits needs a longer walk than other bodies: a random hex key sits near 11% steps, not 3%', () => {
+    const SHP = 'shp' + 'at_'
+    // 13 of 31 steps (42%): enough for a base62 body to count as a walk, ordinary for a hex one.
+    expect(looksHumanChosen(SHP + '0123456789fedcb86420864208642086')).toBe(false)
+    expect(looksHumanChosen('sk' + '-proj-' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345')).toBe(true)
+    // a real hex walk is still a stand-in
+    expect(looksHumanChosen(SHP + '0123456789abcdef0123456789abcdef')).toBe(true)
+    expect(looksHumanChosen('dop' + '_v1_' + '0123456789abcdef'.repeat(4))).toBe(true)
+  })
 })

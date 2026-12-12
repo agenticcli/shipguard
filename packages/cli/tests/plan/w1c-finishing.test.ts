@@ -1,6 +1,6 @@
 /**
- * W1c: status/upgrade in safe mode, `upgrade` live output with a SIGNED offer, the gate gap line from a real offer cache,
- * and the last-scan re-run command taken from history (spec 05/06: one re-run builder, never fixed text).
+ * : status/upgrade in safe mode, `upgrade` live output with a SIGNED offer, the gate gap line from a real offer cache,
+ * and the last-scan re-run command taken from history (the output contract/06: one re-run builder, never fixed text).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'

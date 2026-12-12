@@ -57,7 +57,7 @@ describe('redactSecretValue — inline mask keeps no character of the value', ()
   })
 })
 
-describe('maskSecret / secretEvidenceObject / parseMaskedSecret — OUTPUT-SPEC 06 one representation', () => {
+describe('maskSecret / secretEvidenceObject / parseMaskedSecret — the output contract one representation', () => {
   it('shows type and length only', () => {
     expect(maskSecret('Stripe Live Key', STRIPE)).toBe(`stripe_live_key, ${STRIPE.length} characters, value hidden`)
     expect(maskSecret('generic.secrets.aws-access-key', AWS)).toBe(`aws_access_key, ${AWS.length} characters, value hidden`)

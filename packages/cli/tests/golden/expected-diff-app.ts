@@ -1,7 +1,7 @@
 /**
- * The "812-file app" for the W5 expected-diff golden (tests/golden/expected-diff-0130.json):
+ * The "812-file app" for the  expected-diff golden (tests/golden/expected-diff-0130.json):
  * the deterministic generated tree (791 files + 21 hand-written extras = 812 files, seed 1) plus a
- * small overlay of files that exercise exactly what W5 changed, each in a vulnerable and a safe form.
+ * small overlay of files that exercise exactly what changed, each in a vulnerable and a safe form.
  * Nothing here is committed as a tree: the test writes it to a temp dir.
  *
  * Secret-shaped strings are assembled at runtime so no token-shaped literal sits in this source.

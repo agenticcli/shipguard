@@ -2,7 +2,7 @@
  * A symlink is never followed. The full scan reports SYMLINK_SKIPPED; `--changed` must report the
  * same code (it used to report UNREADABLE_FILE or follow the link inside the root).
  *
- * WP-10 (judge F5): a link whose target is inside the project and scanned under its own path
+ * a link whose target is inside the project and scanned under its own path
  * (`AGENTS.md -> CLAUDE.md`) hides nothing, so it is no skip and no degraded scan. A link out of the
  * project, dangling, or into an ignored folder is still SYMLINK_SKIPPED, on both paths.
  */

@@ -88,7 +88,7 @@ beforeAll(() => {
   }
 }, 180_000)
 
-describe('verdict first (spec 01)', () => {
+describe('verdict first (the output contract)', () => {
   it('line 1 of stdout is the verdict line; nothing is printed before it', () => {
     const { stdout } = runCli(['scan', mkFindingFixture()])
     expect(stripAnsi(stdout).split('\n')[0]).toMatch(/^DO NOT SHIP · \d+ blocking of \d+ findings · \d+ files?, \d+ general rules, [\d.]+s$/)

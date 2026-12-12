@@ -1,5 +1,5 @@
 /**
- * QA (2026-11-02, qa-final on ed3a6ae9): judge R3 MAJOR 3 for a FOLDER name, on both read paths.
+ * QA (2026-11-02, qa-final on ed3a6ae9): review for a FOLDER name, on both read paths.
  *
  * B19 covers a FILE named `a\xFF.env` next to `a�.env`. The same aliasing can happen one level
  * up: a folder `d\xFF/` (holding a key) is listed by fast-glob as `d�/...`, which addresses a

@@ -1,5 +1,5 @@
 /**
- * WP-01 seam: the consent store (plan v9 section 1.1, edge 21). Exactly four things cannot create a consent:
+ * Module seam: the consent store. Exactly four things cannot create a consent:
  * `--yes`, an environment variable, a run without a terminal, and a hand-written file. (A pseudo-terminal can; no test
  * or text claims otherwise.) The user-level reader of a module is not called without a consent.
  */

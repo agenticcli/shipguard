@@ -1,7 +1,7 @@
 /**
  * npm page positioning: the README opening line (the npm package page shows packages/cli/README.md) leads
  * with the one line "The security scanner your coding agent runs before every push and merge"; the npm description
- * leads with "Open source CLI" (licence switch, owner decision 2026-11-23); the package stays findable under
+ * leads with "Open source CLI" (licence switch, decision 2026-11-23); the package stays findable under
  * the category word "security scanner".
  */
 import { readFileSync } from 'node:fs'
@@ -15,7 +15,7 @@ const readme = readFileSync(resolve(pkgRoot, 'README.md'), 'utf8')
 const ONE_LINE = 'The security scanner your coding agent runs before every push and merge.'
 
 describe('npm package positioning', () => {
-  // Owner decision 2026-11-23 (licence switch, Apache-2.0): the npm description leads with "Open source CLI"
+  // decision 2026-11-23 (licence switch, Apache-2.0): the npm description leads with "Open source CLI"
   // (plan option 1), not the ICP one line. The README still opens with the ICP one line.
   it('description says open source CLI, stays short enough for npm search', () => {
     expect(pkg.description.startsWith('Open source CLI that scans AI-written code')).toBe(true)

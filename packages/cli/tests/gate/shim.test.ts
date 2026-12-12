@@ -1,5 +1,5 @@
 /**
- * The POSIX shim every hook runs (spec 03): fail closed, one clock, texts that say why.
+ * The POSIX shim every hook runs (the output contract): fail closed, one clock, texts that say why.
  *
  * Behavioural: the generated script is run with a restricted PATH and stub `shipguard` binaries.
  * Nothing here needs the real CLI. Stalled-probe cases take about 5 s (the real probe cap).

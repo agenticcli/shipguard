@@ -1,5 +1,5 @@
 /**
- * Licence switch (ELv2 -> Apache-2.0, owner decision 2026-11-23): the licence text is the canonical Apache-2.0 text
+ * Licence switch (ELv2 -> Apache-2.0, decision 2026-11-23): the licence text is the canonical Apache-2.0 text
  * (byte-checked by SHA-256 against https://www.apache.org/licenses/LICENSE-2.0.txt), NOTICE travels in the package,
  * every package.json says Apache-2.0, and no shipped text still names the old licence.
  */

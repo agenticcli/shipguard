@@ -1,5 +1,5 @@
 /**
- * agent-file-keys/paths.ts: which repo files are agent files (WP-11, F9). Path strings only, no file access.
+ * agent-file-keys/paths.ts: which repo files are agent files. Path strings only, no file access.
  *
  * The list is the plan's: CLAUDE.md, AGENTS.md, .cursorrules, .mcp.json, .claude/settings*.json, .codex/config.toml
  * and the devcontainer files that carry environment values, plus a skill's SKILL.md (a `skills/<name>/SKILL.md`

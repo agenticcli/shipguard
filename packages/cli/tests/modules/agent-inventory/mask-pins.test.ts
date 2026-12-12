@@ -1,5 +1,5 @@
 /**
- * WP-30 follow-up (review of sg#85): padded base64 is masked whole, and the version-pin shapes the MCP advisory rules match
+ * follow-up (review of sg#85): padded base64 is masked whole, and the version-pin shapes the MCP advisory rules match
  * (`pkg==ver`, `pkg@ver`, `pkg>=ver`) survive masking in JSON and TOML args.
  */
 import { describe, expect, it } from 'vitest'

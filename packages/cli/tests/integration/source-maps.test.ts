@@ -97,7 +97,7 @@ describe('packed tarball with source maps', () => {
   })
 
   it('stays under the release-gate size ceiling (G4: 800 kB packed, the 0.13 budget in scripts/release-gate.sh)', () => {
-    // Maps carry no embedded source text (tsup.config.ts): about 825 kB -> 373 kB packed after W1b and the e2e fixes.
+    // Maps carry no embedded source text (tsup.config.ts): about 825 kB -> 373 kB packed after and the e2e fixes.
     expect(size).toBeLessThan(819_200)
   })
 

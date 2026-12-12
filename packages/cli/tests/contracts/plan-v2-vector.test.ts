@@ -1,7 +1,7 @@
 /**
  * P0 contract test: the signed plan-block vectors in docs/contracts/plan-v2.vectors.json verify (or
  * are rejected) exactly as docs/contracts/plan-v2.json says, with the throwaway test key in the file.
- * This is a REFERENCE verifier written from the contract; W1a's real module must give the same answers
+ * This is a REFERENCE verifier written from the contract; the real module must give the same answers
  * on the same vectors. It uses node webcrypto only and never touches the pinned production keyring.
  */
 import { readFileSync } from 'node:fs';

@@ -1,5 +1,5 @@
 /**
- * E-13 (2026-11-22 e2e): (1) with CI set every stderr line starts with `shipguard: ` (spec 01 rule 9), stdout unchanged,
+ * E-13 (2026-11-22 e2e): (1) with CI set every stderr line starts with `shipguard: ` (the output contract), stdout unchanged,
  * the gate's own machine line and the quiet line keep their fixed prefixes; (2) the generated CI workflows pin every
  * action by full commit SHA, not by a movable tag (R10).
  */

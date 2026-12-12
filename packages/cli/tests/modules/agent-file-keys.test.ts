@@ -1,6 +1,6 @@
 // Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
- * WP-11 (F9): keys in agent files. The module is OFF until `sgmod-agent-file-keys.switch.on` is in the verified rulebook.
+ * (F9): keys in agent files. The module is OFF until `sgmod-agent-file-keys.switch.on` is in the verified rulebook.
  *
  * What it must do: stop a real-format key in CLAUDE.md, AGENTS.md, .cursorrules, .mcp.json, .claude/settings*.json,
  * .codex/config.toml and devcontainer env; show a look-alike at LOW; never demote a real key; never let a look-alike hide

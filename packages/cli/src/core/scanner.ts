@@ -32,7 +32,7 @@ import type { FileInfo, Finding, ScanOptions, ScanResult, QualityGateRule, Degra
 import { runProRulesWithDispatch, runProRules } from './pro-scanner.js'
 import { dropPathRoleFindings, dropSqlSafeInterpolation } from './precision-filters.js'
 import { loadChecksumManifest } from './coderef-dispatch.js'
-import { applyPolicyIgnores, applySuppressions, isLineSuppressed } from './suppression.js'
+import { applyPolicyIgnores, applySuppressions, canBeDismissedByEdit, isLineSuppressed } from './suppression.js'
 import { loadBundledRules } from './bundled-rules.js'
 import { dedupeLegacyAgainstCorpus } from './legacy-corpus-map.js'
 import { collapseSameIssueFindings } from './collapse-findings.js'
@@ -346,7 +346,7 @@ export async function scan(
   const changedInvalidUtf8 = state.invalidUtf8Files
   const changedUnreadable = state.unreadableFiles
 
-  // Module seam (WP-01): virtual files from the modules' collectors (`@pkg/...`, `@change/...`, ...). They go to the
+  // Module seam: virtual files from the modules' collectors (`@pkg/...`, `@change/...`, ...). They go to the
   // Pro rules and the module checks only: never to the legacy checks, the tree digest, the coverage or `filesScanned`.
   // No module on = no virtual file and `moduleFiles` is the very same array as `files`.
   // Pieces of a file over the size cap (`chunk`) go to the key check only: every other check and rule source skips such
@@ -425,7 +425,7 @@ export async function scan(
       // comment, or the rule's own antiPattern exemption. Only the former may retire a legacy twin.
       if (cf.line === undefined) return false
       const file = realRulable.find((x) => x.relativePath === cf.file)
-      return file !== undefined && isLineSuppressed(file.content.split('\n'), cf.line - 1, cf.id)
+      return file !== undefined && canBeDismissedByEdit(cf) && isLineSuppressed(file.content.split('\n'), cf.line - 1, cf.id)
     })
   for (const n of dedupNotes) {
     logger.debug(

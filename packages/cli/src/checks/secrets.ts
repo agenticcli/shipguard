@@ -36,7 +36,7 @@ const SECRET_SEVERITY_RANK: Readonly<Record<string, number>> = { critical: 4, hi
 interface SecretSpan { start: number; end: number; value: string; idx: number; rank: number }
 
 /**
- * Strength of the evidence behind one finding, for "the survivor keeps the stronger evidence" (WP-10):
+ * Strength of the evidence behind one finding, for "the survivor keeps the stronger evidence":
  * 3 = a validator proved the format (checksum, key parse, decoded claim) · 2 = a provider-shaped key (plausible,
  * or proven a look-alike: either way a provider rule judged this exact value) · 1 = a variable name or a generic
  * shape decided it. A generic name-based hit on the same value therefore never displaces, or un-does, the
@@ -394,6 +394,47 @@ const SECRET_PATTERNS: SecretPattern[] = [
     confidence: 'HIGH',
     explanation: 'Hardcoded Slack token detected. It lets anyone read and post in your workspace with the permissions of the bot or user.',
     recommendation: 'Remove from source code and revoke the token in the Slack app settings. Use process.env.SLACK_BOT_TOKEN and a gitignored .env file.',
+  },
+  // Bare keys of four more providers (a token alone, in a comment, in a committed .npmrc or in JSON): same format verdict as every provider key.
+  {
+    id: 'hardcoded_secret',
+    name: 'npm Access Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(npm_[A-Za-z0-9]{36})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded npm access token detected. Anyone who can read the repository can use it with the permissions of its owner.',
+    recommendation: 'Remove it from the repository and revoke the token on npmjs.com. Use a CI secret or a gitignored .npmrc.',
+  },
+  {
+    id: 'hardcoded_secret',
+    name: 'DigitalOcean Personal Access Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(dop_v1_[0-9a-f]{64})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded DigitalOcean access token detected. Anyone who can read the repository can use it with the permissions of its owner.',
+    recommendation: 'Remove it from the repository and revoke the token in the DigitalOcean control panel. Use a secret store.',
+  },
+  {
+    id: 'hardcoded_secret',
+    name: 'Shopify Admin API Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(shpat_[0-9a-f]{32})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded Shopify Admin API token detected. Anyone who can read the repository can use it with the permissions of its owner.',
+    recommendation: 'Remove it from the repository and rotate the token in the Shopify admin. Use a secret store.',
+  },
+  {
+    id: 'hardcoded_secret',
+    name: 'PyPI API Token',
+    kindOf: () => 'random-token',
+    compiled: compileDetectorRegex(`['"]?\\b(pypi-[A-Za-z0-9_\\-]{50,1000})\\b['"]?`, 'm'),
+    severity: 'high',
+    confidence: 'HIGH',
+    explanation: 'Hardcoded PyPI API token detected. Anyone who can read the repository can use it with the permissions of its owner.',
+    recommendation: 'Remove it from the repository and revoke the token on pypi.org. Use trusted publishing or a CI secret.',
   },
   // OpenAI legacy key: `sk-` + 48 letters and digits (the sk-proj- and variable-name forms are above).
   {
@@ -791,7 +832,7 @@ const FULL_KEY_SHAPE_RE = compileDetectorRegex(
     'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\\-]{20,200}','sk-ant-(?:api\\d+-)?[A-Za-z0-9_\\-]{20,150}', 'sk-[A-Za-z0-9]{48}', 'AIza[0-9A-Za-z_\\-]{35}',
     'hf_[A-Za-z0-9]{34}', 're_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{20,40}', 'xox[bpoasr]-[0-9A-Za-z\\-]{10,120}', 'sb_secret_[A-Za-z0-9_\\-]{20,150}',
     'whsec_[A-Za-z0-9]{32,64}', 'SK[0-9a-f]{32}', 'npm_[A-Za-z0-9]{36}', 'glpat-[A-Za-z0-9_\\-]{20,64}', 'shpat_[0-9a-f]{32}',
-    'SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}', 'dop_v1_[0-9a-f]{64}', 'pypi-[A-Za-z0-9_\\-]{50,150}',
+    'SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}', 'dop_v1_[0-9a-f]{64}', 'pypi-[A-Za-z0-9_\\-]{50,1000}',
   ].join('|') + ')$',
 )
 
@@ -1040,7 +1081,7 @@ function looksRandomLetters(value: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Stand-ins: listed as a warning, never a stop. A real-format provider key (judged by core/key-validators) is never
+// Stand-ins: listed as a warning, never a stop. A real-format provider key is never
 // decided here: it stops in every place below.
 // ---------------------------------------------------------------------------
 
@@ -1450,6 +1491,33 @@ export function checkSecretsWithStats(files: FileInfo[], policy: Policy, opts: {
             findings.push(secretFinding)
           }
         }
+      }
+    }
+
+    // An env template (.example, .sample, .template) with a random-looking value on a password-named variable: a copied
+    // template is often a real password. Warn (never stops): the file is meant to be committed, so only the value is judged.
+    if (isEnvTemplatePath(relativePath)) {
+      const tplLines = content.split('\n')
+      for (let i = 0; i < tplLines.length; i++) {
+        const [a] = envAssignments(tplLines[i])
+        if (!a || !(STRONG_SECRET_NAME_RE.test(a.key) || PW_NAME_RE.test(a.key)) || PUBLIC_PREFIX_KEY_RE.test(a.key)) continue
+        if (!looksRandomPassword(a.value) || isHarmlessEnvValue(a.key, a.value)) continue
+        if (findings.some((x) => x.file === relativePath && x.line === i + 1)) continue
+        const tplFinding: Finding = {
+          id: 'hardcoded_secret',
+          title: 'Password-like value in an env template',
+          severity: 'medium',
+          category: 'secrets',
+          file: relativePath,
+          line: i + 1,
+          evidence: `${a.key}=${maskSecret('env_template_password', a.value)}`,
+          confidence: 'LOW',
+          explanation: 'A password-named variable in an env template holds a random-looking value. A template is committed and copied, so a real password here is exposed to everyone who can read the repository.',
+          recommendation: 'Put a placeholder such as change-me in the template and keep the real password in an untracked env file or a secrets manager. If this value is real, rotate it.',
+          blocking: false,
+        }
+        stampFindingIdentity(tplFinding, a.value)
+        findings.push(tplFinding)
       }
     }
 

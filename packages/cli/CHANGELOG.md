@@ -1,11 +1,24 @@
 # @agenticcli/shipguard
 
+## 0.15.1 - 2026-12-12
+
+- Fixed: a `shipguard-ignore` comment or a policy entry marked `by: agent` no longer clears a critical finding. An entry recorded for a person (`shipguard ignore` at a terminal writes `by: user`) still does.
+- Added: the Free scan says when Claude settings allow every use of Bash or PowerShell.
+- Added: after a scan, "Rulebook updated: N new checks since your last scan" appears when checks were added since the last scan of the same scope.
+- Changed: the clean-result line now reads "N rules passed; webhook and route checks found nothing".
+- Fixed: a bare npm, DigitalOcean, Shopify or PyPI token is now found in code, in a comment line, in a committed `.npmrc` and in JSON, and stops a push.
+- Added: a random-looking password on a password-named variable in `.env.example`, `.env.sample` or `.env.template` is now listed as a warning. It never stops a push.
+- Fixed: in an `app/` page without `'use client'`, a Stripe or Razorpay secret key shown on the page still stops a push in more shapes: a child with a fallback, a template literal, a second alias, a declaration split over two lines, a rename out of `process.env` and an inline props spread. A key that is only tested (`key ? a : b`, `key && a`) or used by a server client stays a warning.
+- Changed: the release workflow publishes only the tarball whose sha256 matches the approved one; any other tarball, or a missing value, stops the release before anything is published.
+- Fixed: scanning a very large page file for those shapes takes bounded time.
+- Fixed: a provider key made of hex digits only is no longer taken for a typed placeholder unless most of it is a walk of neighbouring digits.
+
 ## 0.15.0 - 2026-12-10
 
 - Upgrade notice: this release changes what stops a push. A real leaked key still stops it. Everything else (routes without a sign-in check, payment webhooks without a signature check, destructive migrations, risky deploy settings, and the general rules) is now listed as a warning and no longer stops a push. Upgrade with `npm install -g @agenticcli/shipguard@latest`. If a script of yours relied on `--strict` failing for those findings, it now exits 0 for them; read the warnings in the output or the `--json` result.
 - Changed: findings first. A project with no real key now gets REVIEW_BEFORE_SHIP or SAFE_TO_SHIP, not DO NOT SHIP, so a clean app is no longer stopped for a route, a webhook or a config line you may already have covered elsewhere. The warnings are still listed with file and line.
 - Changed: sample and placeholder values warn instead of stopping: a default password on a database container name (`user:user@db`), a placeholder database URL in docs, sample credentials and private key blocks in test, spec, fixtures and cert folders, random-looking values in `.env.example`, and a committed `.env` where every value is a placeholder or a plain default. A key in a real provider format (Stripe, AWS, OpenAI, Anthropic, GitHub and the others) still stops a push in all of these places, and so does a real password on a real host.
-- Changed: a text file over the size cap that was checked for keys only is now named in the scan as a listed note and no longer stops a push by itself. The scan still says it is incomplete.
+- Changed: a text file over the size cap that was checked for keys only is now named in the scan as a listed note and no longer stops a push by itself. It is listed under Not scanned.
 - Changed: the free general rule set is now the 13 key rules. The other 20 general rules are no longer served in Free; the built-in checks for routes, webhooks, migrations and deploy settings run as warnings.
 - Added: a clean result says what was checked and how many checks passed, for example `checked: keys, env files, webhooks, routes` and `N checks passed`. It is not printed when there is a finding or a check did not run.
 - Added: the Free scan ends with "Agent setup not checked here" and a local count of your agent config files (`CLAUDE.md`, `AGENTS.md`, Cursor rules, Claude agent files), with a pointer to Pro.

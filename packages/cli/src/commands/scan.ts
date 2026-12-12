@@ -20,6 +20,7 @@ import {
 import type { RulesRan } from '../core/render.js'
 import { collectNotScanned } from '../core/not-scanned.js'
 import { probeGate, detectNextAgent, detectManifest } from '../core/screen-context.js'
+import { rulebookUpdatedLine } from '../core/rulebook-update-line.js'
 import { runRulebookStep, readPublicOffer } from '../core/rulebook-step.js'
 import type { RulebookStepResult, StepError } from '../core/rulebook-step.js'
 import { earlierProFindingsHere, getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
@@ -560,7 +561,7 @@ async function runScan(ctx: {
   } catch (err) {
     logger.warn(`Framework detection failed — using 'generic' for the scan scope: ${err instanceof Error ? err.message : err}`)
   }
-  // Module seam (WP-01): which engine modules may run, and the frameworks list the rulebook request sends
+  // Module seam: which engine modules may run, and the frameworks list the rulebook request sends
   // (the detected names plus the token of every built module that is not off; unchanged while all are stubs).
   // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
   const modulePlan = planModules()
@@ -824,6 +825,8 @@ async function runScan(ctx: {
       agentSetupLines = setup.lines
     }
   }
+
+  const rulebookUpdated = rulebookUpdatedLine(result.coverageChanged)
 
   // Agent config files found in this repo (settings, skills, plugins, MCP files): a local count for the Free footer, never sent anywhere.
   const agentFiles = agentSetup && !changedOnly ? agentSetup.counts.settings + agentSetup.counts.skills + agentSetup.counts.plugins + agentSetup.counts.mcpFiles + agentSetup.counts.instructions : null
@@ -1192,7 +1195,7 @@ async function runScan(ctx: {
         // The setup suggestion is shown once per 7 days; JSON always carries the setup step.
         suggestionShownRecently: !setupDue,
       },
-      planLines: [...pitch.lines, ...receiptOut, ...scanLines],
+      planLines: [...pitch.lines, ...receiptOut, ...scanLines, ...(rulebookUpdated ? [rulebookUpdated] : [])],
       agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,

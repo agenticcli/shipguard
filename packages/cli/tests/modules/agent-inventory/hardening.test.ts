@@ -1,4 +1,4 @@
-/** WP-30 review fixes: `~/.config` that is a symlink, and a user-level JSON file that does not parse is never emitted. */
+/** review fixes: `~/.config` that is a symlink, and a user-level JSON file that does not parse is never emitted. */
 import { mkdirSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'

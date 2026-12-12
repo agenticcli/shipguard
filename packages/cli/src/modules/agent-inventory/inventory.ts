@@ -1,5 +1,5 @@
 /**
- * agent-inventory/inventory.ts: the counts (one source for the scan, the command and the agent card, WP-31) and the
+ * agent-inventory/inventory.ts: the counts and the
  * lines that show them. Pure.
  */
 export interface Counts {

@@ -1,5 +1,5 @@
 /**
- * W5 scan accuracy (0.13): fail-before/pass-after fixtures for each fix, plus the guards that a real
+ *  scan accuracy (0.13): fail-before/pass-after fixtures for each fix, plus the guards that a real
  * secret / a real vulnerability is still reported.
  *
  *  - the two loud injection rules (child-process-exec, eval-user-input) stop firing on non-shell

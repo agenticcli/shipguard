@@ -1,4 +1,4 @@
-/** install-state.ts: the record `shipguard setup` writes and uninstall (W4b) reads. Strict reads, merge by path. */
+/** install-state.ts: the record `shipguard setup` writes and uninstall reads. Strict reads, merge by path. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

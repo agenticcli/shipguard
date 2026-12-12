@@ -1,6 +1,6 @@
 /**
  * Gate text builders and the scan JSON reader: pure functions, both JSON shapes (0.12 schema "6",
- * 0.13 schema "7"), the machine line, the sample texts from spec 03.
+ * 0.13 schema "7"), the machine line, the sample texts from the output contract.
  */
 import { describe, expect, it } from 'vitest'
 import { parseScanJson, scanErrorCode } from '../../src/core/gate-scan.js'
@@ -43,7 +43,7 @@ describe('re-run command (one builder)', () => {
   })
 })
 
-describe('repeat strings (spec 04, defined once)', () => {
+describe('repeat strings (the output contract, defined once)', () => {
   it('none on a first sighting; the two second-run forms; the stop string at the third run', () => {
     expect(repeatString(0, false, null)).toBeNull()
     expect(repeatString(1, true, null)).toBe('Same blocking result on the same commit. If you changed a file, commit it, then push.')
@@ -55,7 +55,7 @@ describe('repeat strings (spec 04, defined once)', () => {
   })
 })
 
-describe('order of the findings shown (spec 04)', () => {
+describe('order of the findings shown (the output contract)', () => {
   const f = (id: string, severity: string, category: string | null, file = 'a.ts'): GateFinding => ({
     id, title: id, severity, file, line: 1, blocking: true, fix: null, category, occurrence: id,
   })

@@ -169,7 +169,7 @@ describe('resolveContentIdentity (scanId reuse — pre-scan content identity)', 
   })
 })
 
-describe('fallback-uuid identity never edits the user\'s .gitignore (spec 06: .gitignore is never edited)', () => {
+describe('fallback-uuid identity never edits the user\'s .gitignore (the output contract: .gitignore is never edited)', () => {
   const gi = 'node_modules/\n.env.local'
 
   it('zero-commit git repo: .gitignore byte-identical, .shipguard/ still ignored by git through its own .gitignore', () => {

@@ -15,16 +15,18 @@ release gate would burn that version for good. So the gate runs first, and only 
    steps as the release build (install, build, lint, test, `scripts/release-gate.sh` G1-G14 in real mode, pack),
    from one shared composite action (`.github/actions/release-build`), and it never publishes. Fix any failure with a
    normal PR, then preflight again.
-3. **Tag.** `gh workflow run release-tag.yml --ref main -f version=X.Y.Z -f tarball_sha256=<sha256 in the owner go>`.
+3. **Tag.** `gh workflow run release-tag.yml --ref main -f version=X.Y.Z -f tarball_sha256=<approved sha256>`.
    The `Release tag` workflow refuses unless `main` HEAD has a green preflight for its exact SHA and `package.json`
    says `X.Y.Z`. Then it creates the annotated tag and starts `release.yml` on it. **Merge freeze:** from the release
    PR merge (the rc cut) until the tag exists, nothing merges to `main`. The tag step runs
-   `scripts/check-preflight.sh --require-main-head --expect-sha256 <go sha256>`: it refuses if main HEAD is not the SHA
+   `scripts/check-preflight.sh --require-main-head --expect-sha256 <approved sha256>`: it refuses if main HEAD is not the SHA
    the green preflight checked, and it downloads the preflight's tarball (artifact `release-preflight-tarball`, kept
-   30 days), hashes it, and refuses unless that sha256 equals the one in the owner's go.
+   30 days), hashes it, and refuses unless that sha256 equals the approved sha256.
 4. **Release.** `release.yml` first checks again that the tagged SHA has a green preflight (it fails before anything
    else if not), then builds with the same shared action, publishes to npm with provenance (trusted publishing, no
-   token) and creates the GitHub Release. It needs the `npm-publish` environment approval.
+   token) and creates the GitHub Release. It needs the `npm-publish` environment approval. It publishes only the
+   tarball whose sha256 equals the approved sha256 given to the tag step; a different tarball, or an empty or malformed
+   value, stops the release before anything is published (fail closed).
 
 ## Public main, branches and pins
 
@@ -48,7 +50,7 @@ bash scripts/rc-qa.sh --out /tmp/arm | tail -1
 sha256sum /tmp/hosted/*.tgz /tmp/arm/*.tgz
 ```
 
-Both sha256 values must be equal. If they differ, the rc is the hosted tarball (the go names its sha256) and QA runs on
+Both sha256 values must be equal. If they differ, the rc is the hosted tarball (the approval names its sha256) and QA runs on
 that file.
 
 ## Why it is built this way

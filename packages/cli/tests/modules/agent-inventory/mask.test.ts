@@ -1,4 +1,4 @@
-/** WP-30: nothing secret leaves a user-level file: ~/.claude.json, ~/.npmrc and the text of settings files. */
+/** nothing secret leaves a user-level file: ~/.claude.json, ~/.npmrc and the text of settings files. */
 import { describe, expect, it } from 'vitest'
 import { claudeJsonSummary, maskFile, npmrcSummary, sanitizeUrl } from '../../../src/modules/agent-inventory/mask.js'
 import { FAKE_GH_TOKEN, FAKE_NPM_TOKEN, FAKE_PASSWORD } from './fixtures.js'

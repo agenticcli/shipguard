@@ -1,6 +1,5 @@
 /**
- * Big text files are scanned in chunks, not skipped (plan v9 WP-10; study: 31 of 150 scans skipped a large file
- * and were degraded for it).
+ * Big text files are scanned in chunks, not skipped.
  *
  * Fail-before / pass-after: on 0.13.x a text file over the 512 KB cap was FILE_TOO_LARGE (degraded) and a key
  * inside it was never seen.

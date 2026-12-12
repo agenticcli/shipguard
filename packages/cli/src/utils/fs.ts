@@ -17,7 +17,7 @@ export const DEFAULT_MAX_FILE_SIZE_BYTES = 512 * 1024
 
 /**
  * Largest text file (8 MB) that is still scanned. A text file over the per-file size cap, up to this size, is read
- * in overlapping chunks instead of being skipped (plan v9 WP-10). Above it the file is skipped as FILE_TOO_LARGE.
+ * in overlapping chunks instead of being skipped. Above it the file is skipped as FILE_TOO_LARGE.
  */
 export const DEFAULT_MAX_CHUNKED_FILE_BYTES = 8 * 1024 * 1024
 
@@ -246,7 +246,7 @@ const isLowSurrogate = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff
 /**
  * Where a symlink really points, as a project-relative path, or null when the target is outside the scan
  * root, missing, or cannot be resolved. Reads no file content. A link that points inside the root is not a
- * hole: its target is scanned under its own path (plan v9 WP-10, judge F5).
+ * hole: its target is scanned under its own path.
  */
 export async function symlinkTargetInRoot(rootDir: string, rel: string): Promise<string | null> {
   try {
@@ -326,7 +326,7 @@ export async function readCandidate(
         pushName(state.skippedBinaryFiles, c.rel)
         return
       }
-      // Anything else over the cap but within the chunk ceiling is read whole and scanned in chunks (WP-10).
+      // Anything else over the cap but within the chunk ceiling is read whole and scanned in chunks.
       // Past the ceiling it is FILE_TOO_LARGE (degraded), as before.
       if (fileStat.size > Math.max(maxChunkedFileBytes, maxFileSizeBytes)) {
         state.skippedTooLarge++

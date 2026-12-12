@@ -18,7 +18,7 @@ import { runCoderefRules, type CoderefRule, type DispatchTable, type ChecksumMan
 // Shared suppression helper  — the SUPPRESS_RE / isLineSuppressed
 // logic now lives in suppression.ts so free-tier checks honor it too. Behavior here
 // is byte-identical to the inlined version it replaces.
-import { isLineSuppressed } from './suppression.js'
+import { canBeDismissedByEdit, isLineSuppressed } from './suppression.js'
 import { assertTrustedApiUrl } from '../utils/trust.js'
 // Phase D.1 — re2js-v1 adapter (ReDoS-immune linear-time engine) replaces native-v1 as default.
 // native-v1 is retained as a fallback export but no longer the active executor.
@@ -856,7 +856,7 @@ export function runProRules(
         // (isLineSuppressed) on top of the adapter's per-line anti-pattern suppression.
         lines ??= file.content.split('\n')
         const lineIndex = cf.line - 1
-        const commentSuppressed = lineIndex >= 0
+        const commentSuppressed = lineIndex >= 0 && canBeDismissedByEdit({ severity: rule.severity })
           ? isLineSuppressed(lines, lineIndex, rule.id)
           : false
 

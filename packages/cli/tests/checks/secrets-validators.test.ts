@@ -1,6 +1,6 @@
 // Fake test keys below: assembled at runtime from parts, never valid (rules: tests/helpers/fake-keys.ts).
 /**
- * F2 (plan v9 WP-10): offline format validators for blocking key rules, keys in comments, no word or folder
+ * F2: offline format validators for blocking key rules, keys in comments, no word or folder
  * overriding a proven key, and the stronger evidence winning when two rules hit one value.
  *
  * Fail-before / pass-after: on 0.13.x a wrong-checksum token, an AWS key with 8 or 9 in it, the Stripe docs

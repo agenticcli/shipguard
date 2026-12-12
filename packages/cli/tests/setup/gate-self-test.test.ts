@@ -1,6 +1,6 @@
 /**
  * E-01 (2026-11-22 e2e): setup's self-test must run the planted blocker (must block, exit 2) and the clean
- * tree (must pass, exit 0) through the installed hook script, not only the "binary hidden" check (spec 07, R11).
+ * tree (must pass, exit 0) through the installed hook script, not only the "binary hidden" check (the output contract, R11).
  * Real files, real `sh`, real git, the real built CLI as the only ShipGuard the hook can find.
  */
 import { execFileSync } from 'node:child_process'

@@ -3,8 +3,8 @@ name: Release tag
 # The ONLY way a release tag (vX.Y.Z) is created. Humans and sessions never push release tags by hand.
 # It refuses unless main HEAD has a green release-preflight run for its exact SHA and package.json says the
 # requested version, then creates the annotated tag and starts release.yml on it.
-#   gh workflow run release-tag.yml --ref main -f version=0.13.1 -f tarball_sha256=<sha256 named in the owner go>
-# The tag step downloads the preflight tarball and refuses unless its sha256 equals tarball_sha256 (the go's build).
+#   gh workflow run release-tag.yml --ref main -f version=0.13.1 -f tarball_sha256=<approved sha256>
+# The tag step downloads the preflight tarball and refuses unless its sha256 equals tarball_sha256 (the approved build).
 # Tags are protected (no delete, no move), so a tag on a commit that cannot pass the gate is a burned version:
 # that is why the gate runs first. Needs contents: write (the tag) and actions: write (start release.yml).
 on:
@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       tarball_sha256:
-        description: 'sha256 of the rc tarball named in the owner go (64 hex); must equal the preflight tarball or the tag is refused'
+        description: 'sha256 of the rc tarball approved for the release (64 hex); must equal the preflight tarball or the tag is refused'
         required: true
         type: string
 
@@ -48,12 +48,12 @@ jobs:
           printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
             || { echo "::error::version '$VERSION' is not X.Y.Z or X.Y.Z-pre (no leading v)"; exit 1; }
 
-      - name: Go sha256 must be 64 hex (the owner go names the build; empty is refused)
+      - name: Approved sha256 must be 64 hex (the approved build; empty is refused)
         env:
-          GO_SHA256: ${{ inputs.tarball_sha256 }}
+          APPROVED_SHA256: ${{ inputs.tarball_sha256 }}
         run: |
-          printf '%s' "$GO_SHA256" | grep -Eq '^[0-9a-f]{64}$' \
-            || { echo "::error::tarball_sha256 must be the 64 lowercase hex sha256 named in the owner go (got '$GO_SHA256')"; exit 1; }
+          printf '%s' "$APPROVED_SHA256" | grep -Eq '^[0-9a-f]{64}$' \
+            || { echo "::error::tarball_sha256 must be the 64 lowercase hex sha256 approved for the release (got '$APPROVED_SHA256')"; exit 1; }
 
       - name: package.json version must equal the request
         env:
@@ -74,8 +74,8 @@ jobs:
       - name: Preflight must have passed for this exact SHA
         env:
           GH_TOKEN: ${{ github.token }}
-          GO_SHA256: ${{ inputs.tarball_sha256 }}
-        run: bash scripts/check-preflight.sh "$GITHUB_SHA" --require-main-head --expect-sha256 "$GO_SHA256"
+          APPROVED_SHA256: ${{ inputs.tarball_sha256 }}
+        run: bash scripts/check-preflight.sh "$GITHUB_SHA" --require-main-head --expect-sha256 "$APPROVED_SHA256"
 
       - name: Tag must not exist yet
         env:
@@ -104,6 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          APPROVED_SHA256: ${{ inputs.tarball_sha256 }}
         run: |
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" -f tarball_sha256="$APPROVED_SHA256"
           echo "release.yml started on v$VERSION: watch it in the Actions tab"

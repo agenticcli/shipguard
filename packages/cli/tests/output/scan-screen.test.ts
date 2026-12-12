@@ -1,5 +1,5 @@
 /**
- * W2a acceptance tests: golden scan screens (spec 01) built from pure inputs.
+ * Acceptance tests: golden scan screens (the output contract) built from pure inputs.
  * Clean pass, blocked (A1), incomplete scan (A3d), quiet, narrow terminal, plan lines, no promotion
  * where it must not appear, line budget, banned words and plan-fact grep on rendered output.
  */
@@ -77,7 +77,7 @@ describe('clean pass', () => {
     expect(lines[1]).toBe('"Safe" here means no rule matched. It is not a security audit.')
   })
 
-  it('Next: from agent and install state (the five cases of spec 01)', () => {
+  it('Next: from agent and install state (the five cases of the output contract)', () => {
     expect(clean({ agent: 'claude', gate: 'none', suggestionShownRecently: false })).toContain(
       'Next: shipguard setup --agent claude   (Claude Code detected, no gate installed yet; the gate blocks git push when ShipGuard finds a blocker)',
     )
@@ -201,7 +201,7 @@ describe('rendered text is free of banned words and plan facts', () => {
   })
 })
 
-describe('Rules ran line and fallback sentences (spec 05)', () => {
+describe('Rules ran line and fallback sentences (the output contract)', () => {
   it('rulebook ran', () => {
     const out = renderScanScreen({ ...base, result: result([]), rulesRan: { kind: 'rulebook', label: 'Pro', count: 77 } })
     expect(out.split('\n').pop()).toBe('Rules ran: Pro rulebook, 77 rules.')
@@ -254,7 +254,7 @@ describe('fix loop and test values', () => {
 })
 
 describe('secrets are never printed on the screen', () => {
-  it('no evidence text and no character of the value; the W5 label seam adds type and length', () => {
+  it('no evidence text and no character of the value; the label seam adds type and length', () => {
     const f = finding({ evidence: 'sk_live_51Habc***' })
     const plain = renderScanScreen({ ...base, result: result([f]) })
     expect(plain).not.toContain('sk_live_51')

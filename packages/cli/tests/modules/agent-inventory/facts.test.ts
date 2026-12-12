@@ -105,6 +105,13 @@ describe('MCP server facts', () => {
     expect(f.every((x) => x.kind === 'mcp.inline-credential' && x.value === 'present' && x.tier === 'pro')).toBe(true)
     expect(JSON.stringify(f)).not.toMatch(/ghp_|sk-live|abc\.def/)
   })
+  it('a pointer to a secret store or another variable, and an unset marker, is not an inline credential', () => {
+    const refs = ['{env:API_KEY}', '{API_KEY}', '{{ secrets.API_KEY }}', 'op://vault/item/key', 'vault:secret/x', 'keychain:svc', 'file:/run/secrets/x', 'secret://x', '@env:API_KEY', 'process.env.API_KEY', 'env(API_KEY)', 'env:API_KEY', 'unset', 'empty', 'n/a']
+    for (const v of refs) {
+      expect(mcp({ mcpServers: { s: { command: 'node', args: ['s.js'], env: { API_KEY: v } } } }), v).toEqual([])
+    }
+    expect(kinds(mcp({ mcpServers: { s: { command: 'node', args: ['s.js'], env: { API_KEY: 'sk-live-ABC123' } } } }))).toEqual(['mcp.inline-credential'])
+  })
   it('a placeholder, a variable name, a pointer to a file or an OAuth metadata flag is not an inline credential', () => {
     expect(mcp({ mcpServers: {
       a: { type: 'http', url: 'https://x.example.com', headers: { Authorization: 'Bearer YOUR_API_KEY' } },

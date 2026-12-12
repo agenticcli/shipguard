@@ -27,6 +27,16 @@ import type { IgnoreEntry } from './ignore.js'
 export const SUPPRESS_RE = /\/\/\s*shipguard-ignore:\s*([\w.-]+)\s*--\s*(.+)/
 
 /**
+ * A `shipguard-ignore` comment never clears a critical finding, and neither does a policy entry marked `by: agent`.
+ * A policy entry marked `by: user` does (`shipguard ignore` at a terminal writes it; see commands/ignore.ts), but `by`
+ * is a plain field in the policy file, so this does not stop someone who edits that file by hand and writes `by: user`.
+ * Without such an entry the finding stays blocking and visible.
+ */
+export function canBeDismissedByEdit(f: Pick<Finding, 'severity'>): boolean {
+  return f.severity !== 'critical'
+}
+
+/**
  * True if the given rule id is suppressed at lineIndex (0-based) — checking the
  * same line and the line immediately above.
  */
@@ -82,7 +92,7 @@ export function applySuppressions(findings: Finding[], files: FileInfo[]): Findi
     const lines = linesFor(finding.file)
     if (!lines || lines.length === 0) continue
     // finding.line is 1-based; isLineSuppressed expects a 0-based index.
-    if (isLineSuppressed(lines, finding.line - 1, finding.id)) {
+    if (canBeDismissedByEdit(finding) && isLineSuppressed(lines, finding.line - 1, finding.id)) {
       finding.suppressed = true
       finding.blocking = false
     }
@@ -97,6 +107,10 @@ export function applySuppressions(findings: Finding[], files: FileInfo[]): Findi
  * `suppressed: true` and `blocking: false`, so it cannot fail a gate and does not count toward the
  * verdict. An entry names a rule id, and optionally one file; with no file it covers that rule
  * everywhere. Entries that carry a `path` are not handled here: they remove the file from the scan.
+ * A critical finding is cleared only by an entry marked `by: user`; an entry marked anything else leaves it blocking.
+ *
+ * Note: `by` is a plain field of the policy file. The code does not check who wrote it.
+ *
  * `internalRealPaths`: paths a REAL file is scanned under (`/@pkg/x`, see core/scanner.ts). An entry names the path
  * the user saw (`@pkg/x`), so such a finding is compared with its leading `/` removed; the internal form itself
  * never matches an entry.
@@ -107,7 +121,7 @@ export function applyPolicyIgnores(findings: Finding[], entries: readonly Ignore
   for (const f of findings) {
     const shown = internalRealPaths?.has(f.file) ? f.file.slice(1) : f.file
     const hit = byFinding.find((e) => e.finding === f.id && (e.file === undefined || e.file === shown))
-    if (hit) {
+    if (hit && (canBeDismissedByEdit(f) || hit.by === 'user')) {
       f.suppressed = true
       f.suppressionReason = hit.reason
       f.blocking = false

@@ -31,7 +31,7 @@ describe('computeRiskScore', () => {
     expect(result.totalFindings).toBe(0)
   })
 
-  it('1 info finding → score 1, REVIEW_BEFORE_SHIP (a rule matched: never "safe", spec 02 row 5)', () => {
+  it('1 info finding → score 1, REVIEW_BEFORE_SHIP (a rule matched: never "safe", the output contract)', () => {
     const findings = makeFindings([{ severity: 'info' }])
     const result = computeRiskScore(findings)
     expect(result.score).toBe(1)

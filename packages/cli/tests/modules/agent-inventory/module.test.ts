@@ -1,4 +1,4 @@
-/** WP-30 through the seam: the token switch, the consent gate, 0 reads before consent (fs spy), no process or network. */
+/** through the seam: the token switch, the consent gate, 0 reads before consent (fs spy), no process or network. */
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

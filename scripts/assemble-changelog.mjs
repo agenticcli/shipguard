@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// assemble-changelog.mjs - build one CHANGELOG entry from the fragments in packages/cli/changes/ (plan WP-06).
+// assemble-changelog.mjs - build one CHANGELOG entry from the fragments in packages/cli/changes/ 
 //
 //   assemble-changelog.mjs --version X.Y.Z --date YYYY-MM-DD [--write] [--consume] [--root DIR]
 //       Prints the entry ("## X.Y.Z - YYYY-MM-DD" + every fragment's bullets, fragments in file name order).

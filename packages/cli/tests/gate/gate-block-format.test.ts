@@ -1,5 +1,5 @@
 /**
- * QA fix 6 (QA-CLI-0130 FAIL 6): the gate block lists a finding in the SAME form as the scan screen (spec 03, spec 06
+ * QA fix 6 (QA-CLI-0130 FAIL 6): the gate block lists a finding in the SAME form as the scan screen (the output contract, the output contract
  * "one representation, every channel"): the current guidance wording, a secret shown as `(N chars, value hidden)`,
  * the current fix text. FAIL-BEFORE: the block printed the rule's long title ("A hardcoded Stripe live secret key
  * (sk_live_ prefix) ... was detected in…"), the old fix text, and no length.

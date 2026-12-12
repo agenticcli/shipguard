@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release-facts.sh - release facts for @agenticcli/shipguard (plan W12).
+# release-facts.sh - release facts for @agenticcli/shipguard.
 #
 #   check --tag vX.Y.Z [--root DIR]
 #       Pre-publish, fail closed. The tag, packages/cli/package.json, the top CHANGELOG entry

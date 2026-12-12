@@ -75,7 +75,7 @@ describe('#9 — the contract exists and is machine-readable', () => {
     const c = JSON.parse((await runCli(['schema', '--json'])).stdout)
     expect(c.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
     expect(c.recommendation.values).toEqual(['SAFE_TO_SHIP', 'REVIEW_BEFORE_SHIP', 'DO_NOT_SHIP'])
-    // every exit-2 code of the one code table (spec 02), in table order
+    // every exit-2 code of the one code table (the output contract), in table order
     expect(c.configError.codes.map((e: { code: string }) => e.code)).toEqual([
       'PATH_NOT_FOUND', 'PATH_NOT_A_DIRECTORY', 'NOT_A_PROJECT', 'INVALID_POLICY', 'UNKNOWN_OPTION', 'UNKNOWN_COMMAND',
       'REASON_REQUIRED', 'CONFIRMATION_REQUIRED', 'GATE_TIMEOUT', 'GATE_CONFIG_INVALID', 'GATE_NOT_STARTED',

@@ -1,5 +1,5 @@
 /**
- * agent-file-keys/find.ts: the pure check (WP-11, F9). (files, policy) -> findings. No fs, no network, no clock.
+ * agent-file-keys/find.ts: the pure check. (files, policy) -> findings. No fs, no network, no clock.
  *
  * What the free scan misses in agent files, and only that:
  *  1. A secret-named value in a docs-role agent file (CLAUDE.md, AGENTS.md are `.md`): name-based rules skip docs
@@ -9,7 +9,7 @@
  *
  * How: no second detector. The very same secrets check runs on the agent file twice: as it is, with path roles on
  * (what the scan already reports), and on a copy where quoted JSON names are unquoted and the path role is off.
- * Only what the second run adds is reported. So a provider key is judged by the WP-10 format validators exactly as
+ * Only what the second run adds is reported. So a provider key is judged by the offline format validators exactly as
  * in the scan (a real-format key blocks, a look-alike is LOW), a module finding is never weaker than the scan's
  * finding for the same value, and nothing is parsed (a JSON file that does not parse is read line by line like any
  * other text, so a broken file hides nothing).

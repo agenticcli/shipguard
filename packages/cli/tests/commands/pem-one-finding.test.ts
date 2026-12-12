@@ -41,7 +41,7 @@ describe('a single PEM private key is a single finding', () => {
     // 0.14.0: this BODY is a truncated stand-in (does not parse as a key) and the corpus rule now warns, so it does
     // not stop; a header followed by a key that parses still does (tests/checks/secrets-validators.test.ts).
     expect(j.findings[0].blocking).toBe(false)
-    // integrate: the 'Severity raised' sentence lived in the long `explanation`, which schema 7 drops from --json (stream owner: W2b).
+    // integrate: the 'Severity raised' sentence lived in the long `explanation`, which schema 7 drops from --json.
     expect(j.findings[0].why).toContain('private key') // 0.14.0 bundle text: "Remove this private key from source ..."
     expect(j.riskScore.score).toBe(50)
   })

@@ -66,7 +66,7 @@ describe('one unsigned webhook = one finding', () => {
     const f = (await scan('stripe-unsigned')).find((x) => x.id === 'missing_idempotency')
     expect(f).toBeDefined()
     const text = `${f!.title} ${f!.why}`
-    // integrate: the 'may live elsewhere' sentence is in the long prose that schema 7 drops from --json (stream owner: W2b/spec 04).
+    // integrate: the 'may live elsewhere' sentence is in the long prose that schema 7 drops from --json (integration note).
     expect(text).toContain('idempotency')
     expect(text.toLowerCase()).not.toMatch(/cloud|release gate/)
   })

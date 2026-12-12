@@ -52,7 +52,7 @@ describe('#1 — degraded forces DO_NOT_SHIP, fail-closed', () => {
     }
   })
 
-  it('an undegraded scan follows spec 02 rows 4-6: blocking = DO_NOT_SHIP, other findings = REVIEW, none = SAFE', () => {
+  it('an undegraded scan follows the output contract rows 4-6: blocking = DO_NOT_SHIP, other findings = REVIEW, none = SAFE', () => {
     expect(computeVerdict({ riskScore: NONE })).toBe('SAFE_TO_SHIP')
     expect(computeVerdict({ riskScore: { ...NONE, lowCount: 1 } })).toBe('REVIEW_BEFORE_SHIP')
     expect(computeVerdict({ riskScore: { ...NONE, infoCount: 1 } })).toBe('REVIEW_BEFORE_SHIP')
