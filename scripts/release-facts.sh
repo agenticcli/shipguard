@@ -223,7 +223,7 @@ run_emit() {
     fs.writeFileSync(out, JSON.stringify(facts,null,2)+"\n");
     if(summary){
       fs.appendFileSync(summary,
-        "### Release facts "+version+"\n\n- registry `"+distTag+"` = "+version+", published "+publishedAt+"\n- tarball "+facts.tarball.name+", "+buf.length+" bytes, integrity matches the registry\n- provenance: "+prov+"\n- CHANGELOG date "+date+"\n\nNext (release session, owner go for the web deploy): open the facts PR in agenticcli with `apps/web/scripts/release-sync-facts.mjs --version "+version+"`.\n");
+        "### Release facts "+version+"\n\n- registry `"+distTag+"` = "+version+", published "+publishedAt+"\n- tarball "+facts.tarball.name+", "+buf.length+" bytes, integrity matches the registry\n- provenance: "+prov+"\n- CHANGELOG date "+date+"\n\nNext: update the website facts.\n");
     }
     console.log("release-facts: wrote "+out+" ("+version+", "+buf.length+" bytes)");
   ' "$PKG_NAME" "$VERSION" "$TAG" "$EXPECT_TAG" "$CL_DATE" "$time_v" "$dist" "$entry" "$TARBALL" "$OUT" "${GITHUB_SHA:-}" "$run_url" "${GITHUB_STEP_SUMMARY:-}"

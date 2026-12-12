@@ -136,7 +136,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.22.3'
 
       - name: npm must be >= 11.5.1 (trusted publishing floor)
         run: |
@@ -183,8 +183,8 @@ jobs:
       # There is deliberately NO `npm dist-tag` step in this workflow. Trusted publishing (OIDC) cannot add or
       # remove a dist-tag unless the trusted publisher's "Allow npm dist-tag" option is enabled (same doc), and
       # we keep that option off. `npm publish --tag` below is the only tag this workflow sets (latest for a
-      # release, next for a prerelease). Removing the stale `next` tag, if ever needed, is one owner-approved
-      # command by the release session, not part of this workflow.
+      # release, next for a prerelease). Removing the stale `next` tag, if ever needed, is a separate manual step
+      # by a maintainer, not part of this workflow.
       - name: Publish to npm with provenance
         working-directory: ${{ runner.temp }}/tarball
         env:
@@ -233,10 +233,10 @@ jobs:
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" "${flags[@]}"
 
-  # W12: after the publish, prove the registry shows what the build job packed and emit release-facts.json
+  # After the publish, prove the registry shows what the build job packed and emit release-facts.json
   # (version, dates, CHANGELOG entry, tarball size, provenance) as an artifact + job summary. Verify and emit
   # only: contents: read, no secret, no cross-repo write, no dist-tag change, no dependency code (no install).
-  # The release session then opens the facts PR in agenticcli locally (never from here).
+  # The website facts are updated afterwards by hand (never from here).
   release-facts:
     name: Verify registry, emit release facts
     needs: [build, publish]
@@ -253,7 +253,7 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.22.3'
 
       - name: Download tarball + sha256
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2

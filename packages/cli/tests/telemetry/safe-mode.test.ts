@@ -2,7 +2,7 @@
  * Safe mode: `--safe-mode` / SHIPGUARD_SAFE_MODE=1 is decided in ONE
  * place, isSafeMode() (core/telemetry-config.ts). With it on: no usage ping, no network, and nothing new
  * written to ~/.config (the sign-in token is the only allowed write outside the project, by `login`).
- * The first-line text and flag registration are wired by W2b (cli.ts); here we test the decision, the
+ * The first-line text and flag registration are wired in cli.ts; here we test the decision, the
  * writers and the real built CLI.
  */
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'

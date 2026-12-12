@@ -1,5 +1,5 @@
 /**
- * Every the output contract moment through the one renderer, with the spec's own mock text, plus the "never print a plan fact the
+ * Every output contract moment through the one renderer, with its own mock text, plus the "never print a plan fact the
  * server did not send" and "paying user is never pitched" rules.
  */
 import { describe, expect, it } from 'vitest'
@@ -317,7 +317,7 @@ describe('status', () => {
     expect(statusLines({ auth: 'signed-out', plan: unavailableBlock('NOT_FETCHED'), generalCount: 36 })).toEqual(['Not signed in. Rules: general rules only (36 bundled, offline). What a plan would add: shipguard upgrade'])
     expect(statusLines({ auth: 'expired', expiredAt: '2026-11-16T21:22:04.276Z', plan: unavailableBlock('NOT_FETCHED'), generalCount: 36 })).toEqual(['Signed in as this machine, but the sign-in expired on 2026-11-16 21:22 UTC. Fix: shipguard login'])
   })
-  it('paid plan: the the output contract block, every line a server field or the local history', () => {
+  it('paid plan: the output contract block, every line a server field or the local history', () => {
     expect(statusLines({ auth: 'signed-in', plan: paid(), ...base })).toEqual([
       'Plan: Pro (as of 2026-11-17 23:07 UTC).',
       'Usage: 80% of your scan allowance used (resets 2026-12-01).',
