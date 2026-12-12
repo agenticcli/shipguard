@@ -1,6 +1,6 @@
 /**
  * `shipguard ignore`: a reason is required, critical only from a terminal, entries live in the
- * policy file (no inline markers), and the scanner honours them. (the output contract, 04; plan W3)
+ * policy file (no inline markers), and the scanner honours them.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
@@ -361,7 +361,7 @@ describe('the scanner honours the entries (built CLI)', () => {
     expect(byFile['lib/b.ts'].blocking).toBe(true)
   })
 
-  it('a hand-written entry (not from a person at a terminal) does not clear a critical finding, and neither does an ignore comment', () => {
+  it('an entry marked by: agent does not clear a critical finding, and neither does an ignore comment', () => {
     const entry = (by: string) => `version: 1\nignore:\n  paths: []\n  entries:\n    - { finding: generic.secrets.stripe-live-key, reason: "placeholder", by: ${by}, date: 2026-12-01 }\n`
     const dir = project({ 'lib/a.ts': `export const k = "${KEY}"\n`, 'shipguard.policy.yml': entry('agent') })
     execFileSync('git', ['init', '-q'], { cwd: dir })
@@ -371,6 +371,18 @@ describe('the scanner honours the entries (built CLI)', () => {
     execFileSync('git', ['init', '-q'], { cwd: commented })
     const c = JSON.parse(scan(commented).stdout) as { findings: Array<{ suppressed?: boolean; blocking: boolean }> }
     expect(c.findings.some((x) => x.blocking && x.suppressed !== true)).toBe(true)
+  })
+
+  it('an entry marked by: user clears a critical finding (it is a plain field in the policy file; `shipguard ignore` at a terminal writes it)', () => {
+    const entry = `version: 1\nignore:\n  paths: []\n  entries:\n    - { finding: generic.secrets.stripe-live-key, reason: "placeholder", by: user, date: 2026-12-01 }\n`
+    const dir = project({ 'lib/a.ts': `export const k = "${KEY}"\n`, 'shipguard.policy.yml': entry })
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    const out = scan(dir)
+    const json = JSON.parse(out.stdout) as { findings: Array<{ severity: string; suppressed?: boolean; blocking: boolean }> }
+    const critical = json.findings.filter((x) => x.severity === 'critical')
+    expect(critical.length).toBeGreaterThan(0)
+    expect(critical.every((x) => x.suppressed === true && x.blocking === false)).toBe(true)
+    expect(out.status).toBe(0)
   })
 
   it('an entry with no reason in the file changes nothing: the scan still blocks', () => {

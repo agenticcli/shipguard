@@ -27,10 +27,10 @@ import type { IgnoreEntry } from './ignore.js'
 export const SUPPRESS_RE = /\/\/\s*shipguard-ignore:\s*([\w.-]+)\s*--\s*(.+)/
 
 /**
- * A critical finding cannot be dismissed by a file edit: a `shipguard-ignore` comment never clears it, and a policy
- * entry clears it only when `shipguard ignore` wrote it for a person at a terminal (`by: user`; see commands/ignore.ts).
- * An agent that edits files could otherwise silence the one finding that must stop it. The finding stays blocking and
- * visible; the comment or entry has no effect on it.
+ * A `shipguard-ignore` comment never clears a critical finding, and neither does a policy entry marked `by: agent`.
+ * A policy entry marked `by: user` does (`shipguard ignore` at a terminal writes it; see commands/ignore.ts), but `by`
+ * is a plain field in the policy file, so this does not stop someone who edits that file by hand and writes `by: user`.
+ * Without such an entry the finding stays blocking and visible.
  */
 export function canBeDismissedByEdit(f: Pick<Finding, 'severity'>): boolean {
   return f.severity !== 'critical'
@@ -107,6 +107,9 @@ export function applySuppressions(findings: Finding[], files: FileInfo[]): Findi
  * `suppressed: true` and `blocking: false`, so it cannot fail a gate and does not count toward the
  * verdict. An entry names a rule id, and optionally one file; with no file it covers that rule
  * everywhere. Entries that carry a `path` are not handled here: they remove the file from the scan.
+ * A critical finding is cleared only by an entry marked `by: user`; an entry marked anything else leaves it blocking.
+ *
+ * Note: `by` is a plain field of the policy file. The code does not check who wrote it.
  * `internalRealPaths`: paths a REAL file is scanned under (`/@pkg/x`, see core/scanner.ts). An entry names the path
  * the user saw (`@pkg/x`), so such a finding is compared with its leading `/` removed; the internal form itself
  * never matches an entry.

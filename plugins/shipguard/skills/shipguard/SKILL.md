@@ -17,7 +17,7 @@ This plugin also runs the check by itself before `git push`, `git merge` and `gh
 4. Run the same push or merge command again.
 5. `agentAction=ask_human` or `stop`: do not retry or work around it. Tell the user what the message says.
 
-Never use `--no-verify`, edit the hook, disable the plugin, or add an ignore entry to get past a block. If a finding is a false positive, tell the user and let them decide. Ignoring a critical finding needs a person at a terminal.
+Never use `--no-verify`, edit the hook, disable the plugin, or add an ignore entry to get past a block. If a finding is a false positive, tell the user and let them decide. Leave ignoring a critical finding to a person at a terminal.
 
 ## Run a scan yourself
 
