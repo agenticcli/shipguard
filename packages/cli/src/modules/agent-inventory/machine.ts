@@ -213,6 +213,7 @@ export async function runMachine(deps: MachineRunDeps): Promise<MachineRun> {
     if (!r.ok && deps.flag === true) {
       if (r.reason === 'NOT_A_TERMINAL') notes.push('Consent can only be given from a terminal, by answering the question. Nothing on this machine was read.')
       else if (r.reason === 'DECLINED') notes.push('No consent recorded. Nothing on this machine was read.')
+      else if (r.reason === 'TIMED_OUT') notes.push('No answer in time, so no consent was recorded. Nothing on this machine was read.')
       else notes.push('The consent could not be saved. Nothing on this machine was read.')
     }
   }

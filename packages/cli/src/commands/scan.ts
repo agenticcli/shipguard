@@ -43,7 +43,7 @@ import { gateHealthWarnings, healthWarningLine } from '../core/gate-state.js'
 import { applyVerdict, effectiveRecommendation } from '../core/verdict.js'
 import type { FrameworkEntry } from '../core/framework.js'
 import { requestedStacks } from '../core/stack-request.js'
-import { sendTelemetry, telemetryState } from '../core/telemetry.js'
+import { detectAgent, detectCi, sendTelemetry, telemetryState } from '../core/telemetry.js'
 import { isSafeMode } from '../core/telemetry-config.js'
 import { emitError, setExitCode } from '../utils/exit.js'
 import {
@@ -601,12 +601,13 @@ async function runScan(ctx: {
   }
 
   // The machine check (modules/agent-inventory/machine.ts): after one recorded consent, a short fixed list of agent settings files on
-  // this machine is read. A person at a terminal is asked once; a run without a terminal never reads a home file without that consent.
+  // this machine is read. A person at a terminal is asked once. A coding agent, CI or a run without a terminal is never asked
+  // unprompted (only an explicit --machine may ask); a run without that consent never reads a home file.
   // The findings are kept apart from the repo findings (JSON `machine`, own screen lines) and never change the verdict or the exit code.
   const machine = await runMachine({
     home: homedir(),
     flag: typeof opts.machine === 'boolean' ? opts.machine : undefined,
-    interactive: !machineOutput && !quiet && Boolean(process.stdout.isTTY),
+    interactive: !machineOutput && !quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && detectAgent() === 'none' && !detectCi(),
   })
   if (!machineOutput && !quiet) for (const n of machine.notes) logger.info(n)
 

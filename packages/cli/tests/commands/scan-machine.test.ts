@@ -7,10 +7,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execSync } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { hasConsent, recordConsent } from '../../src/modules/consent.js'
 import { spawnNode } from '../helpers/spawn-cli.js'
+import { AGENT_MARKERS, CI_PROVIDER_VARS, OTHER_AGENT_MARKERS } from '../../src/core/telemetry.js'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -137,5 +138,72 @@ describe('scan with the machine check', () => {
     for (const word of [SERVER, 'permissions.defaultMode', 'claude.permissions.bypass', '~/.claude/settings.json', '.cursor/mcp.json', 'mcpServers']) expect(stored).not.toContain(word)
     const run = JSON.parse(readFileSync(files.find((f) => f.endsWith('.json') && f.includes('runs'))!, 'utf8'))
     expect(run.machine).toEqual({ consent: true, checked: true, files: live.machine.files.length, facts: live.machine.facts.length })
+  })
+
+  it('--no-machine removes the stored consent also in safe mode', async () => {
+    const { project, home, cfg } = fixture()
+    expect((await grant(cfg)).ok).toBe(true)
+    const res = await scan(project, home, ['--json', '--no-machine', '--safe-mode'])
+    expect(JSON.parse(res.stdout).machine).toMatchObject({ consent: false, checked: false, facts: [] })
+    expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(false)
+  })
+
+  // A pseudo-terminal run: the child gets a real terminal on stdin and stdout; the harness answers "n" if a question shows up.
+  const PTY = [
+    'import os, pty, select, sys, time',
+    'pid, fd = pty.fork()',
+    'if pid == 0:',
+    '    os.execvpe(sys.argv[1], sys.argv[1:], os.environ)',
+    'out = b""; sent = False; end = time.time() + 22',
+    'while time.time() < end:',
+    '    r, _, _ = select.select([fd], [], [], 0.5)',
+    '    if not r: continue',
+    '    try: d = os.read(fd, 4096)',
+    '    except OSError: break',
+    '    if not d: break',
+    '    out += d',
+    '    if b"[y/N]" in out and not sent:',
+    '        os.write(fd, b"n\\n"); sent = True',
+    'sys.stdout.buffer.write(out)',
+  ].join('\n')
+
+  function scanInTerminal(project: string, home: string, extraEnv: Record<string, string>, args: string[] = []): Promise<string> {
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, SHIPGUARD_TELEMETRY: '0' }
+    for (const k of ['CI', ...CI_PROVIDER_VARS, ...AGENT_MARKERS.flatMap(([, v]) => v), ...OTHER_AGENT_MARKERS]) delete env[k]
+    Object.assign(env, extraEnv)
+    return new Promise((res, rej) => {
+      const child = spawn('python3', ['-I', '-c', PTY, process.execPath, distCli, 'scan', project, ...args], { cwd: pkgRoot, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let out = ''
+      child.stdout.setEncoding('utf-8').on('data', (d: string) => { out += d })
+      child.on('error', rej)
+      child.on('close', () => res(out))
+    })
+  }
+
+  it('control: a person at a terminal with no coding agent is asked the machine question', async () => {
+    const { project, home } = fixture()
+    const out = await scanInTerminal(project, home, {})
+    expect(out).toContain('short fixed list of agent settings')
+  })
+
+  it.each([['CURSOR_AGENT'], ['CLAUDECODE']])('a plain scan in a terminal run by a coding agent (%s) never asks and finishes', async (marker) => {
+    const { project, home, cfg } = fixture()
+    const out = await scanInTerminal(project, home, { [marker]: '1' })
+    expect(out).not.toContain('[y/N]')
+    expect(out).not.toContain('short fixed list of agent settings')
+    expect(out).toContain('ShipGuard')
+    expect(hasConsent('machine-settings-read', { dir: cfg })).toBe(false)
+  })
+
+  it('a plain scan in a terminal under CI never asks', async () => {
+    const { project, home } = fixture()
+    const out = await scanInTerminal(project, home, { CI: 'true' })
+    expect(out).not.toContain('[y/N]')
+  })
+
+  it('an explicit --machine in a coding-agent terminal may still ask', async () => {
+    const { project, home } = fixture()
+    const out = await scanInTerminal(project, home, { CLAUDECODE: '1' }, ['--machine'])
+    expect(out).toContain('short fixed list of agent settings')
   })
 })

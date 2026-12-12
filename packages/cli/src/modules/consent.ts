@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { readConfigText, writeConfigText, removeConfigFile } from '../core/config-store.js'
-import { getConfigDir } from '../core/telemetry-config.js'
+import { getConfigDir, isSafeMode } from '../core/telemetry-config.js'
 import { detectCi } from '../core/telemetry.js'
 import { logger } from '../utils/logger.js'
 import type { ConsentScope } from './types.js'
@@ -39,8 +39,10 @@ export interface ConsentDeps {
   now?: () => number
   /** Both stdin and stdout are a terminal and no CI signal is set. */
   isTerminal?: () => boolean
-  /** Ask the question and return the person's answer. */
-  ask?: (question: string) => Promise<boolean>
+  /** Ask the question and return the person's answer; null = no answer in time (counts as no, nothing is stored). */
+  ask?: (question: string) => Promise<boolean | null>
+  /** How long the default question waits for an answer (default 20 s). */
+  timeoutMs?: number
   /** Store a "no" so the same question is not asked again by a scan (default: not stored). */
   rememberDecline?: boolean
 }
@@ -79,10 +81,10 @@ function readStore(dir: string): { grants: Grants; declines: Declines } {
 
 const readGrants = (dir: string): Grants => readStore(dir).grants
 
-function writeStore(dir: string, grants: Grants, declines: Declines): boolean {
+function writeStore(dir: string, grants: Grants, declines: Declines, narrowing = false): boolean {
   if (Object.keys(grants).length === 0 && Object.keys(declines).length === 0) return removeConfigFile(join(dir, CONSENT_FILE))
   const body = { version: 1, grants, ...(Object.keys(declines).length > 0 ? { declines } : {}) }
-  return writeConfigText(dir, CONSENT_FILE, JSON.stringify(body, null, 2) + '\n')
+  return writeConfigText(dir, CONSENT_FILE, JSON.stringify(body, null, 2) + '\n', narrowing)
 }
 
 /** True when the person answered "no" to this question before (so a scan does not ask again). */
@@ -99,14 +101,31 @@ export function hasConsent(scope: ConsentScope, deps: Pick<ConsentDeps, 'dir'> =
   return key !== null && proofFor(key, scope, grant.at) === grant.proof
 }
 
-export type RecordConsentResult = { ok: true } | { ok: false; reason: 'NOT_A_TERMINAL' | 'DECLINED' | 'WRITE_FAILED' }
+export type RecordConsentResult = { ok: true } | { ok: false; reason: 'NOT_A_TERMINAL' | 'DECLINED' | 'TIMED_OUT' | 'WRITE_FAILED' }
 
-async function askOnTerminal(question: string): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stderr })
+/** A question left unanswered this long is a "no" (a stuck run must not wait for ever on a question nobody sees). */
+export const ASK_TIMEOUT_MS = 20_000
+
+/** Ask on the terminal. Returns the answer, or null when nothing was answered in time (nothing is stored then). */
+export async function askOnTerminal(
+  question: string,
+  timeoutMs: number = ASK_TIMEOUT_MS,
+  io: { input: NodeJS.ReadableStream; output: NodeJS.WritableStream } = { input: process.stdin, output: process.stderr },
+): Promise<boolean | null> {
+  const rl = createInterface({ input: io.input, output: io.output })
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
   try {
-    const answer = await rl.question(question)
+    const answer = await rl.question(question, { signal: ctl.signal })
     return /^y(es)?$/i.test(answer.trim())
+  } catch (err) {
+    if (ctl.signal.aborted) {
+      io.output.write(`\nNo answer in ${Math.round(timeoutMs / 1000)} seconds: counted as no.\n`)
+      return null
+    }
+    throw err
   } finally {
+    clearTimeout(timer)
     rl.close()
   }
 }
@@ -117,7 +136,8 @@ const defaultIsTerminal = (): boolean => Boolean(process.stdin.isTTY) && Boolean
 export async function recordConsent(scope: ConsentScope, deps: ConsentDeps = {}): Promise<RecordConsentResult> {
   const isTerminal = deps.isTerminal ?? defaultIsTerminal
   if (!isTerminal()) return { ok: false, reason: 'NOT_A_TERMINAL' }
-  const answered = await (deps.ask ?? askOnTerminal)(CONSENT_QUESTIONS[scope])
+  const answered = await (deps.ask ?? ((q) => askOnTerminal(q, deps.timeoutMs)))(CONSENT_QUESTIONS[scope])
+  if (answered === null) return { ok: false, reason: 'TIMED_OUT' }
   const dir = deps.dir ?? getConfigDir()
   const at = new Date((deps.now ?? Date.now)()).toISOString()
   if (!answered) {
@@ -145,6 +165,7 @@ export function revokeConsent(scope: ConsentScope, deps: Pick<ConsentDeps, 'dir'
   const dir = deps.dir ?? getConfigDir()
   const store = readStore(dir)
   delete store.grants[scope]
-  const declines = deps.declined ? { ...store.declines, [scope]: new Date((deps.now ?? Date.now)()).toISOString() } : store.declines
-  return writeStore(dir, store.grants, declines)
+  // Safe mode writes nothing new: the grant is removed, but a new "no" is not recorded.
+  const declines = deps.declined && !isSafeMode() ? { ...store.declines, [scope]: new Date((deps.now ?? Date.now)()).toISOString() } : store.declines
+  return writeStore(dir, store.grants, declines, true)
 }
