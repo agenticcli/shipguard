@@ -1,5 +1,17 @@
 # @agenticcli/shipguard
 
+## 0.15.1 - 2026-12-12
+
+- Fixed: a `shipguard-ignore` comment no longer clears a critical finding, and a policy entry clears one only when `shipguard ignore` wrote it for a person at a terminal.
+- Added: the Free scan says when Claude settings allow every use of Bash or PowerShell.
+- Added: after a scan, "Rulebook updated: N new checks since your last scan" appears when checks were added since the last scan of the same scope.
+- Changed: the clean-result line now reads "N rules passed; webhook and route checks found nothing".
+- Fixed: a bare npm, DigitalOcean, Shopify or PyPI token is now found in code, in a comment line, in a committed `.npmrc` and in JSON, and stops a push.
+- Added: a random-looking password on a password-named variable in `.env.example`, `.env.sample` or `.env.template` is now listed as a warning. It never stops a push.
+- Fixed: in an `app/` page without `'use client'`, a Stripe or Razorpay secret key shown on the page still stops a push in more shapes: a child with a fallback, a template literal, a second alias, a declaration split over two lines, a rename out of `process.env` and an inline props spread. A key that is only tested (`key ? a : b`, `key && a`) or used by a server client stays a warning.
+- Fixed: scanning a very large page file for those shapes takes bounded time.
+- Fixed: a provider key made of hex digits only is no longer taken for a typed placeholder unless most of it is a walk of neighbouring digits.
+
 ## 0.15.0 - 2026-12-10
 
 - Upgrade notice: this release changes what stops a push. A real leaked key still stops it. Everything else (routes without a sign-in check, payment webhooks without a signature check, destructive migrations, risky deploy settings, and the general rules) is now listed as a warning and no longer stops a push. Upgrade with `npm install -g @agenticcli/shipguard@latest`. If a script of yours relied on `--strict` failing for those findings, it now exits 0 for them; read the warnings in the output or the `--json` result.

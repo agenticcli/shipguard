@@ -1,2 +1,0 @@
-- Fixed: a bare npm, DigitalOcean, Shopify or PyPI token is now found in code, in a comment line, in a committed `.npmrc` and in JSON, and stops a push.
-- Added: a random-looking password on a password-named variable in `.env.example`, `.env.sample` or `.env.template` is now listed as a warning. It never stops a push.

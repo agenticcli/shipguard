@@ -1,3 +1,0 @@
-- Fixed: in an `app/` page without `'use client'`, a Stripe or Razorpay secret key shown on the page still stops a push in more shapes: a child with a fallback, a template literal, a second alias, a declaration split over two lines, a rename out of `process.env` and an inline props spread. A key that is only tested (`key ? a : b`, `key && a`) or used by a server client stays a warning.
-- Fixed: scanning a very large page file for those shapes takes bounded time.
-- Fixed: a provider key made of hex digits only is no longer taken for a typed placeholder unless most of it is a walk of neighbouring digits.
