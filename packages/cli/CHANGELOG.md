@@ -1,17 +1,28 @@
 # @agenticcli/shipguard
 
-## 0.15.1 - 2026-12-12
+## 0.15.3 - 2026-12-13
 
+- Note: 0.15.3 includes the work that was prepared as 0.15.1 and 0.15.2. Those two versions were never published, so every change since 0.15.0 is listed here.
 - Fixed: a `shipguard-ignore` comment or a policy entry marked `by: agent` no longer clears a critical finding. An entry recorded for a person (`shipguard ignore` at a terminal writes `by: user`) still does.
-- Added: the Free scan says when Claude settings allow every use of Bash or PowerShell.
-- Added: after a scan, "Rulebook updated: N new checks since your last scan" appears when checks were added since the last scan of the same scope.
-- Changed: the clean-result line now reads "N rules passed; webhook and route checks found nothing".
 - Fixed: a bare npm, DigitalOcean, Shopify or PyPI token is now found in code, in a comment line, in a committed `.npmrc` and in JSON, and stops a push.
-- Added: a random-looking password on a password-named variable in `.env.example`, `.env.sample` or `.env.template` is now listed as a warning. It never stops a push.
 - Fixed: in an `app/` page without `'use client'`, a Stripe or Razorpay secret key shown on the page still stops a push in more shapes: a child with a fallback, a template literal, a second alias, a declaration split over two lines, a rename out of `process.env` and an inline props spread. A key that is only tested (`key ? a : b`, `key && a`) or used by a server client stays a warning.
-- Changed: the release workflow publishes only the tarball whose sha256 matches the approved one; any other tarball, or a missing value, stops the release before anything is published.
 - Fixed: scanning a very large page file for those shapes takes bounded time.
 - Fixed: a provider key made of hex digits only is no longer taken for a typed placeholder unless most of it is a walk of neighbouring digits.
+- Added: the Free scan says when Claude settings allow every use of Bash or PowerShell.
+- Added: after a scan, "Rulebook updated: N new checks since your last scan" appears when checks were added since the last scan of the same scope.
+- Added: a random-looking password on a password-named variable in `.env.example`, `.env.sample` or `.env.template` is now listed as a warning. It never stops a push.
+- Changed: the clean-result line now reads "N rules passed; webhook and route checks found nothing".
+- Changed: the release workflow publishes only the tarball whose sha256 matches the approved one; any other tarball, or a missing value, stops the release before anything is published.
+- Added: `shipguard scan --machine` checks a short, fixed list of agent settings on your machine after one yes from you at a terminal: your Claude Code settings (`~/.claude/settings.json` and the managed settings file), `~/.codex/config.toml`, and the MCP servers in `~/.claude.json` and `~/.cursor/mcp.json`. It reads only those files, never follows a symlink, shows setting names and file paths (never values), and sends nothing. The question is asked only at a terminal when a person runs the scan; a question left unanswered for 20 seconds counts as no. When a coding agent runs the scan, or safe mode is on, and there is no earlier yes, ShipGuard never asks and never writes a grant, even with `--machine`: `--machine` then prints one line saying a person has to run it in their own terminal, and the scan goes on without the machine facts. A yes a person gave earlier keeps working. The results are shown on screen and in the `--json` output, listed apart as "On this machine"; they never change the verdict or the exit code. Saved reports keep only counts (whether it ran, how many files and warnings), never a setting or server name. `--no-machine` removes the yes, also with `--safe-mode`. Without a yes, no scan reads these files; the scan JSON carries `machine` with `consent: false` and the next step.
+- Fixed: `shipguard agent-inventory` follows the same rule. When a coding agent runs it, or safe mode is on, and there is no earlier yes, it never asks for consent and never writes a grant; only the project is counted, and one line says a person has to run it in their own terminal to allow reading the agent setup folders. A yes a person gave earlier keeps working.
+- Added: the change line under "Agent setup" now names a changed, added or removed plugin hook (`hooks/hooks.json` or hooks inside `plugin.json`). Pro only.
+- Added: a project that uses the official MCP SDK is named "MCP SDK" in the scan report. No rules are requested for it yet.
+- Changed: only stacks with proven rules (Next.js, Express, Prisma, Supabase, React, Firebase) are sent to the rulebook service and the public offer. TypeScript and PostgreSQL are still detected locally but are no longer requested until their rules are proven.
+- Added: each finding in the scan JSON has `agentFixable`, true for a warning that does not block, is not ignored, has fix text and comes from a check that is not low confidence. Each such warning also gets a `fix_warning` entry in `nextSteps` (rule, file, line and the fix text), after the blocking steps. It asks the agent to fix the code, not to add an ignore comment. The ship decision and the exit code do not change.
+- Added: `shipguard scan --write-baseline <file>` saves the fingerprints of the scan's findings to a file inside the project, and `shipguard scan --baseline <file>` compares a scan with that file instead of the last local scan. A pull request can report what is fixed since main, and a second agent on a clean clone can check a fix. A file that cannot be read is reported and nothing is compared. A changed-files scan neither compares nor writes a baseline.
+- Added: when an earlier scan exists, each SARIF result carries `baselineState` `new` or `unchanged`, and a finding that is gone since then is added as an `absent` result with its rule id and file only. An absent result has level `none`, so it never becomes a code scanning alert. With nothing to compare against, no `baselineState` is written.
+- Added: each scan compares its blocking findings with the previous scan of the same rules and lists what is fixed, new or ignored in a new `verified` key of the scan JSON. Findings that do not block are counted the same way under `verified.warnings`. The state file `.shipguard/tracked.json` holds fingerprints only (rule id, file and a hash), never match text or fix text. A changed-files scan or a scan with other rules is not compared.
+- Added: the scan screen always prints `Verified by rescan: N of N fixed, M new, K ignored`, with the reason when nothing could be compared.
 
 ## 0.15.0 - 2026-12-10
 

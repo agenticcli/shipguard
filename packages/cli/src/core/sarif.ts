@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { occurrenceKey } from './outcome.js'
 import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
+import { baselineOf } from './tracking.js'
+import type { BaselineState, FixedEntry, Verified } from './tracking.js'
 import { CLI_VERSION } from './telemetry.js'
 
 // SARIF 2.1.0 — https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
@@ -72,12 +74,14 @@ function buildRules(findings: Finding[]): object[] {
 /**
  * Build SARIF results[] — one entry per finding.
  */
-function buildResults(findings: Finding[]): object[] {
+function buildResults(findings: Finding[], states: ReadonlyMap<Finding, BaselineState>): object[] {
   return findings.map((f) => {
     const startLine = f.line ?? 1
+    const baselineState = states.get(f)
     return {
       ruleId: f.id,
       level: SEVERITY_TO_LEVEL[f.severity],
+      ...(baselineState ? { baselineState } : {}),
       message: { text: escapeLines(f.explanation) },
       locations: [
         {
@@ -96,6 +100,21 @@ function buildResults(findings: Finding[]): object[] {
   })
 }
 
+/**
+ * An earlier finding that is gone (SARIF baselineState "absent"). Rule id and file only: no title, explanation, fix text
+ * or rule entry, so a fixed Pro finding leaks nothing. Level "none": never a Code Scanning alert.
+ */
+function buildAbsent(absent: readonly FixedEntry[]): object[] {
+  return absent.map((a) => ({
+    ruleId: a.rule,
+    level: 'none',
+    baselineState: 'absent',
+    message: { text: 'Fixed: no longer found since the last scan.' },
+    locations: [{ physicalLocation: { artifactLocation: { uri: cleanPath(a.file) } } }],
+    partialFingerprints: { occurrence: occurrenceKey(a.rule, a.file) },
+  }))
+}
+
 export interface SarifRule {
   id: string
   shortDescription: { text: string }
@@ -107,6 +126,8 @@ export interface SarifRule {
 export interface SarifResultEntry {
   ruleId: string
   level: SarifLevel
+  /** Only when there was an earlier scan to compare with (SARIF 2.1.0, baselineState). */
+  baselineState?: 'new' | 'unchanged' | 'absent'
   message: { text: string }
   locations: Array<{
     physicalLocation: {
@@ -136,8 +157,10 @@ export function toSarif(
   result: ScanResult,
   proRulesNotRun?: string | null,
   agentFacts?: ReadonlyArray<{ kind: string; file: string; key: string; value: string }>,
+  verified?: Verified,
 ): SarifLog {
   const { findings } = result
+  const baseline = verified ? baselineOf(findings, verified) : { states: new Map<Finding, BaselineState>(), absent: [] as FixedEntry[] }
   // Agent-setup facts are notes only: never a result, never a level that Code Scanning could turn into an alert.
   const notifications: Array<{ level: 'warning' | 'note'; message: { text: string } }> = [
     ...(proRulesNotRun ? [{ level: 'warning' as const, message: { text: proRulesNotRun } }] : []),
@@ -157,7 +180,7 @@ export function toSarif(
             rules: buildRules(findings) as SarifRule[],
           },
         },
-        results: buildResults(findings) as SarifResultEntry[],
+        results: [...buildResults(findings, baseline.states), ...buildAbsent(baseline.absent)] as SarifResultEntry[],
         ...(notifications.length > 0 ? { invocations: [{ executionSuccessful: true, toolExecutionNotifications: notifications }] } : {}),
       },
     ],

@@ -6,8 +6,9 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hasConsent, recordConsent, revokeConsent } from '../../src/modules/consent.js'
+import { askOnTerminal, hasConsent, hasDeclined, recordConsent, revokeConsent } from '../../src/modules/consent.js'
 import { planModules, settleModules, type ScanModule } from '../../src/modules/index.js'
 import { makeVirtualFile } from '../../src/modules/virtual-path.js'
 
@@ -124,6 +125,56 @@ it('revokeConsent removes it', async () => {
   await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
   expect(revokeConsent('user-level-read', { dir })).toBe(true)
   expect(hasConsent('user-level-read', { dir })).toBe(false)
+})
+
+describe('safe mode still removes a consent', () => {
+  it('revoke with a recorded "no" removes the grant in safe mode and records no new "no"', async () => {
+    await recordConsent('machine-settings-read', { dir, ...terminal, ask: async () => true })
+    expect(hasConsent('machine-settings-read', { dir })).toBe(true)
+    vi.stubEnv('SHIPGUARD_SAFE_MODE', '1')
+    expect(revokeConsent('machine-settings-read', { dir, declined: true })).toBe(true)
+    expect(hasConsent('machine-settings-read', { dir })).toBe(false)
+    expect(hasDeclined('machine-settings-read', { dir })).toBe(false)
+  })
+
+  it('another consent stays when one is removed in safe mode', async () => {
+    await recordConsent('machine-settings-read', { dir, ...terminal, ask: async () => true })
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+    vi.stubEnv('SHIPGUARD_SAFE_MODE', '1')
+    expect(revokeConsent('machine-settings-read', { dir, declined: true })).toBe(true)
+    expect(hasConsent('machine-settings-read', { dir })).toBe(false)
+    expect(hasConsent('user-level-read', { dir })).toBe(true)
+  })
+
+  it('safe mode still writes no new consent', async () => {
+    vi.stubEnv('SHIPGUARD_SAFE_MODE', '1')
+    expect(await recordConsent('machine-settings-read', { dir, ...terminal, ask: async () => true })).toEqual({ ok: false, reason: 'WRITE_FAILED' })
+    expect(hasConsent('machine-settings-read', { dir })).toBe(false)
+  })
+})
+
+describe('a question nobody answers is a "no"', () => {
+  it('the terminal question returns null after the timeout and says so', async () => {
+    const output = new PassThrough()
+    let shown = ''
+    output.on('data', (d: Buffer) => { shown += d.toString() })
+    const answer = await askOnTerminal('Allow it? [y/N] ', 30, { input: new PassThrough(), output })
+    expect(answer).toBeNull()
+    expect(shown).toContain('counted as no')
+  })
+
+  it('an answer given in time still counts', async () => {
+    const input = new PassThrough()
+    const pending = askOnTerminal('Allow it? [y/N] ', 5000, { input, output: new PassThrough() })
+    input.write('y\n')
+    expect(await pending).toBe(true)
+  })
+
+  it('a timed-out question stores nothing, not even a "no"', async () => {
+    expect(await recordConsent('machine-settings-read', { dir, ...terminal, rememberDecline: true, ask: async () => null })).toEqual({ ok: false, reason: 'TIMED_OUT' })
+    expect(existsSync(join(dir, 'consent.json'))).toBe(false)
+    expect(hasDeclined('machine-settings-read', { dir })).toBe(false)
+  })
 })
 
 describe('the seam never calls a user-level reader without a consent', () => {

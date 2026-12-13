@@ -15,6 +15,7 @@
  *    not 0.0.0.0).
  *  - Cursor and VS Code MCP files use the same `mcpServers` / `servers` object of command/args/env/url entries.
  */
+import { createHash } from 'node:crypto'
 import { isStandInValue } from '../../checks/secrets.js'
 import { validateKey, type KeyVerdict } from '../../core/key-validators.js'
 import { parseTomlPartial, type TomlTable, type TomlValue } from './toml-lite.js'
@@ -35,6 +36,7 @@ export type FactKind =
   | 'mcp.unpinned-package'
   | 'mcp.inline-credential'
   | 'mcp.binds-all-interfaces'
+  | 'plugin.hook'
 
 export interface Fact {
   kind: FactKind
@@ -60,6 +62,7 @@ const TIER: Readonly<Record<FactKind, FactTier>> = {
   'mcp.unpinned-package': 'free',
   'mcp.inline-credential': 'pro',
   'mcp.binds-all-interfaces': 'pro',
+  'plugin.hook': 'pro',
 }
 
 /** The plain sentence of each kind (the screen and the gate text). */
@@ -76,6 +79,7 @@ export const FACT_WORDS: Readonly<Record<FactKind, string>> = {
   'mcp.unpinned-package': 'MCP server runs a package with no pinned version',
   'mcp.inline-credential': 'MCP server config holds a credential inline',
   'mcp.binds-all-interfaces': 'MCP server listens on all network interfaces',
+  'plugin.hook': 'Plugin runs a hook command',
 }
 
 const MAX_FACTS_PER_FILE = 200
@@ -379,6 +383,44 @@ function mcpFacts(file: string, servers: readonly Server[], inlineCredential: bo
   return out
 }
 
+// ---- Plugin hooks ---------------------------------------------------------------------------------------------------
+
+const MAX_HOOK_EVENTS = 50
+
+/** The first word of a command, without its folder; an `NAME=value` first word (it can hold a secret) is shown as `command`. */
+function programName(command: string): string {
+  const first = command.trim().split(/\s+/)[0] ?? ''
+  if (first === '' || first.includes('=')) return 'command'
+  return first.split(/[\\/]/).pop() || 'command'
+}
+
+/**
+ * The hooks a plugin declares (`hooks/hooks.json`, or `hooks` inline in plugin.json): `{ "<Event>": [{ matcher?, hooks: [{ type, command }] }] }`.
+ * One fact per hook. The key carries a short hash of matcher + hook, so a changed command, matcher or event is a new fact (the change
+ * alert fires) while file order, spacing and unrelated fields are not part of it.
+ * Source: https://code.claude.com/docs/en/hooks (plugin hooks: hooks/hooks.json, same format as settings hooks).
+ */
+function pluginHookFacts(file: string, hooks: unknown): Fact[] {
+  if (!isObj(hooks)) return []
+  const out: Fact[] = []
+  for (const event of Object.keys(hooks).sort().slice(0, MAX_HOOK_EVENTS)) {
+    const groups = hooks[event]
+    if (!Array.isArray(groups)) continue
+    for (const g of groups.slice(0, MAX_ARGS)) {
+      if (!isObj(g) || !Array.isArray(g.hooks)) continue
+      const matcher = isStr(g.matcher) ? g.matcher : ''
+      for (const h of g.hooks.slice(0, MAX_ARGS)) {
+        if (!isObj(h) || !isStr(h.type)) continue
+        const id = createHash('sha256').update(`${matcher}\0${h.type}\0${isStr(h.command) ? h.command : JSON.stringify(h)}`).digest('hex').slice(0, 10)
+        // The shown value never carries the command's arguments or paths (they can hold a token or a folder name): the event, the matcher,
+        // the program name and the id. The full command is only inside the hash, so any change to it is still a new fact.
+        out.push(make('plugin.hook', file, `hooks.${event}.${id}`, `event:${event} ${matcher === '' ? '' : `matcher:${matcher} `}run:${isStr(h.command) ? programName(h.command) : `${h.type}-hook`} id:${id}`))
+      }
+    }
+  }
+  return out
+}
+
 // ---- entry point ----------------------------------------------------------------------------------------------------
 
 /** JSON with `//` and `/* *​/` comments and trailing commas (VS Code and Cursor MCP files) as plain JSON. String-aware; null when a comment or string is not closed. */
@@ -442,6 +484,9 @@ export function extractFacts(kind: ItemKind, rel: string, text: string, opts: Ex
   } else if (kind === 'mcp-json') {
     const root = parseJsonObject(text, true)
     if (root) facts = mcpFacts(rel, serversFromJson(rel, root), inline)
+  } else if (kind === 'plugin-hooks' || kind === 'plugin-json') {
+    const root = parseJsonObject(text)
+    if (root) facts = pluginHookFacts(rel, root.hooks)
   } else if (kind === 'settings-toml' && rel === '.codex/config.toml') {
     const t = parseTomlPartial(text)
     if (t) facts = [...codexFacts(rel, t.root), ...mcpFacts(rel, serversFromToml(t.root), inline)]

@@ -7,6 +7,7 @@
 import { Command } from 'commander'
 import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../../utils/logger.js'
+import { askBlockers } from '../../core/run-context.js'
 import { hasConsent, recordConsent, type ConsentDeps } from '../consent.js'
 import { inventoryLines, emptySkipped, type Inventory } from './inventory.js'
 import { countProject, walkProject } from './project.js'
@@ -16,7 +17,14 @@ export interface RunDeps {
   cwd: string
   home: string
   consent?: Pick<ConsentDeps, 'dir' | 'isTerminal' | 'ask'>
+  /** A coding agent runs the command: it is never asked and never records a consent. */
+  agent?: boolean
+  /** Safe mode is on: it is never asked and records nothing. */
+  safeMode?: boolean
 }
+
+const NOT_FOR_AGENT = 'A person has to run `shipguard agent-inventory` themselves in their own terminal to allow this. It is not asked while a coding agent runs it, so nothing outside this project was read.'
+const NOT_IN_SAFE_MODE = 'The question is not asked in safe mode. A person has to run `shipguard agent-inventory` themselves in their own terminal, without safe mode, to allow this. Nothing outside this project was read.'
 
 export interface RunResult {
   inventory: Inventory
@@ -29,11 +37,13 @@ export async function runInventory(deps: RunDeps): Promise<RunResult> {
   const notes: string[] = []
   let consent: RunResult['consent'] = 'none'
   if (hasConsent('user-level-read', deps.consent)) consent = 'already'
+  else if (deps.agent || deps.safeMode) notes.push(deps.agent ? NOT_FOR_AGENT : NOT_IN_SAFE_MODE)
   else {
     const r = await recordConsent('user-level-read', deps.consent)
     if (r.ok) consent = 'recorded'
     else if (r.reason === 'NOT_A_TERMINAL') notes.push('Consent can only be given from a terminal, by answering the question. Nothing outside this project was read.')
     else if (r.reason === 'DECLINED') notes.push('No consent recorded. Nothing outside this project was read.')
+    else if (r.reason === 'TIMED_OUT') notes.push('No answer in time, so no consent was recorded. Nothing outside this project was read.')
     else notes.push('The consent could not be saved. Nothing outside this project was read.')
   }
   const { counts, skipped } = countProject(await walkProject(deps.cwd))
@@ -53,7 +63,7 @@ export function inventoryCommand(opts: { home: () => string }): Command {
     .option('--json', 'Machine-readable output')
     .action(async (o: { json?: boolean }) => {
       try {
-        const r = await runInventory({ cwd: process.cwd(), home: opts.home() })
+        const r = await runInventory({ cwd: process.cwd(), home: opts.home(), ...askBlockers() })
         for (const n of r.notes) logger.info(n)
         if (o.json) console.log(JSON.stringify({ version: 1, consent: r.consent, inventory: r.inventory }, null, 2))
         else for (const line of inventoryLines(r.inventory)) console.log(line)

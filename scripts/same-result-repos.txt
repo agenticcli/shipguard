@@ -1,0 +1,25 @@
+# Repos for the same-result check (.github/workflows/same-result.yml).
+# One per line: <https git url> <40-hex commit>. Pin the exact commit; never a branch or a tag.
+# The workflow needs exactly 20 lines and stops before any scan when the count is not 20.
+# Public repos only (the job has no token and no Pro key).
+
+https://github.com/vercel/commerce.git f7521d57d29f0eb3d23c1399cf9bb299d61fcd21
+https://github.com/vercel/nextjs-subscription-payments.git bdd0813206e47e6b218d42f15a7976c8a0d3c3eb
+https://github.com/vercel/ai-chatbot.git a8989b522fa3672a2ae52f053105e40993b36ca1
+https://github.com/vercel/platforms.git ec12e65709c8263dd3462c4d33261851b8a3157d
+https://github.com/steven-tey/novel.git fa95098e66476c466faebb8211baa5869c101a9c
+https://github.com/steven-tey/precedent.git 3be40205d7cdf56082cd284f07f12251b9208f79
+https://github.com/shadcn-ui/taxonomy.git 298a8857c7128a0d121e7f699dfd729f23b3966d
+https://github.com/mckaywrigley/chatbot-ui.git 81328b61d2a4ab597a7a057be70e785cf756d9f8
+https://github.com/nextauthjs/next-auth-example.git 39ff2b7a375c240a4741866b3818d80fc8edaa5c
+https://github.com/leerob/leerob.io.git c9893c6bf4a53d21adf1df5bd4e0ca691a7eafc3
+https://github.com/vercel/nextjs-postgres-auth-starter.git fde8ecf1da9337223081f70cf88b420060039d6e
+https://github.com/reactjs/react.dev.git 3d9862bce9612a3aefb110d6e1f623e907e8bce2
+https://github.com/nodejs/nodejs.org.git da8cd5e22e45af3bba996282969f100b8ba52ebd
+https://github.com/gothinkster/node-express-realworld-example-app.git 30b68e1e881462b2f4164ea09ab4c4f5699c7b0b
+https://github.com/gothinkster/react-redux-realworld-example-app.git ee72eba4056392c95a27bc48d385d3f54ba38a18
+https://github.com/excalidraw/excalidraw.git 1a5b7f4e99f65895865e79f2aeb9e8d73d3d9518
+https://github.com/t3-oss/create-t3-turbo.git 8f945b7bb3bfb3ca8358d48b1ff0214079bc11ee
+https://github.com/nestjs/typescript-starter.git 3096ee7ccefed9afab2835f903ea9ad0956d62c5
+https://github.com/vercel/next-learn.git bb2558441a6673ab76c89914c25018bffa27a2ba
+https://github.com/medusajs/nextjs-starter-medusa.git 9818886f06e493cb2249733d114d339aa216ef00

@@ -1,5 +1,6 @@
 import { Command, Option } from 'commander'
 import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
 import { scan } from '../core/scanner.js'
@@ -37,16 +38,20 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
+import { allFixedLine, computeVerified, notCompared, readBaseline, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeBaseline, writeTracking } from '../core/tracking.js'
+import type { Verified } from '../core/tracking.js'
+import { buildIgnoreRules, classifyIgnored } from '../core/ignore.js'
 import { gateReuseFor } from '../core/history/scan-id.js'
 import { gateHealthWarnings, healthWarningLine } from '../core/gate-state.js'
 import { applyVerdict, effectiveRecommendation } from '../core/verdict.js'
 import type { FrameworkEntry } from '../core/framework.js'
-import { sendTelemetry, telemetryState } from '../core/telemetry.js'
+import { requestedStacks } from '../core/stack-request.js'
+import { detectAgent, detectCi, sendTelemetry, telemetryState } from '../core/telemetry.js'
 import { isSafeMode } from '../core/telemetry-config.js'
 import { emitError, setExitCode } from '../utils/exit.js'
 import {
   CORE_LINE, SCHEMA_VERSION, buildErrorEnvelope, buildScanEnvelope, buildVerdictJson, buildPlanJson,
-  buildNextSteps, buildCoverageJson, buildDegradedReasons, buildNotScanned, decideAgentAction, blockingOccurrences,
+  buildNextSteps, agentFixable, buildCoverageJson, buildDegradedReasons, buildNotScanned, decideAgentAction, blockingOccurrences,
   computeSinceLastRun, readLastRun, writeLastRun, maxRepeatRuns, REPEAT_LABELS, stackDisplayName,
 } from '../core/outcome.js'
 import type { ErrorCode, ExtraErrorFields, SinceLastRun } from '../core/outcome.js'
@@ -61,6 +66,7 @@ import { PRO_RULES_UNAVAILABLE_MESSAGE } from '../core/platform-status.js'
 import { isModuleRuleId, offLines, planModules, requestFrameworks, settleModules, withoutModuleRules } from '../modules/index.js'
 import { getSetup as getAgentSetup } from '../modules/agent-inventory/index.js'
 import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/index.js'
+import { machineCounts, runMachine } from '../modules/agent-inventory/machine.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
 import { setupJson, setupRuleIds } from '../modules/agent-inventory/setup.js'
 
@@ -278,6 +284,8 @@ export function scanCommand(): Command {
     .option('--strict', 'Opt-in hard gate: exit 1 if blocking findings exist, the scan did not finish, OR the verdict is DO_NOT_SHIP (default exit is 0 — verdict is informational, read the JSON `recommendation`)')
     .option('--json', 'Output results as JSON (machine-readable; suppresses all decoration)')
     .option('--sarif', 'Output results as SARIF 2.1.0 (for GitHub Code Scanning)')
+    .option('--write-baseline <file>', 'Write this scan\'s finding fingerprints (rule id, file, hash; nothing else) to a file inside the project, to commit as a baseline')
+    .option('--baseline <file>', 'Compare this scan with a baseline file written by --write-baseline instead of the last local scan (fixed, new and ignored since it)')
     .option('-q, --quiet', 'One-line verdict only (suppresses progress, panel, and tips)')
     .option('--pro', 'Require the full rulebook; exit 3 if it is not used (signed out, unreachable, partial, withheld by the server, plan inactive). A plain scan uses the rulebook when it is served and otherwise runs general rules and says so; its exit code does not change. At the monthly limit, when the server says so in a signed reply, a plain scan and --pro both run general rules and the exit code does not change.')
     .option('--general', 'Run the general rules only (no rulebook request)')
@@ -286,6 +294,8 @@ export function scanCommand(): Command {
     .option('--beta', 'Include beta-stage rules')
     .option('--all', 'Scan any directory, even without package.json or .git')
     .option('--allow-degraded', 'With --pro: fall back to local-only rules if the rulebook download fails, instead of failing loud (opt-in; restores the pre-2026-07-14 fallback behavior — see exit code 3 below)')
+    .option('--machine', 'Check a short fixed list of agent settings on this machine (Claude Code, Codex, MCP files) after one yes from a terminal; asked only at a terminal when no coding agent runs the scan and not in safe mode (a person runs it themselves to allow it); reads only, shows setting names and file paths, never values, sends nothing; saved reports keep counts only')
+    .option('--no-machine', 'Do not check agent settings on this machine, and remove the stored yes')
     .option('--check-regressions', 'Opt-in hard gate: exit 1 if a previously-passing blocking rule now fails under the same scan scope + rulebook release (informational-only in --json unless this flag is set)')
     .addHelpText('after', `
 Output modes:
@@ -566,7 +576,7 @@ async function runScan(ctx: {
   // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
   const modulePlan = planModules()
   for (const line of offLines(modulePlan)) process.stderr.write(`${line}\n`)
-  const frameworkNames = requestFrameworks(modulePlan, detectedFrameworks.map((f) => f.name))
+  const frameworkNames = requestFrameworks(modulePlan, requestedStacks(detectedFrameworks.map((f) => f.name)))
 
   const planEnv = getPlanEnv({ policy, projectDir: cwd })
   const signedInForScanId = planEnv.apiKeyMode || existsSync(join(planEnv.configDir, 'credentials.json'))
@@ -595,6 +605,19 @@ async function runScan(ctx: {
     reportPath: policy.report.output ?? DEFAULT_REPORT_FILE,
   }
 
+  // The machine check (modules/agent-inventory/machine.ts): after one recorded consent, a short fixed list of agent settings files on
+  // this machine is read. A person at a terminal is asked once. A coding agent, CI or a run without a terminal is never asked
+  // unprompted, and --machine does not ask there either (a person must run it in their own terminal); a run without that consent never reads a home file.
+  // The findings are kept apart from the repo findings (JSON `machine`, own screen lines) and never change the verdict or the exit code.
+  const machine = await runMachine({
+    home: homedir(),
+    flag: typeof opts.machine === 'boolean' ? opts.machine : undefined,
+    agent: detectAgent() !== 'none',
+    safeMode: isSafeMode(),
+    interactive: !machineOutput && !quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && detectAgent() === 'none' && !detectCi(),
+  })
+  if (!machineOutput && !quiet) for (const n of machine.notes) logger.info(n)
+
   // Print header (skip in machine-output and --quiet modes)
   if (!machineOutput && !quiet) {
     logger.divider()
@@ -612,7 +635,7 @@ async function runScan(ctx: {
   // One decision for every cause: general rules + what ran, or exit 3 for an explicit --pro. The rulebook is used only
   // when the server serves a verified, attested bundle; the plan block is display data and unlocks nothing.
   const explicitPro = Boolean(opts.pro)
-  const stackNames = detectedFrameworks.filter((f) => f.name !== 'generic').map((f) => f.name)
+  const stackNames = requestedStacks(detectedFrameworks.map((f) => f.name)).filter((n) => n !== 'generic')
   // The weekly public offer fetch (signed-out terminal scans only; stack names only) runs beside the scan itself.
   const weeklyOffer = !signedInForScanId && !explicitPro && !opts.general
     ? maybeFetchWeeklyOffer(nagCtx(planEnv), {
@@ -904,6 +927,28 @@ async function runScan(ctx: {
     writeLastRun(cwd, loop.next, warnLoop)
   }
 
+  // "Verified by rescan": earlier blocking findings against this run's. Fingerprints only (core/tracking.ts).
+  // A partial (--changed) scan never compares or writes: a blocker outside the changed files would look fixed.
+  const trackScope = `${rulebookRan ? `rulebook:${rulesVersion ?? ''}` : 'general'}|${[...categories].sort().join(',')}`
+  let verified: Verified
+  const baselineFile = typeof opts.baseline === 'string' ? opts.baseline : null
+  const writeBaselineFile = typeof opts.writeBaseline === 'string' ? opts.writeBaseline : null
+  if (changedOnly) {
+    verified = notCompared('changed files only, not compared')
+    if (baselineFile || writeBaselineFile) logger.warn('--baseline and --write-baseline need a full scan: with --changed (changed files only) nothing is compared and no baseline is written.')
+  } else {
+    const warnTrack = (m: string): void => logger.warn(m)
+    const ignoreRules = buildIgnoreRules(policy)
+    const notScannedNames = new Set(Object.values(result.coverage?.files ?? {}).flat())
+    const outOfScope = (file: string): boolean =>
+      !existsSync(join(cwd, file)) || classifyIgnored(file, ignoreRules) !== null || notScannedNames.has(file)
+    const earlier = baselineFile ? readBaseline(resolve(invocationCwd, baselineFile), warnTrack) : readTracking(cwd, warnTrack)
+    verified = baselineFile && !earlier ? notCompared('the baseline file could not be read, not compared') : computeVerified(earlier, trackScope, result.findings, outOfScope)
+    const state = stateFrom(scanId, trackScope, result.findings)
+    writeTracking(cwd, state, warnTrack)
+    if (writeBaselineFile) writeBaseline(cwd, resolve(invocationCwd, writeBaselineFile), state, warnTrack)
+  }
+
   const verdictValue = effectiveRecommendation(result)
   // The "checked" lines: only on a clean, complete result where every check ran. One object for the screen, the JSON and the hook text.
   const checked = verdictValue === 'SAFE_TO_SHIP'
@@ -976,6 +1021,7 @@ async function runScan(ctx: {
   const steps = buildNextSteps({
     value: verdictValue,
     blockingFindings,
+    fixableWarnings: result.findings.filter(agentFixable),
     degraded: result.degraded === true,
     degradedReasons: degradedJson,
     notScanned,
@@ -1052,12 +1098,14 @@ async function runScan(ctx: {
       regressions: publicResult.regressions ?? [],
       coverageChanged: publicResult.coverageChanged ?? [],
       sinceLastRun,
+      verified: verifiedJson(verified),
       treeDigest: result.treeDigest,
       riskScore: result.riskScore,
       policyUsed: result.policyUsed,
       scanIdReused,
       modules: result.modules,
       agentSetup,
+      machine: machine.report,
       legacy: {
         stateStatus: result.stateStatus,
         regressionCheckSkipped: result.regressionCheckSkipped,
@@ -1099,7 +1147,8 @@ async function runScan(ctx: {
         notScanned: notScannedSummary,
         ignoredTestValues,
         secretEvidence,
-        agentJson: envelope ?? undefined,
+        // The saved report keeps counts of the machine check only; the screen and the --json output keep the full section.
+        agentJson: envelope ? { ...envelope, machine: machineCounts(machine.report) } : undefined,
       })
     } catch (error) {
       // Loud. A failed report write never changes the verdict or the exit
@@ -1116,7 +1165,7 @@ async function runScan(ctx: {
 
   // Machine-readable output — exactly one format emitted to stdout
   if (opts.sarif) {
-    console.log(JSON.stringify(toSarif(publicResult, proStatus.message, agentSetup?.factRows), null, 2))
+    console.log(JSON.stringify(toSarif(publicResult, proStatus.message, agentSetup?.factRows, verified), null, 2))
   } else if (scanOptions.json) {
     console.log(JSON.stringify(envelope, null, 2))
     // What this JSON read told an agent is marked as shown (its own counters: the terminal never loses its window).
@@ -1197,11 +1246,13 @@ async function runScan(ctx: {
       },
       planLines: [...pitch.lines, ...receiptOut, ...scanLines, ...(rulebookUpdated ? [rulebookUpdated] : [])],
       agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
+      machineLines: machine.lines,
       moduleLines: activeModules.facts({ findings: result.findings }),
       planLabel: plan.server?.label ?? null,
       ignoredTestValues,
       publicIdentifiers: result.coverage?.publicIdentifiers ?? 0,
       secretLabel,
+      verifiedLines: [verifiedLine(verified), warningsLine(verified), allFixedLine(verified, blockingCount)].filter((l): l is string => l !== null),
       fixLoop: sinceLastRun
         ? { fixed: sinceLastRun.fixed.length, added: sinceLastRun.new.length, repeatLine: repeatLineFor(sinceLastRun, blockingCount) }
         : undefined,

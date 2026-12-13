@@ -1,0 +1,97 @@
+name: Same result
+
+# Does the Free scan print the same findings and verdict every time? 20 pinned public repos x 10 scans each.
+# Free rules only (--general): no account, no Pro key, no secrets, contents: read.
+# Runs on a published release only, never on push or pull request.
+#
+# Minutes estimate (shown by the first job BEFORE any scan, and in the run summary):
+#   each repo job = 2 minutes of setup and clone + 15 seconds per scan, rounded up per job.
+#   20 repos x 10 scans = about 100 runner minutes in total (20 jobs of about 5 minutes).
+#   This is an estimate from those numbers, not a measurement; the first real run replaces it with the real total.
+# Repo list: scripts/same-result-repos.txt (url + pinned commit per line). Fewer than 20 lines = the job stops before scanning.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: same-result-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  estimate:
+    name: Estimate, then check the repo list
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      indexes: ${{ steps.list.outputs.indexes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Show the minutes estimate and list the repos
+        id: list
+        env:
+          RUNS: '10'
+          WANT: '20'
+        run: |
+          set -euo pipefail
+          count="$(node scripts/same-result.mjs count --repos scripts/same-result-repos.txt)"
+          per_job=$(( 2 + (RUNS + 3) / 4 ))
+          total=$(( WANT * per_job ))
+          msg="Estimate: ${WANT} repos x ${RUNS} scans = about ${total} runner minutes (${WANT} jobs of about ${per_job} minutes). Estimated, not measured."
+          echo "$msg"
+          echo "::notice title=Same result minutes estimate::${msg}"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -ne "$WANT" ]; then
+            echo "::error::scripts/same-result-repos.txt has ${count} repos, ${WANT} are needed. Nothing was scanned."
+            exit 1
+          fi
+          echo "indexes=$(node -e "console.log(JSON.stringify([...Array($WANT).keys()]))")" >> "$GITHUB_OUTPUT"
+
+  same-result:
+    name: Repo ${{ matrix.index }}, 10 scans
+    needs: estimate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        index: ${{ fromJSON(needs.estimate.outputs.indexes) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pnpm must exist before setup-node so `cache: pnpm` can resolve the store path.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+        with:
+          version: '9.15.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Scan the pinned repo 10 times, compare
+        env:
+          INDEX: ${{ matrix.index }}
+        run: node scripts/same-result.mjs run --repos scripts/same-result-repos.txt --index "$INDEX" --cli packages/cli/dist/cli.js --runs 10

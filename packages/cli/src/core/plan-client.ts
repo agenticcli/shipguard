@@ -32,6 +32,7 @@ import { readOffer } from './offer-cache.js'
 import { buildRerunCommand } from './rerun.js'
 import { gateGapLine, type DetectedStack } from './plan-lines.js'
 import { detectFrameworks } from './framework.js'
+import { requestedStacks } from './stack-request.js'
 import { loadPolicy } from './policy.js'
 import { resolveRepoIdentity } from './history/index.js'
 import { openHistoryStore } from './history/store.js'
@@ -304,7 +305,7 @@ export async function gateGapFromCache(dir: string): Promise<string | null> {
     const acct = creds ? acctFromAccessToken(creds.accessToken) : null
     const plan = creds
       ? acct !== null ? (await readAccountCache(env.configDir, { acct, now: env.now })).block : unavailableBlock('NOT_FETCHED')
-      : (await readOffer({ configDir: env.configDir, now: env.now, safeMode: env.safeMode }, detected.map((d) => d.key))).block
+      : (await readOffer({ configDir: env.configDir, now: env.now, safeMode: env.safeMode }, requestedStacks(detected.map((d) => d.key)).filter((n) => n !== 'generic'))).block
     const rk = repoKey(repoIdOf(dir))
     const pitch = gateGapLine({
       plan, signedIn: creds !== null, accountStatus: accountStatusOf(plan, nag, acct), detected,

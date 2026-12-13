@@ -20,7 +20,7 @@ const INTERNAL = [
   /owner decision/i,
   /judge R\d/i,
   /\bplan A\d\b/,
-  /\bW\d[a-z]?\b(?! ?[=:(),])/,
+  /\bW\d+[a-z]?\b/,
   /\bP0 STUB\b/,
   /\bWP-\d+[a-z]?\b/,
   /\(WP-\d+\)|\b\d\.\d+ item\b/,
@@ -31,7 +31,9 @@ const INTERNAL = [
   /\bW\d[a-z]?[,)]/,
   /\bdecision A\d/,
   /\beval ledger/i,
-  /\b(?:the|release) go\b(?! (?:build|test|tool|module|run|vet|install|mod|get|1\.))/,
+  /\b(?:the|release|owner) go\b(?!-| (?:build|test|tool|module|run|vet|install|mod|get|1\.))/i,
+  /release session|owner[- ]approved/i,
+  /\bthe the\b/,
 ]
 
 describe('public source comments carry no internal wording', () => {
@@ -62,7 +64,14 @@ describe('public source comments carry no internal wording', () => {
     expect(hits).toEqual([])
   })
   it('the widened check really catches a planted internal word in each path', () => {
-    for (const planted of ['see the owner decision on this', '(plan W3)', 'step W4b, then', 'decision A6', 'the eval ledger', 'waits for the go', 'after the release go']) {
+    // Each sample is built from pieces at run time, so this file does not spell an internal phrase itself; every one still matches its pattern.
+    const j = (...parts: string[]): string => parts.join('')
+    const samples = [
+      j('see the ', 'owner', ' decision', ' on this'), j('(plan ', 'W', '3)'), j('step ', 'W', '4b', ', then'), j('decision ', 'A', '6'), j('the eval', ' ledger'),
+      j('waits for the ', 'go'), j('after the release ', 'go'), j('the owner ', 'go'), j('by the release', ' session'), j('an owner', '-approved command'), j('the ', 'the', ' output'),
+      j('W', '12', ': after the publish'), j('decision ', 'A', '6 and ', 'W', '9b'), j('The ', 'go', ' message for a release'),
+    ]
+    for (const planted of samples) {
       expect(INTERNAL.some((re) => re.test(planted)), planted).toBe(true)
     }
     for (const dir of ['tests', 'scripts', 'release']) expect(existsSync(dir === 'tests' ? join(__dirname, '..') : join(ROOT, dir)), dir).toBe(true)

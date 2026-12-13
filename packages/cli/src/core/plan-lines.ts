@@ -10,6 +10,7 @@
 import type { AccountStatus, PlanBlock } from './plan-types.js'
 import { hasPaidPlan } from './plan.js'
 import { goLink } from './links.js'
+import { requestedStacks } from './stack-request.js'
 
 const MUTE_ENV = 'SHIPGUARD_NO_PROMO=1'
 const UPGRADE_JSON = 'shipguard upgrade --json'
@@ -633,7 +634,9 @@ export function upgradeLines(i: UpgradeInput): string[] {
     out.push('Check at any time what ShipGuard sees: shipguard status')
   }
   out.push('A plain scan that cannot use the rulebook runs general rules and says so; its exit code does not change. A scan run with --pro requires the rulebook: it exits 3 when there is no signed server reply (missing, unverified or offline); when the server\'s signed reply says the limit is used up it runs general rules and its exit code does not change (--allow-degraded runs general rules instead of exiting 3 in the other cases).')
-  if (i.detected.length > 0) out.push(`Asked the rulebook service for: ${i.detected.map((d) => d.key).join(', ')} (framework names only, no code, no paths). Inspect first: shipguard upgrade --dry-run`)
+  // Only the stacks that are really sent (core/stack-request.ts), never every stack the scan detected.
+  const asked = requestedStacks(i.detected.map((d) => d.key)).filter((n) => n !== 'generic')
+  if (i.detected.length > 0) out.push(`Asked the rulebook service for: ${asked.length > 0 ? asked.join(', ') : 'no framework names'} (framework names only, no code, no paths). Inspect first: shipguard upgrade --dry-run`)
   out.push(`Plans as plain text (for agents): ${goLink('pricing-md')}`, 'Stop these hints: shipguard upgrade --mute')
   return out
 }

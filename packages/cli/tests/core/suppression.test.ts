@@ -88,7 +88,7 @@ describe('applySuppressions', () => {
   })
 })
 
-describe('a critical finding is not cleared by a file edit', () => {
+describe('an ignore comment or a `by: agent` entry does not clear a critical finding', () => {
   const files: FileInfo[] = [
     { path: '/abs/config.js', relativePath: 'config.js', content: "// shipguard-ignore: hardcoded_secret -- reviewed\nconst k = 'x'\n" },
   ]

@@ -16,9 +16,9 @@
  * file problem must never turn into a pass; the caller logs and carries on).
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { refuseWrite } from '../utils/paths.js'
+import { refuseWrite, writeFileAtomic } from '../utils/paths.js'
 import { logger } from '../utils/logger.js'
 import {
   CLAUDE_HOOK_TIMEOUT_SECONDS,
@@ -115,9 +115,7 @@ export function writeGateRecord(dir: string, record: GateRecord): boolean {
       // `.shipguard/` must never be committed by accident; setup writes the same file.
       writeFileSync(join(shipguardDir, '.gitignore'), '*\n', 'utf-8')
     }
-    const tmp = `${path}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(record, null, 2) + '\n', 'utf-8')
-    renameSync(tmp, path)
+    writeFileAtomic(path, JSON.stringify(record, null, 2) + '\n')
     return true
   } catch (err) {
     logger.warn(`Could not write ${GATE_LAST_RELATIVE}: ${err instanceof Error ? err.message : String(err)}`)

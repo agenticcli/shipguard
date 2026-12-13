@@ -1,4 +1,4 @@
-/** : how a scan gets its rules and what the plan block says (the output contract "rulebook did not run", 05 "Explicit --pro"). */
+/** How a scan gets its rules and what the plan block says (the output contract "rulebook did not run" and "Explicit --pro"). */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

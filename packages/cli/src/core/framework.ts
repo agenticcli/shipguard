@@ -15,8 +15,10 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 
 // The order the names are reported in (the first non-generic one is the "primary" stack).
 const ORDER = [
-  'nextjs', 'express', 'prisma', 'supabase', 'react', 'firebase', 'typescript-generic', 'postgresql', 'python-generic', 'fastapi',
+  'nextjs', 'express', 'prisma', 'supabase', 'react', 'firebase', 'typescript-generic', 'postgresql', 'python-generic', 'fastapi', 'mcp-sdk',
 ];
+// The official MCP SDK packages (TypeScript): the older single package and the split server package of the newer SDK.
+const MCP_SDK_DEPS = ['@modelcontextprotocol/sdk', '@modelcontextprotocol/server'];
 export const PYTHON_STACKS_ON = false;
 const MAX_WORKSPACE_DIRS = 50;
 const PG_JS_DEPS = ['pg', 'postgres', '@neondatabase/serverless'];
@@ -68,6 +70,8 @@ function detectJsDir(root: string, base: string, pkg: Record<string, unknown>, f
   if (deps['typescript'] || real('tsconfig.json')) add(found, 'typescript-generic', ver(deps['typescript']));
   const pg = PG_JS_DEPS.find((d) => deps[d]);
   if (pg) add(found, 'postgresql', ver(deps[pg]));
+  const mcp = MCP_SDK_DEPS.find((d) => deps[d]);
+  if (mcp) add(found, 'mcp-sdk', ver(deps[mcp]));
 }
 
 /** Workspace folders named by the root: package.json `workspaces` and pnpm-workspace.yaml `packages` (depth 1 only). */

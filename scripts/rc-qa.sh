@@ -14,7 +14,7 @@
 #      the JSON names this version and the verdict is SAFE_TO_SHIP. Telemetry off, safe mode, HOME in the temp dir.
 #      --offline (no registry): the tarball is unpacked and runs on this checkout's node_modules instead; a NOTE says so.
 # Last line: RC-QA|PASS|<version>|sha256=<64 hex>|<tarball path>   or   RC-QA|FAIL|<reason>
-# The go message for a release names this sha256. It writes only inside --out and its own temp dirs.
+# The approval for a release names this sha256. It writes only inside --out and its own temp dirs.
 set -euo pipefail
 
 export SHIPGUARD_TELEMETRY=0 DO_NOT_TRACK=1 SHIPGUARD_SAFE_MODE=1

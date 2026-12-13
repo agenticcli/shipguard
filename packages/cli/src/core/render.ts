@@ -152,6 +152,8 @@ export interface ScanScreenInput {
    * facts lines. Absent = the module is not on, and the screen is what it was.
    */
   agentSetup?: { change: string | null; lines: readonly string[] }
+  /** The machine check lines ("On this machine"): kept apart from the repo findings; empty without a consent. */
+  machineLines?: readonly string[]
   /** Lines from the engine modules' `facts` (modules/index.ts); empty while every module is a stub. */
   moduleLines?: readonly string[]
   /** Name of the plan for the `[<plan> rule]` tag; null = `[rulebook rule]`. */
@@ -161,6 +163,8 @@ export interface ScanScreenInput {
   /** Firebase web config apiKeys noted (public identifiers, not findings). */
   publicIdentifiers?: number
   /** Fix loop: the "since the last run" header and the repeat line above `Next:`. */
+  /** "Verified by rescan" line (and the all-fixed line when it applies), printed on every run. */
+  verifiedLines?: readonly string[]
   fixLoop?: { fixed: number; added: number; repeatLine?: string | null }
   /** Terminal width when stdout is a terminal; undefined = piped (no wrapping at all). */
   columns?: number | null
@@ -441,6 +445,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
   if (input.reportPath) {
     push(result.findings.length > 0 ? `Report: ${input.reportPath}   (all fixes; agents: shipguard scan --json)` : `Report: ${input.reportPath}`)
   }
+  for (const l of input.verifiedLines ?? []) push(l)
   if (input.fixLoop?.repeatLine) push(input.fixLoop.repeatLine)
   push(nextText(input, rerun, blocking, rest.length, rec, incomplete))
   const manifest = input.manifest
@@ -453,6 +458,7 @@ function buildScreen(input: ScanScreenInput, lim: ScreenLimits): string[] {
     if (input.agentSetup.change) push(input.agentSetup.change)
     for (const l of input.agentSetup.lines) push(l)
   }
+  for (const l of input.machineLines ?? []) push(l)
   for (const l of input.moduleLines ?? []) push(l)
 
   if (input.strict && input.exitCode === 1) {

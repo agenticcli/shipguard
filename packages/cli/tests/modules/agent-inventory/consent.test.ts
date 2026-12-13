@@ -26,7 +26,41 @@ afterEach(() => {
   for (const d of [home, project, dir]) rmSync(d, { recursive: true, force: true })
 })
 
-const run = (consent: object = {}) => runInventory({ cwd: project, home, consent: { dir, ...consent } })
+const run = (consent: object = {}, extra: object = {}) => runInventory({ cwd: project, home, consent: { dir, ...consent }, ...extra })
+
+describe('a coding agent or safe mode is never asked', () => {
+  it.each([['agent', { agent: true }], ['safe mode', { safeMode: true }]])('%s: nothing is asked, no grant is written, one line says a person must run it', async (_n, extra) => {
+    const ask = vi.fn(async () => true)
+    const r = await run({ isTerminal: () => true, ask }, extra)
+    expect(ask).not.toHaveBeenCalled()
+    expect(r.consent).toBe('none')
+    expect(r.inventory.user).toBeNull()
+    expect(r.notes).toHaveLength(1)
+    expect(r.notes[0]).toContain('person')
+    expect(r.notes[0]).toContain('`shipguard agent-inventory`')
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+    expect(existsSync(join(dir, 'consent.json'))).toBe(false)
+    expect(existsSync(join(dir, 'consent.key'))).toBe(false)
+  })
+
+  it('a yes a person gave earlier keeps working when an agent runs the command', async () => {
+    expect((await run({ isTerminal: () => true, ask: async () => true })).consent).toBe('recorded')
+    const ask = vi.fn(async () => true)
+    const r = await run({ isTerminal: () => true, ask }, { agent: true })
+    expect(ask).not.toHaveBeenCalled()
+    expect(r.consent).toBe('already')
+    expect(r.inventory.userState).toBe('read')
+    expect(r.notes).toEqual([])
+  })
+
+  it('the command hands the agent and safe-mode state to the inventory', () => {
+    const src = readFileSync(join(__dirname, '../../../src/modules/agent-inventory/command.ts'), 'utf8')
+    expect(src).toMatch(/\.\.\.askBlockers\(\)/)
+    const ctx = readFileSync(join(__dirname, '../../../src/core/run-context.ts'), 'utf8')
+    expect(ctx).toMatch(/agent:\s*detectAgent\(\) !== 'none'/)
+    expect(ctx).toMatch(/safeMode:\s*isSafeMode\(\)/)
+  })
+})
 
 describe('no consent: nothing outside the project is read', () => {
   it('a run without a terminal reads only the project, says why, and writes no consent', async () => {

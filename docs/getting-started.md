@@ -51,7 +51,7 @@ What each option can and cannot stop is in [CI and agent setup](ci-setup.md#setu
 
 ## 5. Fix findings
 
-Each finding has a title, the file and line, an explanation and a suggested fix. To skip a finding on purpose, add an inline comment: `// shipguard-ignore: <ruleId> -- <reason>`. To set project rules, run `shipguard init` to create a policy file.
+Each finding has a title, the file and line, an explanation and a suggested fix. To skip a finding on purpose, add an inline comment: `// shipguard-ignore: <ruleId> -- <reason>` (not for critical findings; use `shipguard ignore` at a terminal). To set project rules, run `shipguard init` to create a policy file.
 
 ## Next
 

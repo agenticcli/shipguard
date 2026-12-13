@@ -73,8 +73,8 @@ describe('clean project: no escape sequence shown as text', () => {
     // `regressionCheckSkippedReason` is present only on a run where the regression check was skipped (the first run in a folder): not compared.
     expect(Object.keys(json).filter((k) => k !== 'regressionCheckSkippedReason')).toEqual([
       'schemaVersion', 'cliVersion', 'runId', 'ok', 'timestamp', 'elapsedMs', 'verdict', 'exit', 'agentAction', 'report', 'stack', 'rules', 'plan',
-      'findings', 'coverage', 'degraded', 'degradedReasons', 'warnings', 'nextSteps', 'telemetry', 'regressions', 'coverageChanged', 'sinceLastRun',
-      'treeDigest', 'policyUsed', 'scanIdReused', 'scanIdReusedReason', 'modules', 'agentSetup', 'recommendation', 'riskScore', 'stateStatus', 'regressionCheckSkipped',
+      'findings', 'coverage', 'degraded', 'degradedReasons', 'warnings', 'nextSteps', 'telemetry', 'regressions', 'coverageChanged', 'sinceLastRun', 'verified',
+      'treeDigest', 'policyUsed', 'scanIdReused', 'scanIdReusedReason', 'modules', 'agentSetup', 'machine', 'recommendation', 'riskScore', 'stateStatus', 'regressionCheckSkipped',
       'exitMeaning', 'creditsWarning', 'filesScanned',
     ])
   })

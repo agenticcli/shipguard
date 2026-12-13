@@ -11,6 +11,7 @@ import { fetchPublicOffer, normalizeStacks, readOffer } from '../core/offer-cach
 import { isMuted, setMuted } from '../core/nag.js'
 import { unavailableBlock } from '../core/plan.js'
 import type { AccountStatus, PlanBlock } from '../core/plan-types.js'
+import { requestedStacks } from '../core/stack-request.js'
 import { openUrl } from '../utils/open-url.js'
 import { logger } from '../utils/logger.js'
 
@@ -44,7 +45,7 @@ export function upgradeCommand(): Command {
       }
 
       const detected = detectedStacks(cwd)
-      const stackNames = normalizeStacks(detected.map((d) => d.key))
+      const stackNames = normalizeStacks(requestedStacks(detected.map((d) => d.key)).filter((n) => n !== 'generic'))
 
       if (opts.dryRun) {
         // The one request this command would make, named in full: nothing is sent.

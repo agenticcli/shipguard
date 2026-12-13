@@ -1,5 +1,5 @@
 /**
- * Plan W12 (public side): scripts/release-facts.sh pre-publish check, sync and post-publish emit,
+ * scripts/release-facts.sh pre-publish check, sync and post-publish emit,
  * plus the shape of the release-facts job in .github/workflows/release.yml.
  * The script runs against a throwaway repo root (--root) and a fake `npm` on PATH: nothing touches the network.
  */
@@ -292,7 +292,7 @@ describe('release-facts.sh emit (post-publish)', () => {
   })
 })
 
-describe('.github/workflows/release.yml: W12 additions', () => {
+describe('.github/workflows/release.yml: release-facts additions', () => {
   const wf = readFileSync(join(ROOT, '.github', 'workflows', 'release.yml'), 'utf-8')
   const code = wf.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
   const job = code.slice(code.indexOf('\n  release-facts:'))
