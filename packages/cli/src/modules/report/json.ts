@@ -24,7 +24,7 @@ export type ReportJsonDimension = Omit<ReportDimension, 'checks'> & { checks: Re
 
 const finding = (f: ReportFinding): ReportFinding => ({
   id: f.id, ids: [...f.ids], dimension: f.dimension, practice: f.practice, title: f.title, status: f.status, severity: f.severity,
-  confidence: f.confidence, shown: f.shown, ...(f.reason ? { reason: f.reason } : {}), fix: f.fix, ...(f.docUrl ? { docUrl: f.docUrl } : {}),
+  confidence: f.confidence, confidenceBasis: f.confidenceBasis, ...(f.sample !== undefined ? { sample: f.sample } : {}), shown: f.shown, ...(f.reason ? { reason: f.reason } : {}), fix: f.fix, ...(f.docUrl ? { docUrl: f.docUrl } : {}),
   evidence: { path: f.evidence.path, ...(f.evidence.key !== undefined ? { key: f.evidence.key } : {}) }, state: f.state, source: f.source,
 })
 

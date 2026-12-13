@@ -79,13 +79,12 @@ export interface ReportOptions {
   version?: string
   /** Findings below this percent are uncovered, not listed. */
   threshold?: number
-  minSample?: number
   /** Share of an area's checks that must have run to rate it. */
   minCoverage?: number
   /** Most an area can be rated while it holds a listed high-severity finding. null = no cap. */
   highCap?: number | null
   /** Measured confidence for a pattern check the code runs, keyed by check id. */
-  measures?: Record<string, { confidence: number; sample: number }>
+  measures?: Record<string, { confidence: number; sample?: number }>
   /** From the last signed descriptor: how many checks each area holds. Printed only when given. */
   rulebookChecks?: Partial<Record<DimensionId, number>>
   /** From the last signed descriptor: how many checks Pro adds. Printed in the upgrade line only when given. */
@@ -109,7 +108,9 @@ export interface ReportInput {
 // ---------------------------------------------------------------------------------------------
 
 export type CheckStatus = 'followed' | 'not-followed' | 'uncovered' | 'not-checked'
-export type UncoveredReason = 'below-threshold' | 'not-measured'
+export type UncoveredReason = 'below-threshold'
+/** starting = the named starting percent (or a direct read); measured = replaced by an eval measure. */
+export type ConfidenceBasis = 'starting' | 'measured'
 
 export interface ReportCheck {
   id: string
@@ -131,8 +132,11 @@ export interface ReportFinding {
   title: string
   status: 'not-followed' | 'uncovered'
   severity: Severity
-  /** Percent, or null when it was not measured. */
-  confidence: number | null
+  /** Percent. */
+  confidence: number
+  confidenceBasis: ConfidenceBasis
+  /** How many cases a measure came from, when known. */
+  sample?: number
   shown: boolean
   reason?: UncoveredReason
   fix: string | null
@@ -183,7 +187,7 @@ export interface ReportChanges {
 export interface Report {
   version: 1
   tier: Tier
-  options: { threshold: number; minSample: number; minCoverage: number; highCap: number | null }
+  options: { threshold: number; minCoverage: number; highCap: number | null }
   dimensions: ReportDimension[]
   findings: ReportFinding[]
   /** Pro areas a Free report does not show. */
