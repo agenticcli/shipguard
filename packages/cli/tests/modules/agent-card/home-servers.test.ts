@@ -123,7 +123,8 @@ describe('user-level tool servers', () => {
       listDir: (p) => fsReader.listDir!(note(p)),
     }
     const g = await gatherReach({ projectDir: proj, homeDir: home, consent: async () => false, reader })
-    for (const p of asked) expect(p === proj || p.startsWith(`${proj}/`), p).toBe(true)
+    // Inside the project, or the existence check of a `.git` entry on a folder above it (to find the project root).
+    for (const p of asked) expect(p === proj || p.startsWith(`${proj}/`) || (p.endsWith('/.git') && `${proj}/`.startsWith(p.slice(0, -4))), p).toBe(true)
     expect(g.report.localFacts.servers.servers).toEqual([])
     expect(g.report.localFacts.servers.unreadable).toEqual([])
   })

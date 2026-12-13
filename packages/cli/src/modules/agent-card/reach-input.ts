@@ -44,6 +44,8 @@ export interface Gathered {
   setup: SetupFacts
   project: ProjectSetup
   homeStatus: 'read' | 'no-consent'
+  /** The folder every project file was read from: the nearest parent holding a `.git` entry, else the folder the command ran in. */
+  projectRoot: string
   /** Doors between agents. null when the home folder was not read: a door cannot be judged from the project part alone. */
   doors: DoorsResultWithNotSeen | null
   /** What the project's own files add (names and hashes only). */
@@ -492,7 +494,26 @@ function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDi
   }
 }
 
-export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
+/**
+ * The project root: the nearest folder (the current one or a parent) that holds a `.git` entry, else the current folder. Only the
+ * existence of `.git` is looked at (no file is opened). The walk stops before the home folder, so a dotfiles repository there never
+ * makes the whole home folder "the project".
+ */
+export function projectRootOf(reader: ReachReader, startDir: string, homeDir: string): string {
+  const home = homeDir.replace(/\/+$/, '')
+  for (let dir = startDir.replace(/(.)\/+$/, '$1'); ;) {
+    if (dir === home) return startDir
+    const k = reader.pathKind(`${dir}/.git`)
+    if (k === 'dir' || k === 'file') return dir
+    const up = dir.slice(0, dir.lastIndexOf('/'))
+    if (up === '' || up === dir) return startDir
+    dir = up
+  }
+}
+
+export async function gatherReach(given: GatherOptions): Promise<Gathered> {
+  const projectRoot = projectRootOf(given.reader ?? fsReader, given.projectDir, given.homeDir)
+  const opts: GatherOptions = { ...given, projectDir: projectRoot }
   const platform = opts.platform ?? process.platform
   const presence = await collectKeyFilePresence({
     projectDir: opts.projectDir,
@@ -527,7 +548,7 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
   }
   // The person's own servers and hooks: read only with the yes (the reader answers "unreadable" for the home folder otherwise, and
   // nothing is opened). The Codex project hooks files come in too, unless the project is marked untrusted (then Codex loads none).
-  const home: HomeAdds = homeOk ? readHomeAdds(reader, opts.homeDir, [opts.projectDir]) : noHomeAdds()
+  const home: HomeAdds = homeOk ? readHomeAdds(reader, opts.homeDir, [...new Set([projectRoot, given.projectDir])]) : noHomeAdds()
   if ((codex.facts as CodexFacts).trust.state !== 'untrusted') {
     const cp = readCodexProjectHooks(reader, opts.projectDir)
     home.hooks.push(...cp.hooks)
@@ -545,6 +566,7 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
     setup: setupFacts(claude.facts as ClaudeFacts, entries, opts.projectDir, adds),
     project: projectSetup(claude.facts as ClaudeFacts, reader, opts.projectDir, homeStatus),
     homeStatus,
+    projectRoot,
     doors,
     adds,
     report: {
