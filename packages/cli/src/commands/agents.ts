@@ -147,7 +147,8 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
-      const r = await agentReachConsent({ agentRun: detectAgent() !== 'none' })
+      // `--json` is for a program reading the output: it never waits for an answer (a stored yes still counts).
+      const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(o.json ? { isTerminal: () => false } : {}) })
       if (!r.ok) {
         refusal = consentRefusedLine(r.reason)
         refusalReason = r.reason.toLowerCase().replace(/_/g, '-')
@@ -194,7 +195,8 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
     account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
   }
-  // The file on disk holds no paid rule text except the open findings (the person's own agent needs them to fix the setup).
+  // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
+  // severity and the person's own evidence stay). Checks that come from the public code stay in full.
   // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
   const notWritten = writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
   if (o.json) {
