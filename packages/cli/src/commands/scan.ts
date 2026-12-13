@@ -1,5 +1,5 @@
 import { Command, Option } from 'commander'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
@@ -8,6 +8,7 @@ import { generateReport } from '../core/report.js'
 import { toSarif } from '../core/sarif.js'
 import { loadPolicy, PolicyFileError } from '../core/policy.js'
 import { isGitRepo } from '../core/git.js'
+import { readManifest } from '../core/manifest-read.js'
 import { logger } from '../utils/logger.js'
 import { goLink } from '../core/links.js'
 import {
@@ -37,7 +38,6 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
-import { MAX_ITEM_BYTES, readRegularFile } from '../modules/agent-inventory/read.js'
 import { scanAgentBlock } from '../modules/agent-card/reach-input.js'
 import { orderScanOutput } from '../modules/agent-card/screen.js'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
@@ -517,12 +517,16 @@ function checkScanPath(absPath: string): { code: 'PATH_NOT_FOUND' | 'PATH_NOT_A_
  */
 function headerName(cwd: string, policyName: string): string {
   if (existsSync(join(cwd, 'shipguard.policy.yml'))) return policyName
-  try {
-    const read = readRegularFile(join(cwd, 'package.json'), MAX_ITEM_BYTES)
-    const name = read.state === 'ok' ? (JSON.parse(read.text) as { name?: unknown }).name : undefined
-    if (typeof name === 'string' && name.trim() !== '') return name.trim()
-  } catch (err) {
-    logger.debug(`header name: no readable package.json name (${err instanceof Error ? err.message : String(err)})`)
+  // Guarded read: a linked, non-regular or oversized package.json is not opened (the reader warns once).
+  const text = readManifest(cwd, 'package.json')
+  if (text !== null) {
+    try {
+      const name = (JSON.parse(text) as { name?: unknown } | null)?.name
+      if (typeof name === 'string' && name.trim() !== '') return name.trim()
+    } catch {
+      // Fixed text on purpose: a parse error from the runtime repeats a piece of the file.
+      logger.debug('header name: package.json has no readable name')
+    }
   }
   return basename(cwd) || policyName
 }
