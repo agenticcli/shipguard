@@ -26,6 +26,176 @@
     }
   },
   "definitions": {
+    "agentSetup": {
+      "description": "Next to the agentReach block: what the project folder itself adds for coding agents. Counts and names only; no rule text and no tool descriptions.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "machine", "allowRules", "projectAdds", "notJudged", "plugins", "toolDescriptions", "personStep"],
+      "properties": {
+        "scope": { "const": "project" },
+        "machine": { "enum": ["not-read:no-consent", "read"], "description": "not-read:no-consent = the home folder was not read because nobody said yes." },
+        "allowRules": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total", "runAnything"],
+          "properties": { "total": { "type": "integer", "minimum": 0 }, "runAnything": { "type": "integer", "minimum": 0 } }
+        },
+        "projectAdds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["servers", "hooks"],
+          "properties": { "servers": { "type": "integer", "minimum": 0 }, "hooks": { "type": "integer", "minimum": 0 } }
+        },
+        "notJudged": { "description": "Project files that could not be read or are not understood. Their part of the counts is unknown, not zero.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "plugins": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "count", "names"],
+          "properties": {
+            "state": { "enum": ["none", "enabled", "not-read"] },
+            "count": { "type": "integer", "minimum": 0 },
+            "names": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "toolDescriptions": { "const": "not-read" },
+        "personStep": { "type": "string", "minLength": 1 }
+      }
+    },
+    "doorEdge": {
+      "description": "One fact behind a door. machine = read from a file here; vendor = the vendor's documented rule for this agent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fact", "from", "sources"],
+      "properties": {
+        "fact": { "type": "string", "minLength": 1 },
+        "from": { "enum": ["machine", "vendor"] },
+        "sources": { "type": "array", "items": { "$ref": "#/definitions/source" } }
+      }
+    },
+    "door": {
+      "description": "A way an agent can rewrite its own settings (a) or another agent's settings, tool server or hook files (b) without asking. Returned only when every fact behind it was read.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "agent", "target", "headline", "way", "files", "edges"],
+      "properties": {
+        "id": { "enum": ["a", "b"] },
+        "agent": { "enum": ["claude-code", "codex"] },
+        "target": { "enum": ["claude-code", "codex", null] },
+        "headline": { "type": "string", "minLength": 1 },
+        "way": { "enum": ["directly", "through a program it may run", null] },
+        "files": { "description": "Project-relative control files behind the door.", "type": "array", "items": { "type": "string" } },
+        "edges": { "type": "array", "items": { "$ref": "#/definitions/doorEdge" } }
+      }
+    },
+    "projectAddsEntry": {
+      "description": "What the project folder adds for one agent: tool servers and hooks. A fact, never a door.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "headline", "files", "edges", "servers", "versionNotFixed", "launchUnknown", "hooks", "approvedWithoutAsking", "runsOutsideSandbox", "unreadable"],
+      "properties": {
+        "agent": { "enum": ["claude-code", "codex"] },
+        "headline": { "type": "string", "minLength": 1 },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "edges": { "type": "array", "items": { "$ref": "#/definitions/doorEdge" } },
+        "servers": { "type": "integer", "minimum": 0 },
+        "versionNotFixed": { "description": "Servers whose launch is read and whose version is not fixed.", "type": "integer", "minimum": 0 },
+        "launchUnknown": { "description": "Servers whose launch could not be read for sure.", "type": "integer", "minimum": 0 },
+        "hooks": { "type": "integer", "minimum": 0 },
+        "approvedWithoutAsking": { "type": "boolean" },
+        "runsOutsideSandbox": { "type": "boolean" },
+        "unreadable": { "description": "Project files that could not be read: their part of the count is unknown.", "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "doors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["doors", "projectAdds", "unsettled"],
+      "properties": {
+        "doors": { "type": "array", "items": { "$ref": "#/definitions/door" } },
+        "projectAdds": { "type": "array", "items": { "$ref": "#/definitions/projectAddsEntry" } },
+        "unsettled": {
+          "description": "Agents whose start mode has more than one answer: their doors are not judged.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["agent", "why"],
+            "properties": { "agent": { "enum": ["claude-code", "codex"] }, "why": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    "keyFiles": {
+      "description": "Files that usually hold keys, as found by name and file kind only. Their contents are never opened and no folder is listed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["names"],
+      "properties": {
+        "names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "notChecked": { "type": "integer", "minimum": 0 },
+        "looked": { "description": "What was looked at when none were found.", "enum": ["project", "project and home"] }
+      }
+    },
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "kind", "change", "class", "headline", "old", "new", "text"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["agent", "cell", "setting", "allow", "deny", "server", "hook", "plugin", "skill", "instruction"] },
+        "change": { "enum": ["new", "removed", "changed"] },
+        "class": { "enum": ["new-way-to-run", "new-secret", "new-network", "wider", "quiet-edit", "quiet-version", "quiet-narrower"] },
+        "headline": { "type": "boolean" },
+        "old": { "type": ["string", "null"], "description": "null when the thing is new." },
+        "new": { "type": ["string", "null"], "description": "null when the thing is gone." },
+        "text": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cellChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "axis", "old", "new", "widened", "text"],
+      "properties": {
+        "agent": { "type": "string", "minLength": 1 },
+        "axis": { "enum": ["runPrograms", "writeOutsideProject", "network", "readKeyFiles"] },
+        "old": { "type": "string" },
+        "new": { "type": "string" },
+        "widened": { "type": "boolean" },
+        "text": { "type": "string", "minLength": 1 }
+      }
+    },
+    "changes": {
+      "description": "The setup now against the setup the person approved. state says what could be compared: a lock that is missing, unreadable, older, of an unknown layout or tampered with is said as that, never as no change.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["lock-missing", "lock-unreadable", "lock-tampered", "lock-older", "lock-unknown", "key-changed", "project-not-approved", "quiet", "changes"] },
+        "why": { "type": "string" },
+        "approvedAt": { "type": "string" },
+        "surfaces": { "type": "integer", "minimum": 0 },
+        "report": {
+          "description": "Only with state changes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "approvedAt", "headlines", "quiet", "cellChanges", "unchanged", "surfaces"],
+          "properties": {
+            "state": { "enum": ["quiet", "quiet-changes", "headlines"] },
+            "approvedAt": { "type": "string" },
+            "headlines": { "type": "array", "items": { "$ref": "#/definitions/change" } },
+            "quiet": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["count", "items"],
+              "properties": { "count": { "type": "integer", "minimum": 0 }, "items": { "type": "array", "items": { "$ref": "#/definitions/change" } } }
+            },
+            "cellChanges": { "type": "array", "items": { "$ref": "#/definitions/cellChange" } },
+            "unchanged": { "type": "integer", "minimum": 0 },
+            "surfaces": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
     "cellValue": {
       "description": "What happens when the agent tries the action. none = it cannot, or the action is refused without asking. asks = the person is asked each time. a model decides = a second model approves or blocks the action, the person is not asked. silent = it runs without asking anyone.",
       "enum": ["none", "asks", "a model decides", "silent"]

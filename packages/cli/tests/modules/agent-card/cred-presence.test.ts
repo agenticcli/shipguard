@@ -67,6 +67,14 @@ describe('the path table', () => {
     const names = KEY_FILE_PATHS.map((e) => `${e.base}:${e.rel}`)
     expect(new Set(names).size).toBe(names.length)
   })
+  it('lists the Codex login file and the Google and Azure cloud login folders by name, and a folder is checked as a folder only', () => {
+    const find = (rel: string) => KEY_FILE_PATHS.find((e) => e.base === 'home' && e.rel === rel)
+    expect(find('.codex/auth.json')).toMatchObject({ kind: 'file' })
+    expect(find('.config/gcloud')).toMatchObject({ kind: 'directory' })
+    expect(find('.azure')).toMatchObject({ kind: 'directory' })
+    // A listed folder is one name: nothing under it is listed.
+    expect(KEY_FILE_PATHS.filter((e) => e.rel.startsWith('.config/gcloud/') || e.rel.startsWith('.azure/'))).toEqual([])
+  })
   it('--what-it-reads names every listed path and says only presence is checked', () => {
     const text = whatItReadsLines().join('\n')
     for (const e of KEY_FILE_PATHS) expect(text).toContain(e.name.replace('{uid}', '<uid>'))
