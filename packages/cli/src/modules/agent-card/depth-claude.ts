@@ -16,7 +16,7 @@
  * What these pages do not settle is printed as "not judged", never as an answer.
  */
 import type { Axes, AxisKey, CellValue, Layer, ReachReader, Resolution, ResolveContext, Source } from './axes.js'
-import { AXIS_KEYS } from './axes.js'
+import { AXIS_KEYS, readInsideProject } from './axes.js'
 import type { ClaudeFacts } from './resolve-claude.js'
 import { asObject, type ClaudeLayers } from './mode.js'
 import { ruleReach, parseRule } from './run-anything.js'
@@ -87,7 +87,7 @@ function gather(reader: ReachReader, ctx: ResolveContext): Gathered {
     if (walk.truncated) out.unread.push({ layer: r.layer, file: esc(r.shown), why: 'too many files' })
     for (const abs of walk.files) {
       const rel = abs.slice(r.abs.length + 1)
-      const t = reader.readText(abs)
+      const t = readInsideProject(reader, ctx.projectRoot, abs)
       if (t.state === 'missing') continue
       if (t.state !== 'ok') { out.unread.push({ layer: r.layer, file: esc(`${r.shown}/${rel}`), why: t.state === 'symlink' ? 'a link, not followed' : 'unreadable' }); continue }
       const parts = rel.split('/')

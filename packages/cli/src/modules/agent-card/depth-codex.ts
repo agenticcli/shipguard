@@ -16,7 +16,7 @@
  */
 import { posix } from 'node:path'
 import type { Axes, AxisKey, Layer, ReachReader, Resolution, ResolveContext, Source } from './axes.js'
-import { AXIS_KEYS } from './axes.js'
+import { AXIS_KEYS, readInsideProject } from './axes.js'
 import type { CodexFacts, CodexLayers } from './resolve-codex.js'
 import { ruleReach } from './run-anything.js'
 import { scrubSecretShapes } from '../../core/redact.js'
@@ -210,7 +210,7 @@ export function applyCodexDepth(
       for (const abs of walk.files) {
         const file = esc(`${p.shown}/rules${abs.slice(p.abs.length + 6)}`)
         if (p.layer === 'project') sawProject = true
-        const t = reader.readText(abs)
+        const t = readInsideProject(reader, ctx.projectRoot, abs)
         if (t.state === 'missing') continue
         const rules = t.state === 'ok' ? parseRules(t.text) : null
         if (rules === null) { stuck.push(file); continue }

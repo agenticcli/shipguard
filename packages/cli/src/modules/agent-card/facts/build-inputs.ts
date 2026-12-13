@@ -4,7 +4,7 @@
  * Nothing here judges anything: entries are parsed and kept in memory for the producers, then dropped.
  */
 import { lstatSync } from 'node:fs'
-import type { ReachReader, ResolveContext } from '../axes.js'
+import { readInsideProject, type ReachReader, type ResolveContext } from '../axes.js'
 import { claudeJsonSlice, type ClaudeJsonSlice } from './claude-json.js'
 import { asObject, type ClaudeLayer, type ClaudeLayers } from '../mode.js'
 import type { CodexLayer, CodexLayers } from '../resolve-codex.js'
@@ -122,7 +122,7 @@ function readMarkdown(reader: ReachReader, ctx: ResolveContext): ReadList<RawMar
     const walk = walkFiles(reader, r.abs, r.match)
     if (walk.blocked.length > 0 || walk.truncated) out.complete = false
     for (const abs of walk.files) {
-      const t = reader.readText(abs)
+      const t = readInsideProject(reader, ctx.projectRoot, abs)
       if (t.state === 'missing') continue
       if (t.state !== 'ok') { out.complete = false; continue }
       const fm = parseFrontmatter(t.text)

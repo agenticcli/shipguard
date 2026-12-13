@@ -5,6 +5,7 @@
  */
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { parseTomlLite } from '../../../agent-inventory/toml-lite.js'
+import { readInsideProject } from '../../axes.js'
 import { RANK, asObject } from '../../mode.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 import { nameValue } from '../name-value.js'
@@ -52,7 +53,7 @@ function devcontainer(i: FactInputs): PlainFact[] {
   const flags = new Set<string>()
   let complete = true
   for (const f of ['.devcontainer/devcontainer.json', '.devcontainer.json']) {
-    const t = i.reader.readText(`${i.projectRoot}/${f}`)
+    const t = readInsideProject(i.reader, i.projectRoot, `${i.projectRoot}/${f}`)
     if (t.state === 'missing') continue
     if (t.state !== 'ok') { complete = false; continue }
     try {
@@ -118,7 +119,7 @@ function codexAgents(i: FactInputs): PlainFact[] {
   for (const e of l.entries) {
     if (!e.name.endsWith('.toml')) continue
     if (e.kind !== 'file') { complete = false; continue }
-    const t = i.reader.readText(`${dir}/${e.name}`)
+    const t = readInsideProject(i.reader, i.projectRoot, `${dir}/${e.name}`)
     if (t.state === 'missing') continue
     const toml = t.state === 'ok' ? parseTomlLite(t.text) : null
     if (toml === null) { complete = false; continue }

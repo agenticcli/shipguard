@@ -5,6 +5,7 @@
  */
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { plainValue } from '../../row-facts.js'
+import { readInsideProject } from '../../axes.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 import type { PackageFact } from '../packages.js'
 
@@ -87,7 +88,7 @@ export function readWorkflows(i: FactInputs): WorkflowRead {
     for (const e of l.entries) {
       if (!/\.ya?ml$/i.test(e.name)) continue
       if (e.kind !== 'file') { res.complete = false; continue }
-      const t = i.reader.readText(`${dir}/${e.name}`)
+      const t = readInsideProject(i.reader, i.projectRoot, `${dir}/${e.name}`)
       if (t.state === 'missing') continue
       if (t.state !== 'ok') { res.complete = false; continue }
       res.uses.push(...parseWorkflow(t.text))

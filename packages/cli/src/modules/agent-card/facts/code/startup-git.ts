@@ -5,6 +5,7 @@
  */
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { plainValue } from '../../row-facts.js'
+import { readInsideProject } from '../../axes.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 
 export interface GitConfigRead { keys: string[]; storeHelper: boolean }
@@ -48,7 +49,7 @@ export function parseGitConfig(text: string): GitConfigRead {
 type Cfg = { state: 'ok'; read: GitConfigRead } | { state: 'missing' } | { state: 'bad' }
 
 function readCfg(i: FactInputs, abs: string): Cfg {
-  const r = i.reader.readText(abs)
+  const r = readInsideProject(i.reader, i.projectRoot, abs)
   if (r.state === 'missing') return { state: 'missing' }
   if (r.state !== 'ok') return { state: 'bad' }
   return { state: 'ok', read: parseGitConfig(r.text) }
