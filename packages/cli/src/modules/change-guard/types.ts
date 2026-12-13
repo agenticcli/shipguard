@@ -6,11 +6,9 @@
  * (a hash of a secret is never stored).
  */
 
-// Same names and shapes as agent-card/axes.ts (CellValue, AxisKey, AXIS_KEYS). Declared here only until that file is on this
-// branch; then replace this block with `import { AXIS_KEYS, type AxisKey, type CellValue } from '../agent-card/axes.js'`.
-export type CellValue = 'none' | 'asks' | 'a model decides' | 'silent'
-export type AxisKey = 'runPrograms' | 'writeOutsideProject' | 'network' | 'readKeyFiles'
-export const AXIS_KEYS: readonly AxisKey[] = ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles']
+import { AXIS_KEYS, type AxisKey, type CellValue } from '../agent-card/axes.js'
+export { AXIS_KEYS }
+export type { AxisKey, CellValue }
 
 /** The part of an agent-card cell the lock keeps (no sources). */
 export interface CellFacts {
