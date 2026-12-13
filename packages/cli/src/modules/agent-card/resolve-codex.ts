@@ -475,7 +475,8 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
 
   const cellOpts = (sandboxed: boolean) => ({ sandboxed })
   const all = (word: CellValue, withCounts: boolean): Axes => {
-    const counts = withCounts && input.keyFiles && input.keyFiles.length > 0 ? { counts: { silent: input.keyFiles.length } } : {}
+    // Absent list = not checked (no counts); empty list = checked and none found (empty counts).
+    const counts = withCounts && input.keyFiles ? { counts: input.keyFiles.length > 0 ? { silent: input.keyFiles.length } : {} } : {}
     return {
       runPrograms: judgedCell(word, [...modeSources], cellOpts(false)),
       writeOutsideProject: judgedCell(word, [...modeSources]),

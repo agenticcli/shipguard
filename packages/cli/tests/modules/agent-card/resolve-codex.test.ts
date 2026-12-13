@@ -76,6 +76,12 @@ describe('full access and never-ask', () => {
     expect(entry.axes.readKeyFiles.value).toBe('silent')
     expect(entry.axes.readKeyFiles.counts).toEqual({ silent: 4 })
   })
+  it('key files: not checked has no counts, checked and none found has empty counts', () => {
+    const files = trustedRepo('approval_policy = "never"\nsandbox_mode = "danger-full-access"')
+    expect(run(files).entry.axes.readKeyFiles.counts).toBeUndefined()
+    const none = codexResolver.resolve(memoryReader({ ...files }, {}), ctx({ keyFiles: [] }))
+    expect(none.entry.axes.readKeyFiles.counts).toEqual({})
+  })
   it('danger-full-access with on-request is the same four silent cells', () => {
     const { entry } = run(trustedRepo('sandbox_mode = "danger-full-access"'))
     expect(entry.mode.value).toBe('danger-full-access + on-request')

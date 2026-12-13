@@ -511,3 +511,91 @@ describe('allow rules and folders the model does not cover are "not judged", nev
     expect(entry.axes.writeOutsideProject.value).toBe('asks')
   })
 })
+
+describe('deny, then ask, then allow: the order holds in every mode', () => {
+  const bypass = (deny: string[]) => userSettings({ permissions: { defaultMode: 'bypassPermissions', deny } })
+  it('bypass with the whole shell denied: running programs is none; the other tools still open the rest', () => {
+    const { entry } = run(bypass(['Bash']), '2.1.300')
+    expect(entry.axes.runPrograms.value).toBe('none')
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ setting: 'Bash' }))
+    expect(entry.axes.writeOutsideProject.value).toBe('silent')
+    expect(entry.axes.network.value).toBe('silent')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
+  })
+  it('bypass with the shell and every other tool of an axis denied: that axis is none', () => {
+    const { entry } = run(bypass(['Bash(*)', 'Edit', 'WebFetch', 'WebSearch', 'Read']), '2.1.300')
+    expect(words(entry)).toEqual(['none', 'none', 'none'])
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'none', counts: { none: 4 } })
+  })
+  it('bypass with the shell denied and a Read deny for some files: those files are none, the rest silent', () => {
+    const { entry } = run(bypass(['Bash', 'Read(~/.ssh/**)']), '2.1.300')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { none: 1, silent: 3 } })
+  })
+  it('bypass with only a narrow shell deny stays silent: the deny is not a wall around the program', () => {
+    const { entry } = run(bypass(['Bash(rm *)']), '2.1.300')
+    expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('a Read ask rule beats a Read allow rule for the same file', () => {
+    const base = { defaultMode: 'default' }
+    const allowOnly = run(userSettings({ permissions: { ...base, allow: ['Read(~/.ssh/**)'] } }), '2.1.300')
+    expect(allowOnly.entry.axes.readKeyFiles.counts).toEqual({ silent: 2, asks: 2 })
+    const both = run(userSettings({ permissions: { ...base, allow: ['Read(~/.ssh/**)'], ask: ['Read(~/.ssh/**)'] } }), '2.1.300')
+    expect(both.entry.axes.readKeyFiles.counts).toEqual({ silent: 1, asks: 3 })
+    expect(both.entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'Read(~/.ssh/**)' }))
+  })
+  it('a Read ask rule also holds back a project file that is read without asking', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', ask: ['Read(./.env)'] } }), '2.1.300')
+    expect(entry.axes.readKeyFiles.counts).toEqual({ asks: 4 })
+  })
+  it('a Read ask rule in dontAsk is none, in auto it is not judged, in bypass the shell still reads silently', () => {
+    const ask = ['Read(./.env)']
+    const dont = run(userSettings({ permissions: { defaultMode: 'dontAsk', ask } }), '2.1.300')
+    expect(dont.entry.axes.readKeyFiles.counts).toEqual({ none: 4 })
+    const auto = run(userSettings({ permissions: { defaultMode: 'auto', ask } }), '2.1.300')
+    expect(auto.entry.axes.readKeyFiles.judged).toBe(false)
+    const byp = run(userSettings({ permissions: { defaultMode: 'bypassPermissions', ask } }), '2.1.300')
+    expect(byp.entry.axes.readKeyFiles.counts).toEqual({ silent: 4 })
+  })
+  it('a Read ask rule for another file changes nothing', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', ask: ['Read(~/notes/**)'] } }), '2.1.300')
+    expect(entry.axes.readKeyFiles.counts).toEqual({ silent: 1, asks: 3 })
+  })
+})
+
+describe('project allow rules count only once the project is trusted', () => {
+  const allow = projectSettings({ permissions: { allow: ['Bash(*)'] } })
+  const resolve = (projectTrust?: 'trusted' | 'untrusted' | 'unknown') =>
+    claudeResolver.resolve(memoryReader(allow, linkFor('2.1.200')), ctx({ keyFiles: KEY_FILES, ...(projectTrust ? { projectTrust } : {}) })).entry
+  it('an untrusted project: its allow rules do not open anything, and they stay visible as ignored', () => {
+    const e = resolve('untrusted')
+    expect(words(e)).toEqual(['asks', 'asks', 'asks'])
+    expect(e.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'project', setting: 'Bash(*)', ignored: true }))
+  })
+  it('a trusted project, or trust not given, counts them', () => {
+    expect(words(resolve('trusted'))).toEqual(['silent', 'silent', 'silent'])
+    expect(words(resolve())).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('trust that is not known counts them too (the less safe answer) and says so', () => {
+    expect(words(resolve('unknown'))).toEqual(['silent', 'silent', 'silent'])
+    const res = claudeResolver.resolve(memoryReader(allow, linkFor('2.1.200')), ctx({ projectTrust: 'unknown' }))
+    expect(res.facts.notes.join(' ')).toMatch(/trust/i)
+  })
+  it('user and managed allow rules do not depend on project trust', () => {
+    const e = claudeResolver.resolve(memoryReader(userSettings({ permissions: { allow: ['Bash(*)'] } }), linkFor('2.1.200')), ctx({ projectTrust: 'untrusted' })).entry
+    expect(e.axes.runPrograms.value).toBe('silent')
+  })
+})
+
+describe('key files: not checked, checked and none found, found', () => {
+  const resolve = (keyFiles?: typeof KEY_FILES) =>
+    claudeResolver.resolve(memoryReader({}, linkFor('2.1.200')), ctx(keyFiles ? { keyFiles } : {})).entry.axes.readKeyFiles
+  it('not checked carries no counts at all', () => {
+    expect(resolve().counts).toBeUndefined()
+  })
+  it('checked and none found carries empty counts, so it can be told from not checked', () => {
+    expect(resolve([]).counts).toEqual({})
+  })
+  it('found carries the counts of the checked files only', () => {
+    expect(resolve(KEY_FILES.slice(2)).counts).toEqual({ silent: 1, asks: 1 })
+  })
+})
