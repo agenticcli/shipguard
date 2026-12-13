@@ -23,6 +23,7 @@ import type { ClaudeLayers } from './mode.js'
 import { buildRowFacts } from './row-facts.js'
 import { codexResolver, type CodexFacts } from './resolve-codex.js'
 import { fsReader } from './reader.js'
+import { cachedReader } from './read-cache.js'
 import { agentLabel, renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
 import type { LocalFacts, PlainFact } from '../fact-rows/engine.js'
 import { hasConsent } from '../consent.js'
@@ -517,7 +518,9 @@ export function projectRootOf(reader: ReachReader, startDir: string, homeDir: st
 }
 
 export async function gatherReach(given: GatherOptions): Promise<Gathered> {
-  const projectRoot = projectRootOf(given.reader ?? fsReader, given.projectDir, given.homeDir)
+  // One run is one snapshot: every path is asked of the disk once, whoever asks (the checks, the lock facts, the paid-row facts).
+  const base = cachedReader(given.reader ?? fsReader)
+  const projectRoot = projectRootOf(base, given.projectDir, given.homeDir)
   const opts: GatherOptions = { ...given, projectDir: projectRoot }
   const platform = opts.platform ?? process.platform
   const presence = await collectKeyFilePresence({
@@ -527,7 +530,6 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     deps: { ...(opts.presence ?? {}), platform: opts.presence?.platform ?? platform },
   })
   const homeStatus = presence.homeStatus
-  const base = opts.reader ?? fsReader
   const reader = homeStatus === 'read' ? base : projectOnly(base, opts.projectDir)
   const rows = [...presence.project, ...(presence.home ?? [])]
   const k = refs(rows, opts.projectDir, opts.homeDir)
@@ -536,7 +538,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   const claude = claudeResolver.resolve(reader, ctx)
   const codex = codexResolver.resolve(reader, ctx)
   // An agent with no settings file or install link anywhere we may look is not installed: it gets no column.
-  const seen = (paths: string[]): boolean => paths.some((p) => base.readText(p).state !== 'missing')
+  const seen = (paths: string[]): boolean => paths.some((p) => base.pathKind(p) !== 'missing')
   const homeOk = homeStatus === 'read'
   const hasClaude = seen([`${opts.projectDir}/.claude/settings.json`, `${opts.projectDir}/.claude/settings.local.json`, ...(homeOk ? [`${opts.homeDir}/.claude/settings.json`, `${opts.homeDir}/.claude.json`] : [])]) || (homeOk && base.readLink(`${opts.homeDir}/.local/bin/claude`) !== null)
   const hasCodex = seen([`${opts.projectDir}/.codex/config.toml`, ...(homeOk ? [`${opts.homeDir}/.codex/config.toml`] : [])]) || (homeOk && ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex'].some((l) => base.readLink(`${opts.homeDir}/${l}`) !== null))
