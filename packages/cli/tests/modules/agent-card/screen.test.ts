@@ -240,6 +240,19 @@ describe('JSON agentReach block', () => {
     expect(text).not.toContain('"extra"')
   })
 
+  it('hidden and control characters from a settings file never reach the JSON; a setting that is not a plain key name is hashed', () => {
+    const c = claude()
+    const hidden = 'a‮b​c\u{E0041}d\u009Be'
+    c.axes.runPrograms.sources[0] = { layer: 'project', file: `x${hidden}.json`, setting: 'permissions.defaultMode', value: hidden }
+    c.axes.network.sources = [{ layer: 'project', file: 'a.json', setting: 'plain words zz-private-text', value: 'v' }, { layer: 'project', file: 'a.json', setting: 'Bash(zz-private-text', value: 'v' }]
+    const text = JSON.stringify(agentReachJson(reach([c])))
+    for (const ch of ['‮', '​', '\u{E0041}', '\u009B']) expect(text).not.toContain(ch)
+    expect(text).not.toContain('zz-private-text')
+    expect(text).toContain('permissions.defaultMode')
+    expect(text).toMatch(/Bash\(rule [0-9a-f]{8}\)/)
+    expect(text).toMatch(/setting\(rule [0-9a-f]{8}\)/)
+  })
+
   it('a block that does not fit is caught by the validator', () => {
     const bad = { ...agentReachJson(reach([claude()])), extra: 1 }
     expect(validateAgentReach(bad)).not.toEqual([])

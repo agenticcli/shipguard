@@ -124,7 +124,7 @@ export function ensureShipguardDirIgnored(root: string): void {
     const dir = resolve(root, '.shipguard')
     mkdirSync(dir, { recursive: true })
     const ignore = resolve(dir, '.gitignore')
-    if (!existsSync(ignore)) writeFileSync(ignore, '*\n', 'utf-8')
+    if (!existsSync(ignore)) writeFileSync(ignore, '*\n', { encoding: 'utf-8', mode: 0o600 })
   } catch (err) {
     if (!saveProblem(err)) logger.warn(`Could not write .shipguard/.gitignore: ${err instanceof Error ? err.message : err}`)
   }

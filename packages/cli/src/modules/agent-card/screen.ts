@@ -250,11 +250,19 @@ export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREE
 // JSON
 // ---------------------------------------------------------------------------------------------
 
-/** A permission rule such as `Bash(python3 *)` never leaves in JSON: only the tool name, a short hash of the rule and nothing else. */
+/** A setting name: plain letters, digits and a few joiners. Anything else (rule text, a flag with a value) is not a name. */
+const KEY_NAME = /^[A-Za-z][A-Za-z0-9_.:/-]{0,79}$/
+const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_.:-]{0,39}$/
+
+/**
+ * A permission rule such as `Bash(python3 *)` never leaves in JSON: only the tool name, a short hash of the rule and nothing
+ * else. The same holds for every setting text that is not a plain key name.
+ */
 const redactSetting = (setting: string): string => {
+  if (KEY_NAME.test(setting)) return setting
   const open = setting.indexOf('(')
-  if (open <= 0 || !setting.endsWith(')')) return setting
-  return `${setting.slice(0, open)}(rule ${createHash('sha256').update(setting).digest('hex').slice(0, 8)})`
+  const head = open > 0 && TOOL_NAME.test(setting.slice(0, open)) ? setting.slice(0, open) : 'setting'
+  return `${head}(rule ${createHash('sha256').update(setting).digest('hex').slice(0, 8)})`
 }
 
 const pickSource = (s: AgentReachEntry['mode']['sources'][number]): AgentReachEntry['mode']['sources'][number] => ({
@@ -270,8 +278,15 @@ function pickCell(c: Cell): Cell {
   }
 }
 
-/** The `agentReach` block, copied field by field so nothing outside the published shape can reach the output. */
+/**
+ * The `agentReach` block, copied field by field so nothing outside the published shape can reach the output, and every string
+ * through the safe-text step (file names, settings and values come from the project's own files).
+ */
 export function agentReachJson(reach: AgentReach): AgentReach {
+  return cleanStrings(agentReachCopy(reach))
+}
+
+function agentReachCopy(reach: AgentReach): AgentReach {
   return {
     schemaVersion: 1,
     scope: reach.scope,

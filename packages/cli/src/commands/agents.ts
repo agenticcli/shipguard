@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Command } from 'commander'
 import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
-import { pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
+import { ensureShipguardDirIgnored, pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
 import {
   accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type ReportInput,
 } from '../modules/report/index.js'
@@ -35,11 +35,10 @@ function writeFindingsFile(projectDir: string, json: unknown): string | null {
   const why = pathEscapeReason(projectDir, FINDINGS_FILE)
   if (why !== null) return `Findings file not written: ${why}.`
   try {
-    const dir = join(projectDir, '.shipguard')
-    mkdirSync(dir, { recursive: true })
-    // The folder must never be committed by accident: the same one-line ignore file the other commands write.
-    if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n', 'utf-8')
-    writeFileAtomic(join(projectDir, FINDINGS_FILE), `${JSON.stringify(json, null, 2)}\n`)
+    mkdirSync(join(projectDir, '.shipguard'), { recursive: true })
+    // The folder must never be committed by accident: the same one-line ignore file the other commands write (never through a link).
+    ensureShipguardDirIgnored(projectDir)
+    writeFileAtomic(join(projectDir, FINDINGS_FILE), `${JSON.stringify(json, null, 2)}\n`, 0o600)
     return null
   } catch (err) {
     logger.debug(`agents: findings file not written: ${(err as Error).message}`)
