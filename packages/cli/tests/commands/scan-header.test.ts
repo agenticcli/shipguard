@@ -73,4 +73,57 @@ describe('scan header: package.json is read through the guarded reader', () => {
     expect(line).toBeDefined()
     expect(line).not.toContain('secret-mar')
   })
+
+  it('shows line breaks and a tab in the package name as visible escapes, on one line', async () => {
+    const name = 'first\nFAKE SECOND LINE\r\tend'
+    const dir = mkTree({ 'package.json': JSON.stringify({ name }), 'ok.js': 'const ok = 1\n' })
+    const out = await header(dir)
+    const line = out.split('\n').find((l) => l.includes('scanning '))
+    expect(line).toContain('first\\nFAKE SECOND LINE\\r\\tend')
+    expect(out.split('\n').some((l) => l.trim() === 'FAKE SECOND LINE\r\tend' || l.startsWith('FAKE SECOND LINE'))).toBe(false)
+  })
+
+  it('cuts a very long package name to 80 characters with a cut marker', async () => {
+    const dir = mkTree({ 'package.json': JSON.stringify({ name: 'n'.repeat(400_000) }), 'ok.js': 'const ok = 1\n' })
+    const out = await header(dir)
+    const line = out.split('\n').find((l) => l.includes('scanning ')) as string
+    const shown = line.slice(line.indexOf('scanning ') + 'scanning '.length)
+    expect(shown).toBe(`${'n'.repeat(79)}…`)
+    expect(out.length).toBeLessThan(20_000)
+  })
+
+  const shownFor = async (name: string): Promise<string> => {
+    const dir = mkTree({ 'package.json': JSON.stringify({ name }), 'ok.js': 'const ok = 1\n' })
+    const out = await header(dir)
+    const line = out.split('\n').find((l) => l.includes('scanning ')) as string
+    return line.slice(line.indexOf('scanning ') + 'scanning '.length)
+  }
+  const lonelyHalf = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+
+  it('the cut never splits an emoji: it falls before it when it does not fit, and keeps it when it does', async () => {
+    // The emoji is the 79th character: it fits, and the cut follows it.
+    const fits = await shownFor(`${'n'.repeat(78)}😀${'x'.repeat(30)}`)
+    expect(fits).toBe(`${'n'.repeat(78)}😀…`)
+    expect(fits).not.toMatch(lonelyHalf)
+    // The emoji would be the 80th character with more text after it: the cut falls before it.
+    const after = await shownFor(`${'n'.repeat(79)}😀${'x'.repeat(30)}`)
+    expect(after).toBe(`${'n'.repeat(79)}…`)
+    expect(after).not.toMatch(lonelyHalf)
+    expect(Array.from(after).length).toBeLessThanOrEqual(80)
+  })
+
+  it('the cut never splits a visible escape of a hidden character', async () => {
+    // \u001b shows as \x1b (4 characters): it fits whole, or it is left out whole.
+    const fits = await shownFor(`${'n'.repeat(75)}\u001b${'x'.repeat(30)}`)
+    expect(fits).toBe(`${'n'.repeat(75)}\\x1b…`)
+    const left = await shownFor(`${'n'.repeat(77)}\u001b${'x'.repeat(30)}`)
+    expect(left).toBe(`${'n'.repeat(77)}…`)
+    const bidi = await shownFor(`${'n'.repeat(77)}‮${'x'.repeat(30)}`)
+    expect(bidi).toBe(`${'n'.repeat(77)}…`)
+  })
+
+  it('a name of exactly 80 characters is shown whole', async () => {
+    expect(await shownFor('n'.repeat(80))).toBe('n'.repeat(80))
+    expect(await shownFor(`${'n'.repeat(79)}😀`)).toBe(`${'n'.repeat(79)}😀`)
+  })
 })

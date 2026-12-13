@@ -8,6 +8,7 @@ import { generateReport } from '../core/report.js'
 import { toSarif } from '../core/sarif.js'
 import { loadPolicy, PolicyFileError } from '../core/policy.js'
 import { isGitRepo } from '../core/git.js'
+import { visibleEscapes } from '../core/safe-text.js'
 import { readManifest } from '../core/manifest-read.js'
 import { logger } from '../utils/logger.js'
 import { goLink } from '../core/links.js'
@@ -511,6 +512,24 @@ function checkScanPath(absPath: string): { code: 'PATH_NOT_FOUND' | 'PATH_NOT_A_
   return isDir ? null : { code: 'PATH_NOT_A_DIRECTORY', message: `Scan path is not a directory: ${absPath}` }
 }
 
+/** A name from package.json as shown in the header: hidden characters (line breaks, tab, ESC) as visible escapes, at most 80 characters, a cut ends in "…". */
+const HEADER_NAME_MAX = 80
+function shownName(name: string): string {
+  // One character at a time, in its shown form: the cut falls between whole characters, so an emoji (two UTF-16 units)
+  // and a visible escape such as \x1b are never split. The shown text is counted in characters, not UTF-16 units.
+  let full = ''
+  let prefix = ''
+  let count = 0
+  for (const ch of name) {
+    const unit = visibleEscapes(ch)
+    count += Array.from(unit).length
+    if (count > HEADER_NAME_MAX) return `${prefix}…`
+    full += unit
+    if (count <= HEADER_NAME_MAX - 1) prefix = full
+  }
+  return full
+}
+
 /**
  * The name in the scan header. A name written in shipguard.policy.yml wins; with no policy file the default
  * policy's placeholder name is never shown: use the package name, else the folder name.
@@ -522,7 +541,7 @@ function headerName(cwd: string, policyName: string): string {
   if (text !== null) {
     try {
       const name = (JSON.parse(text) as { name?: unknown } | null)?.name
-      if (typeof name === 'string' && name.trim() !== '') return name.trim()
+      if (typeof name === 'string' && name.trim() !== '') return shownName(name.trim())
     } catch {
       // Fixed text on purpose: a parse error from the runtime repeats a piece of the file.
       logger.debug('header name: package.json has no readable name')
@@ -1216,7 +1235,7 @@ async function runScan(ctx: {
 
     // First-run write notice: ONCE, on stderr (stdout line 1 stays the verdict; not in --json/--sarif/--quiet)
     const isTTY = Boolean(process.stdout.isTTY)
-    const writeNotice = welcomeBanner()
+    const writeNotice = welcomeBanner(undefined, { policy, projectDir: cwd })
     if (writeNotice && !saveFailed()) process.stderr.write(`${writeNotice}\n`)
 
     // Free-to-Pro line (one shared 7-day counter per repo) and the first-Pro receipt: after the result, terminal only.
