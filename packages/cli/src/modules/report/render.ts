@@ -51,7 +51,7 @@ function areaLines(d: ReportDimension, findings: ReportFinding[], width: number)
   out.push(...wrapText(d.notes > 0 ? `${basis} · ${d.notes} ${d.notes === 1 ? 'note' : 'notes'}` : basis, width, 2, 4))
   if (d.rating === null && d.notRatedReason !== undefined) out.push(...wrapText(`${STATUS_WORDS.notRated}: ${d.notRatedReason}`, width, 2, 4))
   for (const f of findings.filter((x) => x.dimension === d.id && x.shown)) {
-    const pct = f.confidence === null ? '' : `${f.confidence}%`
+    const pct = `${f.confidence}%`
     out.push(...wrapText(`${SEV[f.severity]} ${pct.padStart(4)}  ${f.title}`, width, 2, 8))
     if (f.fix !== null) out.push(...wrapText(`fix: ${f.fix}`, width, 8, 13))
   }

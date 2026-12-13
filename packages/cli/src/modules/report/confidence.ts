@@ -2,37 +2,44 @@
  * report/confidence.ts: how sure we are one finding is real, as a whole percent.
  *
  *   direct  one named value was read and compared to a closed list of exact forms: 100.
- *   pattern a rule reading free text or a guess from a class: the measured percent and the number of cases it was
- *           measured on. No measurement, or fewer cases than the minimum, means no confidence at all.
+ *   pattern a rule reading free text or a guess from a class: it starts at a named percent. A measured percent, when one
+ *           is given, replaces the starting percent.
  *
- * A finding below the threshold is not listed: it is counted as uncovered. Pure.
+ * A result below the threshold is counted as uncovered and is not listed. Pure.
  */
-import { DIRECT_CONFIDENCE, MIN_SAMPLE, THRESHOLD } from './constants.js'
-import type { UncoveredReason } from './types.js'
+import { DIRECT_CONFIDENCE, PATTERN_START_CONFIDENCE, THRESHOLD } from './constants.js'
+import type { ConfidenceBasis, UncoveredReason } from './types.js'
 
 export type Basis = 'direct' | 'pattern'
 
 export interface Measure { confidence?: number; sample?: number }
 
 export interface ConfidenceResult {
-  /** Whole percent, or null when nothing was measured. */
-  confidence: number | null
+  /** Whole percent. */
+  confidence: number
+  /** Where the number came from: the starting value, or an eval measure. */
+  confidenceBasis: ConfidenceBasis
+  /** How many cases the measure came from, when it is known. */
+  sample?: number
   shown: boolean
   reason?: UncoveredReason
 }
 
 const isPercent = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100
 
-export function confidenceOf(basis: Basis, measure: Measure | undefined, opts: { threshold?: number; minSample?: number } = {}): ConfidenceResult {
+export function confidenceOf(basis: Basis, measure: Measure | undefined, opts: { threshold?: number; start?: number } = {}): ConfidenceResult {
   const threshold = opts.threshold ?? THRESHOLD
-  const minSample = opts.minSample ?? MIN_SAMPLE
-  if (basis === 'direct') return { confidence: DIRECT_CONFIDENCE, shown: DIRECT_CONFIDENCE >= threshold }
+  if (basis === 'direct') return { confidence: DIRECT_CONFIDENCE, confidenceBasis: 'starting', shown: DIRECT_CONFIDENCE >= threshold }
+  // Only a direct read may say 100. A pattern that claims 100 is not a measure, so the starting value stays.
   const c = measure?.confidence
+  const measured = isPercent(c) && c < DIRECT_CONFIDENCE
+  const whole = Math.floor(measured ? c : (opts.start ?? PATTERN_START_CONFIDENCE))
   const n = measure?.sample
-  // Only a direct read may say 100. A pattern that claims 100 is a number that was not measured, so it is read as not measured.
-  if (!isPercent(c) || c >= DIRECT_CONFIDENCE || typeof n !== 'number' || !Number.isFinite(n) || n < minSample) {
-    return { confidence: null, shown: false, reason: 'not-measured' }
+  return {
+    confidence: whole,
+    confidenceBasis: measured ? 'measured' : 'starting',
+    ...(measured && typeof n === 'number' && Number.isFinite(n) && n >= 0 ? { sample: n } : {}),
+    shown: whole >= threshold,
+    ...(whole >= threshold ? {} : { reason: 'below-threshold' as const }),
   }
-  const whole = Math.floor(c)
-  return whole >= threshold ? { confidence: whole, shown: true } : { confidence: whole, shown: false, reason: 'below-threshold' }
 }

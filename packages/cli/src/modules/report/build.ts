@@ -2,19 +2,19 @@
  * report/build.ts: facts and rows in, report out. Pure: no file is read, nothing is printed or sent.
  *
  * What is counted, per area, one count per distinct best practice:
- *   followed     a check ran, it can be trusted, and the practice holds
- *   not followed a check ran, it can be trusted, and the practice does not hold (a finding at or above the confidence threshold)
- *   uncovered    the check is a pattern that has no measure yet (or a measure under the threshold): whether it fires or not it is
- *                neither followed nor not followed, so an unmeasured check can never raise or lower a rating. A firing one is
- *                listed in the findings file with shown false.
+ *   followed     a check ran at or above the confidence threshold and the practice holds
+ *   not followed a check ran at or above the confidence threshold and the practice does not hold (a listed finding)
+ *   uncovered    the check's confidence is under the threshold: it is neither followed nor not followed. A firing one is kept in
+ *                the findings file with shown false.
  *   not checked  the check could not run (a fixed reason); it counts in the total and never in what ran
- * The rating is floor(10 x followed / checked), where checked = followed + not followed. An area is not rated when too few of
- * its checks ran. There is no overall rating.
+ * Every check starts at a named confidence (100 for a direct read, a named percent for a pattern); an eval measure replaces it.
+ * The rating is floor(10 x followed / checked), where checked = followed + not followed. An area is not rated only when
+ * nothing in it could be checked (minCoverage can raise that bar). There is no overall rating.
  */
 import { NOT_APPLICABLE_REASONS, type RowShape } from '../fact-rows/engine.js'
 import { codeChecks, type CodeCheck, type InfoLine } from './checks.js'
 import { confidenceOf, type Basis } from './confidence.js'
-import { HIGH_CAP, MIN_COVERAGE, MIN_SAMPLE, RATING_MAX, REASON, THRESHOLD } from './constants.js'
+import { CHECK_START_CONFIDENCE, HIGH_CAP, MIN_COVERAGE, PATTERN_START_CONFIDENCE, RATING_MAX, REASON, THRESHOLD } from './constants.js'
 import { DIMENSIONS, dimensionOfRow, rowBasis } from './dimensions.js'
 import { safeName, safeServed } from './text.js'
 import type {
@@ -29,7 +29,7 @@ interface Entry {
   finding?: ReportFinding
 }
 
-type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold' | 'minSample' | 'minCoverage'>> & { highCap: number | null }
+type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold' | 'minCoverage'>> & { highCap: number | null }
 
 function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<ReportInput['options']>['measures']>): { entry: Entry; notChecked?: { reason: string; file?: string } } {
   const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
@@ -38,8 +38,8 @@ function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<R
     check.reason = c.reason!
     return { entry: { check, dimension: c.dimension }, notChecked: { reason: c.reason!, ...(c.file !== undefined ? { file: c.file } : {}) } }
   }
-  // A pattern check counts only once it is measured: until then it is uncovered whether it fires or not.
-  const conf = confidenceOf(c.basis, measures[c.id], o)
+  // Every check that ran counts. Only a confidence under the threshold makes it uncovered.
+  const conf = confidenceOf(c.basis, measures[c.id], { threshold: o.threshold, start: CHECK_START_CONFIDENCE[c.id] ?? PATTERN_START_CONFIDENCE })
   check.status = !conf.shown ? 'uncovered' : c.hit ? 'not-followed' : 'followed'
   if (conf.reason) check.reason = conf.reason
   if (!c.hit) return { entry: { check, dimension: c.dimension } }
@@ -48,7 +48,7 @@ function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<R
       check, dimension: c.dimension,
       finding: {
         id: c.id, ids: [c.id], dimension: c.dimension, practice: c.practice, title: c.hit.title,
-        status: conf.shown ? 'not-followed' : 'uncovered', severity: c.hit.severity, confidence: conf.confidence, shown: conf.shown,
+        status: conf.shown ? 'not-followed' : 'uncovered', severity: c.hit.severity, confidence: conf.confidence, confidenceBasis: conf.confidenceBasis, ...(conf.sample !== undefined ? { sample: conf.sample } : {}), shown: conf.shown,
         ...(conf.reason ? { reason: conf.reason } : {}), fix: c.hit.fix, evidence: c.hit.evidence, state: 'new', source: 'code',
       },
     },
@@ -78,8 +78,9 @@ function groupEntry(g: Group, o: Resolved): Entry {
   if (rated.length === 0) return { dimension: g.dimension, check: { id: ids[0]!, practice: text, status: 'followed', note: true } }
 
   // The best-measured row decides how sure the group is: the evidence is the same, so one trusted row is enough.
-  const scored = rated.map((r) => ({ r, conf: confidenceOf(rowBasis(r), { confidence: r.confidence, sample: r.sample }, o) }))
-  scored.sort((a, b) => Number(b.conf.shown) - Number(a.conf.shown) || (b.conf.confidence ?? -1) - (a.conf.confidence ?? -1) || byId(a.r, b.r))
+  // A direct row starts at 100 and a pattern row at the starting percent; a number the row carries replaces it.
+  const scored = rated.map((r) => ({ r, conf: confidenceOf(rowBasis(r), { confidence: r.confidence, sample: r.sample }, { threshold: o.threshold }) }))
+  scored.sort((a, b) => Number(b.conf.shown) - Number(a.conf.shown) || b.conf.confidence - a.conf.confidence || byId(a.r, b.r))
   const best = scored[0]!.conf
   const practice = safeServed(rated[0]!.advisory?.text) ?? safeName(rated[0]!.evidence)
   if (open.length === 0) {
@@ -91,7 +92,8 @@ function groupEntry(g: Group, o: Resolved): Entry {
   const url = rated.map((r) => r.vendorDoc?.url).find((u): u is string => typeof u === 'string' && u.startsWith('https://'))
   const status = best.shown ? 'not-followed' : 'uncovered'
   const finding: ReportFinding = {
-    id: ids[0]!, ids, dimension: g.dimension, practice, title: practice, status, severity, confidence: best.confidence, shown: best.shown,
+    id: ids[0]!, ids, dimension: g.dimension, practice, title: practice, status, severity, confidence: best.confidence, confidenceBasis: best.confidenceBasis,
+    ...(best.sample !== undefined ? { sample: best.sample } : {}), shown: best.shown,
     ...(best.reason ? { reason: best.reason } : {}), fix: withFix ? safeServed(withFix.fix) : null, ...(url ? { docUrl: url } : {}),
     evidence: g.ev, state: 'new', source: 'row',
   }
@@ -136,18 +138,16 @@ const count = (list: ReportCheck[], s: CheckStatus, notes = false): number => li
 
 function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, o: Resolved, capped: boolean): { rating: number | null; reason?: string } {
   if (d.total === 0) return { rating: null, reason: 'no checks here' }
-  const unmeasured = `${d.uncovered} of ${d.total} checks not yet measured`
-  if (d.checked === 0) return { rating: null, reason: d.uncovered > 0 && d.uncovered >= d.notRun ? unmeasured : 'no check ran' }
-  if (d.checked / d.total < o.minCoverage) {
-    return { rating: null, reason: d.uncovered > 0 && d.uncovered >= d.notRun ? unmeasured : `fewer than ${Math.round(o.minCoverage * 100)}% of the checks ran` }
-  }
+  const lowConfidence = `${d.uncovered} of ${d.total} checks under the confidence threshold`
+  if (d.checked === 0) return { rating: null, reason: d.uncovered > 0 && d.uncovered >= d.notRun ? lowConfidence : 'no check ran' }
+  if (d.checked / d.total < o.minCoverage) return { rating: null, reason: `fewer than ${Math.round(o.minCoverage * 100)}% of the checks ran` }
   const raw = Math.floor((RATING_MAX * d.followed) / d.checked)
   return { rating: capped && o.highCap !== null ? Math.min(raw, o.highCap) : raw }
 }
 
 export function buildReport(input: ReportInput): Report {
   const opts = input.options ?? {}
-  const o: Resolved = { threshold: opts.threshold ?? THRESHOLD, minSample: opts.minSample ?? MIN_SAMPLE, minCoverage: opts.minCoverage ?? MIN_COVERAGE, highCap: opts.highCap === undefined ? HIGH_CAP : opts.highCap }
+  const o: Resolved = { threshold: opts.threshold ?? THRESHOLD, minCoverage: opts.minCoverage ?? MIN_COVERAGE, highCap: opts.highCap === undefined ? HIGH_CAP : opts.highCap }
   const measures = opts.measures ?? {}
   const pro = input.tier === 'pro'
 
@@ -224,7 +224,7 @@ export function buildReport(input: ReportInput): Report {
   return {
     version: 1,
     tier: input.tier,
-    options: { threshold: o.threshold, minSample: o.minSample, minCoverage: o.minCoverage, highCap: o.highCap },
+    options: { threshold: o.threshold, minCoverage: o.minCoverage, highCap: o.highCap },
     dimensions,
     findings,
     upgrade: pro ? null : { areas: proAreas, ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
