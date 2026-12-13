@@ -59,7 +59,9 @@ type AgentState = { state: 'open' } | { state: 'closed' } | { state: 'not-run'; 
 
 /** The first file that could not be read, if this agent has any: every check its settings feed did not run. */
 const unreadableOf = (a: ReportAgent): AgentState | null =>
-  a.unreadable.length > 0 ? { state: 'not-run', reason: REASON.couldNotRead, file: safeName(a.unreadable[0]!) } : null
+  a.unreadable.length > 0
+    ? { state: 'not-run', reason: REASON.couldNotRead, file: safeName(a.unreadable[0]!) }
+    : a.homeNotRead === true ? { state: 'not-run', reason: REASON.homeFolderNotRead } : null
 
 function combine(states: AgentState[], base: Omit<CodeCheck, 'ran'>, hitOf: (openIdx: number[]) => CheckHit): CodeCheck {
   const open = states.flatMap((s, i) => (s.state === 'open' ? [i] : []))

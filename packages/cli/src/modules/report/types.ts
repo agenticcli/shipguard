@@ -27,6 +27,8 @@ export interface ReportAgent {
   runAnything: string[]
   /** Settings files of this agent that could not be read: every check they feed did not run. */
   unreadable: string[]
+  /** A settings file of this agent was left unread only because the home folder was not read (no consent). */
+  homeNotRead?: boolean
 }
 
 /** Where a tool server or hook was declared: the project's own file, the person's user settings, or the person's setting for this project. */

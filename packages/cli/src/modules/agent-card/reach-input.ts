@@ -79,7 +79,9 @@ function reportLocalFacts(
     return {
       id: e.id, name: agentLabel(e.id), mode: e.mode.value, managedLayer: e.managedLayer, axes,
       runAnything: isClaude ? claude.facts.rules.filter((r) => r.effective && r.class === 'any-program').map((r) => r.rule) : [],
-      unreadable: facts.unreadableLayers.map((l) => l.file),
+      // A file left unread only because there is no consent is the home folder not being read, not a broken file.
+      unreadable: facts.unreadableLayers.filter((l) => l.why !== NO_CONSENT_WHY).map((l) => l.file),
+      homeNotRead: facts.unreadableLayers.some((l) => l.why === NO_CONSENT_WHY),
     }
   })
   const literal = new Set(
@@ -130,11 +132,14 @@ function withFound(f: ReportLocalFacts, src: Omit<FoundInput, 'servers' | 'hooks
   return { ...f, found: collectFound({ ...src, servers: f.servers.servers, hooks: f.servers.hooks }) }
 }
 
+/** What the reader answers for a path outside the project while there is no consent. */
+const NO_CONSENT_WHY = 'not read: no consent'
+
 const inside = (root: string, p: string): boolean => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
 
 /** Without a yes, only paths inside the project can be read. */
 function projectOnly(inner: ReachReader, projectDir: string): ReachReader {
-  const why = 'not read: no consent'
+  const why = NO_CONSENT_WHY
   return {
     readText: (p: string): TextRead => (inside(projectDir, p) ? inner.readText(p) : { state: 'unreadable', why }),
     readLink: (p: string) => (inside(projectDir, p) ? inner.readLink(p) : null),
