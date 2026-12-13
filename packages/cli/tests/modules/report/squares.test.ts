@@ -325,6 +325,32 @@ describe('the account block, three states', () => {
   })
 })
 
+describe('a changed list of areas', () => {
+  // The areas are data: the screen draws whatever the report carries, in its order, whatever their ids and number (up to 12).
+  const withAreas = (n: number): Report => {
+    const r = proReport()
+    const first = r.dimensions[0]!
+    r.dimensions = Array.from({ length: n }, (_, i) => ({ ...first, id: `area-${i}` as never, number: i + 1, name: `Made-up area number ${i + 1}` }))
+    return r
+  }
+  it.each([9, 10, 12])('%i areas: every area is drawn in the report order, inside the width and the row budget', (n) => {
+    for (const [columns, rows] of [[100, 30], [80, 24]] as const) {
+      const lines = plain(renderSquares(withAreas(n), opts({ columns, rows, tier: 'pro', account: PRO_IN })))
+      expect(lines.length).toBeLessThanOrEqual(rows)
+      for (const l of lines) expect(textWidth(l)).toBeLessThanOrEqual(columns)
+      const at = Array.from({ length: n }, (_, i) => lines.findIndex((l) => l.includes(`Made-up area number ${i + 1}`.slice(0, 20))))
+      expect(at.every((x) => x >= 0)).toBe(true)
+      expect(at).toEqual([...at].sort((a, b) => a - b))
+    }
+  })
+  it('a Free report still shows the Pro-only rows beside a changed area list', () => {
+    const r = freeReport()
+    r.dimensions = r.dimensions.slice(0, 2)
+    const out = plain(renderSquares(r, opts({ account: SIGNED_OUT }))).join('\n')
+    expect(out).toMatch(/Sandbox\s+Pro\s+Pro only/)
+  })
+})
+
 describe('the weekly line', () => {
   it('is left out when there is no weekly data', () => {
     expect(plain(renderSquares(freeReport(), opts())).join('\n')).not.toMatch(/Last 7 days/)

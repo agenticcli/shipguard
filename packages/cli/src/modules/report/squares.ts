@@ -36,7 +36,8 @@ export interface SquaresOptions {
   header?: { agents?: string[]; project?: string; when?: string }
   account?: AccountView
   /** Path of the findings file, named on the last line. */
-  findingsFile?: string
+  /** The findings file path shown on the last line. null = the file was not written, so no line is shown. */
+  findingsFile?: string | null
 }
 
 /** The widths where the screen changes shape. */
@@ -45,7 +46,8 @@ export const MEDIUM_COLUMNS = 80
 const WIDE_ROWS = 30
 const MEDIUM_ROWS = 24
 
-export const AREA_NAMES: Readonly<Record<DimensionId, string>> = {
+/** Short display names by area id. An area not listed here shows the name the report carries. */
+export const AREA_NAMES: Readonly<Record<string, string>> = {
   permissions: 'Permissions',
   servers: 'Tool servers and hooks',
   keys: 'Keys and secrets',
@@ -57,9 +59,12 @@ export const AREA_NAMES: Readonly<Record<DimensionId, string>> = {
 }
 
 /** The short names used in the line about what Pro adds. */
-const POINTER_NAMES: Readonly<Record<DimensionId, string>> = {
+const POINTER_NAMES: Readonly<Record<string, string>> = {
   permissions: 'permissions', servers: 'tool servers', keys: 'keys', sandbox: 'sandbox', network: 'network', subagents: 'sub-agents', plugins: 'plugins', flaws: 'known flaws',
 }
+
+const areaName = (id: string, fallback: string): string => AREA_NAMES[id] ?? fallback
+const pointerName = (id: string, fallback: string): string => POINTER_NAMES[id] ?? fallback.toLowerCase()
 
 // ---------------------------------------------------------------------------------------------
 // Text width and lines
@@ -220,9 +225,15 @@ interface AreaRow { name: string; rating: Seg; kinds: SquareKind[]; counts: (lev
 
 function areaRows(report: Report, o: SquaresOptions): AreaRow[] {
   const rows: AreaRow[] = []
-  for (const def of DIMENSIONS) {
-    const d = report.dimensions.find((x) => x.id === def.id)
-    const name = AREA_NAMES[def.id]
+  // The report's own areas, in its order, then any Pro area the report does not carry (a Free report).
+  const missing = DIMENSIONS.filter((def) => !report.dimensions.some((x) => x.id === def.id))
+  const entries: Array<{ id: DimensionId; d: ReportDimension | undefined; fallback: string }> = [
+    ...report.dimensions.map((d) => ({ id: d.id, d: d as ReportDimension | undefined, fallback: d.name })),
+    ...missing.map((def) => ({ id: def.id, d: undefined, fallback: def.name })),
+  ]
+  for (const { id, d, fallback } of entries) {
+    const def = { id }
+    const name = areaName(id, fallback)
     if (d === undefined) {
       // A Pro area on a Free report: dim squares only when the caller passed the number.
       const n = o.proTotals?.[def.id]
@@ -279,7 +290,7 @@ function ifHighLines(report: Report, o: SquaresOptions, max: number, lines: numb
   const items: Line[] = [[seg('', `${STATUS_WORDS.notFollowed} `), seg('hi', String(nf)), seg('dim', ` ${arrow} `), seg('ok', String(nf - high))]]
   for (const d of report.dimensions) {
     if (d.rating === null || d.ifHighFixed === null || d.ifHighFixed === d.rating) continue
-    items.push([seg('', `${AREA_NAMES[d.id]} `), seg(ratingClass(d.rating), String(d.rating)), seg('dim', ` ${arrow} `), seg(ratingClass(d.ifHighFixed), String(d.ifHighFixed))])
+    items.push([seg('', `${clean(areaName(d.id, d.name), 24)} `), seg(ratingClass(d.rating), String(d.rating)), seg('dim', ` ${arrow} `), seg(ratingClass(d.ifHighFixed), String(d.ifHighFixed))])
   }
   const dot = o.unicode ? '·' : '-'
   const mid: Line = [seg('dim', ` ${dot} `)]
@@ -413,7 +424,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   // Account block: the sign-in or plan line, and for anyone not on Pro what Pro adds and how to try it. The area names go first when the line is too long.
   const proAreas = DIMENSIONS.filter((d) => d.tier === 'pro')
   const counts = report.upgrade ?? (o.account?.plan === 'pro' ? null : { areas: proAreas.length })
-  const accountAt = (names: boolean, short: boolean): string[] => accountLines(o.account!, counts, { dot, short, ...(names ? { areaNames: proAreas.map((d) => POINTER_NAMES[d.id]) } : {}) })
+  const accountAt = (names: boolean, short: boolean): string[] => accountLines(o.account!, counts, { dot, short, ...(names ? { areaNames: proAreas.map((d) => pointerName(d.id, d.name)) } : {}) })
   let accountTexts = o.account === undefined ? [] : accountAt(true, false)
   for (const [names, short] of [[true, true], [false, false]] as const) {
     if (accountTexts.length === 3 && textWidth(accountTexts[1]!) + 1 > cols) accountTexts = accountAt(names, short)
@@ -431,7 +442,8 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   ], cols)
   const arrow = o.unicode ? '→' : '->'
   const file = o.findingsFile ?? '.shipguard/agents-report.json'
-  const jsonLine = pick([
+  // (the file name is cleaned and cut below)
+  const jsonLine: Line | null = o.findingsFile === null ? null : pick([
     [sp(1), seg('dim', 'Findings file  '), seg('ac', clean(file, 60)), seg('dim', `  ${arrow}  give it to your coding agent to review and fix`)],
     [sp(1), seg('dim', 'Findings file  '), seg('ac', clean(file, 60))],
   ], cols)
@@ -458,7 +470,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
     if (weekly && optional.weekly) out.push(weekly)
     if (optional.model) out.push(model)
-    out.push(jsonLine)
+    if (jsonLine) out.push(jsonLine)
     return out
   }
   let k = listed.length

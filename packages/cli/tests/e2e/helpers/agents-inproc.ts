@@ -7,7 +7,7 @@
  *   vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
  * Every row id and text here is made up.
  */
-import { runAgents, type AgentsDeps } from '../../../src/commands/agents.js'
+import { runAgents, type AgentsDeps, type ScreenDeps } from '../../../src/commands/agents.js'
 import { ROWS_TOKEN, type FetchedRule, type RowsDeps } from '../../../src/commands/agents-rows.js'
 import { switchRuleId } from '../../../src/modules/token.js'
 import { fetchProRules } from '../../../src/core/pro-scanner.js'
@@ -73,6 +73,8 @@ export interface InProcOptions {
   json?: boolean
   consent?: () => Promise<boolean>
   now?: Date
+  /** The terminal the screen is drawn for. Default: no terminal (the plain block), whatever the test runner is. */
+  screen?: ScreenDeps
 }
 
 /** Run the command code in the sandbox (home folder read unless `consent` says no). */
@@ -81,6 +83,7 @@ export async function runInProcess(sb: Sandbox, o: InProcOptions = {}): Promise<
     projectDir: sb.project, homeDir: sb.home, consent: o.consent ?? (async () => true), lockDir: sb.configDir,
     now: () => o.now ?? new Date('2026-12-14T10:00:00.000Z'),
     rows: o.rows ?? { signedIn: () => false },
+    screen: o.screen ?? { isTTY: false },
   }
   const out = await runAgents({ ...(o.json ? { json: true } : {}) }, deps)
   return { lines: out.lines, json: out.json }
