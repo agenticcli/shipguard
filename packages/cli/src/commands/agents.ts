@@ -133,7 +133,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
   const sink: RowsSink = {}
   const rowsDeps: RowsDeps = { ...deps.rows, sink: deps.rows?.sink ?? sink }
-  const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), rowsDeps, deps.homeDir)
+  const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null, check.state), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
   // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
   // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that

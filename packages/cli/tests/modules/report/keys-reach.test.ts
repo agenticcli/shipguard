@@ -76,17 +76,21 @@ describe('key file modes', () => {
 
   it('end to end: a readable-by-others key file in a planted project is not followed; mode 0600 with agents asking is followed', async () => {
     mkdirSync(join(dir, '.claude'), { recursive: true })
-    writeFileSync(join(dir, '.claude', 'settings.json'), '{}')
+    // The env-file checks are kept quiet here (ignored, read denied), so only the file mode decides.
+    writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['Read(./.env)'] } }))
+    writeFileSync(join(dir, '.gitignore'), '.env*\n')
     writeFileSync(join(dir, '.env'), 'X=1\n')
     chmodSync(join(dir, '.env'), 0o644)
     const free = async () => {
       const g = await gatherReach({ projectDir: dir, homeDir: join(dir, 'nohome'), consent: async () => false })
       return buildReport({ tier: 'free', localFacts: g.report.localFacts, doors: g.report.doors, keyFiles: g.report.keyFiles, changes: null, rows: null })
     }
-    expect(area(await free(), 'keys').notFollowed).toBe(1)
+    // Two questions see the same file: the key file list and the env file mode check.
+    expect(area(await free(), 'keys').notFollowed).toBe(2)
     chmodSync(join(dir, '.env'), 0o600)
     // The home folder was not read, so no agent cell was judged: the file in the project is not checked, never "followed".
     // The two Claude Code home key checks (environment scrub, login file) need the home folder too, so they did not run either.
-    expect(area(await free(), 'keys')).toMatchObject({ notFollowed: 0, followed: 0, notRun: 3 })
+    expect(area(await free(), 'keys')).toMatchObject({ notFollowed: 0, followed: 3, notRun: 3 })
+    // (followed 3 = the three env file checks, which read the project only and never open the env file)
   })
 })

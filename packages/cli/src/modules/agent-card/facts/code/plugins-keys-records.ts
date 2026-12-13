@@ -20,10 +20,14 @@ export interface KnownMarketplace {
   /** The source kind word (`github`, `git`, `url`, `directory`, ...) or null. */
   source: string | null
   autoUpdate: boolean | null
+  /** The marketplace's local clone folder, only when it lies under the plugins folder of the home folder; else null. */
+  folder: string | null
 }
 
 export interface PluginRecords {
   installed: InstalledPlugin[]
+  /** true when the installed-plugins file exists and was parsed (a missing file leaves this false). */
+  installedFilePresent: boolean
   /** true when the installed list was read in full (a missing file is a complete, empty list). */
   installedComplete: boolean
   marketplaces: KnownMarketplace[]
@@ -52,12 +56,13 @@ function readJsonObject(i: FactInputs, abs: string): { state: 'ok'; value: Recor
 export function pluginRecords(i: FactInputs): PluginRecords {
   const hit = cache.get(i)
   if (hit !== undefined) return hit
-  const out: PluginRecords = { installed: [], installedComplete: true, marketplaces: [], marketplacesComplete: true }
+  const out: PluginRecords = { installed: [], installedFilePresent: false, installedComplete: true, marketplaces: [], marketplacesComplete: true }
   const root = `${i.home}/.claude/plugins`
 
   const inst = readJsonObject(i, `${root}/installed_plugins.json`)
   if (inst.state === 'bad') out.installedComplete = false
   else if (inst.state === 'ok') {
+    out.installedFilePresent = true
     const plugins = inst.value['plugins']
     if (plugins !== undefined && !isObject(plugins)) out.installedComplete = false
     else {
@@ -84,7 +89,9 @@ export function pluginRecords(i: FactInputs): PluginRecords {
       if (!isObject(rec)) { out.marketplacesComplete = false; continue }
       const src = rec['source']
       const kind = isObject(src) && typeof src['source'] === 'string' ? src['source'] : null
-      out.marketplaces.push({ name, source: kind, autoUpdate: typeof rec['autoUpdate'] === 'boolean' ? rec['autoUpdate'] : null })
+      const loc = rec['installLocation']
+      const folder = typeof loc === 'string' && loc.startsWith(`${root}/`) && !loc.includes('..') ? loc : null
+      out.marketplaces.push({ name, source: kind, autoUpdate: typeof rec['autoUpdate'] === 'boolean' ? rec['autoUpdate'] : null, folder })
     }
   }
   cache.set(i, out)

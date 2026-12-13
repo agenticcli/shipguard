@@ -20,6 +20,8 @@ export interface BuildInputsOptions {
   versions?: { 'claude-code': string | null; codex: string | null }
   /** Test hook: file mode bits without touching the disk. */
   lstatMode?: (absPath: string) => number | null
+  /** Test hook: the `PATH` text. Absent: `process.env.PATH`. */
+  pathEnv?: string | null
   /** What the run already kept of `~/.claude.json` (it is read once per run). Absent: read here. */
   claudeJson?: ClaudeJsonSlice
 }
@@ -190,6 +192,7 @@ export function buildFactInputs(o: BuildInputsOptions): FactInputs {
     servers: { items: servers, complete: serversOk },
     hooks: { items: hooks, complete: hooksOk },
     markdown: readMarkdown(reader, ctx),
+    pathEnv: o.pathEnv !== undefined ? o.pathEnv : process.env['PATH'] ?? null,
     versions: o.versions ?? { 'claude-code': null, codex: null },
   }
 }

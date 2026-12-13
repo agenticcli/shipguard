@@ -8,9 +8,19 @@ const SESSION = `${HOME}/.claude/projects/zz-app/session-one.jsonl`
 const PLUG = `${HOME}/.claude/plugins`
 const FOLDER = `${PLUG}/cache/zz-market/zz-plug/1.0.0`
 const SHA = 'a'.repeat(40)
-const installed = (extra: Record<string, unknown>): string =>
-  J({ version: 2, plugins: { 'zz-plug@zz-market': [{ scope: 'user', installPath: FOLDER, version: '1.0.0', ...extra }] } })
-const market = (autoUpdate: boolean): string => J({ 'zz-market': { source: { source: 'github', repo: 'zz/zz-market' }, autoUpdate } })
+const SHA_OLD = 'c'.repeat(40)
+const CLONE = `${PLUG}/marketplaces/zz-market`
+const FOLDER_TWO = `${PLUG}/cache/zz-market/zz-two/1.0.0`
+/** The second plugin is pinned to `two`; the clone sits at SHA (clean) or at a newer commit (bad). */
+const installed = (extra: Record<string, unknown>, two: string): string =>
+  J({
+    version: 2,
+    plugins: {
+      'zz-plug@zz-market': [{ scope: 'user', installPath: FOLDER, version: '1.0.0', ...extra }],
+      'zz-two@zz-market': [{ scope: 'user', installPath: FOLDER_TWO, version: '1.0.0', gitCommitSha: two }],
+    },
+  })
+const market = (autoUpdate: boolean): string => J({ 'zz-market': { source: { source: 'github', repo: 'zz/zz-market' }, autoUpdate, installLocation: CLONE } })
 
 export const PLUGINS_KEYS_HOME: HomePart = {
   bad: {
@@ -27,8 +37,10 @@ export const PLUGINS_KEYS_HOME: HomePart = {
     ].join('\n'),
     '/etc/codex/config.toml': 'mcp_oauth_credentials_store = "file"\ncli_auth_credentials_store = "file"\n',
     [CREDS]: 'x', [AUTH]: 'x', [SESSION]: 'x',
-    [`${PLUG}/installed_plugins.json`]: installed({}),
+    [`${PLUG}/installed_plugins.json`]: installed({}, SHA_OLD),
     [`${PLUG}/known_marketplaces.json`]: market(true),
+    [`${CLONE}/.git/HEAD`]: 'ref: refs/heads/main\n',
+    [`${CLONE}/.git/refs/heads/main`]: `${SHA}\n`,
     [`${FOLDER}/hooks/hooks.json`]: '{}',
     [`${FOLDER}/bin/zz-plug-tool`]: 'x',
   },
@@ -44,9 +56,12 @@ export const PLUGINS_KEYS_HOME: HomePart = {
     ].join('\n'),
     '/etc/codex/config.toml': 'mcp_oauth_credentials_store = "keyring"\ncli_auth_credentials_store = "keyring"\n',
     [CREDS]: 'x', [AUTH]: 'x', [SESSION]: 'x',
-    [`${PLUG}/installed_plugins.json`]: installed({ gitCommitSha: SHA }),
+    [`${PLUG}/installed_plugins.json`]: installed({ gitCommitSha: SHA }, SHA),
     [`${PLUG}/known_marketplaces.json`]: market(false),
+    [`${CLONE}/.git/HEAD`]: 'ref: refs/heads/main\n',
+    [`${CLONE}/.git/refs/heads/main`]: `${SHA}\n`,
     [`${FOLDER}/commands/zz.md`]: 'x',
+    [`${FOLDER}/bin/zz-plug-other`]: 'x',
   },
   badModes: { [CREDS]: 0o644, [AUTH]: 0o644, [SESSION]: 0o664 },
   cleanModes: { [CREDS]: 0o600, [AUTH]: 0o600, [SESSION]: 0o600 },
@@ -66,5 +81,6 @@ export const PLUGINS_KEYS_HOME: HomePart = {
     'plugin.third-party-unpinned': { bad: 'true', clean: 'false' },
     'plugin.marketplace-auto-update-on': { bad: 'true', clean: 'false' },
     'plugin.part': { bad: 'hooks', clean: 'commands' },
+    'plugin.installed-commit-stale': { bad: 'true', clean: 'false' },
   },
 }

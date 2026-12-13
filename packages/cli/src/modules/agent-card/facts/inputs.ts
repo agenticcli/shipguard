@@ -88,6 +88,8 @@ export interface FactInputs {
   hooks: ReadList<RawHook>
   /** Skill, sub-agent and command files of both scopes. */
   markdown: ReadList<RawMarkdown>
+  /** The `PATH` text of this run (never printed), or null when not set. */
+  pathEnv: string | null
   /** Agent versions read from the install (never by running the agent); null when not known. */
   versions: { 'claude-code': string | null; codex: string | null }
 }

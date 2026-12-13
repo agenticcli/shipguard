@@ -41,6 +41,28 @@ function codexEnvInherit(i: FactInputs): PlainFact[] {
   return fact('key.codex-env-inherit', filtered ? 'filtered' : 'all')
 }
 
+/**
+ * How many environment variable names the widest Codex tool server is handed, as fixed steps: one fact per step reached
+ * (`0` when no server is handed any). A served row picks the step it cares about, so no limit is judged here. A wildcard counts
+ * as the top step. Nothing when the server list was not read in full or no Codex server is there.
+ */
+export const ENV_VAR_STEPS = [1, 5, 10, 20, 50] as const
+
+function serverEnvVarSteps(i: FactInputs): PlainFact[] {
+  if (!i.servers.complete) return []
+  const codex = i.servers.items.filter((s) => s.agent === 'codex')
+  if (codex.length === 0) return []
+  let most = 0
+  for (const s of codex) {
+    const v = s.entry['env_vars']
+    if (v === undefined) continue
+    if (!Array.isArray(v)) return []
+    most = Math.max(most, v.includes('*') ? Number.POSITIVE_INFINITY : v.length)
+  }
+  const reached = ENV_VAR_STEPS.filter((n) => most >= n)
+  return reached.length === 0 ? fact('key.server-env-vars-at-least', '0') : reached.flatMap((n) => fact('key.server-env-vars-at-least', String(n)))
+}
+
 // ---- Claude Code: where the deny rules for key files live -------------------------------------------------------------------
 
 const SECRET_PATH = /\.env\b|\.ssh|\.aws|\.kube|\.npmrc|\.netrc|\.git-credentials|\.docker|secret|credential|id_(?:rsa|dsa|ecdsa|ed25519)|\.pem\b|\.key\b/i
@@ -178,6 +200,7 @@ const STORE_LINES: readonly TableLine[] = [
 
 export const PLUGINS_KEYS_PRODUCERS: readonly FactProducer[] = [
   codexEnvInherit,
+  serverEnvVarSteps,
   denyReadScope,
   sessionStoreModeOpen,
   thirdPartyUnpinned,

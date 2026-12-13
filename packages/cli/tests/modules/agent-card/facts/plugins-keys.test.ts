@@ -32,6 +32,29 @@ describe('codex environment handed to started programs', () => {
   })
 })
 
+describe('how many variables a codex tool server is handed', () => {
+  const server = (vars: string): Files => ({ [`${HOME}/.codex/config.toml`]: `[mcp_servers.zz]\ncommand = "x"\n${vars}` })
+  const names = (n: number): string => `env_vars = [${Array.from({ length: n }, (_, k) => `"V${k}"`).join(', ')}]`
+  it('gives one fact per step reached, so a row picks its own limit', () => {
+    expect(valuesOf(server(names(12)), 'key.server-env-vars-at-least')).toEqual(['1', '5', '10'])
+    expect(valuesOf(server(names(3)), 'key.server-env-vars-at-least')).toEqual(['1'])
+  })
+  it('no variables reads as 0; a wildcard reaches every step', () => {
+    expect(valuesOf(server(''), 'key.server-env-vars-at-least')).toEqual(['0'])
+    expect(valuesOf(server('env_vars = ["*"]'), 'key.server-env-vars-at-least')).toEqual(['1', '5', '10', '20', '50'])
+  })
+  it('a long name list alone is not a wildcard', () => {
+    expect(valuesOf(server(names(12)), 'key.server-env-inherit-all')).toEqual(['false'])
+  })
+  it('a row on step 10 is open at 12 names and clear at 3', () => {
+    const row = validateRow({ id: 'zz-env-steps', agent: 'claude-code', modes: ['any'], versionScope: { from: null, before: null }, match: { kind: 'fact', key: 'key.server-env-vars-at-least', equals: '10' }, severity: 'low', fix: 'Made-up fix.' })
+    expect(row).not.toBeNull()
+    const run = (files: Files) => evaluateRows([row!], { agents: [], facts: agentFacts(inputsFrom(files)), packages: [] })
+    expect(run(server(names(12))).open).toHaveLength(1)
+    expect(run(server(names(3))).clear).toHaveLength(1)
+  })
+})
+
 describe('where deny rules for key files live', () => {
   const user = (deny: string[]): Files => ({ [`${HOME}/.claude/settings.json`]: J({ permissions: { deny } }) })
   const project = (deny: string[]): Files => ({ [`${PROJECT}/.claude/settings.json`]: J({ permissions: { deny } }) })

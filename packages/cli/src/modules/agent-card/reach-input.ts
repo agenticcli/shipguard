@@ -25,6 +25,7 @@ import { codexResolver, readCodexLayers, type CodexFacts } from './resolve-codex
 import { buildFactInputs } from './facts/build-inputs.js'
 import { agentFacts } from './facts/index.js'
 import { agentPackages } from './facts/packages.js'
+import { approvalFacts } from './facts/approval.js'
 import { fsReader } from './reader.js'
 import { cachedReader } from './read-cache.js'
 import { agentLabel, renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
@@ -56,8 +57,11 @@ export interface Gathered {
   adds: ProjectLockFacts
   /** What the report is built from: the local facts, the key-file presence rows, and the doors (empty when the home folder was not read). */
   report: ReportSource
-  /** The facts served rows are matched against. Takes the change report of the setup check (null when there is no approved setup). */
-  rowFacts: (changes: ChangeReport | null) => LocalFacts
+  /**
+   * The facts served rows are matched against. Takes the change report of the setup check (null when there is no approved
+   * setup) and, when known, the check's state word ('quiet' = approved and nothing changed).
+   */
+  rowFacts: (changes: ChangeReport | null, setupState?: string) => LocalFacts
 }
 
 export interface ReportSource {
@@ -394,7 +398,7 @@ interface RowFactsSource {
  * The facts the served rows are matched against: only what this run read from the machine. The plain facts come from
  * `buildRowFacts`; the packages come from the project's tool servers. Presence and versions, never contents.
  */
-function rowFactsOf(entries: AgentReach['agents'], adds: ProjectLockFacts, src: RowFactsSource, changes: ChangeReport | null): LocalFacts {
+function rowFactsOf(entries: AgentReach['agents'], adds: ProjectLockFacts, src: RowFactsSource, changes: ChangeReport | null, setupState?: string): LocalFacts {
   const servers = Object.values(adds.servers).flat()
   const facts = buildRowFacts({
     claude: src.claude,
@@ -406,7 +410,7 @@ function rowFactsOf(entries: AgentReach['agents'], adds: ProjectLockFacts, src: 
   })
   const packages = servers.filter((s) => s.pkg !== null).map((s) => ({ name: s.pkg as string, version: s.versionText }))
   const seen = new Set(facts.map((f) => `${f.kind}\u0000${f.key}\u0000${f.value}`))
-  const more = src.agentFacts.filter((f) => !seen.has(`${f.kind}\u0000${f.key}\u0000${f.value}`))
+  const more = [...src.agentFacts, ...approvalFacts(changes, setupState)].filter((f) => !seen.has(`${f.kind}\u0000${f.key}\u0000${f.value}`))
   const known = new Set(packages.map((p) => `${p.name}\u0000${p.version ?? ''}`))
   const morePkgs = src.agentPackages.filter((p) => !known.has(`${p.name}\u0000${p.version ?? ''}`))
   return { agents: entries, facts: [...facts, ...more], packages: [...packages, ...morePkgs] }
@@ -608,7 +612,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
       keyFiles: { project: presence.project, home: presence.home },
       doors: doors ?? { doors: [], projectAdds: [], unsettled: [], notSeen: [] },
     },
-    rowFacts: (changes) =>
+    rowFacts: (changes, setupState) =>
       rowFactsOf(entries, adds, {
         claude: claude as Resolution<ClaudeFacts>,
         claudeLayers,
@@ -618,7 +622,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
         complete: projectAdds(reader, opts.projectDir).notJudged.length === 0 && home.unreadable.length === 0,
         agentFacts: plainFacts,
         agentPackages: agentPkgs,
-      }, changes),
+      }, changes, setupState),
   }
 }
 
