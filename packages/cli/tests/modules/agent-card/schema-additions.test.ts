@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAgents } from '../../../src/commands/agents.js'
 import { claudeResolver } from '../../../src/modules/agent-card/resolve-claude.js'
 import { codexResolver } from '../../../src/modules/agent-card/resolve-codex.js'
-import { findDoors, readProjectAdds } from '../../../src/modules/agent-card/doors.js'
+import { findDoorsWithNotSeen as findDoors, readProjectAdds } from '../../../src/modules/agent-card/doors.js'
 import { gatherReach } from '../../../src/modules/agent-card/reach-input.js'
 import { agentSetupJson } from '../../../src/modules/agent-card/screen.js'
 import { approveSetup, checkSetup } from '../../../src/modules/change-guard/index.js'
@@ -105,7 +105,7 @@ describe('doors', () => {
   })
 
   it('an empty result fits, a door with a made-up field does not', () => {
-    expect(validateDefinition('doors', { doors: [], projectAdds: [], unsettled: [] })).toEqual([])
+    expect(validateDefinition('doors', { doors: [], projectAdds: [], unsettled: [], notSeen: [] })).toEqual([])
     const reader = memoryReader(files, links)
     const r = findDoors({ claude: claudeResolver.resolve(reader, ctx()), codex: codexResolver.resolve(reader, ctx()), adds: readProjectAdds(reader, PROJECT), platform: 'linux' })
     expect(validateDefinition('doors', { ...r, doors: [{ ...r.doors[0]!, extra: 1 }] })).not.toEqual([])
