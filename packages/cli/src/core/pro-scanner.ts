@@ -14,6 +14,7 @@ import { CLI_VERSION } from './telemetry.js'
 import { verifyBundleResponse } from './release-verify.js'
 import type { QualityGateRule, FileInfo, Policy, Finding, Confidence } from '@agenticcli/shared'
 import { minimatch } from 'minimatch'
+import { DEFAULT_IGNORE, isDirectoryRule } from './ignore.js'
 import { runCoderefRules, type CoderefRule, type DispatchTable, type ChecksumManifest } from './coderef-dispatch.js'
 // Shared suppression helper  — the SUPPRESS_RE / isLineSuppressed
 // logic now lives in suppression.ts so free-tier checks honor it too. Behavior here
@@ -751,6 +752,25 @@ export class RunProRulesFatalError extends Error {
   }
 }
 
+/** Agent-setup places where a `**` glob also crosses dot-folders: at any depth, plus the root file `.mcp.json`. */
+const DOT_MATCH_FOLDERS = new Set(['.claude', '.codex', '.devcontainer'])
+const DOT_MATCH_ROOT_FILES = new Set(['.mcp.json'])
+/** Folders the file walk ignores by default (node_modules, .next, .venv ...); never matched under those places, at any depth. */
+const IGNORED_FOLDERS = new Set(DEFAULT_IGNORE.filter(isDirectoryRule).map((p) => p.slice(0, -3)))
+
+/**
+ * Does a rule's fileGlob match this project-relative path? Plain minimatch (no dot option) everywhere, except under
+ * the agent-setup places above, where `dot: true` lets `**` reach files like `.devcontainer/docker-compose.yml`.
+ * A file inside an ignored folder under those places never matches.
+ */
+export function fileGlobMatches(relativePath: string, fileGlob: string): boolean {
+  const dirs = relativePath.split('/').slice(0, -1)
+  const inPlace = dirs.some((d) => DOT_MATCH_FOLDERS.has(d)) || DOT_MATCH_ROOT_FILES.has(relativePath)
+  if (!inPlace) return minimatch(relativePath, fileGlob)
+  if (dirs.some((d) => IGNORED_FOLDERS.has(d))) return false
+  return minimatch(relativePath, fileGlob, { dot: true })
+}
+
 export function runProRules(
   rules: QualityGateRule[],
   files: FileInfo[],
@@ -809,8 +829,8 @@ export function runProRules(
 
     for (const p of prepared) {
       const { rule } = p
-      // Glob pre-filter: skip files that don't match the rule's fileGlob
-      if (!minimatch(file.relativePath, rule.matcher.fileGlob)) continue
+      // Glob pre-filter: skip files that don't match the rule's fileGlob.
+      if (!fileGlobMatches(file.relativePath, rule.matcher.fileGlob)) continue
 
       // Cheap required-text check: skip the regex engine when this rule provably cannot match the
       // file (see rule-prefilter.ts). Never applied to the fail-closed requiresPattern path, which
