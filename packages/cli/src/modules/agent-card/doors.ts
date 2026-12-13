@@ -505,7 +505,7 @@ export interface DoorsInput {
 }
 
 /** A permission rule such as `Bash(cp *)` leaves only as the tool name and a short hash of the rule, with control characters made visible. */
-function maskRule(rule: string): string {
+export function maskRule(rule: string): string {
   const open = rule.indexOf('(')
   const masked = open <= 0 || !rule.endsWith(')') ? rule : `${rule.slice(0, open)}(rule ${createHash('sha256').update(rule).digest('hex').slice(0, 8)})`
   return cleanPath(visibleEscapes(masked))
