@@ -9,6 +9,7 @@
 import type { PlainFact } from '../../../fact-rows/index.js'
 import type { DirList } from '../../axes.js'
 import { denyCoversFile } from '../../deny-match.js'
+import { globMatch } from './glob.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 
 const fact = (key: string, value: string | null): PlainFact[] => (value === null ? [] : [{ kind: 'fact', key, value }])
@@ -86,8 +87,7 @@ function lineCovers(pattern: string, file: string): Covered {
   if (/[[\]{}\\]/.test(p)) return 'unclear'
   p = p.replace(/^(\*\*\/)+/, '').replace(/^\/+/, '')
   if (p.includes('/') || p === '') return 'no'
-  const re = new RegExp(`^${p.replace(/[.+^$()|]/g, '\\$&').replace(/\*+/g, '[^/]*').replace(/\?/g, '[^/]')}$`)
-  return re.test(file) ? 'yes' : 'no'
+  return globMatch(p, file, { questionMark: true }) ? 'yes' : 'no'
 }
 
 function fileNotIgnored(i: FactInputs): PlainFact[] {

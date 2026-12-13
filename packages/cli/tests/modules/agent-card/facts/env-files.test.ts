@@ -29,6 +29,11 @@ describe('env.file-not-ignored', () => {
     }
     expect(valuesOf({ [at('.gitignore')]: 'dist\n' }, key)).toEqual(['false'])
   })
+  it('a line with many wildcards is answered at once', () => {
+    const t0 = Date.now()
+    valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: `${'*a'.repeat(16)}Z\n` }, key)
+    expect(Date.now() - t0).toBeLessThan(100)
+  })
   it('each file must be covered', () => {
     const files = { [at('.env')]: 'A=x', [at('.env.local')]: 'A=x', [at('.gitignore')]: '.env\n' }
     expect(valuesOf(files, key)).toEqual(['true'])

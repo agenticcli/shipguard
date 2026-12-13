@@ -5,6 +5,7 @@ import { plainValue } from '../../row-facts.js'
 import { classifyRule } from '../../run-anything.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 import { asObject } from '../../mode.js'
+import { globMatch } from './glob.js'
 import { listAt, settingAt, stringsAt } from './settings-read.js'
 
 const bool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null)
@@ -61,8 +62,7 @@ function covers(entry: string, path: string, projectRoot: string): boolean {
   const folder = /^(.*?)\/(?:\*\*?)?$/.exec(e)
   if (folder !== null) return path.startsWith(`${folder[1]}/`)
   if (!e.includes('*')) return false
-  const re = e.split('**').map((part) => part.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*')
-  return new RegExp(`^${re}$`).test(path)
+  return globMatch(e, path)
 }
 
 /** The sandbox's write-deny list names every project file that holds the agent's settings, hooks and tool servers. */
