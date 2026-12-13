@@ -3,8 +3,9 @@
  *
  * One entry per item. The key is `<agent>|<scope>|<kind>|<name>`; the attributes are strings, booleans, null or sorted
  * string lists, so the same facts always give the same bytes (key order and list order are not drift).
- * An allow rule is named by the hash of its text (a rule can hold a typed token); the text rides along as `label` in memory
- * only, so a change line can still show it, and the lock never carries it.
+ * Rule text (allow, deny, a skill's allowed tools) is never stored: a rule can hold a typed token, a path or a host name.
+ * An allow or deny rule is named by the hash of its text; the text rides along as `label` in memory only, so a change line
+ * can still show it, and the lock never carries it. A skill keeps the hash of each rule with its class.
  */
 import { createHash } from 'node:crypto'
 import { AXIS_KEYS, type AttrValue, type LockEntry, type SetupFacts } from './types.js'
@@ -31,7 +32,7 @@ export function toEntries(facts: SetupFacts): LockEntry[] {
     }
     for (const [name, value] of Object.entries(a.settings)) add(`${a.id}|setting|${name}`, 'setting', { value })
     for (const r of a.allowRules) add(`${a.id}|${r.scope}|allow|${sha256(r.rule)}`, 'allow', { runsAnything: r.runsAnything }, r.rule)
-    for (const r of a.denyRules) add(`${a.id}|deny|${r}`, 'deny', {})
+    for (const r of a.denyRules) add(`${a.id}|deny|${sha256(r)}`, 'deny', {}, r)
     for (const s of a.servers) {
       add(`${a.id}|${s.scope}|server|${s.name}`, 'server', {
         launchKind: s.launchKind,
@@ -57,8 +58,8 @@ export function toEntries(facts: SetupFacts): LockEntry[] {
     for (const s of a.skills) {
       add(`${a.id}|${s.scope}|skill|${s.name}`, 'skill', {
         scriptSha256: s.scriptSha256,
-        // Rule text with its class, sorted: `Bash(git *)` -> `Bash(git *)|narrow`.
-        allowedTools: sorted(s.allowedTools.map((t) => `${t.rule}|${t.runsAnything ? 'any' : 'narrow'}`)),
+        // Hash of each rule with its class, sorted: `Bash(git *)` -> `<sha256>|narrow`.
+        allowedTools: sorted(s.allowedTools.map((t) => `${sha256(t.rule)}|${t.runsAnything ? 'any' : 'narrow'}`)),
       })
     }
     for (const f of a.instructionFiles) add(`${a.id}|instruction|${f.path}`, 'instruction', { sha256: f.sha256 })
