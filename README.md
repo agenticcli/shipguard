@@ -9,7 +9,7 @@ Same findings every run. Check code against a rulebook before you ship.
 [![Node.js 20+](https://img.shields.io/node/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![CI](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml/badge.svg)](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml)
 
-Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner your coding agent runs before every push and merge. A real leaked key stops the push. Warnings about routes, payment webhooks, database migrations and deploy settings are listed, not enforced. It runs on your machine. Same code, same ShipGuard version and same rulebook version give the same findings every run, and a re-run lists what is still there. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
+Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner your coding agent runs before every push and merge. A real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, database migrations and deploy settings are listed, not enforced. It runs on your machine. Same code, same ShipGuard version and same rulebook version give the same findings every run, and a rescan shows what is fixed. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
 
 **Who it is for:** SaaS founders with paying customers, shipping with Claude Code, Codex and Cursor, without a security team.
 
@@ -21,13 +21,15 @@ Your agent already shipped it. Did it just re-break it? Long agent sessions quie
 npx @agenticcli/shipguard scan
 ```
 
-No install and no account. You get a list of findings and a verdict: `SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP` or `DO_NOT_SHIP`.
+No install and no account. You get a list of findings and a verdict: `SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP` or `DO_NOT_SHIP`. A scan exits 0 unless you add `--strict`.
 
 ```bash
 npm install -g @agenticcli/shipguard   # optional: install globally
 shipguard scan --json                  # machine-readable output for agents and scripts
-shipguard scan --strict                # exit 1 if the scan blocks (opt-in hard gate)
-shipguard hook --target ci             # write a GitHub Actions workflow for you
+shipguard scan --strict                # exit 1 on a real leaked key, a committed .env file or an unfinished scan
+shipguard scan --write-baseline <file> # save what a scan found
+shipguard scan --baseline <file>       # show what is fixed, new or ignored since that file
+shipguard hook --target ci             # write a GitHub Actions workflow (add --yes when no terminal can ask)
 ```
 
 ## Set it up for your agent
@@ -40,11 +42,11 @@ shipguard setup --agent ci             # a GitHub Actions workflow
 shipguard uninstall                    # remove what setup wrote, and name what stays
 ```
 
-Setup lists every file before it writes and asks you to confirm (an agent running it needs `--yes`). What each layer can and cannot stop is in [CI and agent setup](docs/ci-setup.md#setup-and-uninstall). `shipguard uninstall` removes only what setup wrote and you have not edited, and prints what it left behind.
+Setup lists every file before it writes and asks you to confirm. Without a terminal (an agent or a CI job), `shipguard setup` and `shipguard hook` exit 2 with `CONFIRMATION_REQUIRED` unless you add `--yes`, for example `shipguard setup --agent claude --yes`. What each layer can and cannot stop is in [CI and agent setup](docs/ci-setup.md#setup-and-uninstall). `shipguard uninstall` removes only what setup wrote and you have not edited, and prints what it left behind.
 
 ## Example output
 
-A real run of the packed 0.15.0 build on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route:
+A real run of version 0.15.0 on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route. Version 0.15.3 adds a `Verified by rescan` line before `Next:` and lists files it could not read under `Not scanned`:
 
 ```text
 DO NOT SHIP · 2 blocking of 4 findings · 3 files, 13 general rules, 0.2s
@@ -66,7 +68,7 @@ Next: fix the 2 above, then: shipguard scan --strict
 Rules ran: 13 general rules (Free).
 ```
 
-Secret values are masked in the output. Same findings every run at the same rulebook version; a newer rulebook can add or remove findings. Add `--json` for the same result as data: read the verdict from the `recommendation` field.
+Secret values are masked in the output. Same findings every run at the same rulebook version; a newer rulebook can add or remove findings. After a fix, scan again: the line `Verified by rescan: N of N fixed, M new, K ignored` shows what changed since the last scan. Add `--json` for the same result as data: read the verdict from `verdict.value` (also available as `recommendation`).
 
 ## Contents
 
@@ -84,12 +86,13 @@ Secret values are masked in the output. Same findings every run at the same rule
 
 Free runs on your machine and stays quiet on good code:
 
-- **Leaked keys and secrets** (these stop a push): keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with passwords, committed `.env` files and secrets exposed through `NEXT_PUBLIC_` variables. A key that fails its format check does not stop a push. A real password on a real host stops in every file, README and notebooks included.
-- **Samples that are listed as warnings** (file and line, they do not stop a push): a default password on a database container name in a compose or env file (`user:user@db`); a placeholder database URL in docs (`user:pass@host`, or an example or local host); sample credentials and private key blocks under test, spec, fixtures and cert folders; unprefixed random-looking values in `.env.example`; a committed `.env` where every value is a placeholder or a plain default (`changethis`, `postgres`, `admin`). A real-format key stops in all of these places.
+- **Leaked keys and secrets** (these stop a push): keys such as Stripe, AWS, OpenAI, Anthropic, GitHub, Google, npm, DigitalOcean, Shopify and PyPI, private key blocks, database URLs with passwords, committed `.env` files and secrets exposed through `NEXT_PUBLIC_` variables. A key that fails its format check does not stop a push. A real password on a real host stops in every file, README and notebooks included.
+- **Samples that are listed as warnings** (file and line, they do not stop a push): a default password on a database container name in a compose or env file (`user:user@db`); a placeholder database URL in docs (`user:pass@host`, or an example or local host); sample credentials and private key blocks under test, spec, fixtures and cert folders; unprefixed random-looking values in `.env.example`; a committed `.env` where every value is a placeholder or a plain default (`changethis`, `postgres`, `admin`); a random-looking password in `.env.example`, `.env.sample` or `.env.template`. A real-format key stops in all of these places.
 - **Warnings** (listed, they do not stop a push): admin and API routes that skip a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL in migrations, and risky deploy settings.
-- **One agent setup check**: an MCP server started from a package with no pinned version. It is listed as a fact and does not stop a push.
-- **Agent settings on this machine** (optional, off until you say yes): `shipguard scan --machine` asks once, in a terminal, then reads a short fixed list of agent settings files in your home folder (Claude Code, Codex, Cursor and MCP server settings). The question is asked only at a terminal when no coding agent runs the scan, and never in safe mode; if an agent runs `--machine`, nothing is asked and a person has to run `shipguard scan --machine` themselves in their own terminal to allow it. Nothing is uploaded, and values are never shown, only the file and the setting name. The results are shown on screen and in the `--json` output; saved reports keep only counts. The warnings are listed apart and never change the result. `shipguard scan --no-machine` turns it off again.
-- **What passed**: a clean result says which checks ran and how many passed, for example `checked: keys, env files, webhooks, routes` and `N checks passed`. It is never printed when there is a finding or a check did not run.
+- **Agent setup checks**: an MCP server started from a package with no pinned version, and Claude settings that allow every use of Bash or PowerShell. They are listed as facts and do not stop a push.
+- **Agent settings on this machine** (optional, off until you say yes): `shipguard scan --machine` asks once, in a terminal, then reads a short fixed list of agent settings files in your home folder (Claude Code, Codex, Cursor and MCP server settings). The question is asked only at a terminal when no coding agent runs the scan, and never in safe mode; if an agent runs `--machine`, nothing is asked and a person has to run `shipguard scan --machine` themselves in their own terminal to allow it. `shipguard agent-inventory` follows the same rule. Nothing is uploaded, and values are never shown, only the file and the setting name. The results are shown on screen and in the `--json` output; saved reports keep only counts. The warnings are listed apart and never change the result. `shipguard scan --no-machine` turns it off again.
+- **What passed**: a clean result says which checks ran and how many rules passed, for example `checked: keys, env files, webhooks, routes` and `13 rules passed; webhook and route checks found nothing`. It is never printed when there is a finding or a check did not run.
+- **What changed since the last scan**: `Verified by rescan: N of N fixed, M new, K ignored` is printed after every scan. `shipguard scan --write-baseline <file>` saves what a scan found and `shipguard scan --baseline <file>` compares a scan with that file, so a pull request can report what is fixed since main. The scan keeps fingerprints only (rule id, file and a hash) in `.shipguard/tracked.json`. After a scan the screen also says when new checks were added since your last scan. In the `--json` result, `agentFixable` marks a warning your agent can fix by changing the code, with a `fix_warning` step in `nextSteps`; it never changes the verdict or the exit code.
 
 Pro adds the agent setup guard: a list of the MCP servers, skills, plugins, settings files and instruction files your agents use, a line that says what changed since your last scan (on your machine and in the hook; a fresh CI checkout has nothing to compare with), and 10 kinds of risky setting, such as a permission mode that skips every check, hooks turned off or the command sandbox turned off.
 
@@ -107,7 +110,7 @@ Add this step to a GitHub Actions job. It scans the whole checkout and fails the
 - run: npx --yes @agenticcli/shipguard@0.15.3 scan --json --strict
 ```
 
-`shipguard hook --target ci` writes this workflow for you. `shipguard hook` also installs a git hook, and `shipguard hook --target claude` adds a Claude Code hook. Setup for GitLab, Claude Code, Codex and Cursor is in [CI and agent setup](docs/ci-setup.md).
+`shipguard hook --target ci` writes a similar workflow (it uses Node 22). `shipguard hook` also installs a git hook, and `shipguard hook --target claude` adds a Claude Code hook. Setup for GitLab, Claude Code, Codex and Cursor is in [CI and agent setup](docs/ci-setup.md).
 
 ## Use with pre-commit
 
@@ -125,11 +128,11 @@ The hook runs `npx -y @agenticcli/shipguard@0.15.3 scan --strict` on the whole p
 
 ## FAQ
 
-**What is ShipGuard?** A command-line security scanner that your coding agent runs before every push and merge (it also runs in CI). A real leaked key stops the push; the agent fixes it and re-runs. Other findings are reported as warnings.
+**What is ShipGuard?** A command-line security scanner that your coding agent runs before every push and merge (it also runs in CI). A real leaked key or a committed `.env` file stops the push; the agent fixes it and re-runs. Other findings are reported as warnings.
 
 **Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same findings every run for the same code, ShipGuard version and rulebook version. It does not use an AI model and it does not read your code for design problems.
 
-**Does my agent fix things for me?** Your agent runs `shipguard scan --json --strict`, reads `agentAction` and the exit code, fixes real keys and reports the rest to you. The re-run lists what is still there. ShipGuard does not prove a fix.
+**Does my agent fix things for me?** Your agent runs `shipguard scan --json --strict`, reads `agentAction` and the exit code, fixes real keys and reports the rest to you. A warning marked `agentFixable` is fixed only when you ask, by changing the code, never by adding an ignore. The re-run lists what is still there, and the `Verified by rescan` line shows what is fixed, new or ignored since the last scan. ShipGuard does not prove a fix: a finding that is gone is not a review of the code.
 
 **Does my code leave my machine?** No. Rules come down; your code never goes up. See [Privacy](#privacy).
 
@@ -137,7 +140,7 @@ The hook runs `npx -y @agenticcli/shipguard@0.15.3 scan --strict` on the whole p
 
 **Which AI coding tools does it work with?** It is a normal command, so it works with Claude Code, Codex and Cursor, and in any CI. See [CI and agent setup](docs/ci-setup.md).
 
-**Why did my CI job pass when ShipGuard found problems?** Without `--strict` the exit code is `0` whenever the scan completes. Use `--strict`, or read `recommendation` in the JSON. See [exit codes](docs/exit-codes.md).
+**Why did my CI job pass when ShipGuard found problems?** Without `--strict` the exit code is `0` whenever the scan completes. Use `--strict`, or read `verdict.value` (also available as `recommendation`) in the JSON. See [exit codes](docs/exit-codes.md).
 
 More answers: [docs/faq.md](docs/faq.md). Questions and ideas: [GitHub Discussions](https://github.com/agenticcli/shipguard/discussions).
 
@@ -155,21 +158,21 @@ Rebuild the published package from its tag, and see every network call with file
 
 ## Exit codes
 
-ShipGuard is triggered by an agent, a script, or a human — the exit code is
+ShipGuard is triggered by an agent, a script, or a human. The exit code is
 **verdict-neutral by default**: ShipGuard *informs*, you choose whether to
-hard-gate on it. The verdict always lives in the JSON `recommendation` field
-(plus `degraded`/`degradedReasons` for a partial scan) — never infer it from
+hard-gate on it. The verdict always lives in the JSON `verdict.value` field (also available as
+`recommendation`; plus `degraded`/`degradedReasons` for a partial scan). Never infer it from
 the exit code alone.
 
 | Code | Meaning |
 |------|---------|
-| `0` | Scan completed. Verdict is in the JSON `recommendation` field — returned even if findings are blocking, and even if the scan is degraded/partial. Not "safe": with blocking findings and no `--strict`, the output ends with `exit 0 = scan finished, not safe. Add --strict to fail on blocking findings.` (`--json`: `exitMeaning`). |
-| `1` | Blocked — **only** with `--strict`: a blocking finding, a scan that did not finish (`degraded`), or a `DO_NOT_SHIP` verdict (the opt-in hard gate). |
+| `0` | Scan completed. Verdict is in the JSON `verdict.value` field (also `recommendation`). Returned even if findings are blocking, and even if the scan is degraded/partial. Not "safe": with blocking findings and no `--strict`, the output ends with `exit 0 = scan finished, not safe. Add --strict to fail on blocking findings.` (`--json`: `exitMeaning`). |
+| `1` | Blocked, **only** with `--strict`: a blocking finding, a scan that did not finish (`degraded`), or a `DO_NOT_SHIP` verdict (the opt-in hard gate). |
 | `2` | Config error, strictly (bad policy file, bad flags, non-project directory). Never reused for a degraded-but-completed scan. |
-| `3` | Runtime error — the scan could not meaningfully run at all. |
+| `3` | Runtime error: the scan could not meaningfully run at all. |
 
 Want a hard CI gate? Use `shipguard scan --strict` (exit 1 on blocking findings).
-Want to just read the verdict? Use `shipguard scan --json` and check `recommendation` — exit code is always 0 unless you passed `--strict`, or hit a config/runtime error.
+Want to just read the verdict? Use `shipguard scan --json` and check `verdict.value`. The exit code is always 0 unless you passed `--strict`, or hit a config/runtime error.
 
 ---
 
