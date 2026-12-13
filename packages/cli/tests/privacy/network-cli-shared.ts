@@ -31,6 +31,10 @@ export const ARGS: Array<[string, string[]]> = [
   ['uninstall-dry-run', ['uninstall', '--dry-run']],
   ['ignore-file', ['ignore', 'src/config.ts', '--reason', 'privacy gate']],
   ['init', ['init']],
+  // Signed out, the setup report reads local files only: zero requests (the first-run ping is held to the end and follows the
+  // same opt-out and CI rules as every command).
+  ['agents', ['agents']],
+  ['agents-json', ['agents', '--json']],
 ]
 
 export const ON = { SHIPGUARD_TELEMETRY: '1', DO_NOT_TRACK: '0' }
