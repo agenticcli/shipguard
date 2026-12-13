@@ -2,6 +2,7 @@
  * report/render.ts: the report as text lines, each at most `columns` wide (46 by default). Pure: no colour, no I/O.
  * Every name in the report was cleaned when the report was built; this file only lays it out.
  */
+import { accountPlainLine, type AccountView } from './account.js'
 import { COLUMNS, REASON, SCREEN_CLOSING, STATUS_WORDS } from './constants.js'
 import type { Report, ReportDimension, ReportFinding } from './types.js'
 
@@ -70,7 +71,7 @@ function changesLine(r: Report): string | null {
   return `Changes since approve: ${parts.join(', ')}`
 }
 
-export function renderReport(report: Report, opts: { columns?: number } = {}): string[] {
+export function renderReport(report: Report, opts: { columns?: number; account?: AccountView } = {}): string[] {
   const width = opts.columns ?? COLUMNS
   const out: string[] = []
   const tag = report.tier === 'pro' ? ' [Pro]' : ''
@@ -88,7 +89,8 @@ export function renderReport(report: Report, opts: { columns?: number } = {}): s
   if (report.upgrade !== null) {
     out.push(...wrapText(`With Pro: ${report.upgrade.areas} more areas${report.upgrade.checks !== undefined ? `, ${report.upgrade.checks} more checks` : ''}`, width, 0, 2))
   }
-  if (ch !== null || report.upgrade !== null) out.push('')
+  if (opts.account !== undefined) out.push(...wrapText(accountPlainLine(opts.account), width, 0, 2))
+  if (ch !== null || report.upgrade !== null || opts.account !== undefined) out.push('')
   out.push(...SCREEN_CLOSING)
   return out
 }
