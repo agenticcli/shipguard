@@ -455,3 +455,59 @@ describe('deny rules and the top-level disableAutoMode spelling', () => {
     expect(entry.mode.sources).toContainEqual(expect.objectContaining({ setting: 'disableAutoMode', layer: 'user' }))
   })
 })
+
+describe('allow rules and folders the model does not cover are "not judged", never "asks"', () => {
+  const inDefault = (allow: string[], extra: Record<string, unknown> = {}) =>
+    run(userSettings({ permissions: { defaultMode: 'default', allow, ...extra } }), '2.1.300')
+  const cellsOf = (e: AgentReachEntry) => [e.axes.runPrograms, e.axes.writeOutsideProject, e.axes.network].map((c) => (c.judged ? c.value : 'not judged'))
+
+  it.each(['WebFetch', 'WebFetch(domain:example.com)', 'WebSearch'])('%s makes the network cell not judged and names the rule', (rule) => {
+    const { entry } = inDefault([rule])
+    expect(cellsOf(entry)).toEqual(['asks', 'asks', 'not judged'])
+    expect(entry.axes.network.sources).toContainEqual(expect.objectContaining({ setting: rule }))
+  })
+  it.each(['Write', 'Edit', 'Edit(~/**)', 'Write(//etc/**)', 'Edit(../other/**)', 'MultiEdit(**)'])('%s makes the write-outside cell not judged', (rule) => {
+    const { entry } = inDefault([rule])
+    expect(cellsOf(entry)).toEqual(['asks', 'not judged', 'asks'])
+    expect(entry.axes.writeOutsideProject.sources).toContainEqual(expect.objectContaining({ setting: rule }))
+  })
+  it.each(['Edit(./src/**)', 'Write(docs/**)', 'Edit(/src/**)'])('%s stays inside the project, so the cells keep their answer', (rule) => {
+    expect(cellsOf(inDefault([rule]).entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('an allowed tool server may do anything: write, network and key files are not judged', () => {
+    const { entry } = inDefault(['mcp__filesystem'])
+    expect(cellsOf(entry)).toEqual(['asks', 'not judged', 'not judged'])
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+    expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'mcp__filesystem' }))
+  })
+  it('a deny rule for the same tool cancels the allow rule, so the answer stays asks', () => {
+    expect(cellsOf(inDefault(['WebFetch'], { deny: ['WebFetch'] }).entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a rule never turns a silent cell into a weaker word', () => {
+    const { entry } = inDefault(['Bash(python3 *)', 'WebFetch'])
+    expect(cellsOf(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('bypass keeps silent, and an unmodeled rule does not change it', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'bypassPermissions', allow: ['WebFetch'] } }), '2.1.300')
+    expect(cellsOf(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('additionalDirectories outside the project: write is not judged in accept-edits, key files inside it are silent', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'acceptEdits', additionalDirectories: ['/'] } }), '2.1.300')
+    expect(entry.axes.writeOutsideProject.judged).toBe(false)
+    expect(entry.axes.writeOutsideProject.sources).toContainEqual(expect.objectContaining({ setting: 'permissions.additionalDirectories', value: '/' }))
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
+  })
+  it('additionalDirectories names one folder: only key files inside it become silent', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', additionalDirectories: ['~/.aws'] } }), '2.1.300')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 2, asks: 2 } })
+    expect(entry.axes.writeOutsideProject.value).toBe('asks')
+  })
+  it('additionalDirectories with no key-file list: key files are not judged', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', additionalDirectories: ['~'] } }), '2.1.300', { keyFiles: false })
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+  })
+  it('a folder inside the project changes nothing', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'acceptEdits', additionalDirectories: ['/work/app/docs'] } }), '2.1.300')
+    expect(entry.axes.writeOutsideProject.value).toBe('asks')
+  })
+})

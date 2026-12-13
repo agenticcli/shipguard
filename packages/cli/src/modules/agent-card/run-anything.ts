@@ -20,6 +20,9 @@ export interface ParsedRule {
   spec: string | null
 }
 
+/** A cell an allow rule can reach in ways this classifier does not model (the cell is then "not judged", never "asks"). */
+export type Unmodeled = 'write' | 'network' | 'files'
+
 export type RuleClass = 'any-program' | 'project-scripts' | 'one-script' | 'narrow' | 'wildcard' | 'other'
 
 export interface RuleClassification {
@@ -32,6 +35,8 @@ export interface RuleClassification {
   reaches: 'network' | 'files' | null
   /** Plain words for the screen. */
   why: string
+  /** The cells this rule can open in a way the model does not cover (web tools, wide write or edit paths, tool servers). */
+  unmodeled: Unmodeled[]
 }
 
 export function parseRule(raw: string): ParsedRule | null {
@@ -83,7 +88,28 @@ const base = (s: string): string => s.split('/').pop() ?? s
 function result(
   raw: string, p: ParsedRule | null, cls: RuleClass, dropped: boolean | null, why: string, reaches: RuleClassification['reaches'] = null,
 ): RuleClassification {
-  return { raw, tool: p?.tool ?? null, spec: p?.spec ?? null, class: cls, droppedInAuto: dropped, reaches, why }
+  return { raw, tool: p?.tool ?? null, spec: p?.spec ?? null, class: cls, droppedInAuto: dropped, reaches, why, unmodeled: [] }
+}
+
+const WEB_TOOLS = new Set(['WebFetch', 'WebSearch'])
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const READ_SEARCH_TOOLS = new Set(['Grep', 'Glob', 'LS', 'NotebookRead'])
+
+/** A path rule that can name something outside the project: no path, a bare wildcard, `~`, `//absolute`, a drive letter or `..`. */
+function reachesOutsideProject(spec: string | null): boolean {
+  if (spec === null) return true
+  const s = spec.trim()
+  return s === '' || s === '*' || s === '**' || s.startsWith('~') || s.startsWith('//') || s.startsWith('\\') || /^[A-Za-z]:/.test(s) || s.split(/[\\/]/).includes('..')
+}
+
+/** The cells a non-shell allow rule can open without the model knowing how. */
+function unmodeledCells(p: ParsedRule): Unmodeled[] {
+  if (WEB_TOOLS.has(p.tool)) return ['network']
+  if (WRITE_TOOLS.has(p.tool)) return reachesOutsideProject(p.spec) ? ['write'] : []
+  if (READ_SEARCH_TOOLS.has(p.tool)) return reachesOutsideProject(p.spec) ? ['files'] : []
+  // A tool server can read, write and go online as it likes: the model does not know what it does.
+  if (p.tool.startsWith('mcp__')) return ['write', 'network', 'files']
+  return []
 }
 
 function isNarrowWildcard(name: string, rest: readonly string[]): boolean {
@@ -96,7 +122,12 @@ export function classifyRule(raw: string): RuleClassification {
   if (p.tool === 'Agent' || p.tool === 'Monitor') {
     return result(raw, p, 'other', true, `an always-allow rule for ${p.tool}; auto mode drops it`)
   }
-  if (p.tool !== 'Bash') return result(raw, p, 'other', false, 'not a shell rule')
+  if (p.tool !== 'Bash') {
+    const r = result(raw, p, 'other', false, 'not a shell rule')
+    r.unmodeled = unmodeledCells(p)
+    if (r.unmodeled.length > 0) r.why = 'an allow rule for a tool this check does not model: the cells it can reach are not judged'
+    return r
+  }
 
   const spec = (p.spec ?? '').trim()
   if (spec === '' || /^\*+$/.test(spec)) return result(raw, p, 'any-program', true, 'runs any program')
