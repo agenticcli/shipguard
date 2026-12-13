@@ -80,7 +80,7 @@ describe('the path table', () => {
   })
 })
 
-describe('P-09: mixed modes, symlinked folder, socket', () => {
+describe('mixed modes, symlinked folder, socket', () => {
   it('lists exactly the planted names with their modes and opens nothing', async () => {
     touch(home, '.ssh/id_ed25519', 0o600)
     touch(home, '.npmrc', 0o644)
