@@ -37,6 +37,8 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
+import { scanAgentBlock } from '../modules/agent-card/reach-input.js'
+import { orderScanOutput } from '../modules/agent-card/screen.js'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
 import { allFixedLine, computeVerified, notCompared, readBaseline, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeBaseline, writeTracking } from '../core/tracking.js'
 import type { Verified } from '../core/tracking.js'
@@ -1274,7 +1276,9 @@ async function runScan(ctx: {
       columns: isTTY ? (process.stdout.columns ?? 100) : undefined,
       nothingToCheck: Boolean(result.coverage?.changed?.nothingToCheck),
     })
-    console.log(screen)
+    // The project agent block (when this project adds something an agent can use) prints above the result.
+    const agentBlock = await scanAgentBlock(cwd, homedir())
+    console.log(agentBlock.length > 0 ? orderScanOutput({ header: [], block: agentBlock, result: [screen] }).slice(1).join('\n') : screen)
 
     if (pitch.mark && pitch.lines.length > 0) markMoment(nctx, 'screenPitch', rk)
     if (receiptOut.length > 0 && acctId !== null) markMoment(nctx, 'receiptShown', acctId)
