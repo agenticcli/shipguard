@@ -87,6 +87,18 @@ const {
 // ---------------------------------------------------------------------------
 
 describe('welcomeBanner', () => {
+  // The test setup turns usage pings off; the first-run notice is for pings that are on.
+  let optOut: Array<string | undefined> = []
+  beforeEach(() => {
+    optOut = [process.env.SHIPGUARD_TELEMETRY, process.env.DO_NOT_TRACK]
+    delete process.env.SHIPGUARD_TELEMETRY
+    delete process.env.DO_NOT_TRACK
+  })
+  afterEach(() => {
+    if (optOut[0] !== undefined) process.env.SHIPGUARD_TELEMETRY = optOut[0]
+    if (optOut[1] !== undefined) process.env.DO_NOT_TRACK = optOut[1]
+  })
+
   it('returns a non-empty welcome string when marker does not exist', () => {
     const configDir = mkTemp()
     const banner = welcomeBanner(configDir)

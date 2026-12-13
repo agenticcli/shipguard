@@ -101,7 +101,7 @@ describe('A-03: stdout starts with the verdict; one write notice on stderr, once
   it('first run prints the notice on stderr only; second run prints none', async () => {
     const dir = project({ 'index.js': 'console.log(1)\n' })
     const home = mkdtempSync(join(tmpdir(), 'sg-home-'))
-    const homeEnv = { ...env, HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+    const homeEnv = { ...env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), SHIPGUARD_TELEMETRY: '', DO_NOT_TRACK: '' } // usage pings on: the notice names them
     const run1 = await runCli(['scan', dir], { env: homeEnv })
     expect(run1.stdout.split('\n')[0]).toMatch(/^(SAFE TO SHIP|REVIEW BEFORE SHIP|DO NOT SHIP) · /)
     expect(run1.stdout).not.toContain('ShipGuard by AgenticCLI')
