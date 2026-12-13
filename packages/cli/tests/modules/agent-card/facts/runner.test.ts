@@ -1,0 +1,64 @@
+/**
+ * The table runner and the test helpers on made-up lines (keys here are invented and are not in the contract): each
+ * source and each shape gives the three answers (a value, a clear value, or nothing when not read).
+ */
+import { describe, expect, it } from 'vitest'
+import { runTable } from '../../../../src/modules/agent-card/facts/table-run.js'
+import type { TableLine } from '../../../../src/modules/agent-card/facts/table.js'
+import { agentFacts } from '../../../../src/modules/agent-card/facts/index.js'
+import { agentPackages } from '../../../../src/modules/agent-card/facts/packages.js'
+import { HOME, J, PROJECT } from '../fixtures.js'
+import { inputsFrom, sampleInputs } from './helpers.js'
+
+const vals = (key: string, line: TableLine, i: ReturnType<typeof inputsFrom>): string[] => runTable([line], i).filter((f) => f.key === key).map((f) => f.value)
+
+const valueLine: TableLine = { fact: 'zz.value', source: 'claude', path: ['zz', 'flag'], op: 'value', unset: 'false', bad: { settings: { zz: { flag: true } } }, good: { settings: { zz: { flag: false } } } }
+const serverLine: TableLine = {
+  fact: 'zz.server-any', source: 'servers', path: ['command'], op: 'anyItem', test: (v) => (typeof v === 'string' ? v === 'zz-run' : null),
+  bad: { servers: { a: { command: 'zz-run' } } }, good: { servers: { a: { command: 'node' } } },
+}
+const codexLine: TableLine = { fact: 'zz.codex-keys', source: 'codex', path: ['zz_table'], op: 'keys', expect: 'alpha', bad: { toml: { zz_table: { alpha: 1 } } }, good: { toml: { other: 1 } } }
+const statLine: TableLine = { fact: 'zz.mode-open', source: 'path', path: '~/.zz/file', op: 'stat', test: 'mode-open', bad: { file: 0o644 }, good: { file: 0o600 } }
+const mdLine: TableLine = {
+  fact: 'zz.md-any', source: 'markdown', mdKind: 'skill', path: ['allowed-tools'], op: 'anyItem', test: (v) => v !== undefined,
+  bad: { markdown: '---\nname: s\nallowed-tools: Bash\n---\nbody\n' }, good: { markdown: '---\nname: s\n---\nbody\n' },
+}
+
+describe('table runner on made-up lines', () => {
+  for (const line of [valueLine, serverLine, codexLine, statLine, mdLine]) {
+    it(`${line.fact}: bad gives ${line.expect ?? 'true'}, good is read and differs`, () => {
+      expect(vals(line.fact, line, sampleInputs(line, line.bad))).toContain(line.expect ?? 'true')
+      const good = vals(line.fact, line, sampleInputs(line, line.good))
+      expect(good.length).toBeGreaterThan(0)
+      expect(good).not.toContain(line.expect ?? 'true')
+    })
+  }
+
+  it('an unset value reads as the vendor default only when every file was read', () => {
+    expect(vals('zz.value', valueLine, inputsFrom({}))).toEqual(['false'])
+    expect(vals('zz.value', valueLine, inputsFrom({}, { homeRead: false }))).toEqual([])
+    expect(vals('zz.value', valueLine, inputsFrom({ [`${PROJECT}/.claude/settings.json`]: { unreadable: 'denied' } }))).toEqual([])
+  })
+
+  it('a server list is not judged clear without a yes for the home folder', () => {
+    const files = { [`${PROJECT}/.mcp.json`]: J({ mcpServers: { a: { command: 'node' } } }) }
+    expect(vals('zz.server-any', serverLine, inputsFrom(files))).toEqual(['false'])
+    expect(vals('zz.server-any', serverLine, inputsFrom(files, { homeRead: false }))).toEqual([])
+  })
+
+  it('a home file mode is not looked at without a yes', () => {
+    expect(vals('zz.mode-open', statLine, inputsFrom({ [`${HOME}/.zz/file`]: 'x' }, { homeRead: false, modes: { [`${HOME}/.zz/file`]: 0o644 } }))).toEqual([])
+  })
+
+  it('only the needed parts of the home settings file are kept', () => {
+    const i = inputsFrom({ [`${HOME}/.claude.json`]: J({ flag: true, history: [{ text: 'x' }], projects: { [PROJECT]: { trusted: true, mcpServers: { a: { command: 'node' } }, deep: { x: 1 } }, '/other': { trusted: false } } }) })
+    expect(i.claudeJson).toEqual({ flag: true, project: { trusted: true } })
+    expect(i.servers.items.map((s) => `${s.scope}:${s.name}`)).toEqual(['local:a'])
+  })
+
+  it('agent facts never throw on broken files and the agent packages come from read versions only', () => {
+    const broken = { [`${PROJECT}/.mcp.json`]: '{', [`${HOME}/.claude.json`]: 'not json', [`${PROJECT}/.codex/config.toml`]: '[[[' }
+    expect(() => agentFacts(inputsFrom(broken))).not.toThrow()
+    expect(agentPackages(inputsFrom({}, { versions: { 'claude-code': '2.0.1', codex: null } }))).toEqual([{ name: '@anthropic-ai/claude-code', version: '2.0.1' }])
+  })
+})

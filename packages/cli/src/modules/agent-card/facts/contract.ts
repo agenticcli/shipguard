@@ -1,0 +1,124 @@
+/**
+ * agent-card/facts/contract.ts: every fact key this folder may emit, with its report area and how it is read.
+ *
+ *   area  the report area a row about this key belongs to (a short lower-case word; the served row carries the same word)
+ *   read  direct  = one named value read as it is (a setting, a file's presence or mode, a declared key)
+ *         pattern = text had to be matched (a command line, a file body, a list entry's shape): starts at the pattern value
+ *
+ * A fact key not listed here must not be emitted (tests/modules/agent-card/facts/contract.test.ts checks every table line
+ * and every hand-coded producer against it). The list is shared with the rulebook side byte for byte; its hash is pinned in
+ * the same test so the two sides cannot drift apart silently. Holds no judgment: no severity, no fix wording.
+ */
+
+export const CONTRACT_AREAS = [
+  'permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'startup', 'instructions', 'flaws', 'changes',
+] as const
+export type ContractArea = (typeof CONTRACT_AREAS)[number]
+export type ReadType = 'direct' | 'pattern'
+
+export interface ContractEntry { area: ContractArea; read: ReadType }
+
+const d = (area: ContractArea): ContractEntry => ({ area, read: 'direct' })
+const p = (area: ContractArea): ContractEntry => ({ area, read: 'pattern' })
+
+export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
+  // Tool servers
+  'mcp.launch.download-run': p('mcp'),
+  'mcp.docker.privileged': p('mcp'),
+  'mcp.docker.socket-mount': p('mcp'),
+  'mcp.docker.home-mount': p('mcp'),
+  'mcp.launch.arg-url-plain-http': p('mcp'),
+  'mcp.launch.arg-path-broad': p('mcp'),
+  'mcp.remote.plain-http': d('mcp'),
+  'mcp.remote.auth-config-absent': d('mcp'),
+  'mcp.remote.oauth-scopes-unset': d('mcp'),
+  'mcp.remote.oauth-endpoint-plain-http': d('mcp'),
+  'mcp.remote.static-authorization-header': d('mcp'),
+  'mcp.tools.wildcard-approval': d('mcp'),
+  'mcp.project-servers-present': d('mcp'),
+  'mcp.name.shadowed': d('mcp'),
+  'mcp.server.count': d('mcp'),
+  // Hooks
+  'hook.repo.count': d('hooks'),
+  'hook.script.in-project': p('hooks'),
+  'hook.guard.on-failure-not-block': d('hooks'),
+  'hook.guard.matcher-bash-only': d('hooks'),
+  'hook.codex.trust-hash-stale': d('hooks'),
+  'hook.http.unrestricted': d('hooks'),
+  'hook.codex.notify-set': d('hooks'),
+  // Skills
+  'skill.pipe-to-shell': p('hooks'),
+  'skill.shell-injection-present': p('plugins'),
+  'skill.frontmatter-hooks-present': d('plugins'),
+  'skill.dir-link-escapes': d('plugins'),
+  'skill.implicit-with-write-tools': d('plugins'),
+  'skill.origin-unrecorded': d('plugins'),
+  // Agent permissions
+  'perm.allow.program-flag': p('permissions'),
+  'perm.allow.prefix-no-space': p('permissions'),
+  'perm.bash-deny-present': d('permissions'),
+  'perm.rule-of-two.legs': p('permissions'),
+  // Sub-agents
+  'sub.agent-mode-mix': d('subagents'),
+  'sub.agent-file.tools-unset': d('subagents'),
+  'sub.agent-file.declares-servers-or-hooks': d('subagents'),
+  'sub.codex-agent-file.key': d('subagents'),
+  // Keys within reach
+  'key.subprocess-env-scrub': d('keys'),
+  'key.codex-env-inherit': d('keys'),
+  'key.server-env-inherit-all': d('keys'),
+  'key.secret-literal-in-config': p('keys'),
+  'key.cc-credentials-mode-open': d('keys'),
+  'key.codex-auth-mode-open': d('keys'),
+  'key.deny-read-scope': p('keys'),
+  'key.git-credentials-file-present': d('keys'),
+  'key.git-credential-helper-store': d('keys'),
+  'key.session-store-mode-open': d('keys'),
+  'key.session-retention-days': d('keys'),
+  'key.codex-history-persistence': d('keys'),
+  // Repo and CI startup code
+  'trust.project-env-name': d('startup'),
+  'trust.project-provider-url': d('startup'),
+  'trust.project-setting-key': d('startup'),
+  'trust.git-config-key': d('startup'),
+  'trust.gitattributes-driver': d('startup'),
+  'trust.broad-trust-grant': d('startup'),
+  'trust.local-settings-tracked': d('startup'),
+  'trust.claude-dir-link': d('startup'),
+  'trust.codex-project-config-key': d('startup'),
+  'trust.env-file-sets-codex-home': d('startup'),
+  'trust.nested-agent-folder': d('startup'),
+  'trust.ci.cc-action.input': d('startup'),
+  'trust.ci.cc-action.wildcard-value': p('startup'),
+  'trust.ci.codex-action.input': d('startup'),
+  // Instruction and memory files
+  'instr.invisible-chars': p('instructions'),
+  'instr.changed-since-approval': d('instructions'),
+  'instr.codex-chain-truncated': d('instructions'),
+  'instr.codex-override-present': d('instructions'),
+  'instr.import-escapes-repo': p('instructions'),
+  // Sandbox
+  'sandbox.excluded-command-class': p('sandbox'),
+  'sandbox.write-root-broad': d('sandbox'),
+  'sandbox.denywrite-covers-control-files': d('sandbox'),
+  'sandbox.devcontainer.flag': d('sandbox'),
+  // Network and outside writes
+  'net.allowed-domains.wildcard': d('network'),
+  'net.additional-dirs-broad': d('network'),
+  'net.allowed-domain': d('network'),
+  'net.webfetch-unscoped': d('network'),
+  'net.allow.wildcard-program': p('network'),
+  'net.unix-sockets-allowed': d('network'),
+  'net.local-binding-allowed': d('network'),
+  // Plugins
+  'plugin.marketplace-from-repo': d('plugins'),
+  'plugin.enabled-from-repo': d('plugins'),
+  'plugin.third-party-unpinned': d('plugins'),
+  'plugin.marketplace-auto-update-on': d('plugins'),
+  'plugin.part': d('plugins'),
+  'plugin.bin-shadows-path': d('plugins'),
+  'plugin.installed-commit-stale': d('plugins'),
+}
+
+/** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */
+export const contractKeyText = (): string => `${Object.keys(FACT_CONTRACT).sort().join('\n')}\n`

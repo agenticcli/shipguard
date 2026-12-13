@@ -5,15 +5,19 @@
  * no plan text: what a row says comes from the server, and a row that is not served does not exist here.
  *
  * Fail closed: an entry that is not base64url, not JSON, or not exactly the row shape (schema/agent-reach.json, definition `row`
- * plus the optional `when`, `match`, `package`, `advisory`) is ignored and counted, never half-applied. Rows live in memory only
+ * plus the optional `when`, `match`, `package`, `advisory`, `area`, `practice`, `confidence`) is ignored and counted, never
+ * half-applied. A top-level field this version does not know is dropped and the row kept, so a newer rulebook still loads. Rows live in memory only
  * for the run; this module never touches the file system.
  */
 import { safeServerText } from '../../core/safe-text.js'
 import { AXIS_KEYS, CELL_VALUES, type AxisKey, type CellValue } from '../agent-card/axes.js'
 
 export const ROW_RULE_PREFIX = 'sgmod-fact-rows.rows.'
-export const MAX_ROWS = 200
+export const MAX_ROWS = 2000
 const MAX_ENTRY_CHARS = 8192
+/** The fields a served row may carry. A field not in this list is dropped (a newer rulebook may add one); the row stays. */
+const ROW_KEYS = ['id', 'agent', 'modes', 'versionScope', 'axis', 'status', 'severity', 'fix', 'vendorDoc', 'when', 'match', 'package', 'advisory', 'area', 'practice', 'confidence'] as const
+const AREA = /^[a-z][a-z-]{0,31}$/
 const TEXT_MAX = 600
 
 export type { CellValue }
@@ -38,9 +42,19 @@ export interface FactRow {
   /** Advisory rows: an exact package and the versions it holds for (a semver range). */
   package?: { name: string; versions: string }
   advisory?: { id: string; text: string }
+  /** The report area the row belongs to (a short lower-case word). Unknown areas fall back to the row's own shape. */
+  area?: string
+  /** The practice the row checks; rows that share it count as one practice in the report. */
+  practice?: string
+  /** A measured confidence, 1 to 100. Absent: the report uses its starting value for the row's basis. */
+  confidence?: number
 }
 
-export interface LoadedRows { rows: FactRow[]; ignored: number }
+/**
+ * `ignored` counts every served entry that was not read (bad shape, duplicate id, or past the cap); `overCap` is the part
+ * of it past the cap, present only when above zero.
+ */
+export interface LoadedRows { rows: FactRow[]; ignored: number; overCap?: number }
 
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/
 const AGENT = /^[a-z0-9][a-z0-9-]*$/
@@ -77,9 +91,10 @@ function scope(v: unknown): VersionScope | null {
  * One decoded JSON value to a row, or null when it is not exactly the row shape. Every served string that can be printed or put
  * in JSON (id, fix, advisory id and text, doc quote) goes through safeServerText; the doc url is kept only when already plain https.
  */
-export function validateRow(v: unknown): FactRow | null {
-  if (!isObj(v)) return null
-  if (!onlyKeys(v, ['id', 'agent', 'modes', 'versionScope', 'axis', 'status', 'severity', 'fix', 'vendorDoc', 'when', 'match', 'package', 'advisory'])) return null
+export function validateRow(raw: unknown): FactRow | null {
+  if (!isObj(raw)) return null
+  // Unknown top-level fields are dropped, never read. Nested shapes stay exact.
+  const v: Record<string, unknown> = Object.fromEntries(Object.entries(raw).filter(([k]) => (ROW_KEYS as readonly string[]).includes(k)))
   const id = label(v.id, 128)
   if (id === null || !str(v.agent, 64) || !AGENT.test(v.agent)) return null
   if (!Array.isArray(v.modes) || v.modes.length < 1 || v.modes.length > 16 || !v.modes.every((m) => str(m, 64))) return null
@@ -122,6 +137,12 @@ export function validateRow(v: unknown): FactRow | null {
     if (aid === null || t === null) return null
     row.advisory = { id: aid, text: t }
   }
+  if (v.area !== undefined) { if (typeof v.area !== 'string' || !AREA.test(v.area)) return null; row.area = v.area }
+  if (v.practice !== undefined) { const p = label(v.practice, 64); if (p === null) return null; row.practice = p }
+  if (v.confidence !== undefined) {
+    if (typeof v.confidence !== 'number' || !Number.isInteger(v.confidence) || v.confidence < 1 || v.confidence > 100) return null
+    row.confidence = v.confidence
+  }
   // A row must say what it matches on: an axis cell alone, a plain fact alone, a package alone, or an axis cell together with a
   // plain fact (both must hold). Any other mix would be a guess.
   const hasAxis = row.axis !== undefined
@@ -153,16 +174,18 @@ export function decodeRow(entry: string): FactRow | null {
 export function loadRows(verifiedRules: ReadonlyArray<{ id: string; matcher?: { patterns?: readonly string[] } }> | undefined): LoadedRows {
   const rows: FactRow[] = []
   let ignored = 0
+  let overCap = 0
   const seen = new Set<string>()
   for (const rule of verifiedRules ?? []) {
     if (!rule.id.startsWith(ROW_RULE_PREFIX)) continue
     for (const entry of (rule.matcher?.patterns ?? []).flatMap((p) => p.split('|'))) {
       if (entry === '') continue
+      if (rows.length >= MAX_ROWS) { ignored++; overCap++; continue }
       const row = decodeRow(entry)
-      if (row === null || seen.has(row.id) || rows.length >= MAX_ROWS) { ignored++; continue }
+      if (row === null || seen.has(row.id)) { ignored++; continue }
       seen.add(row.id)
       rows.push(row)
     }
   }
-  return { rows, ignored }
+  return { rows, ignored, ...(overCap > 0 && { overCap }) }
 }
