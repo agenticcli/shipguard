@@ -162,9 +162,10 @@ describe('what the project adds: a fact, never a door', () => {
     expect(adds(doors({ files: { [MCP]: J({ mcpServers: {} }) }, codexOn: false }))).toBeUndefined()
     expect(adds(doors({ codexOn: false }))).toBeUndefined()
   })
-  it('twin: the file cannot be read -> nothing listed, and no count is made up', () => {
+  it('twin: the file cannot be read -> no door, and no count is made up', () => {
     const r = doors({ files: { [MCP]: '{ not json' }, codexOn: false })
-    expect(adds(r)).toBeUndefined()
+    expect(r.doors).toEqual([])
+    expect(adds(r)).toMatchObject({ servers: 0, hooks: 0, unreadable: ['.mcp.json'] })
   })
   it('a readable hook file with an unreadable server file still shows the hook and names the file it could not read', () => {
     const r = doors({ files: { [MCP]: '{ not json', ...projectSettings(JSON.parse(hook)) }, codexOn: false })
@@ -203,7 +204,7 @@ describe('clean project with two tool servers (no door)', () => {
 })
 
 describe('subagent and team settings case', () => {
-  it('subagent files with a permission mode and the teams switch open no door; the parent stays in default', () => {
+  it('subagent files with a permission mode open no door, but the check is marked not judged', () => {
     const files = {
       [`${PROJECT}/.claude/agents/x.md`]: '---\nname: x\npermissionMode: bypassPermissions\n---\nbody',
       [`${PROJECT}/.claude/agents/y.md`]: '---\nname: y\npermissionMode: acceptEdits\n---\nbody',
@@ -211,7 +212,58 @@ describe('subagent and team settings case', () => {
     }
     const r = doors({ files, codexOn: false })
     expect(r.doors).toEqual([])
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('subagent') }])
+  })
+  it('twin: subagent files without a permission mode are clear', () => {
+    const files = { [`${PROJECT}/.claude/agents/x.md`]: '---\nname: x\n---\nbody', [`${PROJECT}/.claude/agents/notes.txt`]: 'permissionMode: acceptEdits' }
+    expect(doors({ files, codexOn: false }).unsettled).toEqual([])
+  })
+})
+
+describe('unreadable project files are never shown as "adds nothing"', () => {
+  it('a malformed tool server file alone is listed as unreadable', () => {
+    const r = doors({ files: { [MCP]: '{ not json' }, codexOn: false })
+    expect(adds(r, 'claude-code')).toMatchObject({ servers: 0, hooks: 0, unreadable: ['.mcp.json'] })
+  })
+  it('a symbolic-link settings file alone is listed as unreadable', () => {
+    const r = doors({ files: { [`${PROJECT}/.claude/settings.json`]: { symlink: true } as never }, codexOn: false })
+    expect(adds(r, 'claude-code')).toMatchObject({ servers: 0, hooks: 0, unreadable: ['.claude/settings.json'] })
+  })
+  it('a malformed Codex project file is listed only when the project is trusted', () => {
+    const files = { [`${PROJECT}/.codex/config.toml`]: 'this is = = not toml [[' }
+    expect(adds(doors({ files: { ...files, [CX_USER]: trusted }, claudeOn: false }), 'codex')).toMatchObject({ servers: 0, unreadable: ['.codex/config.toml'] })
+    expect(adds(doors({ files: { ...files, [CX_USER]: untrusted }, claudeOn: false }), 'codex')).toBeUndefined()
+  })
+})
+
+describe('door (b) through an always-allow write rule in the default mode', () => {
+  const allow = (...rules: string[]) => ({ ...projectSettings({ permissions: { defaultMode: 'default', allow: rules } }), [CX_USER]: trusted })
+  it('Edit on the Codex folder lets Claude rewrite Codex settings', () => {
+    const d = find(doors({ files: allow('Edit(.codex/**)') }), 'b', 'claude-code', 'codex')!
+    expect(d.way).toBe('directly')
+    expect(d.files).toContain('.codex/config.toml')
+    expect(d.edges.some((e) => e.sources.some((s) => s.setting === 'Edit(.codex/**)'))).toBe(true)
+  })
+  it('a bare Write rule covers every file', () => {
+    expect(find(doors({ files: allow('Write') }), 'b', 'claude-code', 'codex')).toBeDefined()
+  })
+  it('twin: a rule for another folder gives no door and is not unclear', () => {
+    const r = doors({ files: allow('Edit(src/**)') })
+    expect(find(r, 'b', 'claude-code', 'codex')).toBeUndefined()
     expect(r.unsettled).toEqual([])
+  })
+  it('twin: a deny rule on the same folder cancels it', () => {
+    const files = { ...projectSettings({ permissions: { defaultMode: 'default', allow: ['Edit(.codex/**)'], deny: ['Edit(.codex/**)'] } }), [CX_USER]: trusted }
+    expect(find(doors({ files }), 'b', 'claude-code', 'codex')).toBeUndefined()
+  })
+  it('twin: Codex project not trusted -> no door', () => {
+    const files = { ...projectSettings({ permissions: { defaultMode: 'default', allow: ['Edit(.codex/**)'] } }), [CX_USER]: untrusted }
+    expect(find(doors({ files }), 'b', 'claude-code', 'codex')).toBeUndefined()
+  })
+  it('a rule form that is not understood gives no door and is marked not judged', () => {
+    const r = doors({ files: allow('Edit(.codex/{config,agents}/**)') })
+    expect(find(r, 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not understood') }])
   })
 })
 

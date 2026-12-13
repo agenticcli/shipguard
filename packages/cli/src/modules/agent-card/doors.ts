@@ -19,7 +19,7 @@
 import type { AgentId, ControlFile } from './control-files.js'
 import { configFilesOf, writerProtects } from './control-files.js'
 import type { Resolution, ReachReader, Source } from './axes.js'
-import type { ClaudeFacts } from './resolve-claude.js'
+import type { ClaudeFacts, RuleFact } from './resolve-claude.js'
 import type { CodexFacts } from './resolve-codex.js'
 import { classifyLaunch, type LaunchForm } from './launch-forms.js'
 import { parseRule } from './run-anything.js'
@@ -99,6 +99,13 @@ export interface ProjectAdds {
   /** Hook commands in .claude/settings.json and .claude/settings.local.json (the command text is never copied). */
   hooks: { agent: 'claude-code'; file: string; event: string }[]
   unreadable: { agent: AgentId; file: string; why: string }[]
+  /** Subagent files in .claude/agents that set a permission mode (project-relative). They are detected, not judged. */
+  subagentModes: string[]
+}
+
+/** A reader that can also list the file names in one folder (names only). `null` = missing or not listable. */
+export interface ListingReader extends ReachReader {
+  listDir(absDir: string): string[] | null
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -125,8 +132,17 @@ function readJson(reader: ReachReader, abs: string): { state: 'ok'; value: Recor
 }
 
 /** Tool servers and hooks the project folder adds, from .mcp.json, .claude/settings.json and .codex/config.toml. */
-export function readProjectAdds(reader: ReachReader, projectRoot: string): ProjectAdds {
-  const out: ProjectAdds = { servers: [], hooks: [], unreadable: [] }
+export function readProjectAdds(reader: ReachReader | ListingReader, projectRoot: string): ProjectAdds {
+  const out: ProjectAdds = { servers: [], hooks: [], unreadable: [], subagentModes: [] }
+
+  if ('listDir' in reader) {
+    for (const name of reader.listDir(`${projectRoot}/.claude/agents`) ?? []) {
+      if (!name.endsWith('.md')) continue
+      const r = reader.readText(`${projectRoot}/.claude/agents/${name}`)
+      // An unreadable subagent file may set a mode: it counts as one (never clear).
+      if (r.state === 'ok' ? /^permissionMode:\s*\S/m.test(r.text.split(/\r?\n---\r?\n/)[0] ?? '') : r.state !== 'missing') out.subagentModes.push(`.claude/agents/${name}`)
+    }
+  }
 
   const mcp = readJson(reader, `${projectRoot}/.mcp.json`)
   if (mcp.state === 'unreadable') out.unreadable.push({ agent: 'claude-code', file: '.mcp.json', why: mcp.why })
@@ -198,6 +214,34 @@ function denyCoversWrite(denyRules: ClaudeFacts['denyRules'], path: string): boo
     return spec === path || spec.startsWith(path) || spec.startsWith(`${head}/`) || spec === head
   })
 }
+interface WriteAllow { covers: 'yes' | 'no' | 'unclear'; rule: RuleFact | null }
+
+/**
+ * Does an always-allow write rule cover this project-relative path? Only plain paths and `folder/**` forms are
+ * understood; any other form that could reach the path is "unclear" (never read as clear).
+ */
+function allowCoversWrite(rules: RuleFact[], path: string): WriteAllow {
+  let unclear = false
+  for (const r of rules) {
+    if (!r.effective || r.cancelledBy) continue
+    const p = parseRule(r.rule)
+    if (!p || !WRITE_TOOLS.includes(p.tool)) continue
+    if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return { covers: 'yes', rule: r }
+    const spec = p.spec.replace(/^\.\//, '').replace(/^\/+/, '')
+    if (!/[*?[\]{}!~]/.test(spec)) {
+      if (spec === path || path.startsWith(`${spec.replace(/\/$/, '')}/`)) return { covers: 'yes', rule: r }
+      continue
+    }
+    const folder = /^([^*?[\]{}!~]+?)\/(\*\*|\*\*\/\*)$/.exec(spec)
+    if (folder) {
+      if (path === folder[1] || path.startsWith(`${folder[1]}/`)) return { covers: 'yes', rule: r }
+      continue
+    }
+    unclear = true
+  }
+  return { covers: unclear ? 'unclear' : 'no', rule: null }
+}
+
 function denyCoversShell(denyRules: ClaudeFacts['denyRules']): boolean {
   return denyRules.some((d) => {
     const p = parseRule(d.rule)
@@ -303,27 +347,43 @@ function codexWriteReach(c: Resolution<CodexFacts>): WriteReach | null {
   }
 }
 
+/** Claude Code modes in which an always-allow write rule lets an edit go through without a question. */
+const ALLOW_RULE_MODES = ['default', 'acceptEdits', 'auto', 'dontAsk']
+
 function peerDoor(
-  writer: AgentId, reach: WriteReach, target: AgentId, targetRes: Resolution<ClaudeFacts | CodexFacts>, denyRules: ClaudeFacts['denyRules'],
+  writer: AgentId, reach: WriteReach | null, target: AgentId, targetRes: Resolution<ClaudeFacts | CodexFacts>,
+  claude: Resolution<ClaudeFacts> | null, unsettled: DoorsResult['unsettled'],
 ): Door | null {
-  const edges: DoorEdge[] = [...reach.edges]
   const trust = target === 'codex' ? (targetRes.facts as CodexFacts).trust : null
+  const mode = claude ? singleMode(claude.entry) : null
+  const viaRules: RuleFact[] = []
+  let unclear = false
   const targets: ControlFile[] = configFilesOf(target, 'project').filter((t) => {
     if (t.needsTrust && trust?.state !== 'trusted') return false
     if (writer === 'claude-code') {
-      if (denyCoversWrite(denyRules, t.path)) return false
-      return reach.protectedWritable || !writerProtects('claude-code', t.path)
+      if (denyCoversWrite(claude!.facts.denyRules, t.path)) return false
+      if (reach && (reach.protectedWritable || !writerProtects('claude-code', t.path))) return true
+      if (mode === null || !ALLOW_RULE_MODES.includes(mode) || writerProtects('claude-code', t.path)) return false
+      const a = allowCoversWrite(claude!.facts.rules, t.path)
+      if (a.covers === 'unclear') unclear = true
+      if (a.covers === 'yes' && a.rule) viaRules.push(a.rule)
+      return a.covers === 'yes'
     }
-    return !writerProtects('codex', t.path, { codexFullAccess: reach.fullAccess })
+    return reach !== null && !writerProtects('codex', t.path, { codexFullAccess: reach.fullAccess })
   })
-  if (targets.length === 0) return null
+  if (targets.length === 0 || (!reach && viaRules.length === 0)) {
+    if (unclear) unsettled.push({ agent: writer, why: `a write rule for ${NAME[target]}'s settings is in a form that is not understood, so this is not judged` })
+    return null
+  }
+  const edges: DoorEdge[] = reach ? [...reach.edges] : [modeEdge(claude!.entry.mode, `starts in ${mode}`)]
+  for (const r of new Set(viaRules)) edges.push({ fact: `an always-allow rule lets it write there: ${r.rule}`, from: 'machine', sources: [{ layer: r.layer, file: r.file, setting: r.rule }] })
   if (targets.some((t) => t.needsTrust) && trust) {
     edges.push({ fact: 'Codex was told to trust this project, so it reads .codex/config.toml', from: 'machine', sources: [{ layer: 'user', file: '~/.codex/config.toml', setting: 'projects.trust_level', value: 'trusted' }] })
   }
   edges.push({ fact: `${NAME[target]} is set up on this machine`, from: 'machine', sources: targetRes.entry.mode.sources })
   edges.push({ fact: `${NAME[writer]} does not protect ${targets.map((t) => t.path).join(', ')}`, from: 'vendor', sources: [] })
   return {
-    id: 'b', agent: writer, target, headline: `${NAME[writer]} can rewrite ${NAME[target]}'s settings`, way: reach.way,
+    id: 'b', agent: writer, target, headline: `${NAME[writer]} can rewrite ${NAME[target]}'s settings`, way: reach ? reach.way : 'directly',
     files: targets.map((t) => t.path), edges,
   }
 }
@@ -335,15 +395,16 @@ function peerDoor(
 function addsFact(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, adds: ProjectAdds): ProjectAddsEntry | null {
   let servers = adds.servers.filter((s) => s.agent === agent)
   const hooks = adds.hooks.filter((h) => h.agent === agent)
-  const unreadable = adds.unreadable.filter((u) => u.agent === agent)
+  let unreadable = adds.unreadable.filter((u) => u.agent === agent)
   const edges: DoorEdge[] = []
   if (agent === 'codex') {
     // The project layer of Codex is only applied for a trusted project.
     const trust = (res.facts as CodexFacts).trust
-    if (trust.state !== 'trusted') servers = []
+    if (trust.state !== 'trusted') { servers = []; unreadable = [] }
     else edges.push({ fact: 'Codex was told to trust this project', from: 'machine', sources: [{ layer: 'user', file: '~/.codex/config.toml', setting: 'projects.trust_level', value: 'trusted' }] })
   }
-  if (servers.length === 0 && hooks.length === 0) return null
+  // A file that could not be read is never shown as "adds nothing": the entry says so.
+  if (servers.length === 0 && hooks.length === 0 && unreadable.length === 0) return null
   const files = [...new Set([...servers.map((s) => s.file), ...hooks.map((h) => h.file)])]
   for (const file of files) edges.push({ fact: `${file} holds ${servers.filter((s) => s.file === file).length} tool servers and ${hooks.filter((h) => h.file === file).length} hooks`, from: 'machine', sources: [{ layer: 'project', file, setting: file }] })
   let approvedWithoutAsking = false
@@ -367,7 +428,9 @@ function addsFact(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, add
     servers.length > 0 ? `${servers.length} tool server${servers.length === 1 ? '' : 's'}` : null,
     hooks.length > 0 ? `${hooks.length} hook${hooks.length === 1 ? '' : 's'}` : null,
   ].filter((p): p is string => p !== null)
-  return { agent, headline: `This project adds ${parts.join(' and ')} for ${NAME[agent]}`, files, edges, ...counts }
+  const read = parts.length > 0 ? `This project adds ${parts.join(' and ')} for ${NAME[agent]}` : null
+  const missed = unreadable.length > 0 ? `${unreadable.map((u) => u.file).join(', ')} could not be read, so what it adds is not known` : null
+  return { agent, headline: [read, missed].filter((p): p is string => p !== null).join('; '), files, edges, ...counts }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -401,10 +464,13 @@ export function findDoors(input: DoorsInput): DoorsResult {
     if (a) doors.push(a)
   }
   if (claude && codex) {
-    const cr = claudeWriteReach(claude)
-    if (cr) { const b = peerDoor('claude-code', cr, 'codex', codex, claude.facts.denyRules); if (b) doors.push(b) }
+    const b = peerDoor('claude-code', claudeWriteReach(claude), 'codex', codex, claude, unsettled)
+    if (b) doors.push(b)
     const xr = codexWriteReach(codex)
-    if (xr) { const b = peerDoor('codex', xr, 'claude-code', claude, []); if (b) doors.push(b) }
+    if (xr) { const x = peerDoor('codex', xr, 'claude-code', claude, claude, unsettled); if (x) doors.push(x) }
+  }
+  if (claude && adds.subagentModes.length > 0) {
+    unsettled.push({ agent: 'claude-code', why: `subagent files set a permission mode (${adds.subagentModes.join(', ')}) and are not read, so this is not judged` })
   }
   if (claude) { const d = addsFact('claude-code', claude, adds); if (d) projectAdds.push(d) }
   if (codex) { const d = addsFact('codex', codex, adds); if (d) projectAdds.push(d) }
