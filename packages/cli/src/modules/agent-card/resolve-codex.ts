@@ -37,7 +37,7 @@ import type {
   Axes, AxisKey, Cell, CellValue, KeyFileRef, Layer, ManagedLayer, ModeAlternative, ReachReader, Resolution, Resolver,
   ResolveContext, Source, TextRead, VersionInfo, VersionScope,
 } from './axes.js'
-import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
+import { AXIS_KEYS, judgedCell, notJudgedCell, readInsideProject } from './axes.js'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
 import { atLeast, packageFileVersion, parseVersion } from './version.js'
@@ -102,7 +102,7 @@ function readProjectChain(reader: ReachReader, projectRoot: string): CodexLayer[
   }
   return dirs.map((d) => {
     const file = d === projectRoot ? '.codex/config.toml' : `${posix.relative(projectRoot, d)}/.codex/config.toml`
-    return readLayer('project', file, reader.readText(`${d}/.codex/config.toml`))
+    return readLayer('project', file, readInsideProject(reader, projectRoot, `${d}/.codex/config.toml`))
   })
 }
 

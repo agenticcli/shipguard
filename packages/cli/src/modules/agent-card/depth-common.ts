@@ -105,6 +105,7 @@ export function walkFiles(reader: ReachReader, root: string, match: (name: strin
     const l: DirList = reader.listDir!(dir)
     if (l.state === 'missing') return
     if (l.state === 'unreadable') { out.blocked.push(dir); return }
+    if (l.cut) out.truncated = true
     for (const e of l.entries) {
       const p = `${dir}/${e.name}`
       if (e.kind === 'dir') {

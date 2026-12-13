@@ -2,10 +2,13 @@
  * agent-card/reader.ts: the real `ReachReader`. Settings files go through the same guarded read as the
  * rest of the inventory (no symlink followed, regular file only, size cap, strict UTF-8). No process is started.
  */
-import { lstatSync, readlinkSync } from 'node:fs'
+import { lstatSync, opendirSync, readlinkSync, type Dirent } from 'node:fs'
 import { logger } from '../../utils/logger.js'
-import { MAX_ITEM_BYTES, listRealDir, readRegularFile } from '../agent-inventory/read.js'
+import { MAX_ITEM_BYTES, readRegularFile } from '../agent-inventory/read.js'
 import type { DirList, PathKind, ReachReader, TextRead } from './axes.js'
+import { MAX_DIR_ENTRIES } from './doors.js'
+
+const kindOf = (e: Dirent): PathKind => (e.isSymbolicLink() ? 'link' : e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'other')
 
 export const fsReader: ReachReader = {
   readText(absPath: string): TextRead {
@@ -42,15 +45,29 @@ export const fsReader: ReachReader = {
       return 'other'
     }
   },
+  /** Entries (name and kind, no contents) of one folder, at most MAX_DIR_ENTRIES, then `cut`. Only a folder that does not exist is "missing"; a link or any error is "unreadable". */
   listDir(absPath: string): DirList {
-    const r = listRealDir(absPath)
-    switch (r.state) {
-      case 'ok':
-        return { state: 'ok', entries: r.entries.map((e) => ({ name: e.name, kind: e.isSymbolicLink() ? 'link' : e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'other' })) }
-      case 'missing': return { state: 'missing' }
-      case 'symlink': return { state: 'unreadable', why: 'symbolic link, not followed' }
-      case 'not-dir': return { state: 'unreadable', why: 'not a folder' }
-      default: return { state: 'unreadable', why: r.why }
+    try {
+      const st = lstatSync(absPath)
+      if (st.isSymbolicLink()) return { state: 'unreadable', why: 'symbolic link, not followed' }
+      if (!st.isDirectory()) return { state: 'unreadable', why: 'not a folder' }
+      // Read at most one entry more than the cap, so a huge folder is never loaded whole.
+      const dir = opendirSync(absPath)
+      const entries: { name: string; kind: PathKind }[] = []
+      try {
+        for (let e = dir.readSync(); e !== null; e = dir.readSync()) {
+          if (entries.length === MAX_DIR_ENTRIES) return { state: 'ok', entries, cut: true }
+          entries.push({ name: e.name, kind: kindOf(e) })
+        }
+      } finally {
+        dir.closeSync()
+      }
+      return { state: 'ok', entries: entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') return { state: 'missing' }
+      logger.debug(`agent-card: cannot list a folder (${code ?? 'error'})`)
+      return { state: 'unreadable', why: code ? `cannot be listed (${code})` : 'cannot be listed' }
     }
   },
 }

@@ -125,10 +125,32 @@ export interface ReachReader {
 
 export type PathKind = 'missing' | 'file' | 'dir' | 'link' | 'other'
 
+/** The result of listing one folder: its entries (`cut` = more than the cap, the rest not listed), "missing" (it does not exist), or "unreadable" (a link, or a listing error). */
 export type DirList =
-  | { state: 'ok'; entries: { name: string; kind: PathKind }[] }
+  | { state: 'ok'; entries: { name: string; kind: PathKind }[]; cut?: true }
   | { state: 'missing' }
   | { state: 'unreadable'; why: string }
+
+/**
+ * The first folder between the project root and `absPath` that is a link (project-relative), or null.
+ * Any link counts, not only one that leaves the project: a link inside the project can point at another link.
+ * The last part of the path is not checked here (the reader refuses a link there itself).
+ */
+export function linkedParentFolder(reader: ReachReader, projectRoot: string, absPath: string): string | null {
+  const root = projectRoot.replace(/\/+$/, '')
+  if (!absPath.startsWith(`${root}/`)) return null
+  const parts = absPath.slice(root.length + 1).split('/')
+  for (let i = 1; i < parts.length; i++) {
+    const rel = parts.slice(0, i).join('/')
+    if (reader.readLink(`${root}/${rel}`) !== null) return rel
+  }
+  return null
+}
+
+/** Read a project file; a link anywhere in the folders above it is never followed: it reads as a link (not judged). */
+export function readInsideProject(reader: ReachReader, projectRoot: string, absPath: string): TextRead {
+  return linkedParentFolder(reader, projectRoot, absPath) !== null ? { state: 'symlink' } : reader.readText(absPath)
+}
 
 /** A file that usually holds keys, as found on this machine (names and place only; never contents). */
 export interface KeyFileRef {

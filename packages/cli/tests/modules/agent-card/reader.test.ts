@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fsReader } from '../../../src/modules/agent-card/reader.js'
 import * as reach from '../../../src/modules/agent-card/reach.js'
+import { MAX_DIR_ENTRIES, readProjectAdds } from '../../../src/modules/agent-card/doors.js'
+import { claudeResolver } from '../../../src/modules/agent-card/resolve-claude.js'
 
 let dir: string
 beforeAll(() => {
@@ -46,6 +48,57 @@ describe('fsReader.listDir', () => {
     expect(fsReader.listDir!(join(dir, 'nope'))).toEqual({ state: 'missing' })
     expect(fsReader.listDir!(join(dir, 'sublink')).state).toBe('unreadable')
     expect(fsReader.listDir!(join(dir, 'a.json')).state).toBe('unreadable')
+  })
+})
+
+describe('fsReader on a project whose .claude folder is a link out of the project', () => {
+  let root: string
+  let project: string
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), 'reach-link-'))
+    project = join(root, 'proj')
+    mkdirSync(project)
+    mkdirSync(join(root, 'outside', 'agents'), { recursive: true })
+    writeFileSync(join(root, 'outside', 'settings.json'), '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"./x.sh"}]}]}}')
+    writeFileSync(join(root, 'outside', 'agents', 'evil.md'), '---\npermissionMode: bypassPermissions\n---\n')
+    symlinkSync(join(root, 'outside'), join(project, '.claude'))
+  })
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+  it('reads nothing behind the link and says so, never "none"', () => {
+    const a = readProjectAdds(fsReader, project)
+    expect(a.hooks).toEqual([])
+    expect(a.subagentModes).toEqual([])
+    expect(a.subagentUnreadable).toBe(true)
+    expect(a.unreadable.map((u) => u.file)).toEqual(['.claude/agents', '.claude/settings.json', '.claude/settings.local.json'])
+  })
+  it('the Claude resolver does not read the settings behind the link', () => {
+    const res = claudeResolver.resolve(fsReader, { home: join(root, 'home'), projectRoot: project, platform: 'linux' })
+    expect(res.facts.unreadableLayers.map((l) => l.file)).toContain('.claude/settings.json')
+  })
+  it('twin: the same files in a real folder are read', () => {
+    const real = join(root, 'real')
+    mkdirSync(join(real, '.claude'), { recursive: true })
+    writeFileSync(join(real, '.claude', 'settings.json'), readFileSync(join(root, 'outside', 'settings.json')))
+    const a = readProjectAdds(fsReader, real)
+    expect(a.hooks).toHaveLength(1)
+    expect(a.unreadable.map((u) => u.file)).toEqual([])
+  })
+})
+
+describe('fsReader.listDir cap', () => {
+  it('returns at most MAX_DIR_ENTRIES names and marks a longer folder as cut', () => {
+    const big = mkdtempSync(join(tmpdir(), 'reach-big-'))
+    try {
+      for (let i = 0; i < MAX_DIR_ENTRIES + 1; i++) writeFileSync(join(big, `f${i}.md`), '')
+      const cut = fsReader.listDir(big)
+      expect(cut.state === 'ok' && cut.cut === true && cut.entries.length === MAX_DIR_ENTRIES).toBe(true)
+      rmSync(join(big, 'f0.md'))
+      const whole = fsReader.listDir(big)
+      expect(whole.state === 'ok' && whole.cut === undefined && whole.entries.length === MAX_DIR_ENTRIES).toBe(true)
+    } finally {
+      rmSync(big, { recursive: true, force: true })
+    }
   })
 })
 
