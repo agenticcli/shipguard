@@ -2,7 +2,7 @@
  * change-guard/check.ts: the setup now against the approved lock -> one result, and its plain lines.
  *
  * A lock that is missing, unreadable or tampered is reported as exactly that, never as "all quiet". Layout of the table is
- * not decided here: `renderLines` returns plain lines only.
+ * not decided here: the lines are made by the screen (agent-card/screen.ts).
  */
 import { homedir } from 'node:os'
 import { getConfigDir } from '../../core/telemetry-config.js'
@@ -86,39 +86,3 @@ export function shortDate(iso: string, now: Date = new Date()): string {
 }
 
 export const APPROVE_HINT = 'Approve: shipguard agents approve'
-
-export function renderLines(result: CheckResult, now: Date = new Date()): string[] {
-  switch (result.state) {
-    case 'lock-missing':
-      return ['no approved setup yet: nothing to compare with', APPROVE_HINT]
-    case 'lock-unreadable':
-      return [`the approved setup cannot be read (${result.why}): changes cannot be checked`, APPROVE_HINT]
-    case 'lock-tampered':
-      return [`the approved setup was changed outside ShipGuard (${result.why}): changes cannot be trusted`, APPROVE_HINT]
-    case 'lock-older':
-      return ['the approved setup was made by an older version of ShipGuard: changes cannot be checked, approve again', APPROVE_HINT]
-    case 'lock-unknown':
-      return ['the approved setup has a layout this version of ShipGuard does not know (a newer version, or edited by hand): changes cannot be trusted, approve again', APPROVE_HINT]
-    case 'key-changed':
-      return ['the key file beside the approved setup changed: changes cannot be checked, approve the setup again', APPROVE_HINT]
-    case 'project-not-approved':
-      return ['no approved setup for this project yet: nothing to compare with', APPROVE_HINT]
-    case 'quiet':
-      return [`all quiet, ${result.surfaces} surfaces, approved ${shortDate(result.approvedAt, now)}`]
-    case 'changes': {
-      const r = result.report
-      const since = `since you approved on ${shortDate(r.approvedAt, now)}`
-      const lines: string[] = []
-      // Headlines and widened cells are both changes that matter; a narrowed cell is listed below but not counted.
-      const count = r.headlines.length + r.cellChanges.filter((c) => c.widened).length
-      if (count > 0) lines.push(`${count} ${count === 1 ? 'change' : 'changes'} ${since}`)
-      else lines.push(`no new way to run code ${since}`)
-      for (const h of r.headlines) lines.push(h.text)
-      for (const c of r.cellChanges) lines.push(c.text)
-      if (r.quiet.count > 0) lines.push(`${r.quiet.count} quiet ${r.quiet.count === 1 ? 'change' : 'changes'} (text edits, version bumps, narrower rules)`)
-      lines.push(`${r.unchanged} other items unchanged`)
-      lines.push(APPROVE_HINT)
-      return lines
-    }
-  }
-}

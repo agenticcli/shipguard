@@ -18,5 +18,5 @@ export { codexResolver, codexVersion, readCodexLayers, resolveCodex } from './re
 export type { CodexFacts } from './resolve-codex.js'
 export { findDoors, readProjectAdds } from './doors.js'
 export type { Door, DoorEdge, DoorId, DoorsInput, DoorsResult, ProjectAdds, ProjectAddsEntry, ProjectAddsFacts } from './doors.js'
-export { CONTROL_FILES, configFilesOf, controlFilesOf, writerProtects } from './control-files.js'
+export { CONTROL_FILES, configFilesOf, controlFilesOf, protectionListCovers, writerProtects } from './control-files.js'
 export type { AgentId, ControlFile, ControlRole } from './control-files.js'

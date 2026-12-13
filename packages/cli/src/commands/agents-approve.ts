@@ -4,7 +4,8 @@ import { detectCi, CLI_VERSION } from '../core/telemetry.js'
 import { getConfigDir } from '../core/telemetry-config.js'
 import { logger } from '../utils/logger.js'
 import { askOnTerminal } from '../modules/consent.js'
-import { APPROVE_HINT, checkSetup, lockRewriteLine, renderLines } from '../modules/change-guard/check.js'
+import { APPROVE_HINT, checkSetup, lockRewriteLine } from '../modules/change-guard/check.js'
+import { renderCheckLines } from '../modules/agent-card/screen.js'
 import { approveSetup, lockPath } from '../modules/change-guard/lock.js'
 import { printable } from '../modules/change-guard/printable.js'
 import type { SetupFacts } from '../modules/change-guard/types.js'
@@ -85,7 +86,7 @@ export async function runApprove(
   const facts = await collect()
   const current = checkSetup(facts, { dir })
   if (current.state === 'changes' || current.state === 'quiet') {
-    for (const l of renderLines(current, new Date(nowMs))) if (l !== APPROVE_HINT) print(l)
+    for (const l of renderCheckLines(current, new Date(nowMs))) if (l !== APPROVE_HINT) print(l)
   } else if (current.state === 'lock-missing' || current.state === 'project-not-approved') {
     print(summary(facts))
   } else {

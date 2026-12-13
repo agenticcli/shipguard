@@ -5,10 +5,10 @@ import { logger } from '../utils/logger.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
-  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderChanges, renderDoorLines,
+  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderCheckLines, renderDoorLines,
   renderPaidRows, renderReachScreen, renderRows, renderServerLines, wrap,
 } from '../modules/agent-card/screen.js'
-import { checkSetup, renderLines } from '../modules/change-guard/check.js'
+import { checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, type RowsDeps } from './agents-rows.js'
 
@@ -77,8 +77,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   lines.push('', ...renderAgentSetupBlock(g.project))
   const doorLines = renderDoorLines(g.doors)
   if (doorLines.length > 0) lines.push(...doorLines)
-  if (check.state === 'changes') lines.push('', ...renderChanges(check.report, now))
-  else lines.push('', ...renderLines(check, now))
+  lines.push('', ...renderCheckLines(check, now))
   return { lines, json: null, gathered: g }
 }
 

@@ -86,7 +86,8 @@ export interface ProjectSetup {
 export interface ChangeView {
   approvedAt: string
   headlines: ReadonlyArray<{ text: string }>
-  cellChanges: ReadonlyArray<{ text: string }>
+  /** `widened: false` marks a narrowed cell: listed, but not counted as a change that matters. */
+  cellChanges: ReadonlyArray<{ text: string; widened?: boolean }>
   quiet: { count: number }
   unchanged: number
 }
@@ -358,12 +359,40 @@ export function renderChanges(view: ChangeView, now: Date = new Date(), width: n
   const named = [...view.headlines.map((h) => h.text), ...view.cellChanges.map((c) => c.text)]
   if (named.length === 0 && view.quiet.count === 0) return [`all quiet, ${plural(view.unchanged, 'item', 'items')}, approved ${date}`]
   const out: string[] = []
-  out.push(named.length > 0 ? `${plural(named.length, 'change', 'changes')} since you approved on ${date}` : `no new way to run code since you approved on ${date}`)
+  // Headlines and widened cells are the changes that matter; a narrowed cell is listed below but not counted.
+  const count = view.headlines.length + view.cellChanges.filter((c) => c.widened !== false).length
+  out.push(count > 0 ? `${plural(count, 'change', 'changes')} since you approved on ${date}` : `no new way to run code since you approved on ${date}`)
   for (const t of named) out.push(...wrap(t, width, 0, 2))
   out.push(...renderQuietRollup(view.quiet.count, width))
   out.push(`${view.unchanged} other items unchanged`)
   out.push(APPROVE_HINT)
   return out
+}
+
+/** The lines for any answer of the setup check: a plain reason when it cannot compare, "all quiet", or the change report. */
+export function renderCheckLines(result: CheckResult, now: Date = new Date(), width: number = SCREEN_WIDTH): string[] {
+  const hint = [APPROVE_HINT]
+  const say = (text: string): string[] => [...wrap(text, width, 0, 2), ...hint]
+  switch (result.state) {
+    case 'lock-missing':
+      return say('no approved setup yet: nothing to compare with')
+    case 'lock-unreadable':
+      return say(`the approved setup cannot be read (${printable(result.why)}): changes cannot be checked`)
+    case 'lock-tampered':
+      return say(`the approved setup was changed outside ShipGuard (${printable(result.why)}): changes cannot be trusted`)
+    case 'lock-older':
+      return say('the approved setup was made by an older version of ShipGuard: changes cannot be checked, approve again')
+    case 'lock-unknown':
+      return say('the approved setup has a layout this version of ShipGuard does not know (a newer version, or edited by hand): changes cannot be trusted, approve again')
+    case 'key-changed':
+      return say('the key file beside the approved setup changed: changes cannot be checked, approve the setup again')
+    case 'project-not-approved':
+      return say('no approved setup for this project yet: nothing to compare with')
+    case 'quiet':
+      return wrap(`all quiet, ${result.surfaces} surfaces, approved ${shortDate(result.approvedAt, now)}`, width, 0, 2)
+    case 'changes':
+      return renderChanges(result.report, now, width)
+  }
 }
 
 /** The roll-up of harmless changes: one line with the count, nothing when there are none. */

@@ -3,9 +3,13 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { approveSetup, checkSetup, detectChanges, loadSalt, lockPath, lockRewriteLine, projectIdOf, readLock, renderLines, saltPath } from '../../src/modules/change-guard/index.js'
+import { approveSetup, checkSetup, detectChanges, loadSalt, lockPath, lockRewriteLine, projectIdOf, readLock, saltPath } from '../../src/modules/change-guard/index.js'
+import { renderCheckLines } from '../../src/modules/agent-card/screen.js'
 import type { ChangeReport, SetupFacts } from '../../src/modules/change-guard/index.js'
 import { baseFacts, claude, codex, edit, server, sha } from '../helpers/setup-facts.js'
+
+/** The check's lines at a width wide enough that no line wraps, so the texts can be compared whole. */
+const renderLines = (r: Parameters<typeof renderCheckLines>[0], now?: Date): string[] => renderCheckLines(r, now, 10_000)
 
 let dir: string
 beforeEach(() => {
