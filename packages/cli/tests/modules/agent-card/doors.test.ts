@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { claudeResolver } from '../../../src/modules/agent-card/resolve-claude.js'
 import { codexResolver } from '../../../src/modules/agent-card/resolve-codex.js'
 import { findDoors, readProjectAdds, MAX_DIR_ENTRIES, type Door } from '../../../src/modules/agent-card/doors.js'
-import { HOME, PROJECT, ctx, memoryReader, userSettings, projectSettings, J } from './fixtures.js'
+import { HOME, PROJECT, ctx, memoryReader, userSettings, projectSettings, managedSettings, J } from './fixtures.js'
 
 const CC_LINK = `${HOME}/.local/bin/claude`
 const CX_LINK = `${HOME}/.local/bin/codex`
@@ -13,7 +13,7 @@ const trusted = `[projects."${PROJECT}"]\ntrust_level = "trusted"\n`
 const untrusted = `[projects."${PROJECT}"]\ntrust_level = "untrusted"\n`
 const MCP = `${PROJECT}/.mcp.json`
 
-interface Setup { files?: Record<string, string | { symlink: true }>; links?: Record<string, string>; root?: string; claude?: string | null; codex?: string | null; claudeOn?: boolean; codexOn?: boolean }
+interface Setup { platform?: NodeJS.Platform; files?: Record<string, string | { symlink: true }>; links?: Record<string, string>; root?: string; claude?: string | null; codex?: string | null; claudeOn?: boolean; codexOn?: boolean }
 
 function doors(s: Setup) {
   const files: Record<string, string | { symlink: true }> = { [GIT]: 'gitdir: /x', ...(s.files ?? {}) }
@@ -29,7 +29,7 @@ function doors(s: Setup) {
   const claude = s.claudeOn === false ? null : claudeResolver.resolve(reader, ctx())
   const codex = s.codexOn === false ? null : codexResolver.resolve(reader, ctx())
   const adds = readProjectAdds(reader, PROJECT)
-  return findDoors({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root } })
+  return findDoors({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root }, platform: s.platform ?? 'linux' })
 }
 const adds = (r: ReturnType<typeof doors>, agent?: string) => r.projectAdds.find((a) => agent === undefined || a.agent === agent)
 const find = (r: ReturnType<typeof doors>, id: string, agent?: string, target?: string | null): Door | undefined =>
@@ -86,10 +86,36 @@ describe('both-ways case: stock Claude Code plus Codex workspace-write in one re
     }
   })
   it('twin: a deny rule that names the exact Codex file, or its absolute path, cuts the edge', () => {
-    for (const rule of ['Edit(.codex/config.toml)', 'Write(./.codex/config.toml)', `Edit(//${PROJECT.slice(1)}/.codex/config.toml)`, 'MultiEdit']) {
+    for (const rule of ['Edit(.codex/config.toml)', 'Edit(./.codex/config.toml)', `Edit(//${PROJECT.slice(1)}/.codex/config.toml)`, 'Edit', 'Edit(config.toml)', 'Edit(.codex)']) {
       const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: [rule] } }) } })
       expect(find(r, 'b', 'claude-code', 'codex'), rule).toBeUndefined()
     }
+  })
+  it('a Write, MultiEdit or NotebookEdit deny, with a path or bare, keeps the Claude to Codex door', () => {
+    for (const rule of ['Write(.codex/config.toml)', 'Write(.codex/**)', 'MultiEdit(.codex/config.toml)', 'NotebookEdit', 'Write', 'MultiEdit']) {
+      const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: [rule] } }) } })
+      expect(find(r, 'b', 'claude-code', 'codex')?.files, rule).toEqual(['.codex/config.toml'])
+    }
+  })
+  it('a user-settings path that starts with a slash does not close the Codex file; a "!" carve-out reopens it as not judged', () => {
+    const user = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: ['Edit(/.codex/config.toml)'] } }) } })
+    expect(find(user, 'b', 'claude-code', 'codex')).toBeDefined()
+    const neg = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: ['Edit(.codex/**)', 'Edit(!.codex/config.toml)'] } }) } })
+    expect(find(neg, 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(neg.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+  })
+  it('on macOS an exact-case deny does not close the Codex file', () => {
+    const files = { ...codexWs(), ...userSettings({ permissions: { deny: ['Edit(.codex/config.toml)'] } }) }
+    expect(find(doors({ files, platform: 'darwin' }), 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(find(doors({ files, platform: 'linux' }), 'b', 'claude-code', 'codex')).toBeUndefined()
+  })
+  it('Claude in bypass mode with the edit tool denied still reaches the Codex file through a program, unless Bash is denied', () => {
+    const run = (deny: string[]) => doors({ files: { ...codexWs(), ...userSettings({ permissions: { defaultMode: 'bypassPermissions', deny } }) } })
+    const d = find(run(['Edit(.codex/**)']), 'b', 'claude-code', 'codex')!
+    expect(d.way).toBe('through a program it may run')
+    expect(d.files).toEqual(['.codex/config.toml'])
+    expect(find(run(['Edit(.codex/**)', 'Bash']), 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(find(run([]), 'b', 'claude-code', 'codex')!.way).toBe('directly')
   })
   it('a deny rule in a form that is not understood keeps the Claude to Codex door and is marked not judged', () => {
     const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: ['Edit(.codex/{config,agents}.toml)'] } }) } })
@@ -132,34 +158,112 @@ describe('door (a): rewrite its own settings', () => {
     expect(find(r, 'a')).toBeUndefined()
     expect(r.unsettled.map((u) => u.agent)).toEqual(['claude-code'])
   })
-  it('twin: bypass but deny rules name every own settings file -> no door', () => {
-    const deny = ['Edit(.claude/**)', 'Write(.mcp.json)']
-    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny } }), codexOn: false })
+  // Bash is denied in these, so only the file tools are in question (a program run from Bash is covered further down).
+  const byp = (deny: string[], more: Record<string, unknown> = {}) =>
+    userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [...deny, 'Bash'] }, ...more })
+  const OWN = ['.claude/settings.json', '.claude/settings.local.json', '.mcp.json']
+  it('twin: bypass, Edit denies name every own settings file and Bash is denied -> no door', () => {
+    const r = doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)']), codexOn: false })
     expect(find(r, 'a')).toBeUndefined()
     expect(r.unsettled).toEqual([])
   })
-  it('bypass with a deny rule that covers only some own files keeps the door, for the files left open', () => {
-    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/**)'] } }), codexOn: false })
+  it('bypass with an Edit deny that covers only some own files keeps the door, for the files left open', () => {
+    const r = doors({ files: byp(['Edit(.claude/**)']), codexOn: false })
     expect(find(r, 'a', 'claude-code')!.files).toEqual(['.mcp.json'])
   })
-  it('bypass: a deny rule on one other file or an unrelated folder does not hide the door', () => {
+  it('bypass: an Edit deny on one other file or an unrelated folder does not hide the door', () => {
     for (const rule of ['Edit(.mcp.json)', 'Edit(.claude/skills/**)', 'Edit(.claude/settings.json)', 'Edit(src/**)']) {
-      const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [rule] } }), codexOn: false })
+      const r = doors({ files: byp([rule]), codexOn: false })
       expect(find(r, 'a', 'claude-code'), rule).toBeDefined()
     }
-    const one = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.mcp.json)'] } }), codexOn: false })
-    expect(find(one, 'a', 'claude-code')!.files).toEqual(['.claude/settings.json', '.claude/settings.local.json'])
+    expect(find(doors({ files: byp(['Edit(.mcp.json)']), codexOn: false }), 'a', 'claude-code')!.files).toEqual(['.claude/settings.json', '.claude/settings.local.json'])
   })
-  it('bypass: a deny rule in a form that is not understood keeps the door and is marked not judged', () => {
-    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/*.json)'] } }), codexOn: false })
-    expect(find(r, 'a', 'claude-code')).toBeDefined()
+  it('bypass: an Edit deny in a form that is not understood keeps the door and is marked not judged', () => {
+    const r = doors({ files: byp(['Edit(.claude/*.json)']), codexOn: false })
+    expect(find(r, 'a', 'claude-code')!.files).toEqual(OWN)
     expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
   })
-  it('a deny rule written in another letter case, or for a non-write tool, does not hide the door', () => {
+  it('a deny rule written in another letter case, or for a non-edit tool, does not hide the door', () => {
     for (const rule of ['Edit(.CLAUDE/**)', 'Read(.claude/**)', 'Bash(.claude/**)']) {
-      const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [rule, 'Edit(.mcp.json)'] } }), codexOn: false })
+      const r = doors({ files: byp([rule, 'Edit(.mcp.json)']), codexOn: false })
       expect(find(r, 'a', 'claude-code'), rule).toBeDefined()
     }
+  })
+  it('only Edit closes a file: a Write, MultiEdit or NotebookEdit deny, with a path or bare, keeps the door', () => {
+    const rules = [
+      ['Write(.claude/settings.json)', 'Write(.claude/settings.local.json)', 'Write(.mcp.json)'],
+      ['MultiEdit(**)'], ['NotebookEdit'], ['Write'], ['Write(*)'], ['MultiEdit'], ['NotebookEdit(.claude/**)', 'Write(.mcp.json)'],
+    ]
+    for (const deny of rules) {
+      const r = doors({ files: byp(deny), codexOn: false })
+      expect(find(r, 'a', 'claude-code')?.files, deny.join(' ')).toEqual(OWN)
+      expect(find(r, 'a', 'claude-code')?.way, deny.join(' ')).toBe('directly')
+    }
+  })
+  it('a bare Edit deny closes every file the edit tool writes', () => {
+    expect(find(doors({ files: byp(['Edit']), codexOn: false }), 'a')).toBeUndefined()
+  })
+  it('a path with a single leading slash starts at the project only in project settings', () => {
+    const rules = ['Edit(/.claude/**)', 'Edit(/.mcp.json)']
+    // user settings: it points into ~/.claude, so the project files are still open
+    expect(find(doors({ files: byp(rules), codexOn: false }), 'a', 'claude-code')!.files).toEqual(OWN)
+    // project settings: it closes them
+    const inProject = doors({ files: { ...userSettings({ permissions: { defaultMode: 'bypassPermissions' } }), ...projectSettings({ permissions: { deny: [...rules, 'Bash'] } }) }, codexOn: false })
+    expect(find(inProject, 'a')).toBeUndefined()
+    expect(inProject.unsettled).toEqual([])
+    // managed settings: where the slash starts is not stated, so the door stays and the doubt is noted
+    const managed = doors({ files: { ...userSettings({ permissions: { defaultMode: 'bypassPermissions' } }), ...managedSettings({ permissions: { deny: [...rules, 'Bash'] } }) }, codexOn: false })
+    expect(find(managed, 'a', 'claude-code')!.files).toEqual(OWN)
+    expect(managed.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+  })
+  it('a "!" carve-out in the same file keeps the door for the files it could reopen, and says so', () => {
+    const r = doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)', 'Edit(!.claude/settings.json)']), codexOn: false })
+    expect(find(r, 'a', 'claude-code')!.files).toEqual(['.claude/settings.json'])
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+    const slashed = doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)', 'Edit(!/.claude/settings.json)']), codexOn: false })
+    expect(find(slashed, 'a', 'claude-code')!.files).toEqual(OWN)
+  })
+  it('twin: a "!" carve-out for an unrelated path, or in another file, does not reopen anything', () => {
+    const other = doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)', 'Edit(!docs/**)']), codexOn: false })
+    expect(find(other, 'a')).toBeUndefined()
+    const files = { ...byp(['Edit(.claude/**)', 'Edit(.mcp.json)']), ...projectSettings({ permissions: { deny: ['Edit(!.claude/settings.json)'] } }) }
+    expect(find(doors({ files, codexOn: false }), 'a')).toBeUndefined()
+  })
+  it('bypass: an Edit deny does not close a program that writes the file, unless Bash is denied or the sandbox cannot be left', () => {
+    const denyEdit = ['Edit(.claude/**)', 'Edit(.mcp.json)']
+    const open = (more: Record<string, unknown>, deny: string[] = denyEdit) =>
+      doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny }, ...more }), codexOn: false })
+    for (const d of [open({}), open({ sandbox: { enabled: true } }), open({ sandbox: { enabled: true, allowUnsandboxedCommands: true } }), open({}, ['Edit'])]) {
+      const door = find(d, 'a', 'claude-code')!
+      expect(door.way).toBe('through a program it may run')
+      expect(door.files).toEqual(OWN)
+      expect(door.edges.some((e) => e.fact.includes('without asking'))).toBe(true)
+    }
+    expect(find(open({ sandbox: { enabled: true, allowUnsandboxedCommands: false } }), 'a')).toBeUndefined()
+    expect(find(open({}, [...denyEdit, 'Bash']), 'a')).toBeUndefined()
+    expect(find(open({}, [...denyEdit, 'Bash(*)']), 'a')).toBeUndefined()
+    expect(find(open({}, [...denyEdit, 'Bash(rm *)']), 'a', 'claude-code')).toBeDefined()
+  })
+  it('a door that is open directly for one file and only through a program for another says "directly"', () => {
+    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.mcp.json)'] } }), codexOn: false })
+    const d = find(r, 'a', 'claude-code')!
+    expect(d.way).toBe('directly')
+    expect(d.files).toEqual(OWN)
+    expect(d.edges.some((e) => e.fact.includes('without asking'))).toBe(true)
+  })
+  it('on macOS and Windows a deny that matched by exact letter case does not close a file; a bare Edit still does', () => {
+    for (const platform of ['darwin', 'win32'] as const) {
+      const exact = doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)']), codexOn: false, platform })
+      expect(find(exact, 'a', 'claude-code')!.files, platform).toEqual(OWN)
+      expect(exact.unsettled, platform).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+      expect(find(doors({ files: byp(['Edit']), codexOn: false, platform }), 'a'), platform).toBeUndefined()
+    }
+    expect(find(doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)']), codexOn: false, platform: 'linux' }), 'a')).toBeUndefined()
+  })
+  it('a bare file name in an Edit deny matches at any depth', () => {
+    const r = doors({ files: byp(['Edit(settings.json)']), codexOn: false })
+    expect(find(r, 'a', 'claude-code')!.files).toEqual(['.claude/settings.local.json', '.mcp.json'])
+    expect(find(doors({ files: byp(['Edit(.mcp.json)', 'Edit(.claude)']), codexOn: false }), 'a')).toBeUndefined()
   })
   it('Claude in default mode with Bash(*) allowed and no sandbox -> door a through a program it may run', () => {
     const r = doors({ files: userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] } }), codexOn: false })
@@ -349,6 +453,19 @@ describe('door (b) through an always-allow write rule in the default mode', () =
     expect(d.way).toBe('directly')
     expect(d.files).toContain('.codex/config.toml')
     expect(d.edges.some((e) => e.sources.some((s) => s.setting === 'Edit(.codex/**)'))).toBe(true)
+  })
+  it('a Write rule with a path approves nothing; a bare one or Write(*) still does', () => {
+    for (const rule of ['Write(.codex/**)', 'Write(.codex/config.toml)', 'NotebookEdit(.codex/**)', 'MultiEdit(.codex/**)']) {
+      const r = doors({ files: allow(rule) })
+      expect(find(r, 'b', 'claude-code', 'codex'), rule).toBeUndefined()
+      expect(r.unsettled, rule).toEqual([])
+    }
+    for (const rule of ['Write', 'Write(*)', 'NotebookEdit']) expect(find(doors({ files: allow(rule) }), 'b', 'claude-code', 'codex'), rule).toBeDefined()
+  })
+  it('a bare file name in an allow rule may match at any depth: not judged, never an answer', () => {
+    const r = doors({ files: allow('Edit(config.toml)') })
+    expect(find(r, 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not understood') }])
   })
   it('a bare Write rule covers every file', () => {
     expect(find(doors({ files: allow('Write') }), 'b', 'claude-code', 'codex')).toBeDefined()
