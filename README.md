@@ -132,7 +132,7 @@ The hook runs `npx -y @agenticcli/shipguard@0.15.3 scan --strict` on the whole p
 
 **Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same findings every run for the same code, ShipGuard version and rulebook version. It does not use an AI model and it does not read your code for design problems.
 
-**Does my agent fix things for me?** Your agent runs `shipguard scan --json --strict`, reads `agentAction` and the exit code, fixes real keys and reports the rest to you. A warning marked `agentFixable` is fixed only when you ask, by changing the code, never by adding an ignore. After a fix, the `Verified by rescan` line shows what is fixed, new or ignored since the last scan. It shows the finding is gone; it does not review the code.
+**Does my agent fix things for me?** Your agent runs `shipguard scan --json --strict`, reads `agentAction` and the exit code, fixes real keys and reports the rest to you. A warning marked `agentFixable` is fixed only when you ask, by changing the code, never by adding an ignore. The re-run lists what is still there, and the `Verified by rescan` line shows what is fixed, new or ignored since the last scan. ShipGuard does not prove a fix: a finding that is gone is not a review of the code.
 
 **Does my code leave my machine?** No. Rules come down; your code never goes up. See [Privacy](#privacy).
 
