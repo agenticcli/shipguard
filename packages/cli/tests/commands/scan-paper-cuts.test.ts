@@ -68,6 +68,32 @@ describe('DO_NOT_TRACK prints and writes nothing about a usage ping', () => {
     expect(existsSync(join(home, '.config', 'shipguard', 'telemetry.json'))).toBe(false)
   })
 
+  const notices = (r: { stdout: string; stderr: string }): string => stripAnsi(r.stdout + r.stderr).toLowerCase()
+  const NOENV = { DO_NOT_TRACK: '', SHIPGUARD_TELEMETRY: '' }
+
+  it('first run after `telemetry disable`: no usage-ping id in the write line', async () => {
+    const home = freshHome()
+    await runCli(['telemetry', 'disable'], { env: { HOME: home, ...NOENV } })
+    const r = await runCli(['scan', mkTree(CLEAN)], { env: { HOME: home, ...NOENV } })
+    expect(notices(r)).not.toContain('usage-ping')
+    expect(stripAnsi(r.stderr)).toContain('wrote .shipguard/ (reports, history; ignored by git)')
+  })
+
+  it('first run with the project policy turning pings off: no usage-ping id in the write line', async () => {
+    const dir = mkTree({
+      ...CLEAN,
+      'shipguard.policy.yml': 'version: 1\nproject:\n  name: p\n  framework: auto\n  risk_profile: standard\ntelemetry:\n  enabled: false\n',
+    })
+    const r = await runCli(['scan', dir], { env: { HOME: freshHome(), ...NOENV } })
+    expect(notices(r)).not.toContain('usage-ping')
+    expect(stripAnsi(r.stderr)).toContain('wrote .shipguard/ (reports, history; ignored by git)')
+  })
+
+  it('first run with SHIPGUARD_TELEMETRY=0: no usage-ping id in the write line', async () => {
+    const r = await runCli(['scan', mkTree(CLEAN)], { env: { HOME: freshHome(), DO_NOT_TRACK: '', SHIPGUARD_TELEMETRY: '0' } })
+    expect(notices(r)).not.toContain('usage-ping')
+  })
+
   it('first run without it still prints the write line (unchanged)', async () => {
     const r = await runCli(['scan', mkTree(CLEAN)], { env: { HOME: freshHome(), DO_NOT_TRACK: '', SHIPGUARD_TELEMETRY: '' } })
     expect(stripAnsi(r.stdout + r.stderr)).toContain('usage-ping id')

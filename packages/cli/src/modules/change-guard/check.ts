@@ -6,9 +6,10 @@
  */
 import { homedir } from 'node:os'
 import { getConfigDir } from '../../core/telemetry-config.js'
+import { denyCoversFile } from '../agent-card/deny-match.js'
 import { detectChanges } from './diff.js'
-import { keyCheckOf, loadSalt, projectIdOf, readLock } from './lock.js'
-import type { CellFacts, ChangeReport, SetupFacts } from './types.js'
+import { KEY_FILE, LOCK_FILE, keyCheckOf, loadSalt, projectIdOf, readLock } from './lock.js'
+import type { AgentFacts, CellFacts, ChangeReport, SetupFacts } from './types.js'
 
 export type CheckResult =
   | { state: 'lock-missing' }
@@ -16,6 +17,8 @@ export type CheckResult =
   | { state: 'lock-tampered'; why: string }
   /** Written by an older version of ShipGuard: fails safe, and says so. */
   | { state: 'lock-older'; why: string }
+  /** A layout number this version does not know: not trusted, with its own line. */
+  | { state: 'lock-unknown'; why: string }
   /** The lock is fine but the key file beside it is another one: never "no approved setup yet". */
   | { state: 'key-changed'; why: string }
   /** The lock is fine, but nothing was approved for this project yet: never "all quiet". */
@@ -29,6 +32,7 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
   if (read.state === 'unreadable') return { state: 'lock-unreadable', why: read.why }
   if (read.state === 'tampered') return { state: 'lock-tampered', why: read.why }
   if (read.state === 'older') return { state: 'lock-older', why: 'it was made by an older version of ShipGuard' }
+  if (read.state === 'unknown-schema') return { state: 'lock-unknown', why: 'it has a layout this version of ShipGuard does not know' }
   // Without the key the stored hashes cannot be compared: report that, never "all quiet".
   const key = loadSalt(opts.dir)
   if (!key.ok) return { state: 'lock-unreadable', why: key.why }
@@ -40,23 +44,19 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
   return { state: 'changes', report }
 }
 
-const WRITE_DENY = /^(?:Write|Edit|MultiEdit|NotebookEdit)\((.*)\)$/s
-
 /**
- * True when a deny rule is a write-type rule (Write, Edit, MultiEdit, NotebookEdit) whose path covers the lock folder: the
- * folder itself, anything directly or deeply under it by a trailing glob, or a folder above it by a recursive glob. A read or
- * Bash rule that only names the folder, and a sibling folder with a longer name, close nothing.
+ * True when the deny rules of an agent close the write route to the lock: both of its files (the lock and its key file) are
+ * covered by an `Edit` deny rule. How a rule is read (which tool, which path form in which settings layer, letter case) is
+ * decided by the shared matcher (deny-match.ts); it answers yes, no or cannot tell, and anything but a plain "yes" leaves the
+ * route open here, so the warning stays.
  */
-export function closesLockWrite(rule: string, lockDir: string): boolean {
-  const m = WRITE_DENY.exec(rule.trim())
-  if (m === null || m[1] === undefined) return false
-  let path = m[1].trim()
-  if (path.startsWith('//')) path = path.slice(1)
-  else if (path === '~' || path.startsWith('~/')) path = homedir() + path.slice(1)
-  const recursive = path.endsWith('/**')
-  const base = (recursive ? path.slice(0, -3) : path.endsWith('/*') ? path.slice(0, -2) : path).replace(/\/+$/, '')
-  const folder = lockDir.replace(/\/+$/, '')
-  return base === folder || (recursive && folder.startsWith(`${base}/`))
+function writeRouteClosed(a: AgentFacts, project: string | undefined, lockDir: string): boolean {
+  const dir = lockDir.replace(/\/+$/, '')
+  const rules = a.denyRules.map((rule, i) => ({ rule, layer: a.denyLayers?.[i] ?? 'unplaced' }))
+  return [LOCK_FILE, KEY_FILE].every((name) => {
+    const where = { abs: `${dir}/${name}`, projectRoot: project ?? null, home: homedir() }
+    return denyCoversFile(rules, where, process.platform) === 'yes'
+  })
 }
 
 /**
@@ -68,7 +68,7 @@ export function closesLockWrite(rule: string, lockDir: string): boolean {
 export function lockRewriteLine(facts: SetupFacts, lockDir: string = getConfigDir()): string | null {
   const open = (c: CellFacts): boolean => c.judged && !c.sandboxed && (c.value === 'silent' || c.value === 'a model decides')
   const run = facts.agents.map((a) => a.cells.runPrograms).filter(open)
-  const write = facts.agents.filter((a) => !a.denyRules.some((r) => closesLockWrite(r, lockDir))).map((a) => a.cells.writeOutsideProject).filter(open)
+  const write = facts.agents.filter((a) => !writeRouteClosed(a, facts.project, lockDir)).map((a) => a.cells.writeOutsideProject).filter(open)
   if (run.length === 0 && write.length === 0) return null
   const what = run.length > 0 && write.length > 0 ? 'run programs or write outside the project' : run.length > 0 ? 'run programs' : 'write outside the project'
   const how = [...run, ...write].some((c) => c.value === 'silent') ? 'without asking' : 'when its model decides, not you'
@@ -96,6 +96,8 @@ export function renderLines(result: CheckResult, now: Date = new Date()): string
       return [`the approved setup was changed outside ShipGuard (${result.why}): changes cannot be trusted`, APPROVE_HINT]
     case 'lock-older':
       return ['the approved setup was made by an older version of ShipGuard: changes cannot be checked, approve again', APPROVE_HINT]
+    case 'lock-unknown':
+      return ['the approved setup has a layout this version of ShipGuard does not know (a newer version, or edited by hand): changes cannot be trusted, approve again', APPROVE_HINT]
     case 'key-changed':
       return ['the key file beside the approved setup changed: changes cannot be checked, approve the setup again', APPROVE_HINT]
     case 'project-not-approved':

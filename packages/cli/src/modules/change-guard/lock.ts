@@ -30,7 +30,10 @@ const MAX_LOCK_BYTES = 4 * 1024 * 1024
 export const KEY_FILE = 'agent.lock.key'
 const KEY_CHECK_WORD = 'lock-key-check'
 const KEY_HEX = /^[0-9a-f]{64}$/
-const OLDER_SCHEMA = /^shipguard-agent-lock\/[0-9]+$/
+/** The earlier lock layouts this program knows it replaced. */
+const OLDER_SCHEMA = /^shipguard-agent-lock\/[12]$/
+/** A lock-shaped schema name with any other number: not an older layout this program knows, so it is not trusted. */
+const UNKNOWN_SCHEMA = /^shipguard-agent-lock\/[0-9]+$/
 const PROJECT_ID = /^[0-9a-f]{64}$/
 
 export const lockPath = (dir: string = getConfigDir()): string => join(dir, LOCK_FILE)
@@ -119,6 +122,8 @@ export type ReadLockResult =
   | { state: 'tampered'; why: string }
   /** Written by an older version of ShipGuard: it cannot be compared, so it is approved again. */
   | { state: 'older' }
+  /** A lock-shaped file with a layout number this version does not know (newer, or written by hand): never trusted. */
+  | { state: 'unknown-schema' }
 
 const isAttr = (v: unknown): v is AttrValue =>
   v === null || typeof v === 'string' || typeof v === 'boolean' || (Array.isArray(v) && v.every((x) => typeof x === 'string'))
@@ -152,7 +157,10 @@ export function readLock(dir: string = getConfigDir()): ReadLockResult {
     return { state: 'tampered', why: 'the file is not valid JSON' }
   }
   const o = parsed as Record<string, unknown> | null
-  if (o !== null && typeof o === 'object' && typeof o.schema === 'string' && o.schema !== LOCK_SCHEMA && OLDER_SCHEMA.test(o.schema)) return { state: 'older' }
+  if (o !== null && typeof o === 'object' && typeof o.schema === 'string' && o.schema !== LOCK_SCHEMA) {
+    if (OLDER_SCHEMA.test(o.schema)) return { state: 'older' }
+    if (UNKNOWN_SCHEMA.test(o.schema)) return { state: 'unknown-schema' }
+  }
   if (
     o === null || typeof o !== 'object' || o.schema !== LOCK_SCHEMA || typeof o.keyCheck !== 'string' || typeof o.scannerVersion !== 'string' ||
     typeof o.lockSha256 !== 'string' || !validProjects(o.projects)
