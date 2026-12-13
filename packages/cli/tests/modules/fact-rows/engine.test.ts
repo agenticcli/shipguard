@@ -1,6 +1,6 @@
 /** The row engine: served rows in, matches out. Every id and text here is made up. */
 import { describe, expect, it } from 'vitest'
-import { evaluateRows, evaluateServedRows, inRange, inScope, type LocalFacts, type PlainFact, type ReachAgent } from '../../../src/modules/fact-rows/engine.js'
+import { evaluateRows, evaluateServedRows, inRange, inScope, NOT_APPLICABLE_REASONS, SKIP_REASONS, type LocalFacts, type PlainFact, type ReachAgent } from '../../../src/modules/fact-rows/engine.js'
 import { validateRow, type FactRow } from '../../../src/modules/fact-rows/rows.js'
 
 type Cell = ReachAgent['axes']['runPrograms']
@@ -33,20 +33,20 @@ describe('axis rows', () => {
     expect(evaluateRows([row({ when: ['silent', 'a model decides'] })], local([agent({ run: cell('a model decides') })])).open).toHaveLength(1)
   })
   it('a cell that is not judged never matches and never counts as clear', () => {
-    expect(evaluateRows([row()], local([agent({ run: cell(null, false) })]))).toEqual({ open: [], clear: [] })
+    expect(evaluateRows([row()], local([agent({ run: cell(null, false) })]))).toMatchObject({ open: [], clear: [] })
   })
   it('mode and version scope: other mode, out-of-range or unknown version, unknown mode apply nothing', () => {
     const scoped = row({ versionScope: { from: '1.5.0', before: '2.5.0' } })
     expect(evaluateRows([scoped], local([agent()])).open).toHaveLength(1)
-    expect(evaluateRows([scoped], local([agent({ mode: 'auto' })]))).toEqual({ open: [], clear: [] })
-    expect(evaluateRows([scoped], local([agent({ version: '2.5.0' })]))).toEqual({ open: [], clear: [] })
-    expect(evaluateRows([scoped], local([agent({ version: '1.4.9' })]))).toEqual({ open: [], clear: [] })
-    expect(evaluateRows([scoped], local([agent({ version: null })]))).toEqual({ open: [], clear: [] })
-    expect(evaluateRows([row()], local([agent({ mode: null })]))).toEqual({ open: [], clear: [] })
+    expect(evaluateRows([scoped], local([agent({ mode: 'auto' })]))).toMatchObject({ open: [], clear: [] })
+    expect(evaluateRows([scoped], local([agent({ version: '2.5.0' })]))).toMatchObject({ open: [], clear: [] })
+    expect(evaluateRows([scoped], local([agent({ version: '1.4.9' })]))).toMatchObject({ open: [], clear: [] })
+    expect(evaluateRows([scoped], local([agent({ version: null })]))).toMatchObject({ open: [], clear: [] })
+    expect(evaluateRows([row()], local([agent({ mode: null })]))).toMatchObject({ open: [], clear: [] })
     expect(evaluateRows([row({ modes: ['any'] })], local([agent({ mode: null, version: null })])).open).toHaveLength(1)
   })
   it('a row for an agent that is not on the machine applies nothing', () => {
-    expect(evaluateRows([row({ agent: 'agent-two' })], local([agent()]))).toEqual({ open: [], clear: [] })
+    expect(evaluateRows([row({ agent: 'agent-two' })], local([agent()]))).toMatchObject({ open: [], clear: [] })
   })
 })
 
@@ -75,23 +75,23 @@ describe('plain fact and package rows', () => {
     const run = (pk: Array<{ name: string; version: string | null }>) => evaluateRows([p], local([], { packages: pk }))
     expect(run([{ name: 'zz-pkg', version: '0.1.16' }])).toMatchObject({ open: [], clear: [{ id: 'zz-row-p', status: 'clear', evidence: 'zz-pkg@0.1.16' }] })
     expect(run([{ name: 'zz-pkg', version: '0.1.16' }, { name: 'zz-pkg', version: '0.1.0' }]).clear).toEqual([])
-    expect(run([{ name: 'zz-pkg', version: '0.1.16' }, { name: 'zz-pkg', version: null }])).toEqual({ open: [], clear: [] })
-    expect(run([{ name: 'zz-pkg', version: null }])).toEqual({ open: [], clear: [] })
-    expect(run([{ name: 'zz-pkg', version: '1.0.0-beta' }])).toEqual({ open: [], clear: [] })
-    expect(run([{ name: 'zz-pkg-other', version: '0.1.16' }])).toEqual({ open: [], clear: [] })
-    expect(run([])).toEqual({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg', version: '0.1.16' }, { name: 'zz-pkg', version: null }])).toMatchObject({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg', version: null }])).toMatchObject({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg', version: '1.0.0-beta' }])).toMatchObject({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg-other', version: '0.1.16' }])).toMatchObject({ open: [], clear: [] })
+    expect(run([])).toMatchObject({ open: [], clear: [] })
   })
   it('a package row with a range that cannot be read is never clear', () => {
     const p = row({ id: 'zz-row-p', axis: undefined, fix: undefined, modes: ['any'], package: { name: 'zz-pkg', versions: '^1.0.0' } })
-    expect(evaluateRows([p], local([], { packages: [{ name: 'zz-pkg', version: '1.2.3' }] }))).toEqual({ open: [], clear: [] })
+    expect(evaluateRows([p], local([], { packages: [{ name: 'zz-pkg', version: '1.2.3' }] }))).toMatchObject({ open: [], clear: [] })
   })
   it('a match row is clear only when the exact kind and key were read and hold another value; no fact read is not clear', () => {
     const base = { id: 'zz-row-f', agent: 'agent-one', modes: ['any'], versionScope: { from: null, before: null }, severity: 'medium', axis: undefined, fix: undefined }
     const run = (m: Record<string, unknown>, facts: PlainFact[]) => evaluateRows([row({ ...base, match: m })], local([agent()], { facts }))
     expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }])).toMatchObject({ open: [], clear: [{ id: 'zz-row-f', status: 'clear', evidence: 'zz.kind: k' }] })
-    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [])).toEqual({ open: [], clear: [] })
-    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [{ kind: 'zz.kind', key: 'other', value: 'absent' }])).toEqual({ open: [], clear: [] })
-    expect(run({ kind: 'zz.kind', equals: 'present' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }])).toEqual({ open: [], clear: [] })
+    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [])).toMatchObject({ open: [], clear: [] })
+    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [{ kind: 'zz.kind', key: 'other', value: 'absent' }])).toMatchObject({ open: [], clear: [] })
+    expect(run({ kind: 'zz.kind', equals: 'present' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }])).toMatchObject({ open: [], clear: [] })
     expect(run({ kind: 'zz.kind', key: 'k' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }]).open).toHaveLength(1)
   })
   it('a served row without status still fires on a matching axis cell', () => {
@@ -181,7 +181,7 @@ describe('axis and match together: both must hold', () => {
 
 describe('determinism and zero rows', () => {
   it('zero rows give an empty result', () => {
-    expect(evaluateRows([], local([agent()]))).toEqual({ open: [], clear: [] })
+    expect(evaluateRows([], local([agent()]))).toMatchObject({ open: [], clear: [] })
   })
   it('the same input gives the same output', () => {
     const rows = [row(), row({ id: 'zz-row-b', fix: 'Another made-up fix.' })]
@@ -209,10 +209,62 @@ describe('ranges', () => {
 
 describe('evaluateServedRows', () => {
   it('no served rules: empty result, nothing ignored', () => {
-    expect(evaluateServedRows(undefined, { agents: [], facts: [], packages: [] })).toEqual({ open: [], clear: [], ignored: 0 })
+    expect(evaluateServedRows(undefined, { agents: [], facts: [], packages: [] })).toEqual({ open: [], clear: [], skipped: [], ignored: 0 })
   })
   it('a bad entry is counted, not applied', () => {
     const r = evaluateServedRows([{ id: 'sgmod-fact-rows.rows.x', matcher: { patterns: ['!!!'] } }], { agents: [], facts: [], packages: [] })
-    expect(r).toEqual({ open: [], clear: [], ignored: 1 })
+    expect(r).toEqual({ open: [], clear: [], skipped: [], ignored: 1 })
+  })
+})
+
+describe('skipped: a row that cannot be judged is returned with a fixed reason, never dropped', () => {
+  const skipped = (r: FactRow, l: LocalFacts) => evaluateRows([r], l).skipped.map((s) => s.reason)
+  const pkgRow = (versions = '>=0.0.5 <0.1.16') => row({ id: 'zz-row-p', axis: undefined, fix: undefined, modes: ['any'], package: { name: 'zz-pkg', versions } })
+  it('an unread cell, an unread mode or version, a missing agent and an unread fact each give one reason', () => {
+    expect(skipped(row(), local([agent({ run: cell(null, false) })]))).toEqual(['fact not read'])
+    expect(skipped(row(), local([agent({ mode: null })]))).toEqual(['mode not read'])
+    expect(skipped(row({ versionScope: { from: '1.0.0', before: null } }), local([agent({ version: null })]))).toEqual(['version not read'])
+    expect(skipped(row({ agent: 'agent-two' }), local([agent()]))).toEqual(['agent not found'])
+    expect(skipped(row({ id: 'zz-f', axis: undefined, fix: undefined, modes: ['any'], match: { kind: 'zz.kind', key: 'k', equals: 'x' } }), local([agent()]))).toEqual(['fact not read'])
+  })
+  it('a row written for another mode or version, and a package that is not installed, are out of scope', () => {
+    expect(skipped(row(), local([agent({ mode: 'auto' })]))).toEqual(['out of scope'])
+    expect(skipped(row({ versionScope: { from: '3.0.0', before: null } }), local([agent()]))).toEqual(['out of scope'])
+    expect(skipped(pkgRow(), local([]))).toEqual(['out of scope'])
+    expect(NOT_APPLICABLE_REASONS).toEqual(['agent not found', 'out of scope'])
+  })
+  it('a package with an unread version or an unreadable range is a gap, not out of scope', () => {
+    expect(skipped(pkgRow(), local([], { packages: [{ name: 'zz-pkg', version: null }] }))).toEqual(['fact not read'])
+    expect(skipped(pkgRow('^1.0.0'), local([], { packages: [{ name: 'zz-pkg', version: '1.2.3' }] }))).toEqual(['fact not read'])
+  })
+  it('skipped rows carry their id, agent and shape, and nothing is a match', () => {
+    const out = evaluateRows([row({ severity: 'low' })], local([agent({ run: cell(null, false) })]))
+    expect(out).toEqual({ open: [], clear: [], skipped: [{ id: 'zz-row-a', agent: 'agent-one', axis: 'runPrograms', severity: 'low', reason: 'fact not read' }] })
+  })
+  it('nothing vanishes: open + clear + skipped + ignored equals the entries served', () => {
+    const enc = (o: unknown): string => Buffer.from(JSON.stringify(o), 'utf8').toString('base64url')
+    const b = { agent: 'agent-one', modes: ['manual'], versionScope: { from: null, before: null }, axis: 'runPrograms' }
+    const entries = [
+      enc({ ...b, id: 'zz-open' }), // silent cell: open
+      enc({ ...b, id: 'zz-clear', when: ['asks'] }), // silent cell, narrowed away: clear
+      enc({ ...b, id: 'zz-skip-agent', agent: 'agent-two' }), // agent missing: skipped
+      enc({ ...b, id: 'zz-skip-fact', axis: 'network', when: ['asks'], modes: ['manual'], versionScope: { from: '9.0.0', before: null } }), // out of scope: skipped
+      enc({ id: 'zz-pkg', agent: 'agent-one', modes: ['any'], versionScope: { from: null, before: null }, package: { name: 'zz-pkg', versions: '<1.0.0' } }), // not installed: skipped
+      '!!!', // not a row: ignored
+      enc({ nonsense: true }), // not a row: ignored
+    ]
+    const rules = [{ id: 'sgmod-fact-rows.rows.x', matcher: { patterns: [entries.join('|')] } }]
+    const out = evaluateServedRows(rules, local([agent()]))
+    expect(out.open.map((m) => m.id)).toEqual(['zz-open'])
+    expect(out.clear.map((m) => m.id)).toEqual(['zz-clear'])
+    expect(out.skipped.map((m) => m.id)).toEqual(['zz-skip-agent', 'zz-skip-fact', 'zz-pkg'])
+    expect(out.ignored).toBe(2)
+    expect(out.open.length + out.clear.length + out.skipped.length + out.ignored).toBe(entries.length)
+  })
+  it('every returned reason is one of the fixed words', () => {
+    const rows = [row(), row({ id: 'zz-b', agent: 'agent-two' }), pkgRow()]
+    const out = evaluateRows(rows, local([agent({ mode: null })]))
+    for (const s of out.skipped) expect(SKIP_REASONS).toContain(s.reason)
+    expect(out.open.length + out.clear.length + out.skipped.length).toBe(rows.length)
   })
 })
