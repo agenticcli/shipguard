@@ -85,6 +85,43 @@ function setupFacts(claude: ClaudeFacts | null, entries: AgentReach['agents']): 
   return { agents }
 }
 
+/** A plugin key is `name@marketplace`; only keys of that plain shape are ever printed. */
+const PLUGIN_KEY = /^[A-Za-z0-9._-]{1,60}@[A-Za-z0-9._-]{1,60}$/
+
+/**
+ * Plugins the project settings switch on: `enabledPlugins` entries set to true in .claude/settings.json and
+ * .claude/settings.local.json. Only the names are taken; the plugin files are not read. A file that cannot be read, is not
+ * JSON, or holds `enabledPlugins` in a shape that is not an object of true/false entries is `not-read`, never "none".
+ */
+export function projectPlugins(reader: ReachReader, projectDir: string): ProjectSetup['plugins'] {
+  const names = new Set<string>()
+  let count = 0
+  let notRead = false
+  for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
+    const r = reader.readText(`${projectDir}/${file}`)
+    if (r.state === 'missing') continue
+    if (r.state !== 'ok') { notRead = true; continue }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(r.text)
+    } catch {
+      notRead = true
+      continue
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { notRead = true; continue }
+    const ep = (parsed as { enabledPlugins?: unknown }).enabledPlugins
+    if (ep === undefined) continue
+    if (ep === null || typeof ep !== 'object' || Array.isArray(ep)) { notRead = true; continue }
+    for (const [key, value] of Object.entries(ep)) {
+      if (value === true) {
+        count += 1
+        if (PLUGIN_KEY.test(key) && names.size < 20) names.add(key)
+      } else if (value !== false) notRead = true
+    }
+  }
+  return { state: count > 0 ? 'enabled' : notRead ? 'not-read' : 'none', count, names: [...names] }
+}
+
 function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDir: string, homeStatus: 'read' | 'no-consent'): ProjectSetup {
   const mine = (claude?.rules ?? []).filter((r) => r.layer === 'project' || r.layer === 'project-local')
   const any = mine.filter((r) => r.class === 'any-program')
@@ -114,6 +151,7 @@ function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDi
     machine: homeStatus === 'read' ? 'read' : 'not-read:no-consent',
     allowRules: { total: mine.length, runAnything: any.length },
     projectAdds: { servers, hooks },
+    plugins: projectPlugins(reader, projectDir),
     personStep: 'shipguard agents',
     detail: {
       ...(mine[0] ? { allowFile: mine[0].file } : {}),
@@ -167,7 +205,7 @@ export async function scanAgentBlock(projectDir: string, homeDir: string, deps: 
     const stored = deps.stored ?? (() => hasConsent('agent-reach-read'))
     const g = await gatherReach({ projectDir, homeDir, consent: async () => stored(), ...(deps.reader ? { reader: deps.reader } : {}) })
     const p = g.project
-    if (p.allowRules.total === 0 && p.projectAdds.servers === 0 && p.projectAdds.hooks === 0) return []
+    if (p.allowRules.total === 0 && p.projectAdds.servers === 0 && p.projectAdds.hooks === 0 && p.plugins.state === 'none') return []
     return renderAgentSetupBlock(p)
   } catch (err) {
     logger.warn(`agent setup block skipped: ${(err as Error).message}`)

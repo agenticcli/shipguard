@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAgents } from '../../../src/commands/agents.js'
-import { gatherReach, scanAgentBlock } from '../../../src/modules/agent-card/reach-input.js'
+import { gatherReach, projectPlugins, scanAgentBlock } from '../../../src/modules/agent-card/reach-input.js'
 import { orderScanOutput, printable } from '../../../src/modules/agent-card/screen.js'
+import { fsReader } from '../../../src/modules/agent-card/reader.js'
 import { validateAgentReach } from './schema-check.js'
 
 let root: string
@@ -101,5 +102,56 @@ describe('installed agents and printable text', () => {
     expect(t).not.toContain('\u001b')
     expect(t).toContain('\\x1b')
     expect(t).toContain('<hidden>')
+  })
+})
+
+describe('plugins the project switches on', () => {
+  const put = (name: string, body: string): void => writeFileSync(join(proj, '.claude', name), body)
+
+  it('reads enabledPlugins entries set to true and ignores false ones', () => {
+    put('settings.json', JSON.stringify({ enabledPlugins: { 'acme-tools@acme': true, 'old@acme': false } }))
+    put('settings.local.json', JSON.stringify({ enabledPlugins: { 'lint@acme': true } }))
+    expect(projectPlugins(fsReader, proj)).toEqual({ state: 'enabled', count: 2, names: ['acme-tools@acme', 'lint@acme'] })
+  })
+
+  it('is none only when the files were read and enable nothing', () => {
+    expect(projectPlugins(fsReader, proj).state).toBe('none')
+    put('settings.json', JSON.stringify({ enabledPlugins: { 'old@acme': false } }))
+    expect(projectPlugins(fsReader, proj).state).toBe('none')
+  })
+
+  it('an unreadable or unknown shape is not-read, never none', () => {
+    put('settings.json', '{ not json')
+    expect(projectPlugins(fsReader, proj).state).toBe('not-read')
+    put('settings.json', JSON.stringify({ enabledPlugins: ['acme@acme'] }))
+    expect(projectPlugins(fsReader, proj).state).toBe('not-read')
+    put('settings.json', JSON.stringify({ enabledPlugins: { 'acme@acme': 'maybe' } }))
+    expect(projectPlugins(fsReader, proj).state).toBe('not-read')
+  })
+
+  it('never prints a key that is not a plain name@marketplace', () => {
+    put('settings.json', JSON.stringify({ enabledPlugins: { 'evil\u001b[2J@x': true } }))
+    expect(projectPlugins(fsReader, proj)).toEqual({ state: 'enabled', count: 1, names: [] })
+  })
+
+  it('the agents screen and the scan block say they were not read, never "adds no"', async () => {
+    rmSync(join(proj, '.mcp.json'))
+    put('settings.json', JSON.stringify({ enabledPlugins: { 'acme-tools@acme': true } }))
+    const block = (await scanAgentBlock(proj, home, { stored: () => false })).join('\n')
+    expect(block).toContain('acme-tools@acme')
+    expect(block).not.toContain('adds no tool servers or hooks')
+    const out = await runAgents({}, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
+    expect(out.lines.join('\n')).not.toContain('adds no tool servers or hooks')
+  })
+
+  it('a project with only plugins still gets the scan block', async () => {
+    const only = mkdtempSync(join(tmpdir(), 'reach-plugins-'))
+    try {
+      mkdirSync(join(only, '.claude'), { recursive: true })
+      writeFileSync(join(only, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'a@b': true } }))
+      expect((await scanAgentBlock(only, home, { stored: () => false })).length).toBeGreaterThan(0)
+    } finally {
+      rmSync(only, { recursive: true, force: true })
+    }
   })
 })

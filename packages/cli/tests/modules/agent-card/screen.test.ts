@@ -296,6 +296,7 @@ describe('C2: a coding agent runs the scan in the repo', () => {
     scope: 'project', machine: 'not-read:no-consent',
     allowRules: { total: 12, runAnything: 1 },
     projectAdds: { servers: 2, hooks: 1 },
+    plugins: { state: 'none', count: 0, names: [] },
     personStep: 'npx @agenticcli/shipguard agents',
     detail: {
       allowFile: '.claude/settings.local.json', runAnythingExample: 'Bash(python3 *)', ignoredInAuto: true,
@@ -314,6 +315,7 @@ describe('C2: a coding agent runs the scan in the repo', () => {
       '  This project adds 2 tool servers (.mcp.json;',
       '     1 with no fixed version: npx',
       '     @acme/db-mcp) and 1 hook',
+      '     tool descriptions: not read',
       "  Not checked here: home folder settings, key",
       "     files, doors between agents (needs a",
       "     person's yes)",
@@ -336,10 +338,41 @@ describe('C2: a coding agent runs the scan in the repo', () => {
     expect(lines[2]).toBe('  This project adds no tool servers or hooks')
   })
 
+  it('prints "tool descriptions: not read" under a tool server listing, and not when no server is listed', () => {
+    expect(renderAgentSetupBlock(setup)).toContain('     tool descriptions: not read')
+    const hooksOnly = renderAgentSetupBlock({ ...setup, projectAdds: { servers: 0, hooks: 2 } })
+    expect(hooksOnly.join('\n')).not.toContain('tool descriptions')
+  })
+
+  it('never says "adds no tool servers or hooks" when the project switches on plugins', () => {
+    const on = { ...setup, allowRules: { total: 0, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, detail: undefined }
+    const lines = renderAgentSetupBlock({ ...on, plugins: { state: 'enabled', count: 2, names: ['acme-tools@acme', 'lint@acme'] } })
+    const text = lines.join('\n')
+    expect(text).not.toContain('adds no tool servers or hooks')
+    expect(lines).toContain('  This project switches on 2 plugins:')
+    expect(text.replace(/\s+/g, ' ')).toContain('This project switches on 2 plugins: acme-tools@acme, lint@acme. The tool servers and hooks they bring were not read')
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
+  })
+
+  it('names three plugins at most and counts the rest; keeps listing servers it did read', () => {
+    const names = ['a@m', 'b@m', 'c@m', 'd@m', 'e@m']
+    const text = renderAgentSetupBlock({ ...setup, plugins: { state: 'enabled', count: 5, names } }).join(' ').replace(/\s+/g, ' ')
+    expect(text).toContain('switches on 5 plugins: a@m, b@m, c@m and 2 more.')
+    expect(text).toContain('This project adds 2 tool servers')
+  })
+
+  it('a settings file that was not read is never shown as "adds nothing"', () => {
+    const lines = renderAgentSetupBlock({ ...setup, allowRules: { total: 0, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, detail: undefined, plugins: { state: 'not-read', count: 0, names: [] } })
+    const text = lines.join(' ').replace(/\s+/g, ' ')
+    expect(text).not.toContain('adds no tool servers or hooks')
+    expect(text).toContain('A project settings file could not be read, so the plugins it switches on are not known')
+  })
+
   it('JSON carries the exact agentSetup object and none of the screen detail', () => {
     expect(agentSetupJson(setup)).toEqual({
       scope: 'project', machine: 'not-read:no-consent',
       allowRules: { total: 12, runAnything: 1 }, projectAdds: { servers: 2, hooks: 1 },
+      plugins: { state: 'none', count: 0, names: [] }, toolDescriptions: 'not-read',
       personStep: 'npx @agenticcli/shipguard agents',
     })
   })
@@ -385,7 +418,7 @@ describe('output order', () => {
   const header = ['ShipGuard 0.16.0 · scanning acme-app · 214 files · general rules']
   const result = ['SAFE TO SHIP · 0 blocking findings · 2 warnings']
   const block = renderAgentSetupBlock({
-    scope: 'project', machine: 'not-read:no-consent', allowRules: { total: 1, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, personStep: 'npx @agenticcli/shipguard agents',
+    scope: 'project', machine: 'not-read:no-consent', allowRules: { total: 1, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, plugins: { state: 'none', count: 0, names: [] }, personStep: 'npx @agenticcli/shipguard agents',
   })
   it('prints the header, then the agent block, then the result last', () => {
     const out = orderScanOutput({ header, block, result })

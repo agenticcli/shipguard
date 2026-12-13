@@ -57,6 +57,11 @@ export interface ProjectSetup {
   machine: 'not-read:no-consent' | 'read'
   allowRules: { total: number; runAnything: number }
   projectAdds: { servers: number; hooks: number }
+  /**
+   * Plugins the project settings switch on (enabledPlugins entries set to true). What a plugin brings is never read here.
+   * `not-read` = a settings file could not be read or has a shape that is not understood: never shown as "none".
+   */
+  plugins: { state: 'none' | 'enabled' | 'not-read'; count: number; names: string[] }
   /** The command a person runs once in their own terminal. */
   personStep: string
   /** Only for the screen; never in the JSON. */
@@ -360,6 +365,9 @@ export function handoffLines(setup: ProjectSetup, width: number = SCREEN_WIDTH):
   )
 }
 
+/** Printed under every tool server listing: ShipGuard lists the servers but does not read the text of their tool descriptions. */
+const TOOL_DESCRIPTIONS_LINE = 'tool descriptions: not read'
+
 export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREEN_WIDTH): string[] {
   const title = 'AGENT SETUP IN THIS PROJECT'
   const tag = '[Free]'
@@ -371,12 +379,20 @@ export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREE
   out.push(...wrap(r, width, 2, 5))
   if (rules.runAnything > 0 && d.ignoredInAuto) out.push(...wrap('(ignored while Claude Code is in auto mode, vendor doc)', width, 5, 5))
   const add = setup.projectAdds
-  if (add.servers === 0 && add.hooks === 0) out.push(...wrap('This project adds no tool servers or hooks', width, 2, 5))
-  else {
+  const plugins = setup.plugins
+  if (add.servers === 0 && add.hooks === 0 && plugins.state === 'none') out.push(...wrap('This project adds no tool servers or hooks', width, 2, 5))
+  else if (add.servers > 0 || add.hooks > 0) {
     const inner = [d.serverFile, d.unfixed && d.unfixed.count > 0 ? `${d.unfixed.count} with no fixed version${d.unfixed.example ? `: ${d.unfixed.example}` : ''}` : null]
       .filter((x): x is string => Boolean(x)).join('; ')
     const servers = `${plural(add.servers, 'tool server', 'tool servers')}${inner ? ` (${inner})` : ''}`
     out.push(...wrap(`This project adds ${servers} and ${plural(add.hooks, 'hook', 'hooks')}`, width, 2, 5))
+    if (add.servers > 0) out.push(...wrap(TOOL_DESCRIPTIONS_LINE, width, 5, 5))
+  }
+  if (plugins.state === 'not-read') out.push(...wrap('A project settings file could not be read, so the plugins it switches on are not known', width, 2, 5))
+  if (plugins.state === 'enabled') {
+    const shown = plugins.names.slice(0, 3).join(', ')
+    const more = plugins.count - Math.min(plugins.names.slice(0, 3).length, plugins.count)
+    out.push(...wrap(`This project switches on ${plural(plugins.count, 'plugin', 'plugins')}${shown ? `: ${shown}${more > 0 ? ` and ${more} more` : ''}` : ''}. The tool servers and hooks they bring were not read`, width, 2, 5))
   }
   if (setup.machine !== 'read') {
     out.push(...wrap("Not checked here: home folder settings, key files, doors between agents (needs a person's yes)", width, 2, 5))
@@ -434,11 +450,13 @@ export function agentReachJson(reach: AgentReach): AgentReach {
 }
 
 /** The `agentSetup` object of the scan JSON (screen-only detail is left out). */
-export function agentSetupJson(setup: ProjectSetup): Omit<ProjectSetup, 'detail'> {
+export function agentSetupJson(setup: ProjectSetup): Omit<ProjectSetup, 'detail'> & { toolDescriptions: 'not-read' } {
   return {
     scope: setup.scope, machine: setup.machine,
     allowRules: { total: setup.allowRules.total, runAnything: setup.allowRules.runAnything },
     projectAdds: { servers: setup.projectAdds.servers, hooks: setup.projectAdds.hooks },
+    plugins: { state: setup.plugins.state, count: setup.plugins.count, names: [...setup.plugins.names] },
+    toolDescriptions: 'not-read',
     personStep: setup.personStep,
   }
 }
