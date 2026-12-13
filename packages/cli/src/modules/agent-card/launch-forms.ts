@@ -1,0 +1,476 @@
+/**
+ * agent-card/launch-forms.ts: for every way a coding agent launches a tool, say whether the version is fixed.
+ * Pure: strings in, plain facts out. No file read, no network, no process started, no package looked up.
+ *
+ * Facts only: "version not fixed" is an inventory line, never a warning. Anything we cannot read for sure comes back as
+ * `unknown` (never a guess), and a launch is only judged when the whole line is understood.
+ * A value that may hold a secret (an env value, a URL with a user part) is never copied into the result.
+ */
+import { scrubSecretShapes } from '../../core/redact.js'
+import { SECRET_KEY } from '../agent-inventory/mask-core.js'
+
+export type Pin =
+  | 'fixed' // an exact version, a digest or a full commit
+  | 'not-fixed' // no version, a range, a dist-tag, a branch
+  | 'mutable-tag' // a container tag such as `:1.2`: it can be re-pointed
+  | 'local-file' // the code is a file on this machine; it changes when the file does
+  | 'runs-fetched' // downloads and runs whatever the address serves now
+  | 'opaque' // a shell line we cannot split into one launch
+  | 'unknown' // a form we know but this spelling is not readable for sure
+
+export type Form = 'npm-package' | 'python-package' | 'container-image' | 'git-source' | 'installer' | 'local-path' | 'inner-shell' | 'global-install'
+
+export interface LaunchForm {
+  form: Form
+  pin: Pin
+  /** The launcher word, for example `npx`, `pnpm dlx`, `uvx`, `docker`. */
+  launcher: string
+  /** Package or image name (no version, no URL, never a credential). Absent for git sources and opaque lines. */
+  name?: string
+  /** The version, tag or range as written, only when it is plainly a version-like word. */
+  spec?: string
+  /** One plain sentence for the screen. */
+  reason: string
+}
+
+const baseName = (p: string): string => (p.replace(/\\/g, '/').split('/').pop() ?? '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '')
+
+/** Split a line into words; quotes group, a backslash is plain text (Windows paths). null = a quote is not closed. */
+export function splitWords(line: string): string[] | null {
+  const out: string[] = []
+  let cur = ''
+  let has = false
+  let q = ''
+  for (const c of line) {
+    if (q) {
+      if (c === q) q = ''
+      else cur += c
+    } else if (c === '"' || c === "'") {
+      q = c
+      has = true
+    } else if (/\s/.test(c)) {
+      if (has || cur !== '') out.push(cur)
+      cur = ''
+      has = false
+    } else cur += c
+  }
+  if (q) return null
+  if (has || cur !== '') out.push(cur)
+  return out
+}
+
+// ---- Fetch piped into a shell (installer one-liners) -----------------------------------------------------------------
+
+const FETCHERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod', 'fetch', 'nc', 'ncat'])
+const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'python', 'python2', 'python3', 'node', 'perl', 'ruby', 'php', 'iex', 'invoke-expression', 'pwsh', 'powershell', 'eval', 'source', '.'])
+const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'doas'])
+
+/** Split a shell line at `&&`, `||`, `;`, newline (chunks), outside quotes. Each chunk is then split at a single `|` (stages). */
+function chunksOf(line: string): string[][] {
+  const chunks: string[][] = []
+  let stages: string[] = []
+  let cur = ''
+  let q = ''
+  const push = (): void => {
+    stages.push(cur)
+    cur = ''
+  }
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (q) {
+      if (c === q) q = ''
+      cur += c
+      continue
+    }
+    if (c === '"' || c === "'") {
+      q = c
+      cur += c
+    } else if ((c === '&' && line[i + 1] === '&') || (c === '|' && line[i + 1] === '|')) {
+      push()
+      chunks.push(stages)
+      stages = []
+      i++
+    } else if (c === ';' || c === '\n') {
+      push()
+      chunks.push(stages)
+      stages = []
+    } else if (c === '|') {
+      push()
+      if (line[i + 1] === '&') i++
+    } else cur += c
+  }
+  push()
+  chunks.push(stages)
+  return chunks
+}
+
+/** The program a shell stage runs: env assignments and wrappers such as `sudo` skipped, folder and `.exe` removed. */
+function stageProgram(stage: string): string {
+  const words = stage.trim().split(/\s+/)
+  for (const w of words) {
+    if (w === '' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || PREFIX_WORDS.has(w.toLowerCase()) || w.startsWith('-')) continue
+    return baseName(w.replace(/^["'(]+/, ''))
+  }
+  return ''
+}
+
+const SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:(?:sudo|env|command)\s+)*(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b/i
+
+/**
+ * True when the line has the structure "a fetcher feeds an interpreter": `curl u | sh`, `iwr u | iex`, `bash <(curl u)`,
+ * `python -c "$(curl u)"`. A structure test, not a phrase search: `echo "curl x | sh"` and `curl u -o file` are not matches.
+ */
+export function fetchesAndRuns(line: string): boolean {
+  for (const stages of chunksOf(line)) {
+    const progs = stages.map(stageProgram)
+    const f = progs.findIndex((p) => FETCHERS.has(p))
+    if (f >= 0 && progs.slice(f + 1).some((p) => INTERPRETERS.has(p))) return true
+    if (INTERPRETERS.has(progs[0] ?? '') && SUBSTITUTED_FETCH.test(stages[0])) return true
+  }
+  return false
+}
+
+// ---- Version words ---------------------------------------------------------------------------------------------------
+
+/** An exact npm version (a `v` prefix and build part allowed). Ranges, `x`, `*`, dist-tags and partial versions are not exact. */
+const NPM_EXACT = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+/** An exact Python release: digits with dots, optional pre, post and dev parts; no `*`. */
+const PY_EXACT = /^\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.?(?:post|dev)\d+)*$/
+const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i
+const VERSIONISH = /^[\^~<>=*A-Za-z0-9][\^~<>=*A-Za-z0-9._+|-]{0,39}$/
+
+/** Show a version word only when it looks like one (a URL or path in that place may hold a credential). */
+const shown = (v: string): string | undefined => (VERSIONISH.test(v) && !v.includes('..') ? v : undefined)
+
+const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/
+
+// ---- Git sources -----------------------------------------------------------------------------------------------------
+
+/** `git+https://h/o/r.git@ref`, `git+ssh://git@h/o/r#ref`, `github:o/r#ref`, `o/r#ref`. */
+function looksGit(spec: string): boolean {
+  return /^git\+[a-z]+:\/\//i.test(spec) || /^git:\/\//i.test(spec) || /^(?:github|gitlab|bitbucket|gist):/i.test(spec) || /^[\w.-]+\/[\w.-]+(?:#.*)?$/.test(spec)
+}
+
+function gitForm(launcher: string, spec: string): LaunchForm {
+  const hash = spec.indexOf('#')
+  const fragment = hash >= 0 ? spec.slice(hash + 1) : ''
+  const before = hash >= 0 ? spec.slice(0, hash) : spec
+  let ref = ''
+  // The ref is the `#ref` fragment (npm style, `#egg=x&subdirectory=y` style parts carry `=` and are not refs) ...
+  if (fragment !== '' && !fragment.includes('=')) ref = fragment.replace(/^(?:commit|semver):/, (m) => (m === 'commit:' ? '' : 'semver:'))
+  // ... or the `@ref` after the repository path (pip and uv style); a user part before the host is not a ref.
+  if (ref === '' && /^git\+[a-z]+:\/\//i.test(before)) {
+    const afterScheme = before.slice(before.indexOf('://') + 3)
+    const slash = afterScheme.indexOf('/')
+    const path = slash >= 0 ? afterScheme.slice(slash + 1) : ''
+    const at = path.lastIndexOf('@')
+    if (at >= 0) ref = path.slice(at + 1)
+  }
+  const fixed = FULL_SHA.test(ref)
+  return {
+    form: 'git-source',
+    pin: fixed ? 'fixed' : 'not-fixed',
+    launcher,
+    reason: fixed ? 'git source fixed to a full commit' : ref === '' ? 'git source with no commit named: it follows the default branch' : 'git source follows a branch or tag name, not a full commit',
+  }
+}
+
+// ---- npm family ------------------------------------------------------------------------------------------------------
+
+const NPM_FLAGS_NO_VALUE = new Set(['-y', '--yes', '-n', '--no', '--no-install', '-q', '--quiet', '--prefer-online', '--prefer-offline', '--offline', '--no-yes', '--bun', '-b', '--silent', '--ignore-scripts', '--no-fund', '--no-audit', '--force', '-f'])
+const NPM_FLAGS_VALUE = new Set(['-p', '--package', '-c', '--call', '--registry', '--cache', '--userconfig', '--prefix', '--loglevel', '-w', '--workspace'])
+
+function npmSpecForm(launcher: string, spec: string): LaunchForm {
+  if (/^(?:file:|\.{0,2}\/|~\/|\/|[A-Za-z]:[\\/])/.test(spec)) return { form: 'local-path', pin: 'local-file', launcher, reason: 'runs code from a file on this machine' }
+  if (/^https?:\/\//i.test(spec)) return { form: 'npm-package', pin: 'unknown', launcher, reason: 'package fetched from a web address: what it serves can change' }
+  if (looksGit(spec)) return gitForm(launcher, spec)
+  const at = spec.startsWith('@') ? spec.indexOf('@', 1) : spec.indexOf('@')
+  const name = at < 0 ? spec : spec.slice(0, at)
+  if (!NPM_NAME.test(name)) return { form: 'npm-package', pin: 'unknown', launcher, reason: 'package spelling not readable for sure' }
+  if (at < 0) return { form: 'npm-package', pin: 'not-fixed', launcher, name, reason: 'no version named: npm uses whatever matches locally or in the registry' }
+  const v = spec.slice(at + 1)
+  if (/^(?:npm:|git\+|github:|https?:|file:)/i.test(v)) {
+    if (/^(?:git\+|github:)/i.test(v)) return { ...gitForm(launcher, v), name }
+    return { form: 'npm-package', pin: 'unknown', launcher, name, reason: 'alias or address instead of a version: not judged' }
+  }
+  if (NPM_EXACT.test(v)) return { form: 'npm-package', pin: 'fixed', launcher, name, spec: shown(v), reason: 'exact version named' }
+  return { form: 'npm-package', pin: 'not-fixed', launcher, name, spec: shown(v), reason: v === '' ? 'empty version: not fixed' : 'a range or tag, not an exact version' }
+}
+
+/** `npx`, `bunx`, `pnpm dlx`, `yarn dlx`, `npm exec`, `bun x`: find the package the line runs. */
+function npmFamily(launcher: string, rest: string[]): LaunchForm {
+  const specs: string[] = []
+  let first: string | undefined
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]
+    if (a === '--') {
+      first ??= rest[i + 1]
+      break
+    }
+    if (a === '-p' || a === '--package') {
+      if (rest[i + 1] === undefined) return { form: 'npm-package', pin: 'unknown', launcher, reason: 'package option without a value' }
+      specs.push(rest[++i])
+    } else if (a.startsWith('--package=')) specs.push(a.slice('--package='.length))
+    else if (NPM_FLAGS_VALUE.has(a)) i++
+    else if (NPM_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('='))) continue
+    else if (a.startsWith('-')) return { form: 'npm-package', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
+    else {
+      first = a
+      break
+    }
+  }
+  const all = specs.length > 0 ? specs : first !== undefined ? [first] : []
+  if (all.length === 0) return { form: 'npm-package', pin: 'unknown', launcher, reason: 'no package named' }
+  const forms = all.map((s) => npmSpecForm(launcher, s))
+  // Several packages: fixed only when every one is fixed; the first non-fixed one is reported.
+  return forms.find((f) => f.pin !== 'fixed') ?? forms[0]
+}
+
+// ---- Python family ---------------------------------------------------------------------------------------------------
+
+const PY_FLAGS_VALUE = new Set(['--python', '-p', '--with', '--index-url', '--extra-index-url', '--index', '--env-file', '--directory', '--python-version', '--pip-args', '--suffix', '--with-requirements'])
+const PY_FLAGS_NO_VALUE = new Set(['--isolated', '--no-cache', '-q', '--quiet', '--refresh', '--offline', '--no-progress', '--native-tls', '--no-config', '--system-site-packages', '--no-index', '--verbose', '-v'])
+
+function pySpecForm(launcher: string, spec: string): LaunchForm {
+  if (/^(?:\.{0,2}\/|~\/|\/|file:)/.test(spec)) return { form: 'local-path', pin: 'local-file', launcher, reason: 'runs code from a file on this machine' }
+  if (looksGit(spec) && !/^[\w.-]+\/[\w.-]+$/.test(spec)) return gitForm(launcher, spec)
+  if (/^https?:\/\//i.test(spec)) return { form: 'python-package', pin: 'unknown', launcher, reason: 'package fetched from a web address: what it serves can change' }
+  const m = /^([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9._, -]{1,60}\])?)(?:(===|==|>=|<=|~=|!=|<|>|@)(.*))?$/.exec(spec)
+  if (!m) return { form: 'python-package', pin: 'unknown', launcher, reason: 'package spelling not readable for sure' }
+  const [, name, op, v] = m
+  if (op === undefined) return { form: 'python-package', pin: 'not-fixed', launcher, name, reason: 'no version named: the newest release is used' }
+  // `==1.2.3` and uv's own `name@1.2.3` are exact; `==1.*`, `>=`, `~=`, `@latest` are not.
+  const exact = (op === '==' || op === '===' || op === '@') && PY_EXACT.test(v)
+  return { form: 'python-package', pin: exact ? 'fixed' : 'not-fixed', launcher, name, spec: shown(`${op}${v}`), reason: exact ? 'exact version named' : 'a range or tag, not an exact version' }
+}
+
+/** `uvx`, `uv tool run`, `pipx run`. */
+function pyFamily(launcher: string, rest: string[]): LaunchForm {
+  let spec: string | undefined
+  let from: string | undefined
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]
+    if (a === '--from' || a === '--spec') {
+      from = rest[++i]
+      if (from === undefined) return { form: 'python-package', pin: 'unknown', launcher, reason: 'source option without a value' }
+    } else if (a.startsWith('--from=')) from = a.slice('--from='.length)
+    else if (a.startsWith('--spec=')) from = a.slice('--spec='.length)
+    else if (PY_FLAGS_VALUE.has(a)) i++
+    else if (PY_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('='))) continue
+    else if (a.startsWith('-')) return { form: 'python-package', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
+    else {
+      spec = a
+      break
+    }
+  }
+  const chosen = from ?? spec
+  if (chosen === undefined) return { form: 'python-package', pin: 'unknown', launcher, reason: 'no package named' }
+  return pySpecForm(launcher, chosen)
+}
+
+// ---- Container images ------------------------------------------------------------------------------------------------
+
+const DOCKER_FLAGS_VALUE = new Set(['-e', '--env', '-v', '--volume', '-p', '--publish', '--name', '-w', '--workdir', '-u', '--user', '--network', '--net', '--entrypoint', '--mount', '-l', '--label', '--platform', '--env-file', '--cap-add', '--cap-drop', '-m', '--memory', '--cpus', '--restart', '--add-host', '--hostname', '-h', '--pull', '--security-opt', '--device', '--tmpfs', '--log-driver', '--ulimit', '--pid', '--ipc', '--runtime', '--user-agent', '--group-add', '-a', '--attach', '--cidfile', '--dns'])
+const DOCKER_FLAGS_NO_VALUE = new Set(['-i', '--interactive', '-t', '--tty', '-it', '-ti', '--rm', '-d', '--detach', '--init', '--read-only', '--privileged', '--sig-proxy', '-q', '--quiet', '--no-healthcheck', '--oom-kill-disable'])
+
+function imageForm(launcher: string, rest: string[]): LaunchForm {
+  let image: string | undefined
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]
+    if (DOCKER_FLAGS_VALUE.has(a)) i++
+    else if (DOCKER_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('='))) continue
+    else if (a.startsWith('-')) return { form: 'container-image', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
+    else {
+      image = a
+      break
+    }
+  }
+  if (image === undefined) return { form: 'container-image', pin: 'unknown', launcher, reason: 'no image named' }
+  const digest = /@sha256:([0-9a-f]{64})$/i.test(image)
+  const noDigest = image.replace(/@[A-Za-z0-9]+:[0-9a-f]+$/i, '')
+  const lastSeg = noDigest.slice(noDigest.lastIndexOf('/') + 1)
+  const colon = lastSeg.indexOf(':')
+  const tag = colon >= 0 ? lastSeg.slice(colon + 1) : ''
+  const name = (colon >= 0 ? noDigest.slice(0, noDigest.length - (lastSeg.length - colon)) : noDigest)
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(name)) return { form: 'container-image', pin: 'unknown', launcher, reason: 'image spelling not readable for sure' }
+  if (digest) return { form: 'container-image', pin: 'fixed', launcher, name, reason: 'image fixed by its content digest' }
+  if (tag === '' || tag.toLowerCase() === 'latest') return { form: 'container-image', pin: 'not-fixed', launcher, name, spec: tag === '' ? undefined : 'latest', reason: 'no tag or latest: the newest image is used' }
+  return { form: 'container-image', pin: 'mutable-tag', launcher, name, spec: shown(tag), reason: 'a version tag can be re-pointed to other content; only a digest fixes it' }
+}
+
+// ---- Global installs -------------------------------------------------------------------------------------------------
+
+function globalInstall(launcher: string, rest: string[], isNpm: boolean): LaunchForm | null {
+  const args = rest.filter((a) => !(a.startsWith('-') && !(isNpm && (a === '-g' || a === '--global'))))
+  const hasG = rest.includes('-g') || rest.includes('--global')
+  const verb = args[0]
+  if (isNpm) {
+    if (!hasG || !['i', 'install', 'add'].includes(verb ?? '')) return null
+  } else if (verb !== 'install') return null
+  const pkgs = args.slice(1).filter((a) => a !== '-g' && a !== '--global')
+  if (pkgs.length === 0) return null
+  const results = pkgs.map((p) => (isNpm ? npmSpecForm(launcher, p) : pySpecForm(launcher, p)))
+  const bad = results.find((r) => r.pin !== 'fixed')
+  const r = bad ?? results[0]
+  return { ...r, form: 'global-install', reason: bad ? 'installs outside any lock file; ' + r.reason : 'installs outside any lock file, but at an exact version' }
+}
+
+// ---- Entry points ----------------------------------------------------------------------------------------------------
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
+const FILE_RUNNERS = new Set(['node', 'python', 'python2', 'python3', 'ruby', 'perl', 'php', 'deno', 'bun', 'bash', 'sh', 'zsh'])
+const PATHISH = /^(?:\.{1,2}[\\/]|[\\/]|~[\\/]|\$\{?[A-Za-z_]|%[A-Za-z_]+%|[A-Za-z]:[\\/])/
+
+function localForm(launcher: string): LaunchForm {
+  return { form: 'local-path', pin: 'local-file', launcher, reason: 'runs code from a file on this machine; it changes when the file does' }
+}
+
+function fromWords(words: string[], depth: number): LaunchForm | null {
+  if (words.length === 0) return null
+  let w = words
+  // Windows wrapper: `cmd /c npx x`.
+  if (baseName(w[0]) === 'cmd') {
+    const k = w.findIndex((x, i) => i > 0 && /^\/[ck]$/i.test(x))
+    if (k < 0) return { form: 'inner-shell', pin: 'opaque', launcher: 'cmd', reason: 'a shell wrapper we cannot read' }
+    const tail = w.slice(k + 1)
+    w = tail.length === 1 && /\s/.test(tail[0]) ? splitWords(tail[0]) ?? [] : tail
+    if (w.length === 0) return { form: 'inner-shell', pin: 'opaque', launcher: 'cmd', reason: 'a shell wrapper we cannot read' }
+  }
+  // Wrappers that do not change what runs: `env A=b npx x`, `sudo`, `exec`.
+  while (w.length > 1 && (PREFIX_WORDS.has(baseName(w[0])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]))) w = w.slice(1)
+  const prog = baseName(w[0])
+  const rest = w.slice(1)
+
+  if (SHELLS.has(prog) || prog === 'cmd') {
+    const ci = rest.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))
+    if (ci >= 0 && rest[ci + 1] !== undefined) return fromLine(rest[ci + 1], depth + 1, prog)
+  }
+  if (prog === 'npx' || prog === 'bunx') return npmFamily(prog, rest)
+  if ((prog === 'pnpm' || prog === 'yarn') && rest[0] === 'dlx') return npmFamily(`${prog} dlx`, rest.slice(1))
+  if (prog === 'npm' && (rest[0] === 'exec' || rest[0] === 'x')) return npmFamily('npm exec', rest.slice(1))
+  if (prog === 'bun' && rest[0] === 'x') return npmFamily('bun x', rest.slice(1))
+  if (prog === 'uvx') return pyFamily('uvx', rest)
+  if (prog === 'uv' && rest[0] === 'tool' && rest[1] === 'run') return pyFamily('uv tool run', rest.slice(2))
+  if (prog === 'pipx' && rest[0] === 'run') return pyFamily('pipx run', rest.slice(1))
+  if ((prog === 'docker' || prog === 'podman' || prog === 'nerdctl') && rest[0] === 'run') return imageForm(prog, rest.slice(1))
+  if (prog === 'npm' || prog === 'pnpm' || prog === 'yarn' || prog === 'bun') return globalInstall(prog, rest, true)
+  if (prog === 'pip' || prog === 'pip3') return globalInstall(prog, rest, false)
+  if ((prog === 'python' || prog === 'python3') && rest[0] === '-m' && rest[1] === 'pip') return globalInstall('pip', rest.slice(2), false)
+  if (PATHISH.test(w[0])) return localForm(prog)
+  if (FILE_RUNNERS.has(prog)) {
+    const file = rest.find((a) => !a.startsWith('-'))
+    const evalFlag = rest.some((a) => a === '-c' || a === '-e' || a === '--eval' || a === '-p' || a === '--print')
+    if (file !== undefined && !evalFlag && (PATHISH.test(file) || /\.[A-Za-z0-9]{1,5}$/.test(file))) return localForm(prog)
+  }
+  return null
+}
+
+function fromLine(line: string, depth: number, launcher: string): LaunchForm {
+  if (fetchesAndRuns(line)) return { form: 'installer', pin: 'runs-fetched', launcher, reason: 'downloads a script and runs whatever the address serves now' }
+  // Pipes, command substitution, `&&`, redirects: more than one thing runs, so it is not one launch.
+  const compound = /[|;&<>`\n]|\$\(/.test(line)
+  const words = compound ? null : splitWords(line)
+  if (!words || depth > 3) return { form: 'inner-shell', pin: 'opaque', launcher, reason: 'a shell line that is not one plain launch: not judged' }
+  const inner = fromWords(words, depth)
+  if (!inner) return { form: 'inner-shell', pin: 'opaque', launcher, reason: 'a shell line we do not recognize as a package launch' }
+  return inner
+}
+
+/**
+ * Classify what a server (command + args) or a hook launches. null = not one of the launch forms (a plain program such as
+ * `my-server`): nothing to say. A one-string command (`"npx -y pkg"`) is split first.
+ */
+export function classifyLaunch(command: string, args: readonly string[] = []): LaunchForm | null {
+  const c = command.trim()
+  if (c === '') return null
+  // A path with spaces (`C:\Program Files\nodejs\npx`) is one command; anything else with blanks is a whole launch line.
+  const words = /\s/.test(c) && !/^(?:[A-Za-z]:[\\/]|\/)/.test(c) ? splitWords(c) : [c]
+  if (!words) return { form: 'inner-shell', pin: 'opaque', launcher: 'command', reason: 'a command line with an open quote: not judged' }
+  const all = [...words, ...args]
+  // A shell program given the whole line as one `-c` argument, or a one-string command holding a pipe.
+  if (args.length === 0 && /[|`]|\$\(|<\(|&&|;/.test(c)) return fromLine(c, 0, 'shell')
+  return fromWords(all, 0)
+}
+
+/** A whole shell line (a hook command): the same rules, with fetch-and-run and compound lines handled. null = nothing to say. */
+export function classifyShellLine(line: string): LaunchForm | null {
+  const l = line.trim()
+  if (l === '') return null
+  const f = fromLine(l, 0, 'shell')
+  // A compound line that is not a fetch-and-run is plain shell: nothing to say about versions.
+  return f.pin === 'opaque' && f.form === 'inner-shell' && !/^(?:sh|bash|zsh|dash|ksh|fish|cmd)\b/.test(l) ? null : f
+}
+
+// ---- Typed-in versus referenced values -------------------------------------------------------------------------------
+
+export type EnvValueClass = 'typed-in' | 'referenced' | 'empty' | 'plain'
+
+const REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=?+][^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{env:[A-Za-z_][A-Za-z0-9_]*\}|\$\{input:[A-Za-z0-9_.-]+\}/g
+const SCHEME_WORDS = /^(?:bearer|basic|token|apikey|api-key)?[\s:=,"'-]*$/i
+
+/**
+ * Is an env or header value a secret typed straight into the file, or a reference to a variable?
+ * The name decides whether the value is a secret at all (`GITHUB_TOKEN`, `Authorization`); a value of a known secret shape counts
+ * as typed in whatever its name is. A reference with a literal default (`${X:-abc}`) counts as typed in. The value is never returned.
+ */
+export function classifyEnvValue(name: string, value: string): EnvValueClass {
+  if (value.trim() === '') return 'empty'
+  const secretName = SECRET_KEY.test(name) || /^authorization$/i.test(name)
+  const shapeLooksSecret = scrubSecretShapes(value) !== value
+  const refs = value.match(REFERENCE) ?? []
+  const hasDefault = refs.some((r) => /^\$\{[^}]*:?[-=][^}]+\}$/.test(r))
+  const remainder = value.replace(REFERENCE, '')
+  const onlyReferences = refs.length > 0 && SCHEME_WORDS.test(remainder) && !hasDefault
+  if (onlyReferences) return 'referenced'
+  if (shapeLooksSecret) return 'typed-in'
+  if (!secretName) return 'plain'
+  return 'typed-in'
+}
+
+// ---- Remote server addresses -----------------------------------------------------------------------------------------
+
+export type HostClass = 'public-name' | 'local' | 'private-network' | 'raw-ip' | 'internal-name' | 'set-at-run-time' | 'unreadable'
+
+export interface RemoteTarget {
+  hostClass: HostClass
+  /** Plain http or ws to a host that is not this machine. */
+  plaintext: boolean
+  /** The host name only (never a user part, path or query); absent when set at run time or unreadable. */
+  host?: string
+}
+
+function ipv4Class(h: string): HostClass | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (!m) return null
+  const [a, b] = [Number(m[1]), Number(m[2])]
+  if (a === 127) return 'local'
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127)) return 'private-network'
+  return 'raw-ip'
+}
+
+/** Remote servers are never "fixed": this only says what kind of address it is. Never prints the URL. */
+export function classifyRemoteUrl(url: string): RemoteTarget {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)/i.exec(url.trim())
+  if (!m) return { hostClass: 'unreadable', plaintext: false }
+  const scheme = m[1].toLowerCase()
+  let hostPort = m[2].slice(m[2].lastIndexOf('@') + 1)
+  if (/\$|%|\{/.test(hostPort)) return { hostClass: 'set-at-run-time', plaintext: false }
+  let host: string
+  if (hostPort.startsWith('[')) host = hostPort.slice(1, hostPort.indexOf(']')).toLowerCase()
+  else {
+    hostPort = hostPort.replace(/:\d*$/, '')
+    host = hostPort.toLowerCase().replace(/\.$/, '')
+  }
+  if (host === '') return { hostClass: 'unreadable', plaintext: false }
+  let hostClass: HostClass
+  if (host.includes(':')) {
+    hostClass = host === '::1' ? 'local' : /^f[cd]/.test(host) || /^fe[89ab]/.test(host) ? 'private-network' : 'raw-ip'
+  } else {
+    const v4 = ipv4Class(host)
+    if (v4) hostClass = v4
+    else if (host === 'localhost' || host.endsWith('.localhost')) hostClass = 'local'
+    else if (!host.includes('.')) hostClass = 'internal-name'
+    else hostClass = 'public-name'
+  }
+  return { hostClass, plaintext: (scheme === 'http' || scheme === 'ws') && hostClass !== 'local', host }
+}
