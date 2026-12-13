@@ -65,3 +65,8 @@ function validate(s: Schema, v: Json, path = '$'): string[] {
 export function validateAgentEntry(entry: unknown): string[] {
   return validate({ $ref: '#/definitions/agent' }, JSON.parse(JSON.stringify(entry)) as Json)
 }
+
+/** Errors of a whole `agentReach` block against the schema root; an empty list means it fits exactly. */
+export function validateAgentReach(block: unknown): string[] {
+  return validate(schema, JSON.parse(JSON.stringify(block)) as Json)
+}

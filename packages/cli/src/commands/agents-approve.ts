@@ -65,9 +65,11 @@ export async function runApprove(
 ): Promise<ApproveOutcome> {
   const lines: string[] = []
   const print = (l: string): void => {
-    const safe = printable(l, 400)
-    lines.push(safe)
-    if (!opts.json) (deps.print ?? ((x: string) => void process.stdout.write(`${x}\n`)))(safe)
+    const shown = printable(l, 400)
+    lines.push(shown)
+    // With --json the review goes to stderr so stdout stays one JSON body; the question still follows the review.
+    if (opts.json) process.stderr.write(`${shown}\n`)
+    else (deps.print ?? ((x: string) => void process.stdout.write(`${x}\n`)))(shown)
   }
   const refuse = (reason: keyof typeof REFUSALS): ApproveOutcome => {
     print(REFUSALS[reason])
