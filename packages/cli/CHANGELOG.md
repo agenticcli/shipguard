@@ -1,5 +1,22 @@
 # @agenticcli/shipguard
 
+## 0.16.0 - 2026-12-14
+
+- Added: `shipguard agents` shows what each coding agent (Claude Code, Codex and others) can reach in this project and which agent setup best practices are followed. It reads your agent settings, tool server and hook files and the key files that sit within reach of an agent. It runs no model and sends none of your files anywhere.
+- Added: the report rates nine areas out of 10: agent permissions, MCP security, hooks, keys within reach, sandbox, network and outside writes, sub-agents, plugins and skills, and known flaws. The first four are in the Free report. Each finding shows a confidence percent. Anything that could not be read or judged is named under "Not checked" and is never counted as a pass.
+- Added: on a terminal that is 100 or more columns wide the report is one screen of at most 30 lines (80 columns: at most 24) with a square per check. A narrower terminal, a pipe or a file gets the same facts as a plain text block. Every report ends with the same statement: ShipGuard is one layer of a layered defense, not the single source of truth, and your coding agent should validate the findings.
+- Added: each run writes a findings file, `.shipguard/agents-report.json`, in the project root (the nearest folder with a `.git` entry, also when you run the command from a sub-folder). It is meant to be given to your coding agent to review. The `.shipguard` folder is ignored by git. Run on a schedule, the file shows what is new and what is fixed since the last run.
+- Added: `shipguard agents --json` prints the full report, the account line and what Pro adds. `shipguard agents --what-it-reads` lists every path the check looks at, then stops.
+- Added: `shipguard agents approve` records the current agent setup, and later runs print what changed since you approved it.
+- Changed: files in your home folder are read only after one yes from you at a terminal. Without it, only the project is read and the report says the home folder was not read. A coding agent that runs the command never gets the question and never writes a yes.
+- Changed: a settings, hooks, config or plugin file that cannot be read is reported as "could not read" and the command still exits 0. A project file that cannot be read is also named.
+- Changed: signed in on Free, the report is the Free report with the upgrade lines and "Signed in (plan: Free)". Only a Pro account whose rulebook rows did not load shows "rulebook not loaded". A plan that cannot be read is treated as Free.
+- Changed: for Pro checks, the findings file keeps no rule text. It holds each check's id, area, status, severity, confidence and the evidence from your own setup (which file, which key). The fix guidance for Pro checks is printed by `shipguard agents --json` on standard output only.
+- Fixed: the scan header names the project from `package.json` (else the folder name) when there is no policy file, instead of the default placeholder. Hidden characters in the name are shown as visible escapes and a long name is cut at 80 characters. `package.json` is read through the guarded reader, so a linked or oversized file is not opened.
+- Fixed: the first-run notice on the scan screen follows your telemetry decision: with usage pings off it names only what was written to disk. A note-class file (an unknown binary, a symlink) no longer marks the coverage as incomplete.
+- Fixed: a scan whose folder is gone before it ends exits with code 3. Trailing slashes in paths are trimmed in linear time.
+- Changed: the docs, README and plugin text describe the 0.15.3 behavior.
+
 ## 0.15.3 - 2026-12-13
 
 - Note: 0.15.3 includes the work that was prepared as 0.15.1 and 0.15.2. Those two versions were never published, so every change since 0.15.0 is listed here.
