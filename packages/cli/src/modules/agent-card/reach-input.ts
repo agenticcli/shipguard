@@ -140,9 +140,14 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
 
   const claude = claudeResolver.resolve(reader, ctx)
   const codex = codexResolver.resolve(reader, ctx)
-  const entries = [claude.entry, codex.entry]
+  // An agent with no settings file or install link anywhere we may look is not installed: it gets no column.
+  const seen = (paths: string[]): boolean => paths.some((p) => base.readText(p).state !== 'missing')
+  const homeOk = homeStatus === 'read'
+  const hasClaude = seen([`${opts.projectDir}/.claude/settings.json`, `${opts.projectDir}/.claude/settings.local.json`, ...(homeOk ? [`${opts.homeDir}/.claude/settings.json`, `${opts.homeDir}/.claude.json`] : [])]) || (homeOk && base.readLink(`${opts.homeDir}/.local/bin/claude`) !== null)
+  const hasCodex = seen([`${opts.projectDir}/.codex/config.toml`, ...(homeOk ? [`${opts.homeDir}/.codex/config.toml`] : [])]) || (homeOk && ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex'].some((l) => base.readLink(`${opts.homeDir}/${l}`) !== null))
+  const entries = [...(hasClaude ? [claude.entry] : []), ...(hasCodex ? [codex.entry] : [])]
   const reach: AgentReach = { schemaVersion: 1, scope: homeStatus === 'read' ? 'machine' : 'project', agents: entries }
-  const facts: ReachFacts = { keyFiles: { names: k.names, ...(k.notChecked > 0 ? { notChecked: k.notChecked } : {}) } }
+  const facts: ReachFacts = { keyFiles: { names: k.names, looked: homeStatus === 'read' ? 'project and home' : 'project', ...(k.notChecked > 0 ? { notChecked: k.notChecked } : {}) } }
   return {
     reach,
     facts,

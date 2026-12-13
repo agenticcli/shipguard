@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAgents } from '../../../src/commands/agents.js'
 import { gatherReach, scanAgentBlock } from '../../../src/modules/agent-card/reach-input.js'
-import { orderScanOutput } from '../../../src/modules/agent-card/screen.js'
+import { orderScanOutput, printable } from '../../../src/modules/agent-card/screen.js'
 import { validateAgentReach } from './schema-check.js'
 
 let root: string
@@ -76,5 +76,30 @@ describe('output safety', () => {
     const text = JSON.stringify(out.json)
     expect(text).not.toContain('Bash(*)')
     expect(text).toMatch(/Bash\(rule [0-9a-f]{8}\)/)
+  })
+})
+
+describe('installed agents and printable text', () => {
+  it('a folder with no agent files gets no agent column', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'reach-none-'))
+    try {
+      const out = await runAgents({}, { projectDir: empty, homeDir: join(empty, 'h'), consent: async () => true, lockDir: join(empty, 'lock') })
+      expect(out.lines.join('\n')).toContain('no coding agent settings were found')
+      expect(out.gathered?.reach.agents).toEqual([])
+    } finally {
+      rmSync(empty, { recursive: true, force: true })
+    }
+  })
+
+  it('says none found for key files, with what was checked', async () => {
+    const out = await runAgents({}, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
+    expect(out.lines.join('\n')).toContain('no key files found (project checked)')
+  })
+
+  it('shows control characters from a rule as text and hides token-like runs', () => {
+    const t = printable('Bash(\u001b[2Jx) sk0123456789abcdefghijklmnop12')
+    expect(t).not.toContain('\u001b')
+    expect(t).toContain('\\x1b')
+    expect(t).toContain('<hidden>')
   })
 })

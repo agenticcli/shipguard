@@ -45,7 +45,7 @@ export interface AgentReach {
 /** Plain facts the screen prints next to the table. Each was read by someone else; the screen only places them. */
 export interface ReachFacts {
   /** Files that usually hold keys, as found (names only, in the order to print). */
-  keyFiles?: { names: string[]; notChecked?: number }
+  keyFiles?: { names: string[]; notChecked?: number; /** What was looked at when none were found. */ looked?: 'project' | 'project and home' }
   /** One line each, in print order: doors between agents, a token typed into a tool server, and so on. */
   lines?: string[]
 }
@@ -94,8 +94,18 @@ const AXIS_LABELS: Readonly<Record<AxisKey, string>> = {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
+/**
+ * One printable form for any text taken from a person's files: control characters show as \xNN (so an escape sequence cannot
+ * repaint the screen or a prompt) and a long token-like run is hidden.
+ */
+export function printable(text: string): string {
+  const shown = text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`)
+  return shown.replace(/[A-Za-z0-9_\-+/=]{24,}/g, (w) => (/[0-9]/.test(w) && /[A-Za-z]/.test(w) ? '<hidden>' : w))
+}
+
 /** Wrap words to the width; continuation lines get `rest` spaces of indent. A word longer than the width stays whole. */
-export function wrap(text: string, width: number = SCREEN_WIDTH, first = 0, rest = 2): string[] {
+export function wrap(raw: string, width: number = SCREEN_WIDTH, first = 0, rest = 2): string[] {
+  const text = printable(raw)
   const out: string[] = []
   let cur = ' '.repeat(first)
   let empty = true
@@ -223,6 +233,7 @@ export function renderReachScreen(reach: AgentReach, facts: ReachFacts = {}, wid
     out.push(`${plural(kf.names.length, 'file', 'files')} that usually ${kf.names.length === 1 ? 'holds' : 'hold'} keys:`)
     out.push(...wrap(kf.names.join(' '), width, 1, 1))
   }
+  if (kf && kf.names.length === 0 && (kf.notChecked ?? 0) === 0 && kf.looked) out.push(...wrap(`no key files found (${kf.looked} checked)`, width, 0, 2))
   if (kf && (kf.notChecked ?? 0) > 0) out.push(`${kf.notChecked} not checked`)
   for (const a of agents) {
     if (a.managedLayer === 'not-visible') {
