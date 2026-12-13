@@ -23,6 +23,7 @@ import type { ClaudeFacts, RuleFact } from './resolve-claude.js'
 import type { CodexFacts } from './resolve-codex.js'
 import { classifyLaunch, type LaunchForm } from './launch-forms.js'
 import { parseRule, type ParsedRule } from './run-anything.js'
+import { slashAnchor } from './deny-match.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
 import { cleanPath } from '../../core/safe-text.js'
 
@@ -219,8 +220,6 @@ const modeEdge = (mode: Mode, text: string): DoorEdge => ({ fact: text, from: 'm
 
 type Covers = 'yes' | 'no' | 'unclear'
 
-/** Settings layers whose single-slash path starts at the project folder (vendor permissions page, "Where a pattern anchors"). */
-const PROJECT_LAYERS: readonly string[] = ['project', 'project-local']
 /** The tools that can pre-approve a write by name alone. A path on any of them but `Edit` matches nothing (vendor page, read 2026-12-13). */
 const OTHER_WRITE_TOOLS = ['Write', 'MultiEdit', 'NotebookEdit']
 
@@ -264,8 +263,9 @@ function ruleCoversWrite(p: ParsedRule, path: string, projectRoot: string, layer
     if (spec === '') return 'yes'
     anchored = true
   } else if (spec.startsWith('/')) {
-    if (layer === 'user') return 'no'
-    if (!PROJECT_LAYERS.includes(layer)) return 'unclear'
+    const place = slashAnchor(spec, layer)
+    if (place === 'user') return 'no'
+    if (place !== 'project') return 'unclear'
     spec = spec.replace(/^\/+/, '')
     anchored = true
   }

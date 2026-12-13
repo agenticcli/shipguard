@@ -101,6 +101,11 @@ export interface AgentFacts {
   cells: Record<AxisKey, CellFacts>
   allowRules: AllowRuleFact[]
   denyRules: string[]
+  /**
+   * The settings layer of each deny rule, same order as `denyRules` (project, project-local, user, managed...). Left out or
+   * short = the layer is not known: a rule written with a single leading "/" is then not placed and closes nothing.
+   */
+  denyLayers?: string[]
   /** Settings that widen or narrow what the agent can do (the ranked ones are in settings.ts). Key path -> value; null = key absent. */
   settings: Record<string, SettingValue>
   servers: ServerFacts[]
