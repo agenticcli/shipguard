@@ -16,7 +16,11 @@ import {
 vi.setConfig({ testTimeout: 30_000 })
 
 const strace = straceUsable()
-if (!strace.ok) console.warn(`[agents e2e] ping-order tests skipped: ${strace.why}`)
+if (!strace.ok) console.error(`[agents e2e] SKIPPED: the traced ping-order tests did NOT run (${strace.why}). Run them where strace works before release.`)
+// A skipped test is listed by name in the summary, so a missing tool cannot pass for a green run.
+describe.runIf(!strace.ok)(`SKIPPED (${strace.why}): traced ping-order checks did not run`, () => {
+  it.skip('the usage ping is held until agents has finished (needs strace)', () => undefined)
+})
 
 beforeAll(() => ensureBuilt(), 120_000)
 afterAll(() => removeSandboxes())

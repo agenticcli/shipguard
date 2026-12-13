@@ -1,0 +1,179 @@
+/**
+ * `shipguard agents`: the doors, the setup lock and the served rows as the whole command prints and returns them.
+ * The built binary is used for what needs no signing key; the Pro cases run the command code in this process with a really
+ * signed fake release (made-up rows). Every name and text here is made up.
+ */
+import { writeFileSync } from 'node:fs'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { ProFetchError } from '../../src/core/pro-scanner.js'
+import { renderDoorLines, agentDoorsJson, renderPaidRows, paidRowsJson } from '../../src/modules/agent-card/screen.js'
+import { approveNow, ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent } from './helpers/agents-harness.js'
+import { runInProcess, servedRows } from './helpers/agents-inproc.js'
+
+vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
+vi.setConfig({ testTimeout: 30_000 })
+
+beforeAll(() => ensureBuilt(), 120_000)
+afterAll(() => removeSandboxes())
+afterEach(() => { delete process.env['SHIPGUARD_SAFE_MODE'] })
+
+const linesOf = (s: string): string[] => s.replace(/\n+$/, '').split('\n')
+
+describe('doors', () => {
+  it('prints the door lines in the setup block and puts them in --json', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const text = await runAgents(sb, [])
+    const json = JSON.parse((await runAgents(sb, ['--json'])).stdout) as { agentDoors: { state: string; doors: Array<{ headline: string; id: string }>; notJudged: unknown[] } }
+    expect(text.code).toBe(0)
+    const lines = linesOf(text.stdout)
+    const setup = lines.indexOf('AGENT SETUP IN THIS PROJECT             [Free]')
+    expect(setup).toBeGreaterThan(-1)
+    expect(lines.indexOf('Claude can rewrite its own settings')).toBeGreaterThan(setup)
+    expect(json.agentDoors.state).toBe('read')
+    expect(json.agentDoors.doors.map((d) => d.headline)).toEqual(expect.arrayContaining(['Claude can rewrite its own settings', "Codex can rewrite Claude's settings"]))
+  })
+
+  it('without the home folder, says the doors were not read, on screen and in --json', async () => {
+    const sb = makeSandbox('demo')
+    const out = await runInProcess(sb, { consent: async () => false })
+    const text = out.lines.join(' ').replace(/\s+/g, ' ')
+    expect(text).toContain('Home folder not read')
+    expect(text).toContain('doors between agents were not checked')
+    const j = (await runInProcess(sb, { consent: async () => false, json: true })).json as { homeFolder: { read: boolean; notRead: string[] }; agentDoors: { state: string; doors: unknown[] } }
+    expect(j.homeFolder).toMatchObject({ read: false, notRead: expect.arrayContaining(['doors between agents']) })
+    expect(j.agentDoors).toEqual({ state: 'not-read', doors: [], notJudged: [] })
+  })
+
+  it('every name goes through the safe-text step; a not-judged note is shown', () => {
+    const doors = { doors: [], projectAdds: [], unsettled: [{ agent: 'codex', why: 'the starting mode\u001b[2J has more than one answer, so doors a and b are not judged' }] }
+    const lines = renderDoorLines(doors as never)
+    expect(lines.join('\n')).not.toContain('\u001b')
+    expect(lines.join('\n')).toContain('not judged')
+    expect(JSON.stringify(agentDoorsJson(doors as never))).not.toContain('\u001b')
+  })
+})
+
+describe('the setup lock', () => {
+  it('records the real project path, then sees a new tool server and a key moved into the file', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    await approveNow(sb, new Date().toISOString())
+    const quiet = await runInProcess(sb)
+    expect(quiet.lines.some((l) => l.startsWith('all quiet'))).toBe(true)
+    writeFileSync(
+      `${sb.project}/.mcp.json`,
+      JSON.stringify({ mcpServers: { github: { command: 'npx', args: ['-y', 'example-github-server@1.2.0'], env: { GITHUB_TOKEN: 'example-not-a-real-token' } }, docs: { command: 'npx', args: ['mcp-remote@0.1.15', 'https://example.com/mcp'] } } }),
+    )
+    const later = await runInProcess(sb)
+    expect(later.lines).toContain('new server docs: mcp-remote 0.1.15')
+    expect(later.lines.at(-1)).toBe('Approve: shipguard agents approve')
+  })
+
+  it('a typed-in key shows as a change; the value itself is never in the output or the lock', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    writeFileSync(`${sb.project}/.mcp.json`, JSON.stringify({ mcpServers: { github: { command: 'npx', args: ['-y', 'example-github-server@1.2.0'], env: { GITHUB_TOKEN: '${GITHUB_TOKEN}' } } } }))
+    await approveNow(sb, new Date().toISOString())
+    writeFileSync(`${sb.project}/.mcp.json`, JSON.stringify({ mcpServers: { github: { command: 'npx', args: ['-y', 'example-github-server@1.2.0'], env: { GITHUB_TOKEN: 'example-not-a-real-token' } } } }))
+    const out = await runInProcess(sb)
+    // Long lines are wrapped at the panel width, so compare the text without the line breaks.
+    expect(out.lines.join(' ').replace(/\s+/g, ' ')).toContain('github server: GITHUB_TOKEN now typed into the file')
+    expect(out.lines.join('\n')).not.toContain('example-not-a-real-token')
+  })
+
+  it('--json carries the check state and, after a change, the change lines', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const none = (await runInProcess(sb, { json: true })).json as { setupCheck: { state: string } }
+    expect(none.setupCheck.state).toMatch(/lock-missing|project-not-approved/)
+    await approveNow(sb, new Date().toISOString())
+    expect(((await runInProcess(sb, { json: true })).json as { setupCheck: { state: string } }).setupCheck.state).toBe('quiet')
+    writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(python3 *)', 'Bash(node *)'] } }))
+    const changed = (await runInProcess(sb, { json: true })).json as { setupCheck: { state: string; changes: { headlines: string[]; cellChanges: string[] } } }
+    expect(changed.setupCheck.state).toBe('changes')
+    expect([...changed.setupCheck.changes.headlines, ...changed.setupCheck.changes.cellChanges].join('\n')).toContain('Bash(node *)')
+  })
+})
+
+describe('served rows', () => {
+  it('signed out or Free: no request, nothing paid printed, state off in --json', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const served = servedRows()
+    const out = await runInProcess(sb, { rows: { ...served.deps, signedIn: () => false } })
+    expect(served.asked()).toBe(0)
+    expect(out.lines.join('\n')).not.toMatch(/\[Pro\]|paid rows/)
+    const j = (await runInProcess(sb, { json: true, rows: { ...served.deps, signedIn: () => false } })).json as { paidRows: unknown }
+    expect(j.paidRows).toEqual({ state: 'off' })
+  })
+
+  it('safe mode asks for nothing even when signed in', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    process.env['SHIPGUARD_SAFE_MODE'] = '1'
+    const served = servedRows()
+    await runInProcess(sb, { rows: served.deps })
+    expect(served.asked()).toBe(0)
+  })
+
+  it('signed in: loads through the verifier, and --json has open rows (fix, doc), clear rows and the ignored count', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const served = servedRows()
+    const j = (await runInProcess(sb, { json: true, rows: served.deps })).json as { paidRows: { state: string; open: Array<{ id: string; fix?: string; vendorDoc?: { url: string } }>; clear: Array<{ id: string }>; ignored: number } }
+    expect(served.asked()).toBe(1)
+    expect(j.paidRows.state).toBe('loaded')
+    expect(j.paidRows.open.map((r) => r.id)).toEqual(['zz-run-any', 'zz-key-read'])
+    expect(j.paidRows.open.find((r) => r.id === 'zz-run-any')).toMatchObject({ fix: expect.any(String), vendorDoc: { url: 'https://example.com/docs/permissions' } })
+    expect(j.paidRows.clear.map((r) => r.id)).toEqual(['zz-codex-net'])
+    expect(j.paidRows.ignored).toBe(0)
+  })
+
+  it('fails closed: a reply that does not verify gives no rows and one plain line', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    // The reply is genuinely signed, but for another request: the real verifier refuses it.
+    const refused = await runInProcess(sb, { rows: servedRows(undefined, [], true).deps })
+    expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('paid rows were not loaded (the reply could not be verified)')
+    expect(refused.lines.join('\n')).not.toMatch(/HIGH |\[Pro\]/)
+    const thrown = await runInProcess(sb, { json: true, rows: { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } } })
+    expect((thrown.json as { paidRows: unknown }).paidRows).toEqual({ state: 'not-loaded', reason: 'the service could not be reached' })
+  })
+
+  it('renders only what arrived: nothing from a row that is not in the list', () => {
+    expect(renderPaidRows({ state: 'loaded', open: [], clear: [], ignored: 0 }).join('\n')).toContain('no row applies')
+    expect(paidRowsJson({ state: 'not-loaded', reason: 'x' })).toEqual({ state: 'not-loaded', reason: 'x' })
+  })
+})
+
+describe('--json and repeatability', () => {
+  it('stdout holds only JSON, with the new fields in a stable order', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const r = await runAgents(sb, ['--json'])
+    expect(r.code).toBe(0)
+    const body = JSON.parse(r.stdout) as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentDoors', 'setupCheck', 'paidRows'])
+    expect(body['paidRows']).toEqual({ state: 'off' })
+  })
+
+  it('three runs on the same machine print the same screen', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    await approveNow(sb, new Date().toISOString())
+    const a = (await runAgents(sb, [])).stdout
+    const b = (await runAgents(sb, [])).stdout
+    const c = (await runAgents(sb, [])).stdout
+    expect(b).toBe(a)
+    expect(c).toBe(a)
+  })
+
+  it('exits 0 when the check completed, even with changes pending', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    await approveNow(sb, new Date().toISOString())
+    writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(node *)'] } }))
+    expect((await runAgents(sb, [])).code).toBe(0)
+  })
+})

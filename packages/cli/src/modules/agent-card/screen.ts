@@ -11,7 +11,9 @@
  */
 import { createHash } from 'node:crypto'
 import { visibleEscapes } from '../../core/safe-text.js'
-import { APPROVE_HINT, shortDate } from '../change-guard/check.js'
+import { APPROVE_HINT, shortDate, type CheckResult } from '../change-guard/check.js'
+import type { RowMatch } from '../fact-rows/engine.js'
+import type { DoorsResult } from './doors.js'
 import { AXIS_KEYS, type AgentReachEntry, type AxisKey, type Cell, type Counts } from './axes.js'
 import { compareVersion, parseVersion } from './version.js'
 
@@ -480,6 +482,141 @@ export function agentSetupJson(setup: ProjectSetup): Omit<ProjectSetup, 'detail'
     toolDescriptions: 'not-read',
     personStep: setup.personStep,
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Doors between agents
+// ---------------------------------------------------------------------------------------------
+
+/** Door lines for the setup block: one line per door, then every "not judged" note. Names go through the safe-text step. */
+export function renderDoorLines(doors: DoorsResult | null, width: number = SCREEN_WIDTH): string[] {
+  if (doors === null) return []
+  const out: string[] = []
+  for (const d of doors.doors) out.push(...wrap(d.headline, width, 0, 2))
+  for (const u of doors.unsettled) out.push(...wrap(`${agentLabel(u.agent)}: ${u.why}`, width, 0, 2))
+  return out
+}
+
+/** The `agentDoors` object of the JSON: a stable shape, every string through the safe-text step. */
+export function agentDoorsJson(doors: DoorsResult | null): {
+  state: 'read' | 'not-read'
+  doors: Array<{ id: string; agent: string; target: string | null; headline: string; way: string | null; files: string[] }>
+  notJudged: Array<{ agent: string; why: string }>
+} {
+  if (doors === null) return { state: 'not-read', doors: [], notJudged: [] }
+  return {
+    state: 'read',
+    doors: doors.doors.map((d) => ({ id: d.id, agent: d.agent, target: d.target, headline: printable(d.headline), way: d.way, files: d.files.map((f) => printable(f)) })),
+    notJudged: doors.unsettled.map((u) => ({ agent: u.agent, why: printable(u.why) })),
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tool servers the project adds
+// ---------------------------------------------------------------------------------------------
+
+/** The minimal part of a server fact the screen reads. */
+export interface ServerLineInput {
+  name: string
+  secrets: ReadonlyArray<{ name: string; form: 'literal' | 'reference' }>
+}
+
+/** One line per server that has a key typed into its file (the name of the key is not printed, never its value). */
+export function renderServerLines(servers: readonly ServerLineInput[], width: number = SCREEN_WIDTH): string[] {
+  const out: string[] = []
+  for (const s of servers) if (s.secrets.some((x) => x.form === 'literal')) out.push(...wrap(`${s.name} server: token typed in plain text`, width, 0, 2))
+  return out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Setup check, as JSON
+// ---------------------------------------------------------------------------------------------
+
+/** What the setup check says, as plain data: the state, and for a change report the printed change lines. */
+export function setupCheckJson(check: CheckResult): {
+  state: string
+  why?: string
+  approvedAt?: string
+  surfaces?: number
+  changes?: { approvedAt: string; headlines: string[]; cellChanges: string[]; quiet: number; unchanged: number }
+} {
+  switch (check.state) {
+    case 'lock-unreadable':
+    case 'lock-tampered':
+    case 'lock-older':
+    case 'key-changed':
+      return { state: check.state, why: printable(check.why) }
+    case 'quiet':
+      return { state: 'quiet', approvedAt: check.approvedAt, surfaces: check.surfaces }
+    case 'changes': {
+      const r = check.report
+      return {
+        state: 'changes',
+        changes: { approvedAt: r.approvedAt, headlines: r.headlines.map((h) => printable(h.text)), cellChanges: r.cellChanges.map((c) => printable(c.text)), quiet: r.quiet.count, unchanged: r.unchanged },
+      }
+    }
+    default:
+      return { state: check.state }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rows served to a signed-in Pro account (data only)
+// ---------------------------------------------------------------------------------------------
+
+/** What the command knows about served rows. `off` = Free or signed out: nothing was asked and nothing prints. */
+export type PaidRowsView =
+  | { state: 'off' }
+  | { state: 'not-loaded'; reason: string }
+  | { state: 'loaded'; open: readonly RowMatch[]; clear: readonly RowMatch[]; ignored: number }
+
+const CLEAR_SHOWN = 8
+
+function rowLabel(r: RowMatch): string {
+  return r.axis ? AXIS_LABELS[r.axis] : r.evidence
+}
+
+export function renderPaidRows(view: PaidRowsView, width: number = SCREEN_WIDTH): string[] {
+  if (view.state === 'off') return []
+  if (view.state === 'not-loaded') return wrap(`paid rows were not loaded (${view.reason})`, width, 0, 2)
+  const out: string[] = ['ROWS FOR THIS SETUP'.padEnd(width - 5) + '[Pro]']
+  for (const r of view.open) {
+    const detail = r.vendorDoc?.quote ?? r.advisory?.text
+    const lines = wrap(detail ? `${rowLabel(r)}: ${detail}` : rowLabel(r), width, 5, 2)
+    lines[0] = SEVERITY_WORD[r.severity ?? 'low'].padEnd(5) + (lines[0] ?? '').slice(5)
+    out.push(...lines)
+    if (r.fix) out.push(...wrap(`fix: ${r.fix}`, width, 2, 2))
+    // The address is a checked https address; it is printed whole (a long one must stay usable), never cut.
+    if (r.vendorDoc) out.push(`  doc: ${printableUrl(r.vendorDoc.url)}`)
+  }
+  for (const r of view.clear.slice(0, CLEAR_SHOWN)) out.push(...wrap(`clear: ${rowLabel(r)}`, width, 0, 2))
+  if (view.clear.length > CLEAR_SHOWN) out.push(`and ${view.clear.length - CLEAR_SHOWN} more clear`)
+  if (view.open.length === 0 && view.clear.length === 0) out.push('no row applies to this setup')
+  if (view.ignored > 0) out.push(`${view.ignored} ${view.ignored === 1 ? 'row' : 'rows'} ignored (could not be read)`)
+  return out
+}
+
+/** A web address with control characters shown as visible escapes. It is not cut and not hidden. */
+function printableUrl(url: string): string {
+  return visibleEscapes(url, { keepLayout: false })
+}
+
+function rowJson(r: RowMatch): Record<string, unknown> {
+  return {
+    id: printable(r.id), agent: r.agent, status: r.status, evidence: printable(r.evidence),
+    ...(r.axis ? { axis: r.axis } : {}),
+    ...(r.severity ? { severity: r.severity } : {}),
+    ...(r.fix ? { fix: printable(r.fix) } : {}),
+    ...(r.vendorDoc ? { vendorDoc: { url: printableUrl(r.vendorDoc.url), readOn: r.vendorDoc.readOn, ...(r.vendorDoc.quote ? { quote: printable(r.vendorDoc.quote) } : {}) } } : {}),
+    ...(r.advisory ? { advisory: { id: printable(r.advisory.id), text: printable(r.advisory.text) } } : {}),
+  }
+}
+
+/** The `paidRows` object of the JSON. `off` carries nothing but the state. */
+export function paidRowsJson(view: PaidRowsView): Record<string, unknown> {
+  if (view.state === 'off') return { state: 'off' }
+  if (view.state === 'not-loaded') return { state: 'not-loaded', reason: printable(view.reason) }
+  return { state: 'loaded', open: view.open.map(rowJson), clear: view.clear.map(rowJson), ignored: view.ignored }
 }
 
 // ---------------------------------------------------------------------------------------------

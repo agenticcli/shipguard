@@ -3,9 +3,9 @@
  *   1. Free, first run                 2. Pro, first run (open cells, then the table after the fixes)
  *   3. Free, later run after changes   4. Pro, later run after the same changes
  *
- * The made-up demo home stands in for the demo machine. Screens 2 and 4 need served rows, which the built command does
- * not print yet, and screens 1 and 3 do not print every line of the demo yet: those lines are `it.fails` so they turn
- * red the day they start passing and the marker must then be removed.
+ * The made-up demo home stands in for the demo machine. Screens 1 and 3 run the built binary. Screens 2 and 4 need served
+ * rows, signed with a throwaway key the built binary cannot trust, so they run the command code in this process with the
+ * rows fetch answered by a really signed fake release (made-up rows only).
  *
  * Lines that depend on the machine running the test (sockets the host has, the organization-layer note) are checked by
  * shape, not by text.
@@ -13,6 +13,10 @@
 import { writeFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { approveNow, ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent, type Sandbox } from './helpers/agents-harness.js'
+import { DEMO_ROWS, runInProcess, servedRows } from './helpers/agents-inproc.js'
+
+// The sign-in token is the only thing replaced for the Pro screens; the signed reply is checked by the real verifier.
+vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -42,7 +46,7 @@ const DEMO_RULES_NOW = { permissions: { allow: ['Bash(python3 *)', 'Bash(node *)
 const server = (command: string, ...args: string[]): { command: string; args: string[] } => ({ command: 'npx', args: [command, ...args] })
 
 /** The demo machine after its setup was approved and then changed (the changes of screens 3 and 4). */
-async function laterRun(): Promise<string[]> {
+async function laterSandbox(): Promise<Sandbox> {
   const sb = makeSandbox('demo')
   await saveConsent(sb)
   await approveNow(sb, new Date().toISOString())
@@ -59,6 +63,11 @@ async function laterRun(): Promise<string[]> {
     }),
   )
   writeFileSync(`${sb.home}/.codex/config.toml`, 'model = "example-model"\nsandbox_mode = "workspace-write"\n[sandbox_workspace_write]\nnetwork_access = true\n')
+  return sb
+}
+
+async function laterRun(): Promise<string[]> {
+  const sb = await laterSandbox()
   const r = await runAgents(sb, [])
   expect(r.code).toBe(0)
   return linesOf(r.stdout)
@@ -99,20 +108,34 @@ describe('screen 1: Free, first run', () => {
     expect(lines.at(-1)).toBe('Approve: shipguard agents approve')
   })
 
-  it.fails('prints the two doors between agents and the typed-in token (demo screen 1)', async () => {
+  it('prints the two doors between agents and the typed-in token (demo screen 1)', async () => {
     const { lines } = await firstRun()
     expect(lines).toContain("Codex can rewrite Claude's settings")
     expect(lines).toContain('Claude can rewrite its own settings')
     expect(lines).toContain('github server: token typed in plain text')
+    noWiderThanPanel(lines)
+  })
+
+  it('prints nothing from the paid tier and makes no request when signed out', async () => {
+    const { lines } = await firstRun()
+    expect(lines.join('\n')).not.toMatch(/\[Pro\]|paid rows/)
   })
 })
 
 describe('screen 2: Pro, first run', () => {
-  it.fails('prints each open cell with its severity and fix, then the table after the fixes', async () => {
-    const { lines } = await firstRun()
+  it('prints each open cell with its severity, fix and doc link, then the clear row and the ignored count', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const served = servedRows(DEMO_ROWS, ['bm90LWEtcm93'])
+    const { lines } = await runInProcess(sb, { rows: served.deps })
+    expect(served.asked()).toBe(1)
     expect(lines).toContain('HIGH run code: Bash(python3 *) runs any')
     expect(lines).toContain('HIGH read key files: .env is read unasked')
-    expect(lines).toContain('After the fixes, rerun:')
+    expect(lines).toContain('  doc: https://example.com/docs/permissions')
+    expect(lines.some((l) => l.startsWith('  fix: Made-up fix: narrow'))).toBe(true)
+    expect(lines.some((l) => l.startsWith('clear: ') && l.includes('go online'))).toBe(true)
+    expect(lines).toContain('1 row ignored (could not be read)')
+    expect(lines.some((l) => l.endsWith('[Pro]'))).toBe(true)
     noWiderThanPanel(lines)
   })
 })
@@ -130,7 +153,7 @@ describe('screen 3: Free, later run after the changes', () => {
     expect(block.length).toBeLessThanOrEqual(MAX_PANEL_LINES)
   })
 
-  it.fails('names the new tool server and the server whose version is no longer fixed (demo screen 3)', async () => {
+  it('names the new tool server and the server whose version is no longer fixed (demo screen 3)', async () => {
     const lines = await laterRun()
     expect(lines).toContain('new server docs: mcp-remote 0.1.15')
     expect(lines).toContain('github server: version 1.2.0, now none')
@@ -138,10 +161,15 @@ describe('screen 3: Free, later run after the changes', () => {
 })
 
 describe('screen 4: Pro, later run after the same changes', () => {
-  it.fails('prints the open cells the changes caused, then the rerun that closes them', async () => {
-    const lines = await laterRun()
-    expect(lines).toContain('HIGH Bash(node *): Claude runs any')
-    expect(lines.some((l) => l.startsWith('After the fixes, rerun:'))).toBe(true)
+  it('prints the open rows the changed setup now matches, above the changes since approval', async () => {
+    const sb = await laterSandbox()
+    const { lines } = await runInProcess(sb, { rows: servedRows().deps })
+    expect(lines).toContain('HIGH run code: Bash(python3 *) runs any')
+    const pkg = lines.findIndex((l) => l.startsWith('MED ') && l.includes('mcp-remote'))
+    expect(pkg).toBeGreaterThan(-1)
+    expect(lines.slice(pkg, pkg + 4).some((l) => l.includes('Made-up advisory text.'))).toBe(true)
+    const changes = lines.findIndex((l) => /^\d+ changes? since you approved/.test(l))
+    expect(changes).toBeGreaterThan(pkg)
     noWiderThanPanel(lines)
   })
 })

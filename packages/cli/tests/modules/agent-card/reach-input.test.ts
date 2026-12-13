@@ -244,7 +244,7 @@ describe('what the project adds: unreadable is "not judged", never zero', () => 
 describe('--json says whether the home folder was read', () => {
   it('names the refusal and its reason', async () => {
     const off = await runAgents({ json: true }, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
-    expect((off.json as { homeFolder: unknown }).homeFolder).toEqual({ read: false, reason: 'no-consent' })
+    expect((off.json as { homeFolder: unknown }).homeFolder).toEqual({ read: false, reason: 'no-consent', notRead: ['home folder settings', 'home key files', 'doors between agents'] })
     const on = await runAgents({ json: true }, { projectDir: proj, homeDir: home, consent: async () => true, lockDir: join(root, 'lock') })
     expect((on.json as { homeFolder: unknown }).homeFolder).toEqual({ read: true })
   })

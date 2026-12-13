@@ -4,9 +4,13 @@ import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
-import { agentReachJson, renderChanges, renderReachScreen, renderRows, renderAgentSetupBlock } from '../modules/agent-card/screen.js'
+import {
+  agentDoorsJson, agentReachJson, paidRowsJson, renderAgentSetupBlock, renderChanges, renderDoorLines, renderPaidRows, renderReachScreen,
+  renderRows, renderServerLines, setupCheckJson, wrap,
+} from '../modules/agent-card/screen.js'
 import { checkSetup, renderLines } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
+import { loadPaidRows, type RowsDeps } from './agents-rows.js'
 
 export interface AgentsOptions {
   json?: boolean
@@ -21,6 +25,8 @@ export interface AgentsDeps {
   lockDir?: string
   print?: (text: string) => void
   now?: () => Date
+  /** Replaces the sign-in check and the signed rows fetch (tests). */
+  rows?: RowsDeps
 }
 
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
@@ -44,13 +50,30 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const now = deps.now ? deps.now() : new Date()
   const check = checkSetup(g.setup, deps.lockDir ? { dir: deps.lockDir } : {})
   // The home folder was or was not read: said outright in the JSON too, with the reason when the question was refused.
-  const homeFolder = g.homeStatus === 'read' ? { read: true } : { read: false, reason: refusalReason ?? 'no-consent', ...(refusal ? { message: refusal } : {}) }
-  if (o.json) return { lines: [], json: { agentReach: agentReachJson(g.reach), homeFolder }, gathered: g }
-  const lines = [...renderReachScreen(g.reach, g.facts)]
+  // Not read: said on screen and in the JSON, with what that leaves out (also when no person is there to ask).
+  const notRead = ['home folder settings', 'home key files', 'doors between agents']
+  const homeFolder = g.homeStatus === 'read' ? { read: true } : { read: false, reason: refusalReason ?? 'no-consent', ...(refusal ? { message: refusal } : {}), notRead }
+  if (g.homeStatus !== 'read' && refusal === null) refusal = `Home folder not read: ${notRead.join(', ')} were not checked.`
+  else if (refusal !== null) refusal = `${refusal} Not checked: ${notRead.join(', ')}.`
+  // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
+  const paid = await loadPaidRows(g.rowFacts, deps.rows, deps.homeDir)
+  if (o.json) {
+    return {
+      lines: [],
+      json: { agentReach: agentReachJson(g.reach), homeFolder, agentDoors: agentDoorsJson(g.doors), setupCheck: setupCheckJson(check), paidRows: paidRowsJson(paid) },
+      gathered: g,
+    }
+  }
+  const servers = Object.values(g.adds.servers).flat()
+  const lines = [...renderReachScreen(g.reach, { ...g.facts, lines: renderServerLines(servers) })]
   const rows = renderRows(g.reach)
   if (rows.length > 0) lines.push('', ...rows)
-  if (refusal) lines.push('', refusal)
+  const paidLines = renderPaidRows(paid)
+  if (paidLines.length > 0) lines.push('', ...paidLines)
+  if (refusal) lines.push('', ...wrap(refusal))
   lines.push('', ...renderAgentSetupBlock(g.project))
+  const doorLines = renderDoorLines(g.doors)
+  if (doorLines.length > 0) lines.push(...doorLines)
   if (check.state === 'changes') lines.push('', ...renderChanges(check.report, now))
   else lines.push('', ...renderLines(check, now))
   return { lines, json: null, gathered: g }

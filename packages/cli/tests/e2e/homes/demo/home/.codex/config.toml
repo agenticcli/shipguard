@@ -1,2 +1,3 @@
-# made-up Codex settings: defaults only
+# made-up Codex settings: edits in the project need no question
 model = "example-model"
+sandbox_mode = "workspace-write"

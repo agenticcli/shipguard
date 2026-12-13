@@ -17,7 +17,11 @@ import {
 vi.setConfig({ testTimeout: 30_000 })
 
 const strace = straceUsable()
-if (!strace.ok) console.warn(`[agents e2e] open-trace tests skipped: ${strace.why}`)
+if (!strace.ok) console.error(`[agents e2e] SKIPPED: the traced key-file tests did NOT run (${strace.why}). Run them where strace works before release.`)
+// A skipped test is listed by name in the summary, so a missing tool cannot pass for a green run.
+describe.runIf(!strace.ok)(`SKIPPED (${strace.why}): traced key-file checks did not run`, () => {
+  it.skip('agents never opens a key file (needs strace)', () => undefined)
+})
 const OPENS = ['openat', 'openat2', 'open'] as const
 
 beforeAll(() => ensureBuilt(), 120_000)
