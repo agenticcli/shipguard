@@ -106,14 +106,20 @@ describe('screen 1: Free, first run', () => {
   it('ends with the project setup block and the approve hint', async () => {
     const { lines } = await firstRun()
     expect(lines).toContain('AGENT SETUP IN THIS PROJECT             [Free]')
-    expect(lines.at(-1)).toBe('Approve: shipguard agents approve')
+    // The setup block ends with the approve hint; the report block follows it, ending with the findings file path.
+    const report = lines.findIndex((l) => l.startsWith('AGENT SETUP REPORT'))
+    expect(report).toBeGreaterThan(0)
+    expect(lines[report - 2]).toBe('Approve: shipguard agents approve')
+    expect(lines.at(-1)).toBe('  .shipguard/agents-report.json')
   })
 
   it('prints the two doors between agents and the typed-in token (demo screen 1)', async () => {
     const { lines } = await firstRun()
     expect(lines).toContain("Codex can rewrite Claude's settings")
     expect(lines).toContain('Claude can rewrite its own settings')
-    expect(lines).toContain('github server: token typed in plain text')
+    // The typed-in token is named once, as a finding in the report block (no repeat in the setup block).
+    expect(lines.filter((l) => l.includes('token typed in'))).toHaveLength(1)
+    expect(lines.join('\n')).toMatch(/github: token typed in/)
     noWiderThanPanel(lines)
   })
 
@@ -147,7 +153,9 @@ describe('screen 3: Free, later run after the changes', () => {
     noWiderThanPanel(lines)
     const head = lines.findIndex((l) => /^\d+ changes? since you approved on \d{1,2} [A-Z][a-z]{2}/.test(l))
     expect(head).toBeGreaterThan(0)
-    const block = lines.slice(head)
+    const report = lines.findIndex((l) => l.startsWith('AGENT SETUP REPORT'))
+    expect(report).toBeGreaterThan(head)
+    const block = lines.slice(head, report - 1)
     expect(block).toContain('new always-allow: Bash(node *)')
     expect(block.some((l) => l.startsWith('Codex network:'))).toBe(true)
     expect(block.at(-1)).toBe('Approve: shipguard agents approve')

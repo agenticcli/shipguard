@@ -36,7 +36,7 @@ describe.each(HOMES)('home %s', (name) => {
       expect(runs[1]!.stdout).toBe(runs[0]!.stdout)
       expect(runs[2]!.stdout).toBe(runs[0]!.stdout)
       const body = jsonOf(runs[0]!)
-      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows'])
+      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report'])
       expect(body.homeFolder).toMatchObject({ read: stored })
       expect(validateAgentReach(body.agentReach)).toEqual([])
       expect(body.agentReach.scope).toBe(stored ? 'machine' : 'project')
@@ -56,9 +56,16 @@ describe.each(HOMES)('home %s', (name) => {
       const json = await runAgents(sb, ['--json'])
       const text = await runAgents(sb, [])
       expect(jsonOf(json).agentReach).not.toHaveProperty('rows')
-      expect(JSON.stringify(jsonOf(json))).not.toMatch(/"rows"/)
+      expect(jsonOf(json).report.rows).toBeNull()
+      expect(JSON.stringify({ ...jsonOf(json), report: undefined })).not.toMatch(/"rows"/)
       expect(text.stdout).not.toMatch(/^(HIGH|MED|LOW)\b/m)
-      expect([treeListing(sb.home), treeListing(sb.project)]).toEqual(before)
+      // The only thing a run adds is the findings file (and the ignore file beside it) inside the project.
+      const own = (l: string): boolean => / \/\.shipguard(\/|$)/.test(l) || /^dir \/\.shipguard$/.test(l)
+      expect(treeListing(sb.home)).toEqual(before[0])
+      expect(treeListing(sb.project).filter((l) => !own(l))).toEqual(before[1])
+      expect(treeListing(sb.project).filter(own).map((l) => l.replace(/ \d+$/, ''))).toEqual([
+        'dir /.shipguard', 'file /.shipguard/.gitignore', 'file /.shipguard/agents-report.json',
+      ])
     })
 
     it.skipIf(!strace.ok)('makes no network call at all, with the usage ping switched off', async () => {

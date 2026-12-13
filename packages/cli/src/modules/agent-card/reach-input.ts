@@ -12,7 +12,8 @@ import { resolve as resolvePath } from 'node:path'
 import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, PluginFacts, SecretFact, ServerFacts, SettingValue, SkillFacts } from '../change-guard/types.js'
 import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
 import { collectKeyFilePresence, notFollowedFolders, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
-import { findDoors, readProjectAdds, type DoorsResult, type ProjectAdds } from './doors.js'
+import { findDoorsWithNotSeen, readProjectAdds, type DoorsResultWithNotSeen, type ProjectAdds } from './doors.js'
+import type { ReportAgent, ReportLocalFacts, ReportServer } from '../report/types.js'
 import { classifyEnvValue, classifyLaunch, fetchesAndRuns, type LaunchForm } from './launch-forms.js'
 import { claudeResolver, readClaudeLayers, type ClaudeFacts } from './resolve-claude.js'
 import type { ClaudeDepthFacts } from './depth-claude.js'
@@ -21,7 +22,7 @@ import { buildRowFacts } from './row-facts.js'
 import { codexResolver, type CodexFacts } from './resolve-codex.js'
 import { fsReader } from './reader.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
-import { renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
+import { agentLabel, renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
 import type { LocalFacts, PlainFact } from '../fact-rows/engine.js'
 import { hasConsent } from '../consent.js'
 import { logger } from '../../utils/logger.js'
@@ -43,11 +44,64 @@ export interface Gathered {
   project: ProjectSetup
   homeStatus: 'read' | 'no-consent'
   /** Doors between agents. null when the home folder was not read: a door cannot be judged from the project part alone. */
-  doors: DoorsResult | null
+  doors: DoorsResultWithNotSeen | null
   /** What the project's own files add (names and hashes only). */
   adds: ProjectLockFacts
+  /** What the report is built from: the local facts, the key-file presence rows, and the doors (empty when the home folder was not read). */
+  report: ReportSource
   /** The facts served rows are matched against. Takes the change report of the setup check (null when there is no approved setup). */
   rowFacts: (changes: ChangeReport | null) => LocalFacts
+}
+
+export interface ReportSource {
+  localFacts: ReportLocalFacts
+  keyFiles: { project: KeyFilePresence[]; home: KeyFilePresence[] | null }
+  doors: DoorsResultWithNotSeen
+}
+
+const NOT_READ_PINS: readonly string[] = ['unknown', 'runs-fetched', 'opaque']
+
+/**
+ * The local facts the report rates: one entry per agent read, and the project's tool servers and hooks. Plain facts only: a server
+ * has a name, a file and three yes/no answers; no value, no command text.
+ */
+function reportLocalFacts(
+  entries: AgentReach['agents'], claude: Resolution<ClaudeFacts>, codex: Resolution<CodexFacts>, projectAddsRead: ProjectAdds, adds: ProjectLockFacts,
+): ReportLocalFacts {
+  const agents: ReportAgent[] = entries.map((e) => {
+    const axes = {} as ReportAgent['axes']
+    for (const k of AXIS_KEYS) axes[k] = { judged: e.axes[k].judged, value: e.axes[k].value }
+    const isClaude = e.id === 'claude-code'
+    const facts = isClaude ? claude.facts : codex.facts
+    return {
+      id: e.id, name: agentLabel(e.id), mode: e.mode.value, managedLayer: e.managedLayer, axes,
+      runAnything: isClaude ? claude.facts.rules.filter((r) => r.effective && r.class === 'any-program').map((r) => r.rule) : [],
+      unreadable: facts.unreadableLayers.map((l) => l.file),
+    }
+  })
+  const literal = new Set(
+    Object.entries(adds.servers).flatMap(([agent, list]) => list.filter((s) => s.secrets.some((x) => x.form === 'literal')).map((s) => `${agent}|${s.name}`)),
+  )
+  const servers: ReportServer[] = projectAddsRead.servers.map((s) => ({
+    name: s.name,
+    file: s.file,
+    versionNotFixed: !s.remote && s.launch !== null && s.launch.pin === 'not-fixed',
+    launchUnknown: !s.remote && (s.launch === null || NOT_READ_PINS.includes(s.launch.pin)),
+    tokenTypedIn: literal.has(`${s.agent}|${s.name}`),
+  }))
+  // The subagent folder has its own check; only the server and hook files count here.
+  const unreadable = projectAddsRead.unreadable.filter((u) => u.file !== '.claude/agents').map((u) => u.file)
+  return {
+    agents,
+    servers: {
+      read: unreadable.length === 0,
+      unreadable,
+      servers,
+      hooks: adds.hooks.map((h) => ({ name: h.id, fetchPipe: h.fetchPipe })),
+      approvedWithoutAsking: claude.facts.enableAllProjectMcpServers?.value === true,
+      runsOutsideSandbox: claude.facts.sandbox.enabled === true,
+    },
+  }
 }
 
 const inside = (root: string, p: string): boolean => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
@@ -444,10 +498,10 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
     },
   }
   const adds = projectLockFacts(reader, opts.projectDir)
-  let doors: DoorsResult | null = null
+  let doors: DoorsResultWithNotSeen | null = null
+  const projectAddsRead: ProjectAdds = readProjectAdds(reader, opts.projectDir)
   if (homeOk) {
-    const projectAddsRead: ProjectAdds = readProjectAdds(reader, opts.projectDir)
-    doors = findDoors({ claude: hasClaude ? (claude as Resolution<ClaudeFacts>) : null, codex: hasCodex ? (codex as Resolution<CodexFacts>) : null, adds: projectAddsRead, platform })
+    doors = findDoorsWithNotSeen({ claude: hasClaude ? (claude as Resolution<ClaudeFacts>) : null, codex: hasCodex ? (codex as Resolution<CodexFacts>) : null, adds: projectAddsRead, platform })
   }
   return {
     reach,
@@ -457,6 +511,11 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
     homeStatus,
     doors,
     adds,
+    report: {
+      localFacts: reportLocalFacts(entries, claude as Resolution<ClaudeFacts>, codex as Resolution<CodexFacts>, projectAddsRead, adds),
+      keyFiles: { project: presence.project, home: presence.home },
+      doors: doors ?? { doors: [], projectAdds: [], unsettled: [], notSeen: [] },
+    },
     rowFacts: (changes) =>
       rowFactsOf(entries, adds, {
         claude: claude as Resolution<ClaudeFacts>,

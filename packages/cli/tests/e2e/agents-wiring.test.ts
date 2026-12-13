@@ -44,7 +44,7 @@ describe('doors', () => {
     const j = (await runInProcess(sb, { consent: async () => false, json: true })).json as { homeFolder: { read: boolean; notRead: string[] }; doors: unknown }
     expect(j.homeFolder).toMatchObject({ read: false, notRead: expect.arrayContaining(['doors between agents']) })
     // Empty here never means "no doors": homeFolder.notRead says the doors were not checked.
-    expect(j.doors).toEqual({ doors: [], projectAdds: [], unsettled: [] })
+    expect(j.doors).toEqual({ doors: [], projectAdds: [], unsettled: [], notSeen: [] })
   })
 
   it('every name goes through the safe-text step; a not-judged note is shown', () => {
@@ -69,7 +69,7 @@ describe('the setup lock', () => {
     )
     const later = await runInProcess(sb)
     expect(later.lines).toContain('new server docs: mcp-remote 0.1.15')
-    expect(later.lines.at(-1)).toBe('Approve: shipguard agents approve')
+    expect(later.lines).toContain('Approve: shipguard agents approve')
   })
 
   it('a typed-in key shows as a change; the value itself is never in the output or the lock', async () => {
@@ -142,7 +142,8 @@ describe('served rows', () => {
     // The reply is genuinely signed, but for another request: the real verifier refuses it.
     const refused = await runInProcess(sb, { rows: servedRows(undefined, [], true).deps })
     expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('paid rows were not loaded (the reply could not be verified)')
-    expect(refused.lines.join('\n')).not.toMatch(/HIGH |\[Pro\]/)
+    expect(refused.lines.join('\n')).not.toMatch(/\[Pro\]|zz-run-any|Made-up fix/)
+    expect(refused.lines.join('\n')).toContain('With Pro: ')
     const thrown = await runInProcess(sb, { json: true, rows: { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } } })
     expect((thrown.json as { paidRows: unknown }).paidRows).toEqual({ state: 'not-loaded', reason: 'the service could not be reached' })
   })
@@ -157,7 +158,7 @@ describe('served rows', () => {
     const out = await runInProcess(sb, { rows: servedRows(undefined, [], false, true, tamper).deps })
     const text = out.lines.join(' ').replace(/\s+/g, ' ')
     expect(text).toContain('paid rows were not loaded')
-    expect(out.lines.join('\n')).not.toMatch(/HIGH |zz-run-any|Made-up fix/)
+    expect(out.lines.join('\n')).not.toMatch(/\[Pro\]|zz-run-any|Made-up fix/)
     const j = (await runInProcess(sb, { json: true, rows: servedRows(undefined, [], false, true, tamper).deps })).json as { paidRows: { state: string } }
     expect(j.paidRows.state).toBe('not-loaded')
   })
@@ -182,7 +183,8 @@ describe('--json and repeatability', () => {
     const r = await runAgents(sb, ['--json'])
     expect(r.code).toBe(0)
     const body = JSON.parse(r.stdout) as Record<string, unknown>
-    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows'])
+    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report'])
+    expect(validateDefinition('report', body['report'])).toEqual([])
     expect(validateDefinition('agentSetup', body['agentSetup'])).toEqual([])
     expect(validateDefinition('doors', body['doors'])).toEqual([])
     expect(validateDefinition('keyFiles', body['keyFiles'])).toEqual([])

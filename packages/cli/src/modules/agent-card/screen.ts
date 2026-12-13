@@ -12,8 +12,8 @@
 import { createHash } from 'node:crypto'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { APPROVE_HINT, shortDate, type CheckResult } from '../change-guard/check.js'
-import type { RowMatch } from '../fact-rows/engine.js'
-import type { DoorsResult } from './doors.js'
+import type { RowMatch, SkippedRow } from '../fact-rows/engine.js'
+import type { DoorsResult, DoorsResultWithNotSeen } from './doors.js'
 import { AXIS_KEYS, type AgentReachEntry, type AxisKey, type Cell, type Counts } from './axes.js'
 import { compareVersion, parseVersion } from './version.js'
 
@@ -554,8 +554,8 @@ export function cleanStrings<T>(v: T): T {
  * The `doors` object of the JSON, in the published shape (doors, projectAdds, unsettled). Empty when the home folder was not
  * read: `homeFolder.notRead` says so, so an empty list is never meant as "no doors".
  */
-export function doorsJson(doors: DoorsResult | null): DoorsResult {
-  return cleanStrings(doors ?? { doors: [], projectAdds: [], unsettled: [] })
+export function doorsJson(doors: (DoorsResult & { notSeen?: DoorsResultWithNotSeen['notSeen'] }) | null): DoorsResultWithNotSeen {
+  return cleanStrings({ doors: [], projectAdds: [], unsettled: [], ...doors, notSeen: doors?.notSeen ?? [] })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -592,7 +592,7 @@ export function changesJson(check: CheckResult): CheckResult {
 export type PaidRowsView =
   | { state: 'off' }
   | { state: 'not-loaded'; reason: string }
-  | { state: 'loaded'; open: readonly RowMatch[]; clear: readonly RowMatch[]; ignored: number }
+  | { state: 'loaded'; open: readonly RowMatch[]; clear: readonly RowMatch[]; ignored: number; skipped?: readonly SkippedRow[] }
 
 const CLEAR_SHOWN = 8
 

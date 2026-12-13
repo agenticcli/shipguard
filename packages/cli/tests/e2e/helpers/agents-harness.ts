@@ -192,9 +192,9 @@ export function runAgents(sb: Sandbox, args: string[], opts: RunOptions = {}): P
 }
 
 /** Parse the JSON body of a `--json` run; throws a plain message when the output is not one JSON value. */
-export function jsonOf(r: RunResult): { agentReach: Record<string, unknown> } {
+export function jsonOf(r: RunResult): { agentReach: Record<string, unknown>; report: Record<string, unknown> } {
   try {
-    return JSON.parse(r.stdout) as { agentReach: Record<string, unknown> }
+    return JSON.parse(r.stdout) as { agentReach: Record<string, unknown>; report: Record<string, unknown> }
   } catch (err) {
     throw new Error(`stdout is not JSON (exit ${r.code}): ${(err as Error).message}`)
   }

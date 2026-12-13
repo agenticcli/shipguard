@@ -79,7 +79,7 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
       return { state: 'not-loaded', reason: 'no rows are published right now' }
     }
     const result = evaluateServedRows(rules, local)
-    return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored }
+    return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped }
   } catch (err) {
     const code = err instanceof ProFetchError ? err.code : null
     logger.warn(`agents: paid rows were not loaded${code ? ` [${code}]` : ''}: ${(err as Error).message}`)

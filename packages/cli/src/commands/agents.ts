@@ -1,17 +1,48 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { Command } from 'commander'
 import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
+import { pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
+import { buildReport, renderReport, reportJson, type ReportInput } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
   agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderCheckLines, renderDoorLines,
-  renderPaidRows, renderReachScreen, renderRows, renderServerLines, wrap,
+  renderPaidRows, renderReachScreen, renderRows, SCREEN_WIDTH, wrap,
 } from '../modules/agent-card/screen.js'
 import { checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, type RowsDeps } from './agents-rows.js'
+
+declare const __SHIPGUARD_VERSION__: string | undefined
+
+/** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
+export const FINDINGS_FILE = '.shipguard/agents-report.json'
+
+const WRITE_FAILURES: Readonly<Record<string, string>> = {
+  EACCES: 'permission denied', EPERM: 'permission denied', EROFS: 'the folder is read-only', ENOSPC: 'no space left on the disk', EDQUOT: 'the disk quota is used up',
+}
+
+/** Writes the findings file. Returns null on success, else one plain line saying why it was not written. Never throws. */
+function writeFindingsFile(projectDir: string, json: unknown): string | null {
+  const why = pathEscapeReason(projectDir, FINDINGS_FILE)
+  if (why !== null) return `Findings file not written: ${why}.`
+  try {
+    const dir = join(projectDir, '.shipguard')
+    mkdirSync(dir, { recursive: true })
+    // The folder must never be committed by accident: the same one-line ignore file the other commands write.
+    if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n', 'utf-8')
+    writeFileAtomic(join(projectDir, FINDINGS_FILE), `${JSON.stringify(json, null, 2)}\n`)
+    return null
+  } catch (err) {
+    logger.debug(`agents: findings file not written: ${(err as Error).message}`)
+    const code = (err as NodeJS.ErrnoException).code ?? ''
+    return `Findings file not written: ${WRITE_FAILURES[code] ?? 'the folder could not be written'}.`
+  }
+}
 
 export interface AgentsOptions {
   json?: boolean
@@ -58,18 +89,31 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   else if (refusal !== null) refusal = `${refusal} Not checked: ${notRead.join(', ')}.`
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), deps.rows, deps.homeDir)
-  if (o.json) {
-    return {
-      lines: [],
-      json: {
-        agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
-        keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid),
-      },
-      gathered: g,
-    }
+  // The report: rated on what this run read. Pro only when the served rows were loaded; a fetch that failed closed is not Pro.
+  const reportRows: ReportInput['rows'] =
+    paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : paid.state === 'not-loaded' ? 'not-loaded' : null
+  const report = buildReport({
+    tier: paid.state === 'loaded' ? 'pro' : 'free',
+    localFacts: g.report.localFacts,
+    doors: g.report.doors,
+    keyFiles: g.report.keyFiles,
+    changes: check.state === 'changes' ? check.report : null,
+    rows: reportRows,
+    options: typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {},
+  })
+  const full = {
+    agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
+    keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
   }
-  const servers = Object.values(g.adds.servers).flat()
-  const lines = [...renderReachScreen(g.reach, { ...g.facts, lines: renderServerLines(servers) })]
+  const notWritten = writeFindingsFile(deps.projectDir ?? process.cwd(), full)
+  if (o.json) {
+    // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
+    if (notWritten !== null) logger.warn(notWritten)
+    return { lines: [], json: full, gathered: g }
+  }
+  // The report block below lists the typed-in tokens as findings, so the one-line token notes are not printed twice.
+  // The served rows keep their own block: it carries the vendor quote, the doc link and the clear rows, which the report does not print.
+  const lines = [...renderReachScreen(g.reach, g.facts)]
   const rows = renderRows(g.reach)
   if (rows.length > 0) lines.push('', ...rows)
   const paidLines = renderPaidRows(paid)
@@ -79,6 +123,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const doorLines = renderDoorLines(g.doors)
   if (doorLines.length > 0) lines.push(...doorLines)
   lines.push('', ...renderCheckLines(check, now))
+  lines.push('', ...renderReport(report, { columns: SCREEN_WIDTH }), '', ...wrap(notWritten ?? `Findings for your coding agent: ${FINDINGS_FILE}`, SCREEN_WIDTH, 0, 2))
   return { lines, json: null, gathered: g }
 }
 
