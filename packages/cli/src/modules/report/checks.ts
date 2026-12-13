@@ -156,8 +156,10 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
 function serverChecks(input: ReportInput): CodeCheck[] {
   const s = input.localFacts.servers
   const bases = [
-    { id: 'servers.version-not-fixed', practice: 'Fix the version of each tool server', basis: 'pattern' },
-    { id: 'servers.launch-unknown', practice: 'Tool server launch can be read', basis: 'pattern' },
+    // Direct: the launch is parsed by the closed table of launch forms; a package spec without a version is an exact read.
+    { id: 'servers.version-not-fixed', practice: 'Fix the version of each tool server', basis: 'direct' },
+    // Direct: a launch the table does not recognize is an exact fact about that launch.
+    { id: 'servers.launch-unknown', practice: 'Tool server launch can be read', basis: 'direct' },
     { id: 'servers.approved-without-asking', practice: 'Ask before approving project tool servers', basis: 'direct' },
     { id: 'servers.outside-sandbox', practice: 'Tool servers and hooks run inside the sandbox', basis: 'direct' },
     { id: 'servers.token-typed-in', practice: 'No secret typed into a tool server', basis: 'pattern' },
@@ -208,6 +210,8 @@ function serverChecks(input: ReportInput): CodeCheck[] {
   return withDim.map((b, i) => {
     const hit = hits[i]
     if (hit) return ran(b, hit)
+    // A launch that was not recognized cannot be judged for a fixed version: a clean answer is not proven.
+    if (b.id === 'servers.version-not-fixed' && unknown.length > 0) return notRun(b, REASON.notSeen)
     return firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : ran(b)
   })
 }

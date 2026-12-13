@@ -69,7 +69,7 @@ export interface ReportLocalFacts {
 export type ReportOpenRow = RowMatch & { confidence?: number; sample?: number }
 export interface ReportRows {
   open: ReportOpenRow[]
-  clear: RowMatch[]
+  clear: ReportOpenRow[]
   skipped: SkippedRow[]
   ignored: number
 }

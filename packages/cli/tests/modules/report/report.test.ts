@@ -18,16 +18,64 @@ const door = (id: 'a' | 'b') => ({ id, agent: 'claude', target: id === 'b' ? 'co
 describe('rating: floor(10 x followed / checked), only checks that ran count', () => {
   it('all followed gives 10 of 10', () => {
     const r = buildReport(base())
-    expect(area(r, 'permissions')).toMatchObject({ followed: 8, checked: 8, notFollowed: 0, rating: 10 })
-    expect(area(r, 'servers')).toMatchObject({ followed: 6, checked: 6, rating: 10 })
+    // door a is a pattern check with no measure: uncovered, so it is in the total and not in what ran
+    expect(area(r, 'permissions')).toMatchObject({ followed: 7, checked: 7, notFollowed: 0, uncovered: 1, total: 8, rating: 10 })
+    expect(area(r, 'servers')).toMatchObject({ followed: 4, checked: 4, uncovered: 2, total: 6, rating: 10 })
     expect(area(r, 'keys')).toMatchObject({ followed: 1, checked: 1, rating: 10 })
   })
 
-  it('7 of 9 gives 7', () => {
+  it('5 of 7 gives 7', () => {
     const f = twoAgents()
     f.agents[0] = agent({ axes: silent(), mode: 'bypassPermissions' })
     const r = buildReport(base({ localFacts: f }))
-    expect(area(r, 'permissions')).toMatchObject({ total: 9, checked: 9, followed: 7, notFollowed: 2, rating: 7 })
+    expect(area(r, 'permissions')).toMatchObject({ total: 9, checked: 7, followed: 5, notFollowed: 2, uncovered: 2, rating: 7 })
+  })
+
+  it('a measured pattern check counts: it is followed when it does not fire and not followed when it does', () => {
+    const measures = { 'permissions.door.a': { confidence: 90, sample: 50 }, 'permissions.door.b': { confidence: 90, sample: 50 } }
+    const clean = buildReport(base({ localFacts: twoAgents(), options: { measures } }))
+    expect(area(clean, 'permissions')).toMatchObject({ checked: 9, followed: 9, uncovered: 0, rating: 10 })
+    const risky = buildReport(base({ localFacts: twoAgents(), doors: { ...noDoors(), doors: [door('a'), door('b')] }, options: { measures } }))
+    expect(area(risky, 'permissions')).toMatchObject({ checked: 9, followed: 7, notFollowed: 2, rating: 7 })
+  })
+
+  it('a risky setup never rates higher than or equal to a clean one by hiding its hits', () => {
+    const planted = servers({
+      servers: [{ name: 'made-up', versionNotFixed: true, launchUnknown: false, tokenTypedIn: true }],
+      hooks: [{ name: 'made-up-hook', fetchPipe: true }], approvedWithoutAsking: true,
+    })
+    const risky = buildReport(base({ localFacts: facts({ servers: planted }) }))
+    const clean = buildReport(base())
+    const a = area(risky, 'servers')
+    const b = area(clean, 'servers')
+    // direct reads count; the two pattern checks (token, hook download) are uncovered and never lift the rating
+    expect(a).toMatchObject({ followed: 2, notFollowed: 2, uncovered: 2, checked: 4, total: 6, rating: 5 })
+    expect(b).toMatchObject({ followed: 4, notFollowed: 0, uncovered: 2, checked: 4, total: 6, rating: 10 })
+    expect(a.rating!).toBeLessThan(b.rating!)
+    // the unmeasured hits are still carried for the user's own agent to validate
+    const j = reportJson(risky)
+    expect(j.findings.filter((f) => !f.shown).map((f) => [f.id, f.status, f.reason])).toEqual(
+      expect.arrayContaining([['servers.token-typed-in', 'uncovered', 'not-measured'], ['servers.hook-fetch-pipe', 'uncovered', 'not-measured']]),
+    )
+    expect(render(risky).join('\n')).not.toContain('token typed in')
+  })
+
+  it('an area where most checks are not yet measured is not rated, with the count', () => {
+    const rows = {
+      open: [openRow('r1', { match: { kind: 'fact', key: 'skill-a' } }), openRow('r2', { match: { kind: 'fact', key: 'skill-b' } })],
+      clear: [openRow('r3', { status: 'clear', match: { kind: 'fact', key: 'skill-c' } }), openRow('r4', { status: 'clear', match: { kind: 'setting', key: 'agent_teams' } })],
+      skipped: [], ignored: 0,
+    }
+    const r = buildReport(base({ tier: 'pro', rows }))
+    expect(area(r, 'plugins')).toMatchObject({ checked: 0, uncovered: 3, total: 3, rating: null, notRatedReason: '3 of 3 checks not yet measured' })
+    expect(render(r).join('\n')).toContain('not rated: 3 of 3 checks not yet measured')
+    // a clear pattern row is uncovered too, and is counted as neither followed nor not followed
+    expect(area(r, 'plugins').followed).toBe(0)
+  })
+
+  it('an area rated on one check says so beside the rating', () => {
+    const line = render(buildReport(base())).find((l) => l.startsWith('3 Keys'))!
+    expect(line).toMatch(/10\/10 on 1 of 1$/)
   })
 
   it('an area nothing could read is not rated, with the reason', () => {
@@ -69,11 +117,12 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     const input = base({ localFacts: f, doors: { ...noDoors(), doors: [door('a')] } })
     const low = buildReport({ ...input, options: { measures: { 'permissions.door.a': { confidence: 40, sample: 50 } } } })
     const d = area(low, 'permissions')
-    expect(d).toMatchObject({ uncovered: 1, notFollowed: 0, followed: 8, checked: 8, total: 9, rating: 10 })
+    // door b is unmeasured too, so both doors are uncovered
+    expect(d).toMatchObject({ uncovered: 2, notFollowed: 0, followed: 7, checked: 7, total: 9, rating: 10 })
     expect(low.findings[0]).toMatchObject({ id: 'permissions.door.a', shown: false, status: 'uncovered', reason: 'below-threshold', confidence: 40 })
     expect(render(low).join('\n')).not.toContain('can change its own settings')
     const high = buildReport({ ...input, options: { measures: { 'permissions.door.a': { confidence: 85, sample: 50 } } } })
-    expect(area(high, 'permissions')).toMatchObject({ uncovered: 0, notFollowed: 1, rating: 8 })
+    expect(area(high, 'permissions')).toMatchObject({ uncovered: 1, notFollowed: 1, followed: 7, checked: 8, rating: 8 })
     expect(high.findings[0]).toMatchObject({ shown: true, confidence: 85 })
   })
 })
@@ -206,8 +255,28 @@ describe('rows', () => {
   it('a row with no severity is a note: not a finding, not rated', () => {
     const r = buildReport(base({ tier: 'pro', rows: rows({ open: [openRow('r-n', { severity: undefined })] }) }))
     expect(r.findings).toEqual([])
-    expect(area(r, 'permissions')).toMatchObject({ notes: 1, followed: 8, checked: 8, rating: 10 })
+    expect(area(r, 'permissions')).toMatchObject({ notes: 1, followed: 7, checked: 7, total: 8, rating: 10 })
     expect(render(r).join(' ').replace(/\s+/g, ' ')).toContain('· 1 note')
+  })
+
+  it('a clear row with no severity is a note too: it is not counted as followed', () => {
+    const r = buildReport(base({ tier: 'pro', rows: rows({ clear: [clearRow('r-c')] }) }))
+    expect(area(r, 'permissions')).toMatchObject({ notes: 1, followed: 7, checked: 7, total: 8 })
+  })
+
+  it('rows with the same evidence merge whether open or clear: one best practice, counted once', () => {
+    const r = buildReport(base({ tier: 'pro', rows: rows({
+      open: [openRow('r-open')],
+      clear: [openRow('r-clear', { status: 'clear' }), openRow('r-clear-2', { status: 'clear' })],
+      skipped: [skippedRow('r-skip', 'fact not read', { match: { kind: 'setting', key: 'madeUpSetting' } })],
+    }) }))
+    const d = area(r, 'permissions')
+    expect(d.checks.filter((c) => c.id.startsWith('r-'))).toHaveLength(1)
+    expect(d).toMatchObject({ notFollowed: 1, followed: 7, checked: 8, total: 9 })
+    expect(r.findings[0]!.ids).toEqual(['r-clear', 'r-clear-2', 'r-open'])
+    // clear rows alone merge as well
+    const only = buildReport(base({ tier: 'pro', rows: rows({ clear: [openRow('c1', { status: 'clear' }), openRow('c2', { status: 'clear' })] }) }))
+    expect(area(only, 'permissions')).toMatchObject({ followed: 8, checked: 8, total: 9 })
   })
 
   it('rows land in the area the dimension rule names; change-class rows leave the areas', () => {

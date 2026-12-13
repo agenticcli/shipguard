@@ -44,7 +44,8 @@ const SEV: Record<ReportFinding['severity'], string> = { high: 'HIGH', medium: '
 
 function areaLines(d: ReportDimension, findings: ReportFinding[], width: number): string[] {
   const out: string[] = []
-  const rating = d.rating === null ? STATUS_WORDS.notRated : `${d.rating}/10`
+  // An area rated on a single check says so beside the rating, so 0 or 10 is not misread.
+  const rating = d.rating === null ? STATUS_WORDS.notRated : `${d.rating}/10${d.checked === 1 ? ` on 1 of ${d.total}` : ''}`
   out.push(sides(`${d.number} ${d.name}`, rating, width))
   const basis = `${d.followed} of ${d.checked} best practices ${STATUS_WORDS.followed} · ${d.notFollowed} ${STATUS_WORDS.notFollowed} · ${d.uncovered} ${STATUS_WORDS.uncovered} · ${d.notRun} ${STATUS_WORDS.notChecked}`
   out.push(...wrapText(d.notes > 0 ? `${basis} · ${d.notes} ${d.notes === 1 ? 'note' : 'notes'}` : basis, width, 2, 4))
