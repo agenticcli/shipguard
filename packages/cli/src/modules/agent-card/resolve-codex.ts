@@ -87,7 +87,7 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
     user: readLayer('user', '~/.codex/config.toml', reader.readText(`${ctx.home}/.codex/config.toml`)),
     project: readLayer('project', '.codex/config.toml', reader.readText(`${ctx.projectRoot}/.codex/config.toml`)),
   }
-  // A cloud or device-management layer cannot be seen on disk, so absent files are "not visible", never "none".
+  // A server-delivered or device-management layer cannot be seen on disk, so absent files are "not visible", never "none".
   const read = layers.managed.state === 'ok' || layers.requirements.state === 'ok'
   return { layers, managedLayer: read ? 'read' : 'not-visible' }
 }
