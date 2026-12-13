@@ -45,3 +45,43 @@ describe('versionFromInstallLink', () => {
     expect(versionFromInstallLink(r, HOME).value).toBeNull()
   })
 })
+
+describe('versionFromInstallLink: other install places', () => {
+  const PKG = (dir: string): string => `${dir}/node_modules/@anthropic-ai/claude-code/package.json`
+  const pkg = (v: string, name = '@anthropic-ai/claude-code'): string => JSON.stringify({ name, version: v })
+
+  it('npm global with a prefix in the home folder: the link points into the package, the package file has the version', () => {
+    const r = memoryReader({ [PKG(`${HOME}/.npm-global/lib`)]: pkg('2.1.200') }, { [`${HOME}/.npm-global/bin/claude`]: '../lib/node_modules/@anthropic-ai/claude-code/cli.js' })
+    expect(versionFromInstallLink(r, HOME)).toEqual({ value: '2.1.200', source: 'package-file' })
+  })
+  it('npm global in the system folders, with no link to follow', () => {
+    for (const dir of ['/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']) {
+      expect(versionFromInstallLink(memoryReader({ [PKG(dir)]: pkg('2.1.201') }), HOME), dir).toEqual({ value: '2.1.201', source: 'package-file' })
+    }
+  })
+  it('the older local install folder', () => {
+    const r = memoryReader({ [PKG(`${HOME}/.claude/local`)]: pkg('2.1.150') })
+    expect(versionFromInstallLink(r, HOME).value).toBe('2.1.150')
+  })
+  it('Homebrew: the folder name in the link target is the version', () => {
+    for (const [link, target] of [
+      ['/opt/homebrew/bin/claude', '../Caskroom/claude-code/2.1.339/claude'],
+      ['/usr/local/bin/claude', '../Caskroom/claude-code/2.1.340/claude'],
+      ['/home/linuxbrew/.linuxbrew/bin/claude', '../Cellar/claude-code/2.1.341/bin/claude'],
+    ] as const) {
+      expect(versionFromInstallLink(memoryReader({}, { [link]: target }), HOME), link).toMatchObject({ source: 'install-link' })
+    }
+    expect(versionFromInstallLink(memoryReader({}, { '/opt/homebrew/bin/claude': '../Caskroom/claude-code/2.1.339/claude' }), HOME).value).toBe('2.1.339')
+  })
+  it('Windows: the npm folder in the roaming profile', () => {
+    const win = 'C:/Users/me'
+    const r = memoryReader({ [PKG(`${win}/AppData/Roaming/npm`)]: pkg('2.1.222') })
+    expect(versionFromInstallLink(r, win, 'win32')).toEqual({ value: '2.1.222', source: 'package-file' })
+    expect(versionFromInstallLink(r, win, 'linux').value).toBeNull()
+  })
+  it('a package file of another package, or without a strict version, is not a version', () => {
+    expect(versionFromInstallLink(memoryReader({ [PKG('/usr/local/lib')]: pkg('2.1.201', 'something-else') }), HOME).value).toBeNull()
+    expect(versionFromInstallLink(memoryReader({ [PKG('/usr/local/lib')]: pkg('latest') }), HOME).value).toBeNull()
+    expect(versionFromInstallLink(memoryReader({ [PKG('/usr/local/lib')]: 'not json' }), HOME).value).toBeNull()
+  })
+})

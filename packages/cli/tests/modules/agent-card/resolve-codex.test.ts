@@ -354,6 +354,29 @@ describe('version and facts', () => {
     const reader = memoryReader({ [PKG_JSON]: JSON.stringify({ version: 'latest' }) }, { [LINK]: '../lib/node_modules/@openai/codex/bin/codex.js' })
     expect(codexResolver.resolve(reader, ctx()).entry.version).toEqual({ value: null, source: 'unknown' })
   })
+  it('the standalone install: link to a "current" folder, which links to the release folder', () => {
+    const dir = `${HOME}/.codex/packages/standalone`
+    const reader = memoryReader({}, { [LINK]: `${dir}/current/bin/codex`, [`${dir}/current`]: 'releases/0.177.1-aarch64-unknown-linux-musl' })
+    expect(codexResolver.resolve(reader, ctx()).entry.version).toEqual({ value: '0.177.1', source: 'install-link' })
+    const direct = memoryReader({}, { [LINK]: `${dir}/releases/0.150.0-x86_64-apple-darwin/bin/codex` })
+    expect(codexResolver.resolve(direct, ctx()).entry.version.value).toBe('0.150.0')
+    const absolute = memoryReader({}, { [`${dir}/current`]: `${dir}/releases/0.151.2-x86_64-unknown-linux-musl` })
+    expect(codexResolver.resolve(absolute, ctx()).entry.version).toEqual({ value: '0.151.2', source: 'install-link' })
+  })
+  it('npm global in a home prefix, Homebrew and Windows installs', () => {
+    const npm = memoryReader({ [`${HOME}/.npm-global/lib/node_modules/@openai/codex/package.json`]: JSON.stringify({ name: '@openai/codex', version: '0.160.0' }) }, { [`${HOME}/.npm-global/bin/codex`]: '../lib/node_modules/@openai/codex/bin/codex.js' })
+    expect(codexResolver.resolve(npm, ctx()).entry.version).toEqual({ value: '0.160.0', source: 'package-file' })
+    const brew = memoryReader({}, { '/opt/homebrew/bin/codex': '../Cellar/codex/0.161.0/bin/codex' })
+    expect(codexResolver.resolve(brew, ctx()).entry.version).toEqual({ value: '0.161.0', source: 'install-link' })
+    const win = 'C:/Users/me'
+    const winReader = memoryReader({ [`${win}/AppData/Roaming/npm/node_modules/@openai/codex/package.json`]: JSON.stringify({ name: '@openai/codex', version: '0.162.0' }) })
+    expect(codexResolver.resolve(winReader, ctx({ home: win, platform: 'win32' })).entry.version).toEqual({ value: '0.162.0', source: 'package-file' })
+  })
+  it('a release folder whose name carries no strict version stays unknown', () => {
+    const dir = `${HOME}/.codex/packages/standalone`
+    const reader = memoryReader({}, { [LINK]: `${dir}/current/bin/codex`, [`${dir}/current`]: 'releases/nightly' })
+    expect(codexResolver.resolve(reader, ctx()).entry.version).toEqual({ value: null, source: 'unknown' })
+  })
   it('lists MCP server names from the config files and never their settings', () => {
     const { facts } = run(trustedRepo('[mcp_servers.docs]\ncommand = "npx"\n[mcp_servers.docs.env]\nTOKEN = "sekret-value"', { [PROJ]: '[mcp_servers.local]\nurl = "http://127.0.0.1:1/mcp"' }))
     expect(facts.mcpServers.map((m) => m.name).sort()).toEqual(['docs', 'local'])

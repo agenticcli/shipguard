@@ -39,7 +39,7 @@ import type {
 import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
-import { atLeast, parseVersion } from './version.js'
+import { atLeast, packageFileVersion, parseVersion } from './version.js'
 
 /** From this Codex version `--profile` no longer reads `[profiles.x]` and the top-level `profile` selector is gone. */
 const PROFILES_REMOVED_IN = '0.134.0'
@@ -98,27 +98,50 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
 // ---------------------------------------------------------------------------------------------
 
 const INSTALL_LINKS = ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex']
-const PKG_MARK = '/node_modules/@openai/codex'
+/** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
+const SYSTEM_LINKS = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/home/linuxbrew/.linuxbrew/bin/codex', '/usr/bin/codex']
+const PKG = '@openai/codex'
+const PKG_MARK = `/node_modules/${PKG}`
+/** The standalone install: `<home>/.codex/packages/standalone/current` links to `releases/<version>-<target>`. */
+const STANDALONE = '.codex/packages/standalone'
+const RELEASE_FOLDER = /\/releases\/(\d+\.\d+\.\d+)(?:-[A-Za-z0-9_.-]+)?(?:\/|$)/
 
-/** The version from the package file next to the install link (or the Homebrew folder name). Never runs `codex`. */
-export function codexVersion(reader: ReachReader, home: string): VersionInfo {
-  for (const rel of INSTALL_LINKS) {
-    const link = `${home}/${rel}`
+/** The version from the install link: a release folder name, the Homebrew folder name, or the package file. Never runs `codex`. */
+export function codexVersion(reader: ReachReader, home: string, platform: NodeJS.Platform = 'linux'): VersionInfo {
+  const fromRelease = (abs: string): VersionInfo | null => {
+    const m = RELEASE_FOLDER.exec(abs)
+    return m && parseVersion(m[1]!) ? { value: m[1]!, source: 'install-link' } : null
+  }
+  for (const link of [...INSTALL_LINKS.map((rel) => `${home}/${rel}`), ...SYSTEM_LINKS]) {
     const target = reader.readLink(link)
     if (target === null) continue
     const abs = posix.resolve(posix.dirname(link), target)
     const brew = /\/Cellar\/codex\/(\d+\.\d+\.\d+)(?:_\d+)?\//.exec(abs)
     if (brew && parseVersion(brew[1]!)) return { value: brew[1]!, source: 'install-link' }
+    const rel = fromRelease(abs)
+    if (rel) return rel
+    // The standalone `current` folder is itself a link: follow that one step (never further).
+    const cur = abs.indexOf('/standalone/current/')
+    if (cur >= 0) {
+      const folder = abs.slice(0, cur + '/standalone/current'.length)
+      const t = reader.readLink(folder)
+      const hit = t === null ? null : fromRelease(`${posix.resolve(posix.dirname(folder), t)}/`)
+      if (hit) return hit
+    }
     const at = abs.indexOf(`${PKG_MARK}/`)
     if (at < 0) continue
-    const pkg = reader.readText(`${abs.slice(0, at + PKG_MARK.length)}/package.json`)
-    if (pkg.state !== 'ok') continue
-    try {
-      const v: unknown = (JSON.parse(pkg.text) as { version?: unknown }).version
-      if (typeof v === 'string' && parseVersion(v)) return { value: v, source: 'package-file' }
-    } catch {
-      // not JSON: the version stays unknown
-    }
+    const v = packageFileVersion(reader, abs.slice(0, at + PKG_MARK.length), PKG)
+    if (v !== null) return { value: v, source: 'package-file' }
+  }
+  const current = `${home}/${STANDALONE}/current`
+  const t = reader.readLink(current)
+  const hit = t === null ? null : fromRelease(`${posix.resolve(posix.dirname(current), t)}/`)
+  if (hit) return hit
+  const homes = [`${home}/.npm-global/lib`, '/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']
+  if (platform === 'win32') homes.unshift(`${home}/AppData/Roaming/npm`)
+  for (const dir of homes) {
+    const v = packageFileVersion(reader, `${dir}${PKG_MARK}`, PKG)
+    if (v !== null) return { value: v, source: 'package-file' }
   }
   return { value: null, source: 'unknown' }
 }
@@ -589,7 +612,7 @@ export const codexResolver: Resolver<CodexFacts> = {
   id: 'codex',
   resolve(reader, ctx) {
     const { layers, managedLayer } = readCodexLayers(reader, ctx)
-    const version = codexVersion(reader, ctx.home)
+    const version = codexVersion(reader, ctx.home, ctx.platform)
     return resolveCodex({
       layers, version, home: ctx.home, projectRoot: ctx.projectRoot, platform: ctx.platform,
       gitRepo: ctx.platform === 'win32' ? false : insideGit(reader, ctx.projectRoot), managedLayer,

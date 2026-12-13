@@ -553,7 +553,7 @@ export const claudeResolver: Resolver<ClaudeFacts> = {
   id: 'claude-code',
   resolve(reader, ctx) {
     const { layers, managedLayer } = readClaudeLayers(reader, ctx)
-    const version = versionFromInstallLink(reader, ctx.home)
+    const version = versionFromInstallLink(reader, ctx.home, ctx.platform)
     return resolveClaude({ layers, version, home: ctx.home, projectRoot: ctx.projectRoot, ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}), managedLayer })
   },
 }
