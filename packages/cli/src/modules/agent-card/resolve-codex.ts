@@ -36,7 +36,7 @@ import type {
   Axes, AxisKey, Cell, CellValue, KeyFileRef, Layer, ManagedLayer, ModeAlternative, ReachReader, Resolution, Resolver,
   ResolveContext, Source, TextRead, VersionInfo, VersionScope,
 } from './axes.js'
-import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
+import { AXIS_KEYS, judgedCell, notJudgedCell, readInsideProject } from './axes.js'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
 import { atLeast, parseVersion } from './version.js'
@@ -86,7 +86,7 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
     requirements: win ? missing('managed', 'requirements.toml') : readLayer('managed', `${ETC}/requirements.toml`, reader.readText(`${ETC}/requirements.toml`)),
     system: win ? missing('system', 'config.toml') : readLayer('system', `${ETC}/config.toml`, reader.readText(`${ETC}/config.toml`)),
     user: readLayer('user', '~/.codex/config.toml', reader.readText(`${ctx.home}/.codex/config.toml`)),
-    project: readLayer('project', '.codex/config.toml', reader.readText(`${ctx.projectRoot}/.codex/config.toml`)),
+    project: readLayer('project', '.codex/config.toml', readInsideProject(reader, ctx.projectRoot, `${ctx.projectRoot}/.codex/config.toml`)),
   }
   // A server-delivered or device-management layer cannot be seen on disk, so absent files are "not visible", never "none".
   const read = layers.managed.state === 'ok' || layers.requirements.state === 'ok'
