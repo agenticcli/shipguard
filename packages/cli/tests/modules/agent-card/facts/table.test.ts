@@ -42,12 +42,22 @@ describe('fact table', () => {
         expect(got).not.toContain(line.expect ?? 'true')
       })
 
-      // A stat line reads metadata only, so an unreadable file still exists; every other line must give no answer.
-      it.skipIf(line.op === 'stat')('files that could not be read give no answer', () => {
-        const { files } = sampleFiles(line, samples.bad)
-        const broken = Object.fromEntries(Object.keys(files).map((k) => [k, { unreadable: 'permission denied' }]))
-        expect(values(line, runTable([line], inputsFrom(broken)))).toEqual([])
-      })
+      // A stat line reads metadata only, so a file whose content could not be read is still answered; every other line must give no answer.
+      if (line.op === 'stat') {
+        it('a file whose content could not be read is still answered from its metadata', () => {
+          const { files, modes } = sampleFiles(line, samples.bad)
+          const broken = Object.fromEntries(Object.keys(files).map((k) => [k, { unreadable: 'permission denied' }]))
+          const bad = values(line, runTable([line], sampleInputs(line, samples.bad)))
+          expect(bad.length, 'the bad sample must give an answer').toBeGreaterThan(0)
+          expect(values(line, runTable([line], inputsFrom(broken, { modes })))).toEqual(bad)
+        })
+      } else {
+        it('files that could not be read give no answer', () => {
+          const { files } = sampleFiles(line, samples.bad)
+          const broken = Object.fromEntries(Object.keys(files).map((k) => [k, { unreadable: 'permission denied' }]))
+          expect(values(line, runTable([line], inputsFrom(broken)))).toEqual([])
+        })
+      }
 
       if (Object.keys(sampleFiles(line, samples.bad).files).some((k) => k.startsWith(`${HOME}/`))) {
         it('without a yes for the home folder there is no answer from it', () => {
