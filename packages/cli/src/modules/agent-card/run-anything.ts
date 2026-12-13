@@ -13,6 +13,7 @@
  * `droppedInAuto`: true = the vendor drops this rule in auto mode; false = it stays; null = not documented
  * (no label is printed, no cell is claimed from it).
  */
+import type { AxisKey } from './axes.js'
 
 export interface ParsedRule {
   tool: string
@@ -202,4 +203,46 @@ export function classifyRule(raw: string): RuleClassification {
   if (NETWORK_PROGRAMS.has(name) || (name === 'git' && GIT_NETWORK.has(rest[0] ?? ''))) return result(raw, p, 'wildcard', null, 'reaches the network with whatever the wildcard allows', 'network')
   if (FILE_READERS.has(name)) return result(raw, p, 'wildcard', null, 'reads any file the wildcard allows', 'files')
   return result(raw, p, 'wildcard', null, 'a wildcard: what it can reach is not fixed')
+}
+
+/** How far one rule reaches on one axis: open = anywhere, limited = somewhere not fixed by the rule, none = nothing it can name. */
+export type AxisReach = 'open' | 'limited' | 'none'
+
+const reachOf = (run: AxisReach, write: AxisReach, network: AxisReach, files: AxisReach): Record<AxisKey, AxisReach> => ({
+  runPrograms: run, writeOutsideProject: write, network, readKeyFiles: files,
+})
+const REACH_NONE = reachOf('none', 'none', 'none', 'none')
+
+/**
+ * What one allow rule reaches on each of the four axes. For drift and other before/after checks, so a new
+ * network command, or a wider write path, is seen on its own axis and not only as "runs any program".
+ * Pure string work; a rule that cannot be read reaches nothing it can name.
+ */
+export function ruleReach(raw: string): Record<AxisKey, AxisReach> {
+  const c = classifyRule(raw)
+  if (c.tool === null) return { ...REACH_NONE }
+  if (c.tool !== 'Bash') {
+    const open = c.spec === null || /^\*+$/.test(c.spec.trim())
+    const level = (tag: Unmodeled): AxisReach => (c.unmodeled.includes(tag) ? (open && !c.tool!.startsWith('mcp__') ? 'open' : 'limited') : 'none')
+    return reachOf('none', level('write'), level('network'), level('files'))
+  }
+  switch (c.class) {
+    case 'any-program': return reachOf('open', 'open', 'open', 'open')
+    case 'project-scripts': return reachOf('open', 'limited', 'limited', 'limited')
+    case 'one-script': return reachOf('limited', 'limited', 'limited', 'limited')
+    case 'wildcard':
+      if (c.reaches === 'network') return reachOf('limited', 'limited', 'open', 'limited')
+      if (c.reaches === 'files') return reachOf('none', 'none', 'none', 'open')
+      return reachOf('limited', 'limited', 'limited', 'limited')
+    case 'narrow': {
+      // Fixed words: a command that goes online or reads files still reaches that axis, in a limited way.
+      const words = (c.spec ?? '').trim().split(/\s+/)
+      // A program given by path is a project file that can do anything.
+      if ((words[0] ?? '').includes('/')) return reachOf('limited', 'limited', 'limited', 'limited')
+      const name = base(words[0] ?? '')
+      const goesOnline = NETWORK_PROGRAMS.has(name) || (name === 'git' && GIT_NETWORK.has(words[1] ?? ''))
+      return reachOf('none', 'none', goesOnline ? 'limited' : 'none', FILE_READERS.has(name) && !goesOnline ? 'limited' : 'none')
+    }
+    default: return { ...REACH_NONE }
+  }
 }

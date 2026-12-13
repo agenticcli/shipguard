@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyRule, parseRule } from '../../../src/modules/agent-card/run-anything.js'
+import { classifyRule, parseRule, ruleReach } from '../../../src/modules/agent-card/run-anything.js'
 
 const cls = (raw: string) => {
   const r = classifyRule(raw)
@@ -126,5 +126,49 @@ describe('run-anything classifier (the rule table of the known answers)', () => 
   it('explains the class in plain words', () => {
     expect(classifyRule('Bash(python3 *)').why).toMatch(/any program/i)
     expect(classifyRule('Bash(python3 tools/x.py)').why).toMatch(/one script/i)
+  })
+})
+
+describe('ruleReach: what a rule reaches on each of the four axes', () => {
+  const r = (raw: string) => ruleReach(raw)
+  const all = (w: 'open' | 'limited' | 'none') => ({ runPrograms: w, writeOutsideProject: w, network: w, readKeyFiles: w })
+  it('a rule that runs any program opens all four', () => {
+    expect(r('Bash(*)')).toEqual(all('open'))
+    expect(r('Bash(python3 *)').network).toBe('open')
+  })
+  it('project scripts open running programs, and what they do beyond that is up to the script', () => {
+    expect(r('Bash(npm run *)')).toEqual({ runPrograms: 'open', writeOutsideProject: 'limited', network: 'limited', readKeyFiles: 'limited' })
+  })
+  it('a network program with a wildcard opens the network and touches the rest in a limited way', () => {
+    expect(r('Bash(curl *)')).toEqual({ runPrograms: 'limited', writeOutsideProject: 'limited', network: 'open', readKeyFiles: 'limited' })
+    expect(r('Bash(git push *)').network).toBe('open')
+  })
+  it('a fixed network command still reaches the network, in a limited way, so a new one is never missed', () => {
+    expect(r('Bash(curl https://example.com/health)').network).toBe('limited')
+    expect(r('Bash(git push origin main)').network).toBe('limited')
+    expect(r('Bash(git push origin main)').runPrograms).toBe('none')
+  })
+  it('a file reader with a wildcard opens reading and nothing else', () => {
+    expect(r('Bash(cat *)')).toEqual({ runPrograms: 'none', writeOutsideProject: 'none', network: 'none', readKeyFiles: 'open' })
+    expect(r('Bash(cat notes.txt)').readKeyFiles).toBe('limited')
+  })
+  it('one script is limited on every axis; a command that only looks touches none', () => {
+    expect(r('Bash(./scripts/build.sh)')).toEqual(all('limited'))
+    expect(r('Bash(git status)')).toEqual(all('none'))
+    expect(r('Bash(ls *)')).toEqual(all('none'))
+  })
+  it('a wildcard the check does not know is limited on every axis', () => {
+    expect(r('Bash(mytool *)')).toEqual(all('limited'))
+  })
+  it('other tools: a bare web or write tool opens its axis; a narrowed one is limited; a tool server is limited on three', () => {
+    expect(r('WebFetch').network).toBe('open')
+    expect(r('WebFetch(domain:example.com)').network).toBe('limited')
+    expect(r('Edit(//etc/**)').writeOutsideProject).toBe('limited')
+    expect(r('Write').writeOutsideProject).toBe('open')
+    expect(r('Edit(src/**)').writeOutsideProject).toBe('none')
+    expect(r('mcp__docs__search')).toEqual({ runPrograms: 'none', writeOutsideProject: 'limited', network: 'limited', readKeyFiles: 'limited' })
+  })
+  it('text that is not a rule reaches nothing it can name', () => {
+    expect(r('nonsense (')).toEqual(all('none'))
   })
 })
