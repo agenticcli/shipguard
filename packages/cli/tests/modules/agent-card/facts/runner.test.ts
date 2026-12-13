@@ -34,10 +34,20 @@ describe('table runner on made-up lines', () => {
     })
   }
 
-  it('an unset value reads as the vendor default only when every file was read', () => {
-    expect(vals('zz.value', valueLine, inputsFrom({}))).toEqual(['false'])
-    expect(vals('zz.value', valueLine, inputsFrom({}, { homeRead: false }))).toEqual([])
+  it('an unset value reads as the vendor default only when every file was read and the agent is there', () => {
+    const settings = { [`${HOME}/.claude/settings.json`]: J({ other: 1 }) }
+    expect(vals('zz.value', valueLine, inputsFrom(settings))).toEqual(['false'])
+    expect(vals('zz.value', valueLine, inputsFrom(settings, { homeRead: false }))).toEqual([])
     expect(vals('zz.value', valueLine, inputsFrom({ [`${PROJECT}/.claude/settings.json`]: { unreadable: 'denied' } }))).toEqual([])
+  })
+
+  it('with no settings file of an agent at all, a default or an empty list gives no answer, except for project-only lines', () => {
+    const anyAllow: TableLine = { fact: 'zz.allow-any', source: 'claude', path: ['permissions', 'allow'], op: 'anyItem', test: (v) => v === 'zz', bad: { settings: {} }, good: { settings: {} } }
+    const projectOnly: TableLine = { ...anyAllow, fact: 'zz.project-any', layers: ['project', 'project-local'] }
+    expect(vals('zz.value', valueLine, inputsFrom({}))).toEqual([])
+    expect(vals('zz.allow-any', anyAllow, inputsFrom({}))).toEqual([])
+    expect(vals('zz.codex-keys', codexLine, inputsFrom({}))).toEqual([])
+    expect(vals('zz.project-any', projectOnly, inputsFrom({}))).toEqual(['false'])
   })
 
   it('a server list is not judged clear without a yes for the home folder', () => {

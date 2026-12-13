@@ -15,7 +15,8 @@ describe('program flags in allow rules', () => {
   it('names each program:flag pair; a plain setup reads :none', () => {
     expect(facts(allow('Bash(rg --pre *)', 'Bash(/usr/bin/git -c=x *)'), 'perm.allow.program-flag')).toEqual(['git:-c', 'rg:--pre'])
     expect(facts(allow('Bash(rg *)'), 'perm.allow.program-flag')).toEqual([':none'])
-    expect(facts({}, 'perm.allow.program-flag')).toEqual([':none'])
+    expect(facts({ [SETTINGS]: J({}) }, 'perm.allow.program-flag')).toEqual([':none'])
+    expect(facts({}, 'perm.allow.program-flag')).toEqual([])
   })
   it('a file that could not be read gives no fact', () => {
     expect(facts({ [SETTINGS]: { unreadable: 'denied' } }, 'perm.allow.program-flag')).toEqual([])
@@ -92,7 +93,8 @@ describe('vendor settings passed on under their own name', () => {
   it('weaker nested sandbox: unset reads as off (the vendor default)', () => {
     const f = (v: unknown): Files => ({ [SETTINGS]: J({ sandbox: { enableWeakerNestedSandbox: v } }) })
     expect(facts(f(true), 'sandbox.enableWeakerNestedSandbox', 'setting')).toEqual(['true'])
-    expect(facts({}, 'sandbox.enableWeakerNestedSandbox', 'setting')).toEqual(['false'])
+    expect(facts({ [SETTINGS]: J({}) }, 'sandbox.enableWeakerNestedSandbox', 'setting')).toEqual(['false'])
+    expect(facts({}, 'sandbox.enableWeakerNestedSandbox', 'setting')).toEqual([])
     expect(facts({ [SETTINGS]: { unreadable: 'denied' } }, 'sandbox.enableWeakerNestedSandbox', 'setting')).toEqual([])
   })
 })

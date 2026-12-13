@@ -123,7 +123,8 @@ describe('a good setup reads as followed, not as unknown', () => {
     return r
   }
   const bad = agentFacts(inputsFrom(MCP_HOME.bad))
-  const clean = agentFacts(inputsFrom(MCP_HOME.clean))
+  // The agent is there: its user settings file exists (with no settings file at all, a check gives no answer).
+  const clean = agentFacts(inputsFrom({ [`${HOME}/.claude/settings.json`]: J({}), ...MCP_HOME.clean }))
   for (const key of keys.filter((k) => k !== 'mcp.server.count')) {
     it(key, () => {
       const hit = evaluateRows([row(key)], { agents: [agent()], facts: bad, packages: [] })

@@ -16,7 +16,8 @@ const at = (obj: unknown, path: readonly string[]): unknown => {
 /** The entries of one list setting, joined over every layer. A layer that could not be read, or a non-list value, makes it incomplete. */
 export function listAt(i: FactInputs, path: readonly string[]): Listed<unknown> {
   const items: unknown[] = []
-  let complete = i.claudeLayers.length > 0
+  // No Claude Code settings file at all: the agent may not be there, so an empty list is not claimed.
+  let complete = i.claudeLayers.some((l) => l.state === 'ok')
   for (const l of i.claudeLayers) {
     if (l.state === 'unreadable') { complete = false; continue }
     if (l.state !== 'ok') continue
@@ -49,7 +50,8 @@ export function settingAt<T>(i: FactInputs, path: readonly string[], accept: (v:
     const a = accept(v)
     return a === null ? { state: 'unknown' } : { state: 'value', value: a }
   }
-  return { state: 'unset' }
+  // No Claude Code settings file at all: the agent may not be there, so "unset" is not claimed.
+  return ranked.some((l) => l.state === 'ok') ? { state: 'unset' } : { state: 'unknown' }
 }
 
 /** The permission rules of one list (`allow`, `deny`) as text. */

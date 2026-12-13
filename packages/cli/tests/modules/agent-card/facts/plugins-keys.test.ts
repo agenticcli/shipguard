@@ -99,7 +99,9 @@ describe('codex credential stores (vendor settings re-emitted)', () => {
   it('read as written; unset reads as the vendor default', () => {
     expect(valuesOf(sys('cli_auth_credentials_store = "keyring"'), 'cli_auth_credentials_store', {}, 'setting')).toEqual(['keyring'])
     expect(valuesOf(sys('mcp_oauth_credentials_store = "file"'), 'mcp_oauth_credentials_store', {}, 'setting')).toEqual(['file'])
-    expect(valuesOf({ [`${PROJECT}/x`]: 'x' }, 'cli_auth_credentials_store', {}, 'setting')).toEqual(['file'])
+    expect(valuesOf({ [`${HOME}/.codex/config.toml`]: 'model = "zz"' }, 'cli_auth_credentials_store', {}, 'setting')).toEqual(['file'])
+    // No Codex settings file at all: the agent may not be there, so no default is claimed.
+    expect(valuesOf({ [`${PROJECT}/x`]: 'x' }, 'cli_auth_credentials_store', {}, 'setting')).toEqual([])
     expect(valuesOf({ [`${HOME}/.codex/config.toml`]: { unreadable: 'denied' } }, 'cli_auth_credentials_store', {}, 'setting')).toEqual([])
   })
 })

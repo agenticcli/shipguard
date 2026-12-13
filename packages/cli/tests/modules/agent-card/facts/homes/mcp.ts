@@ -50,7 +50,8 @@ export const MCP_HOME: HomePart = {
     'mcp.launch.arg-url-plain-http': { bad: 'true', clean: 'false' },
     'mcp.project-servers-present': { bad: 'true', clean: 'false' },
     'mcp.launch.arg-path-broad': { bad: 'true', clean: 'false' },
-    'mcp.server.count': { bad: '8', clean: '4' },
+    // Counts every server in the merged homes: other parts plant servers too.
+    'mcp.server.count': { bad: '9', clean: '5' },
     'mcp.remote.oauth-scopes-unset': { bad: 'true', clean: 'false' },
     'mcp.remote.oauth-endpoint-plain-http': { bad: 'true', clean: 'false' },
     'mcp.remote.static-authorization-header': { bad: 'true', clean: 'false' },

@@ -20,6 +20,14 @@ const at = (obj: unknown, path: readonly string[]): unknown => {
   return cur
 }
 
+/**
+ * Whether the agent behind a settings source is there: at least one of its files was read. When none exists, a default or
+ * an empty list says nothing about this machine (the agent may not be installed), so the line gives no answer. A line that
+ * looks only at the project's own files needs no agent: a project that adds nothing has followed the practice.
+ */
+const present = (d: readonly Doc[]): boolean =>
+  d.some((doc) => doc.state === 'ok') || (d.length > 0 && d.every((doc) => doc.layer.startsWith('project')))
+
 const pathOf = (line: TableLine): readonly string[] => (typeof line.path === 'string' ? [line.path] : line.path)
 
 /** Settings files of a source, highest precedence first. */
@@ -75,7 +83,7 @@ function entries(line: TableLine, i: FactInputs): { list: Entry[]; complete: boo
       else if (v !== null && typeof v === 'object') for (const [k, x] of Object.entries(v)) list.push({ v: x, ctx: { key: k, scope: doc.layer, item: asObject(x) } })
       else complete = false // a single value where a list belongs: not understood
     }
-    return { list, complete }
+    return { list, complete: complete && present(d) }
   }
   if (line.source === 'servers') {
     const items = i.servers.items.filter((s) => line.agent === undefined || s.agent === line.agent)
@@ -115,7 +123,8 @@ function runValue(line: TableLine, i: FactInputs): string[] {
     const p = plainOf(line, v)
     return p === null ? [] : [p]
   }
-  return line.unset !== undefined ? [line.unset] : []
+  // A default holds only for an agent that is there: with no settings file of the source at all, there is no answer.
+  return line.unset !== undefined && present(d) ? [line.unset] : []
 }
 
 function runKeys(line: TableLine, i: FactInputs): string[] {
@@ -135,6 +144,7 @@ function runKeys(line: TableLine, i: FactInputs): string[] {
       if (doc.state === 'unreadable') { complete = false; continue }
       if (doc.state === 'ok') add(valueIn(line, doc.root))
     }
+    if (!present(d)) complete = false
   } else {
     const e = entries(line, i)
     if (!e.complete) complete = false

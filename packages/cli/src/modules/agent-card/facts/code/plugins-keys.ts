@@ -22,7 +22,8 @@ const codexList = (i: FactInputs): CodexLayer[] | null => {
 /** `all`, `core`, `none`, or `filtered` (everything inherited, but a filter or the secret-name filter is on). */
 function codexEnvInherit(i: FactInputs): PlainFact[] {
   const layers = codexList(i)
-  if (layers === null || layers.some((l) => l.state === 'unreadable')) return []
+  // No Codex settings file at all: Codex may not be there, so no default is claimed.
+  if (layers === null || layers.some((l) => l.state === 'unreadable') || !layers.some((l) => l.state === 'ok')) return []
   const first = (k: string): unknown => {
     for (const l of layers) {
       if (l.state !== 'ok') continue
