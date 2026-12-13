@@ -130,16 +130,40 @@ describe('the Squares screen on a terminal', () => {
 describe('one screen on a wide terminal', () => {
   const AREAS = ['Agent permissions', 'MCP security', 'Hooks', 'Keys within reach', 'Sandbox', 'Network and writes', 'Sub-agents', 'Plugins and skills', 'Known flaws']
 
-  it('prints at most 30 lines for the demo project, each area once, and none of the older blocks', async () => {
+  const CLOSING = [/layered defense/, /single source of truth/, /coding agent/]
+  const closingText = (lines: string[]): string => lines.join(' ').replace(/\s+/g, ' ')
+
+  // The 30-line limit is for the report block itself. On a first interactive run the consent question and the
+  // telemetry notice print around it and are not counted; never cut the report to make those fit.
+  it('the report block is at most 30 lines for the demo project, each area once, and none of the older blocks', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb, { screen: WIDE })
     expect(lines.length).toBeLessThanOrEqual(30)
+    for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
     for (const area of AREAS) expect(lines.filter((l) => new RegExp(`^ ${area}\\s`).test(l)), area).toHaveLength(1)
     const text = lines.join('\n')
     expect(text).not.toMatch(/AGENT SETUP REPORT|AGENT SETUP IN THIS PROJECT|key files? that usually hold keys|starts in manual mode/)
     // The findings file line appears once.
     expect(lines.filter((l) => l.includes('.shipguard/agents-report.json'))).toHaveLength(1)
+  })
+
+  it('the Pro screen also ends with the layered-defense statement and stays at most 30 lines', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month') }
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    expect(lines.length).toBeLessThanOrEqual(30)
+    expect(lines.some((l) => /Pro plan/.test(l))).toBe(true)
+    for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
+  })
+
+  it('the 80-column screen carries the statement too, in at most 24 lines', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: MEDIUM })
+    expect(lines.length).toBeLessThanOrEqual(24)
+    for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
   })
 
   it('carries the changes since approval as one line inside the screen', async () => {

@@ -443,6 +443,12 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.')],
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report.')],
   ], cols)
+  // The closing statement every report carries (the same words as the plain block): one row when a short form fits, else two.
+  const closingFull = 'One layer of a layered defense, not the single source of truth: have your coding agent validate the findings.'
+  const closingShort = 'One layer of a layered defense, not the single source of truth: your coding agent validates.'
+  const closingLines: Line[] = textWidth(` ${closingFull}`) <= cols - 1 ? [[sp(1), seg('dim', closingFull)]]
+    : textWidth(` ${closingShort}`) <= cols - 1 ? [[sp(1), seg('dim', closingShort)]]
+      : wrapText(closingFull, cols - 1, 1, 1).map((t): Line => [seg('dim', t)])
   const arrow = o.unicode ? '→' : '->'
   const file = o.findingsFile ?? '.shipguard/agents-report.json'
   // (the file name is cleaned and cut below)
@@ -473,15 +479,17 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
     out.push(...noteLines)
     if (optional.model) out.push(model)
+    out.push(...closingLines)
     if (jsonLine) out.push(jsonLine)
     return out
   }
   let k = listed.length
   let lines = build(k)
   const over = (): boolean => lines.length > budget
+  // Rows run out: the "no model" line goes first; the closing statement, the totals and the account lines never do.
+  if (over() && optional.model) { optional.model = false; lines = build(k) }
   while (over() && k > 1) { k--; lines = build(k) }
   if (over() && optional.blanks) { optional.blanks = false; lines = build(k) }
-  if (over() && optional.model) { optional.model = false; lines = build(k) }
   while (over() && k > 0) { k--; lines = build(k) }
   // Last resort on a very short window: the first lines are kept and the findings file line stays last.
   if (lines.length > budget) lines = [...lines.slice(0, Math.max(1, budget - 1)), lines[lines.length - 1]!]
