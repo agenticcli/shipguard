@@ -67,6 +67,24 @@ describe('built-in start (nothing on disk sets a mode)', () => {
       expect(r.mode.sources.some((s) => s.setting === 'permissions.disableAutoMode')).toBe(true)
     }
   })
+  it('disableAutoMode written at the top of the file (the documented form) works like the permissions form', () => {
+    for (const where of ['managed', 'project', 'user', 'project-local'] as const) {
+      const r = start([layer(where, { disableAutoMode: 'disable' })], '2.1.300')
+      expect(r.mode.value, where).toBe('default')
+      expect(r.mode.sources.some((s) => s.setting === 'disableAutoMode' && s.layer === where)).toBe(true)
+    }
+    const configured = start([withMode('user', 'auto'), layer('managed', { disableAutoMode: 'disable' })], '2.1.300')
+    expect(configured.mode.value).toBe('default')
+  })
+  it('a configured auto on a version before auto exists is Manual, one answer', () => {
+    const r = start([withMode('user', 'auto')], '2.1.200')
+    expect(r.mode.value).toBe('default')
+    expect(r.mode.alternatives).toBeUndefined()
+    // The version is unknown: the cut point decides each range.
+    const alt = start([withMode('user', 'auto')], null).mode.alternatives!
+    expect(alt.find((a) => a.value === 'default')!.versionScope).toEqual({ from: null, before: '2.1.228' })
+    expect(alt.find((a) => a.value === 'auto')!.versionScope).toEqual({ from: '2.1.228', before: null })
+  })
   it('disableAutoMode also turns a configured auto into Manual', () => {
     const r = start([withMode('user', 'auto'), layer('project', { permissions: { disableAutoMode: 'disable' } })], '2.1.300')
     expect(r.mode.value).toBe('default')

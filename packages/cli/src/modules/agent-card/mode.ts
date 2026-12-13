@@ -11,7 +11,7 @@
  *   - project and local files never set `auto`; they set `bypassPermissions` only before 2.1.257. An ignored
  *     value is listed with `ignored: true`. If an ignored bypass is the only value on disk, the session
  *     starts in Manual.
- *   - `permissions.disableAutoMode: "disable"` in any file makes the built-in start `default` and turns a
+ *   - `disableAutoMode: "disable"` (at the top of the file or under `permissions`) in any file makes the built-in start `default` and turns a
  *     configured `auto` into Manual.
  *   - built-in start: before 2.1.228 default; 2.1.228 to 2.1.282 auto on some plans and default otherwise
  *     (the plan is not on disk, so both cases); 2.1.283 and later auto.
@@ -47,19 +47,19 @@ export interface StartModeResult {
   notes: string[]
 }
 
-const RANK: Record<ClaudeLayerName, number> = { managed: 0, 'project-local': 1, project: 2, user: 3 }
+export const RANK: Record<ClaudeLayerName, number> ={ managed: 0, 'project-local': 1, project: 2, user: 3 }
 const KNOWN_MODES = new Set(['default', 'acceptEdits', 'plan', 'dontAsk', 'auto', 'bypassPermissions'])
 
 export const PLAN_DEPENDENT = 'on Pro, Max, Ultra or Team plans in sessions that fetch feature flags'
 const OTHERWISE = 'otherwise'
 
-function permissions(l: ClaudeLayer): Record<string, unknown> {
-  const p = l.settings['permissions']
-  return p !== null && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {}
+/** The value as an object, or an empty one. Shared with the resolver. */
+export function asObject(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 }
 
 function setting(l: ClaudeLayer, key: string): unknown {
-  return permissions(l)[key]
+  return asObject(l.settings['permissions'])[key]
 }
 
 const src = (l: ClaudeLayer, setting: string, value: string, ignored = false): Source => {
@@ -70,10 +70,11 @@ const src = (l: ClaudeLayer, setting: string, value: string, ignored = false): S
 
 const builtIn = (value: string): Source => ({ layer: 'built-in', file: null, setting: 'built-in start', value })
 
-/** The first layer that sets `key` to "disable". */
+/** The first layer that sets `key` to "disable", at the top of the file (the documented form) or under `permissions`. */
 function disabledBy(layers: readonly ClaudeLayer[], key: string): Source | null {
   for (const l of layers) {
     if (l.state !== 'ok') continue
+    if (l.settings[key] === 'disable') return src(l, key, 'disable')
     if (setting(l, key) === 'disable') return src(l, `permissions.${key}`, 'disable')
   }
   return null
@@ -125,8 +126,7 @@ function evaluate(layers: readonly ClaudeLayer[], version: string): Outcome[] {
     if (word === 'auto' && noAuto) {
       out.push({ value: 'default', when: 'auto mode is turned off, so Manual', sources: [...passed, here, noAuto] })
     } else if (word === 'auto' && !autoExists) {
-      out.push({ value: 'auto', when: 'auto mode is available', sources: [...passed, here] })
-      out.push({ value: 'default', when: 'auto mode is not available in this version', sources: [...passed, here] })
+      out.push({ value: 'default', when: 'auto mode is not available in this version, so Manual', sources: [...passed, here] })
     } else if (word === 'bypassPermissions' && noBypass) {
       out.push({ value: 'default', when: 'bypass mode is blocked by disableBypassPermissionsMode, so Manual', sources: [...passed, here, noBypass] })
     } else {
@@ -176,19 +176,18 @@ function scopeText(s: VersionScope): string {
   return 'any version'
 }
 
-function dedupeSources(list: Source[]): Source[] {
+/** Drop repeated sources (same place, setting, value and ignored flag). Shared with the resolver. */
+export function dedupeSources(list: Source[]): Source[] {
   const seen = new Set<string>()
-  const out: Source[] = []
-  for (const s of list) {
-    const k = `${s.layer}|${s.file}|${s.setting}|${s.value}`
-    if (seen.has(k)) continue
+  return list.filter((s) => {
+    const k = `${s.layer}|${s.file}|${s.setting}|${s.value ?? ''}|${s.ignored ? 1 : 0}`
+    if (seen.has(k)) return false
     seen.add(k)
-    out.push(s)
-  }
-  return out
+    return true
+  })
 }
 
-const withoutIgnored = (list: Source[]): Source[] => dedupeSources(list).map(({ ignored: _ignored, ...rest }) => rest)
+const withoutIgnored = (list: Source[]): Source[] => dedupeSources(list.map(({ ignored: _ignored, ...rest }) => rest))
 
 function casesForUnknownVersion(layers: readonly ClaudeLayer[]): ModeCase[] {
   const perClass = CLASSES.map((c) => ({ c, out: evaluate(layers, c.rep) }))
