@@ -37,6 +37,7 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
+import { MAX_ITEM_BYTES, readRegularFile } from '../modules/agent-inventory/read.js'
 import { scanAgentBlock } from '../modules/agent-card/reach-input.js'
 import { orderScanOutput } from '../modules/agent-card/screen.js'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
@@ -517,7 +518,8 @@ function checkScanPath(absPath: string): { code: 'PATH_NOT_FOUND' | 'PATH_NOT_A_
 function headerName(cwd: string, policyName: string): string {
   if (existsSync(join(cwd, 'shipguard.policy.yml'))) return policyName
   try {
-    const name = (JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf-8')) as { name?: unknown }).name
+    const read = readRegularFile(join(cwd, 'package.json'), MAX_ITEM_BYTES)
+    const name = read.state === 'ok' ? (JSON.parse(read.text) as { name?: unknown }).name : undefined
     if (typeof name === 'string' && name.trim() !== '') return name.trim()
   } catch (err) {
     logger.debug(`header name: no readable package.json name (${err instanceof Error ? err.message : String(err)})`)

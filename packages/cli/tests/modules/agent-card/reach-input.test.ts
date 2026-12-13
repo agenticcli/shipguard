@@ -69,3 +69,12 @@ describe('agents wiring', () => {
     }
   })
 })
+
+describe('output safety', () => {
+  it('the JSON carries no raw permission rule text', async () => {
+    const out = await runAgents({ json: true }, { projectDir: proj, homeDir: home, consent: async () => true, lockDir: join(root, 'lock') })
+    const text = JSON.stringify(out.json)
+    expect(text).not.toContain('Bash(*)')
+    expect(text).toMatch(/Bash\(rule [0-9a-f]{8}\)/)
+  })
+})

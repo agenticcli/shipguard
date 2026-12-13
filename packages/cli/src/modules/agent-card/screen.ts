@@ -9,6 +9,7 @@
  *  - the cell words are the contract's words (none, asks, a model decides, silent); "sandboxed" comes from the flag;
  *  - no counts of ShipGuard rules; nothing from the paid tier is written in this file: paid rows arrive as data.
  */
+import { createHash } from 'node:crypto'
 import { APPROVE_HINT, shortDate } from '../change-guard/check.js'
 import { AXIS_KEYS, type AgentReachEntry, type AxisKey, type Cell, type Counts } from './axes.js'
 import { compareVersion, parseVersion } from './version.js'
@@ -124,7 +125,7 @@ function topCount(counts: Counts | undefined, value: string): number | null {
 
 /** The words of one cell. A cell that was not judged (or has no value) is "not judged": never a guess. */
 export function cellText(cell: Cell): string {
-  if (!cell.judged || cell.value === null) return 'not judged'
+  if (!cell.judged || cell.value === null || (cell.value as string) === 'unknown' || (cell.value as string) === 'other-program') return 'not judged'
   if (cell.sandboxed && cell.value === 'silent') return 'sandboxed'
   const n = topCount(cell.counts, cell.value)
   return n === null ? cell.value : `${cell.value}: ${n}`
@@ -377,8 +378,15 @@ export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREE
 // JSON
 // ---------------------------------------------------------------------------------------------
 
+/** A permission rule such as `Bash(python3 *)` never leaves in JSON: only the tool name, a short hash of the rule and nothing else. */
+const redactSetting = (setting: string): string => {
+  const open = setting.indexOf('(')
+  if (open <= 0 || !setting.endsWith(')')) return setting
+  return `${setting.slice(0, open)}(rule ${createHash('sha256').update(setting).digest('hex').slice(0, 8)})`
+}
+
 const pickSource = (s: AgentReachEntry['mode']['sources'][number]): AgentReachEntry['mode']['sources'][number] => ({
-  layer: s.layer, file: s.file, setting: s.setting,
+  layer: s.layer, file: s.file, setting: redactSetting(s.setting),
   ...(s.value !== undefined ? { value: s.value } : {}),
   ...(s.ignored !== undefined ? { ignored: s.ignored } : {}),
 })
