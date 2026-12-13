@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
-import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { logger } from './logger.js'
 import { DEFAULT_POLICY_PATH, DEFAULT_REPORT_DIR } from '@agenticcli/shared'
 
@@ -126,5 +127,31 @@ export function ensureShipguardDirIgnored(root: string): void {
     if (!existsSync(ignore)) writeFileSync(ignore, '*\n', 'utf-8')
   } catch (err) {
     if (!saveProblem(err)) logger.warn(`Could not write .shipguard/.gitignore: ${err instanceof Error ? err.message : err}`)
+  }
+}
+
+/**
+ * Write `path` atomically: a temp file with an unpredictable name, created only if the name is free (O_EXCL) and never through a
+ * symbolic link (O_NOFOLLOW where the system has it), then renamed over `path`. A cloned repo cannot plant a link at the temp name
+ * to make ShipGuard overwrite a file outside the project. Throws on failure; the temp file is removed.
+ */
+export function writeFileAtomic(path: string, data: string, mode?: number): void {
+  const tmp = `${path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`
+  const flag = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0)
+  try {
+    const fd = openSync(tmp, flag, mode ?? 0o666)
+    try {
+      writeFileSync(fd, data, 'utf-8')
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(tmp, path)
+  } catch (err) {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      // nothing to remove: the temp file was never created
+    }
+    throw err
   }
 }

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { Finding } from '@agenticcli/shared'
 import { cleanPath } from './safe-text.js'
-import { ensureShipguardDirIgnored, refuseWrite, saveProblem } from '../utils/paths.js'
+import { ensureShipguardDirIgnored, pathEscapeReason, refuseWrite, saveProblem, writeFileAtomic } from '../utils/paths.js'
 
 /**
  * Finding tracking across runs ("Verified by rescan").
@@ -206,19 +206,59 @@ export function allFixedLine(v: Verified, activeBlocking: number): string | null
 
 const TRACK_FILE = '.shipguard/tracked.json'
 
-/** Read a tracking-state file. `what` names it in the warning; the shape is checked, nothing else in it is trusted. */
+/** A state file is a few KB; anything bigger than this is not one. */
+const MAX_STATE_BYTES = 1_000_000
+const RULE_ID = /^[A-Za-z0-9._:-]{1,128}$/
+const HASH = /^[0-9a-f]{16}$/
+
+/** One entry of a state file, checked and cleaned (hidden characters as visible escapes), or null when it is not a valid entry. */
+function entryOf(e: unknown): Fingerprint | null {
+  if (typeof e !== 'object' || e === null) return null
+  const { rule, file, hash } = e as Record<string, unknown>
+  if (typeof rule !== 'string' || !RULE_ID.test(rule)) return null
+  if (typeof file !== 'string' || file.length === 0 || file.length > 4096) return null
+  if (typeof hash !== 'string' || !HASH.test(hash)) return null
+  return { rule, file: cleanPath(file), hash }
+}
+
+function entriesOf(list: unknown): Fingerprint[] | null {
+  if (!Array.isArray(list)) return null
+  const out: Fingerprint[] = []
+  for (const e of list) {
+    const entry = entryOf(e)
+    if (!entry) return null
+    out.push(entry)
+  }
+  return out
+}
+
+/**
+ * Read a tracking-state file. `what` names it in the warning. The file comes from the scanned repo, so nothing in it is trusted:
+ * a symbolic link or a file that is not a plain small file is not read, every entry is checked, and the warning never quotes the file.
+ * On any problem: one plain warning, and null (nothing is compared).
+ */
 function readState(p: string, what: string, outcome: string, warn: (m: string) => void): TrackingState | null {
   try {
-    const j = JSON.parse(readFileSync(p, 'utf-8')) as TrackingState
-    if (j?.version !== 1 || typeof j.runId !== 'string' || typeof j.scope !== 'string' || !Array.isArray(j.findings)) throw new Error('unexpected shape')
-    return j
-  } catch (err) {
-    warn(`Could not read ${what} (${err instanceof Error ? err.message : err}); ${outcome}`)
+    const st = lstatSync(p)
+    if (!st.isFile() || st.size > MAX_STATE_BYTES) throw new Error('not a plain state file')
+    const j = JSON.parse(readFileSync(p, 'utf-8')) as Record<string, unknown> | null
+    if (j?.version !== 1 || typeof j.runId !== 'string' || typeof j.scope !== 'string') throw new Error('unexpected shape')
+    const findings = entriesOf(j.findings)
+    const warnings = j.warnings === undefined ? undefined : entriesOf(j.warnings)
+    if (!findings || warnings === null) throw new Error('unexpected shape')
+    return { version: 1, runId: j.runId, scope: j.scope, findings, ...(warnings ? { warnings } : {}) }
+  } catch {
+    warn(`Could not read ${what}; ${outcome}`)
     return null
   }
 }
 
 export function readTracking(cwd: string, warn: (m: string) => void): TrackingState | null {
+  // The file, or a folder on the way to it, may be a symbolic link planted by the repo: not followed.
+  if (pathEscapeReason(cwd, TRACK_FILE) !== null) {
+    warn(`Could not read ${TRACK_FILE}; the fixed count starts again.`)
+    return null
+  }
   const p = join(cwd, TRACK_FILE)
   if (!existsSync(p)) return null
   return readState(p, TRACK_FILE, 'the fixed count starts again.', warn)
@@ -226,14 +266,12 @@ export function readTracking(cwd: string, warn: (m: string) => void): TrackingSt
 
 /** The committed baseline named by --baseline: the same format as the local state file. Null (with a warning) when it cannot be read. */
 export function readBaseline(file: string, warn: (m: string) => void): TrackingState | null {
-  return readState(file, `the baseline ${file}`, 'nothing is compared.', warn)
+  return readState(file, `the baseline ${cleanPath(file)}`, 'nothing is compared.', warn)
 }
 
 function writeState(p: string, state: TrackingState, mode: number): void {
   mkdirSync(dirname(p), { recursive: true })
-  const tmp = `${p}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(state), { encoding: 'utf-8', mode })
-  renameSync(tmp, p)
+  writeFileAtomic(p, JSON.stringify(state), mode)
 }
 
 export function writeTracking(cwd: string, state: TrackingState, warn: (m: string) => void): void {

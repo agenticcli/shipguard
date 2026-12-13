@@ -8,9 +8,9 @@
  * data enters only through the `plan` input, copied from the verified server block by the plan modules.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ensureShipguardDirIgnored, refuseWrite, saveProblem } from '../utils/paths.js'
+import { ensureShipguardDirIgnored, refuseWrite, saveProblem, writeFileAtomic } from '../utils/paths.js'
 import chalk from 'chalk'
 import { parseMaskedSecret } from './redact.js'
 import { cleanPath, escapeLines, visibleEscapes } from './safe-text.js'
@@ -350,9 +350,7 @@ export function writeLastRun(cwd: string, state: LastRunState, warn: (m: string)
   ensureShipguardDirIgnored(cwd)
   try {
     mkdirSync(dirname(p), { recursive: true })
-    const tmp = `${p}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(state), { encoding: 'utf-8', mode: 0o600 })
-    renameSync(tmp, p)
+    writeFileAtomic(p, JSON.stringify(state), 0o600)
   } catch (err) {
     if (!saveProblem(err)) warn(`Could not write ${LAST_RUN_FILE} (${err instanceof Error ? err.message : err}); repeat detection is off for this run.`)
   }

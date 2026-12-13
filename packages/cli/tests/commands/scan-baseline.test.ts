@@ -132,6 +132,22 @@ describe('--baseline', () => {
     }
   })
 
+  it('a baseline with a broken entry does not crash the scan, is not compared and does not read as all clean', async () => {
+    const dir = project()
+    await scanIn(dir, ['--write-baseline', 'good.json'])
+    const good = JSON.parse(readFileSync(join(dir, 'good.json'), 'utf-8')) as Record<string, unknown>
+    const body = (extra: Record<string, unknown>) => JSON.stringify({ ...good, ...extra })
+    for (const [name, extra] of [['null-finding.json', { findings: [null] }], ['null-warning.json', { warnings: [null, 3] }]] as const) {
+      writeFileSync(join(dir, name), body(extra))
+      const run = await scanIn(dir, ['--baseline', name])
+      expect(run.code, name).toBe(0)
+      expect(run.stderr).toMatch(/Could not read the baseline/)
+      expect(run.stderr).not.toMatch(/Unhandled|TypeError/)
+      expect(run.json?.verified.compared).toBe(false)
+      expect(run.json?.verified.fixed).toEqual([])
+    }
+  })
+
   it('a baseline from other rules is not compared', async () => {
     const dir = project()
     mkdirSync(join(dir, 'sub'))
