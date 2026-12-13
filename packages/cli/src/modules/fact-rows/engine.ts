@@ -1,0 +1,114 @@
+/**
+ * fact-rows/engine.ts: (local facts, rows) -> matched rows. Pure and deterministic: no file, no network, no clock; the same
+ * input gives the same output in the same order. Unknown is never a match: an unread mode or version applies a row only when
+ * the row is open-ended on that side (`any` modes, a scope with no bounds).
+ */
+import type { Axis, CellValue, FactRow } from './rows.js'
+
+export interface ReachCell { value: CellValue | null; judged: boolean }
+/** The part of an agentReach agent entry the engine reads. */
+export interface ReachAgent {
+  id: string
+  version: { value: string | null }
+  mode: { value: string | null }
+  axes: Record<Axis, ReachCell>
+}
+export interface PlainFact { kind: string; key: string; value: string }
+export interface LocalFacts {
+  agents: readonly ReachAgent[]
+  facts: readonly PlainFact[]
+  packages: ReadonlyArray<{ name: string; version: string | null }>
+}
+
+export interface RowMatch {
+  id: string
+  agent: string
+  status: 'open' | 'clear'
+  axis?: Axis
+  severity?: FactRow['severity']
+  fix?: string
+  vendorDoc?: FactRow['vendorDoc']
+  advisory?: FactRow['advisory']
+  /** What on this machine made the row apply, in words the person can check. */
+  evidence: string
+}
+export interface RowResult { open: RowMatch[]; clear: RowMatch[] }
+
+const parse = (v: string): [number, number, number] | null => {
+  const m = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/.exec(v)
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+const cmp = (a: [number, number, number], b: [number, number, number]): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+
+/** `from` inclusive, `before` exclusive; an unknown version holds only for a scope with no bounds. */
+export function inScope(version: string | null, s: { from: string | null; before: string | null }): boolean {
+  if (s.from === null && s.before === null) return true
+  const v = version === null ? null : parse(version)
+  if (!v) return false
+  const lo = s.from === null ? null : parse(s.from)
+  const hi = s.before === null ? null : parse(s.before)
+  return (lo === null || cmp(v, lo) >= 0) && (hi === null || cmp(v, hi) < 0)
+}
+
+/** A small semver range: comparators >=, >, <=, <, = or a bare version, joined by spaces (and) and `||` (or). A bad range is false. */
+export function inRange(version: string | null, range: string): boolean {
+  const v = version === null ? null : parse(version)
+  if (!v) return false
+  for (const alt of range.split('||')) {
+    const parts = alt.trim().split(/\s+/).filter((p) => p !== '')
+    if (parts.length === 0) continue
+    const ok = parts.every((p) => {
+      const m = /^(>=|<=|>|<|=)?([0-9]+\.[0-9]+\.[0-9]+)$/.exec(p)
+      if (!m) return false
+      const c = cmp(v, parse(m[2]!)!)
+      switch (m[1]) {
+        case '>=': return c >= 0
+        case '>': return c > 0
+        case '<=': return c <= 0
+        case '<': return c < 0
+        default: return c === 0
+      }
+    })
+    if (ok) return true
+  }
+  return false
+}
+
+const base = (row: FactRow, status: 'open' | 'clear', evidence: string): RowMatch => ({
+  id: row.id, agent: row.agent, status, evidence,
+  ...(row.axis !== undefined && { axis: row.axis }),
+  ...(row.severity !== undefined && { severity: row.severity }),
+  ...(row.fix !== undefined && { fix: row.fix }),
+  ...(row.vendorDoc !== undefined && { vendorDoc: row.vendorDoc }),
+  ...(row.advisory !== undefined && { advisory: row.advisory }),
+})
+
+export function evaluateRows(rows: readonly FactRow[], local: LocalFacts): RowResult {
+  const out: RowResult = { open: [], clear: [] }
+  for (const row of rows) {
+    if (row.package) {
+      const pkg = row.package
+      const hit = local.packages.find((p) => p.name === pkg.name && inRange(p.version, pkg.versions))
+      if (hit) out.open.push(base(row, 'open', `${hit.name}@${hit.version}`))
+      continue
+    }
+    if (row.match) {
+      const m = row.match
+      const hit = local.facts.find((f) => f.kind === m.kind && (m.key === undefined || f.key === m.key) && (m.equals === undefined || f.value === String(m.equals)))
+      if (hit) out.open.push(base(row, 'open', `${hit.kind}: ${hit.key}`))
+      continue
+    }
+    const agent = local.agents.find((a) => a.id === row.agent)
+    if (!agent || row.axis === undefined) continue
+    const mode = agent.mode.value
+    if (!row.modes.includes('any') && (mode === null || !row.modes.includes(mode))) continue
+    if (!inScope(agent.version.value, row.versionScope)) continue
+    const cell = agent.axes[row.axis]
+    if (!cell.judged || cell.value === null) continue
+    const fires = (row.when ?? ['silent']).includes(cell.value)
+    const hit = base(row, fires ? 'open' : 'clear', `${row.agent} ${row.axis}: ${cell.value}`)
+    if (fires) out.open.push(hit)
+    else out.clear.push(hit)
+  }
+  return out
+}
