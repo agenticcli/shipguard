@@ -159,6 +159,36 @@ function markSubstitutions(stage: string): string {
 }
 
 /**
+ * What a shell runs. A shell's one-letter flags are switches (`-e`, `-x`, `-u`, `-p`) and can be joined (`-euo pipefail`); only
+ * `-c` (the next word is the code), `-s` (read the program from the pipe) and `-o` / `-O` (the next word is an option name) change
+ * what runs or take a word. Any other flag, however many, leaves the program to come from the pipe unless a file or code is given.
+ */
+function shellExecutedInputs(args: string[]): string[] {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (a === '--') continue
+    if (STDIN_FILES.has(a)) return ['stdin']
+    if (a === '--rcfile' || a === '--init-file') {
+      i++
+      continue
+    }
+    if (/^--/.test(a)) continue
+    if (/^[-+][A-Za-z]+$/.test(a)) {
+      if (/^-[A-Za-z]*c/.test(a)) {
+        const code = args[i + 1]
+        return code === undefined ? [] : STDIN_FILES.has(code) ? ['stdin'] : [code]
+      }
+      if (/^-[A-Za-z]*s/.test(a)) return ['stdin']
+      if (/[oO]/.test(a)) i++
+      continue
+    }
+    if (a.startsWith('-') || a.startsWith('+')) continue
+    return [a]
+  }
+  return ['stdin']
+}
+
+/**
  * What an interpreter stage runs, as evidence: 'stdin' when it reads its program from the pipe, the word itself when the program is
  * a file or a `-c` / `-e` string (an argument), nothing when it only runs a module or reads the pipe as data.
  * `curl u | bash ./setup.sh` runs the file and hands the pipe to it as input: that is not "runs what the address serves".
@@ -173,13 +203,14 @@ function executedInputs(words: string[]): string[] {
     return file === undefined ? [] : STDIN_FILES.has(file) ? ['stdin'] : [file]
   }
   const shell = SHELL_PROGRAMS.has(prog)
+  if (shell) return shellExecutedInputs(args)
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
     const low = a.toLowerCase()
     if (a === '--') continue
-    if (STDIN_FILES.has(a) || (a === '-s' && shell)) return ['stdin']
+    if (STDIN_FILES.has(a)) return ['stdin']
     if (a === '-m') return []
-    if (CODE_FLAGS.has(low) || (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(a))) {
+    if (CODE_FLAGS.has(low)) {
       const code = args[i + 1]
       return code === undefined ? [] : STDIN_FILES.has(code) ? ['stdin'] : [code]
     }
@@ -260,7 +291,9 @@ function gitForm(launcher: string, spec: string): LaunchForm {
 // ---- npm family ------------------------------------------------------------------------------------------------------
 
 const NPM_FLAGS_NO_VALUE = new Set(['-y', '--yes', '-n', '--no', '--no-install', '-q', '--quiet', '--prefer-online', '--prefer-offline', '--offline', '--no-yes', '--bun', '-b', '--silent', '--ignore-scripts', '--no-fund', '--no-audit', '--force', '-f'])
-const NPM_FLAGS_VALUE = new Set(['-p', '--package', '-c', '--call', '--registry', '--cache', '--userconfig', '--prefix', '--loglevel', '-w', '--workspace'])
+/** Options with a value that do not change where the code comes from. A registry, a user config or an inline call (`--call`, `-c`) are left out on purpose: they are not read. */
+const NPM_FLAGS_VALUE = new Set(['-p', '--package', '--cache', '--prefix', '--loglevel', '-w', '--workspace'])
+const NPM_FLAGS_EQ_OK = new Set(['--cache', '--prefix', '--loglevel', '--workspace', '--yes', '--no', '--fund', '--audit', '--ignore-scripts', '--prefer-online', '--prefer-offline', '--offline', '--silent', '--quiet', '--force'])
 
 function npmSpecForm(launcher: string, spec: string): LaunchForm {
   if (/^(?:file:|\.{0,2}\/|~\/|\/|[A-Za-z]:[\\/])/.test(spec)) return { form: 'local-path', pin: 'local-file', launcher, reason: 'runs code from a file on this machine' }
@@ -294,7 +327,7 @@ function npmFamily(launcher: string, rest: string[]): LaunchForm {
       specs.push(rest[++i])
     } else if (a.startsWith('--package=')) specs.push(a.slice('--package='.length))
     else if (NPM_FLAGS_VALUE.has(a)) i++
-    else if (NPM_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('='))) continue
+    else if (NPM_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('=') && NPM_FLAGS_EQ_OK.has(a.slice(0, a.indexOf('='))))) continue
     else if (a.startsWith('-')) return { form: 'npm-package', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
     else {
       first = a
@@ -367,8 +400,26 @@ function pyFamily(launcher: string, rest: string[]): LaunchForm {
 const DOCKER_FLAGS_VALUE = new Set(['-e', '--env', '-v', '--volume', '-p', '--publish', '--name', '-w', '--workdir', '-u', '--user', '--network', '--net', '--entrypoint', '--mount', '-l', '--label', '--platform', '--env-file', '--cap-add', '--cap-drop', '-m', '--memory', '--cpus', '--restart', '--add-host', '--hostname', '-h', '--pull', '--security-opt', '--device', '--tmpfs', '--log-driver', '--ulimit', '--pid', '--ipc', '--runtime', '--user-agent', '--group-add', '-a', '--attach', '--cidfile', '--dns'])
 const DOCKER_FLAGS_NO_VALUE = new Set(['-i', '--interactive', '-t', '--tty', '-it', '-ti', '--rm', '-d', '--detach', '--init', '--read-only', '--privileged', '--sig-proxy', '-q', '--quiet', '--no-healthcheck', '--oom-kill-disable'])
 
-/** A bind-mount source that is the whole host disk (`/`, `//`) or the container engine's own socket. */
-const hostWideSource = (src: string): boolean => /^\/+$/.test(src) || /(?:^|\/)(?:docker|podman)\.sock$/.test(src)
+/**
+ * A bind-mount source that is the whole host disk (`/`, `//`, `/./`, `/etc/..`), raw devices (`/dev`, `/dev/sda`), the container
+ * engine's own socket, or a path we cannot read for sure (a variable, `~`, or a relative path that climbs out with `..`).
+ * The path is resolved first, so dot parts cannot hide the root.
+ */
+function hostWideSource(src: string): boolean {
+  if (/[$`~%]/.test(src)) return true
+  const parts: string[] = []
+  let climbed = false
+  for (const seg of src.split('/')) {
+    if (seg === '' || seg === '.') continue
+    if (seg === '..') {
+      if (parts.length > 0) parts.pop()
+      else climbed = true
+    } else parts.push(seg)
+  }
+  const socket = parts.length > 0 && /^(?:docker|podman)\.sock$/.test(parts[parts.length - 1])
+  if (src.startsWith('/')) return parts.length === 0 || parts[0] === 'dev' || socket
+  return climbed || socket
+}
 /** Capabilities that give a container the host's administrator rights. */
 const WIDE_CAPS = new Set(['all', 'sys_admin', 'sys_ptrace', 'sys_module', 'dac_read_search'])
 
@@ -377,6 +428,7 @@ function hostWideOption(name: string, value: string): boolean {
   if (name === '--privileged') return value !== 'false'
   if (name === '-v' || name === '--volume') return hostWideSource(value.split(':')[0])
   if (name === '--mount') return value.split(',').some((kv) => /^(?:source|src)=/.test(kv) && hostWideSource(kv.slice(kv.indexOf('=') + 1)))
+  if (name === '--device') return true // any raw device handed to the container
   if (name === '--pid' || name === '--userns' || name === '--uts') return value === 'host'
   if (name === '--cap-add') return WIDE_CAPS.has(value.toLowerCase().replace(/^cap_/, ''))
   if (name === '--security-opt') return /unconfined|systempaths/i.test(value)
@@ -404,7 +456,7 @@ function imageForm(launcher: string, rest: string[]): LaunchForm {
   }
   const out = imageSpecForm(launcher, image)
   // A digest fixes the image, not what it may touch: with host-wide access the answer is "not judged", never "fixed".
-  return hostWide && out.pin === 'fixed' ? { ...out, pin: 'unknown', reason: 'image fixed by its digest, but it runs with access to the whole host: not judged' } : out
+  return hostWide && out.pin === 'fixed' ? { ...out, pin: 'unknown', reason: 'image fixed by its digest, but it runs with access to the host, or a mount or device we cannot read for sure: not judged' } : out
 }
 
 function imageSpecForm(launcher: string, image: string | undefined): LaunchForm {
@@ -460,7 +512,12 @@ function fromWords(words: string[], depth: number): LaunchForm | null {
     if (w.length === 0) return { form: 'inner-shell', pin: 'opaque', launcher: 'cmd', reason: 'a shell wrapper we cannot read' }
   }
   // Wrappers that do not change what runs: `env A=b npx x`, `sudo`, `exec`.
-  while (w.length > 1 && (PREFIX_WORDS.has(baseName(w[0])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]))) w = w.slice(1)
+  let packageConfigInEnv = false
+  while (w.length > 1 && (PREFIX_WORDS.has(baseName(w[0])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]))) {
+    // `npm_config_registry=...` changes where a package comes from, as the same option on the command line does.
+    if (/^npm_config_/i.test(w[0])) packageConfigInEnv = true
+    w = w.slice(1)
+  }
   const prog = baseName(w[0])
   const rest = w.slice(1)
 
@@ -468,10 +525,14 @@ function fromWords(words: string[], depth: number): LaunchForm | null {
     const ci = rest.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))
     if (ci >= 0 && rest[ci + 1] !== undefined) return fromLine(rest[ci + 1], depth + 1, prog)
   }
-  if (prog === 'npx' || prog === 'bunx') return npmFamily(prog, rest)
-  if ((prog === 'pnpm' || prog === 'yarn') && rest[0] === 'dlx') return npmFamily(`${prog} dlx`, rest.slice(1))
-  if (prog === 'npm' && (rest[0] === 'exec' || rest[0] === 'x')) return npmFamily('npm exec', rest.slice(1))
-  if (prog === 'bun' && rest[0] === 'x') return npmFamily('bun x', rest.slice(1))
+  const npmLaunch = (launcher: string, args: string[]): LaunchForm => {
+    const f = npmFamily(launcher, args)
+    return packageConfigInEnv && f.pin === 'fixed' ? { ...f, pin: 'unknown', reason: 'a package setting is given in the environment of the command: not judged' } : f
+  }
+  if (prog === 'npx' || prog === 'bunx') return npmLaunch(prog, rest)
+  if ((prog === 'pnpm' || prog === 'yarn') && rest[0] === 'dlx') return npmLaunch(`${prog} dlx`, rest.slice(1))
+  if (prog === 'npm' && (rest[0] === 'exec' || rest[0] === 'x')) return npmLaunch('npm exec', rest.slice(1))
+  if (prog === 'bun' && rest[0] === 'x') return npmLaunch('bun x', rest.slice(1))
   if (prog === 'uvx') return pyFamily('uvx', rest)
   if (prog === 'uv' && rest[0] === 'tool' && rest[1] === 'run') return pyFamily('uv tool run', rest.slice(2))
   if (prog === 'pipx' && rest[0] === 'run') return pyFamily('pipx run', rest.slice(1))

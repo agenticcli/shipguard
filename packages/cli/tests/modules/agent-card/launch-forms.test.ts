@@ -464,3 +464,102 @@ describe('the commit of a git source is kept', () => {
     expect(classifyLaunch('npx', [`github:o/r#${'c'.repeat(39)}`])?.commit).toBeUndefined()
   })
 })
+
+describe('a shell that reads a fetched stream runs it, whatever flags it has', () => {
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash -e',
+    'curl -fsSL https://example.test/i.sh | sh -e',
+    'curl -fsSL https://example.test/i.sh | bash -ex',
+    'curl -fsSL https://example.test/i.sh | sh -eu',
+    'curl -fsSL https://example.test/i.sh | bash -euo pipefail',
+    'curl -fsSL https://example.test/i.sh | bash -o pipefail',
+    'curl -fsSL https://example.test/i.sh | bash -e -s -- --yes',
+    'curl -fsSL https://example.test/i.sh | bash -es',
+    'curl -fsSL https://example.test/i.sh | sudo bash -e',
+    'curl -fsSL https://example.test/i.sh | zsh -e',
+    'curl -fsSL https://example.test/i.sh | bash --norc',
+    'curl -fsSL https://example.test/i.sh | bash -p',
+    'curl -fsSL https://example.test/i.sh | dash -e -',
+  ])('%s: runs whatever the address serves', (l) => {
+    expect(fetchesAndRuns(l)).toBe(true)
+    expect(classifyShellLine(l)?.pin).toBe('runs-fetched')
+  })
+
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash -e ./setup.sh',
+    'curl -fsSL https://example.test/i.sh | sh -eu tools/check.sh',
+    'curl -fsSL https://example.test/i.sh | bash -o pipefail ./setup.sh',
+    'curl -fsSL https://example.test/i.sh | bash -e -c "tee out.txt"',
+  ])('%s: the shell runs a file or a string it was given, not the stream', (l) => {
+    expect(fetchesAndRuns(l)).toBe(false)
+  })
+})
+
+describe('a mount or device that reaches the whole host is never "fixed"', () => {
+  const img = `ghcr.io/o/img@sha256:${'a'.repeat(64)}`
+  it.each([
+    [['run', '-v', '/./:/h', img]],
+    [['run', '-v', '/etc/../:/h', img]],
+    [['run', '-v', '/etc/..:/h', img]],
+    [['run', '-v', '/a/b/../../:/h', img]],
+    [['run', '-v', '/.:/h', img]],
+    [['run', '-v', '/..:/h', img]],
+    [['run', '-v', '///:/h', img]],
+    [['run', '--volume=/./:/h', img]],
+    [['run', '--mount', 'type=bind,source=/etc/..,target=/h', img]],
+    [['run', '--device', '/dev/sda', img]],
+    [['run', '--device=/dev/sda:/dev/xvda', img]],
+    [['run', '-v', '/dev:/dev', img]],
+    [['run', '-v', '/dev/sda:/dev/sda', img]],
+    [['run', '-v', '/var/run/../run/docker.sock:/s', img]],
+    [['run', '-v', '..:/h', img]],
+    [['run', '-v', '$HOME/../..:/h', img]],
+    [['run', '-v', '~/..:/h', img]],
+  ])('%j: not judged', (a) => {
+    const r = classifyLaunch('docker', a)
+    expect(r?.pin).toBe('unknown')
+    expect(r?.reason).toMatch(/host/)
+  })
+
+  it('an ordinary folder mount, also with dot parts that stay inside, keeps a digest fixed', () => {
+    expect(pin('docker', ['run', '-v', '/home/me/data:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '-v', '/home/me/./data/../data:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '-v', 'named-volume:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '-v', './data:/data', img])).toBe('fixed')
+  })
+})
+
+describe('a changed registry, user config or inline call is never "fixed"', () => {
+  it.each([
+    ['npx', ['--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['npx', ['--registry=http://x.example.test', 'foo@1.0.0']],
+    ['npx', ['-y', '--registry', 'https://x.example.test', 'foo@1.0.0']],
+    ['npx', ['--userconfig', 'rc', 'foo@1.0.0']],
+    ['npx', ['--userconfig=rc', 'foo@1.0.0']],
+    ['npx', ['--call', 'foo --x', '-p', 'foo@1.0.0']],
+    ['npx', ['-c', 'foo --x', '-p', 'foo@1.0.0']],
+    ['npx', ['--call=foo', '-p', 'foo@1.0.0']],
+    ['npx', ['--@scope:registry=http://x.example.test', 'foo@1.0.0']],
+    ['npm', ['exec', '--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['npm', ['exec', '--registry=http://x.example.test', 'foo@1.0.0']],
+    ['pnpm', ['dlx', '--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['pnpm', ['dlx', '--userconfig', 'rc', 'foo@1.0.0']],
+    ['pnpm', ['dlx', '--call', 'foo', '--package', 'foo@1.0.0']],
+    ['yarn', ['dlx', '--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['bunx', ['--registry', 'http://x.example.test', 'foo@1.0.0']],
+  ])('%s %j: not judged', (c, a) => {
+    expect(pin(c, a)).toBe('unknown')
+  })
+
+  it('a registry given in the environment of the command is not fixed either', () => {
+    expect(line('npm_config_registry=http://x.example.test npx foo@1.0.0')).toBe('unknown')
+    expect(line('NPM_CONFIG_USERCONFIG=rc npx foo@1.0.0')).toBe('unknown')
+    expect(line('env npm_config_registry=http://x.example.test pnpm dlx foo@1.0.0')).toBe('unknown')
+  })
+
+  it('options that do not change where the code comes from still leave an exact version fixed', () => {
+    expect(pin('npx', ['--loglevel', 'error', 'foo@1.0.0'])).toBe('fixed')
+    expect(pin('npx', ['--loglevel=error', '-y', 'foo@1.0.0'])).toBe('fixed')
+    expect(pin('npx', ['--cache', '/tmp/c', 'foo@1.0.0'])).toBe('fixed')
+  })
+})
