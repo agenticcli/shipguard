@@ -52,6 +52,22 @@ describe('validateRow is exactly the row format', () => {
     expect(validateRow(good({ axis: undefined, match: { kind: 'zz.kind', key: 'k', equals: true } }))).not.toBeNull()
     expect(validateRow(good({ axis: undefined, package: { name: 'zz-pkg', versions: '<1.0.0' }, advisory: { id: 'ZZ-1', text: 'Made-up text.' } }))).not.toBeNull()
   })
+  it('an axis together with a match is one row (both must hold), with or without `when`; a lone `when` on a match row is not', () => {
+    const both = validateRow(good({ match: { kind: 'zz.kind', key: 'k', equals: 'present' } }))
+    expect(both).toMatchObject({ axis: 'runPrograms', match: { kind: 'zz.kind', key: 'k', equals: 'present' } })
+    expect(validateRow(good({ when: ['silent', 'asks'], match: { kind: 'zz.kind' } }))).toMatchObject({ axis: 'runPrograms', when: ['silent', 'asks'], match: { kind: 'zz.kind' } })
+    expect(validateRow(good({ axis: undefined, when: ['silent'], match: { kind: 'zz.kind' } }))).toBeNull()
+  })
+  it('loadRows keeps an axis+match row and still counts the other mixes as ignored', () => {
+    const entries = [
+      enc(good({ id: 'zz-both', match: { kind: 'zz.kind' } })),
+      enc(good({ id: 'zz-axis-pkg', package: { name: 'zz-pkg', versions: '<1.0.0' } })),
+      enc(good({ id: 'zz-all-three', match: { kind: 'zz.kind' }, package: { name: 'zz-pkg', versions: '<1.0.0' } })),
+    ].join('|')
+    const out = loadRows([{ id: 'sgmod-fact-rows.rows.x', matcher: { patterns: [entries] } }])
+    expect(out.rows.map((r) => r.id)).toEqual(['zz-both'])
+    expect(out.ignored).toBe(2)
+  })
   it.each([
     ['unknown key', { extra: true }],
     ['bad status', { status: 'maybe' }],
@@ -65,7 +81,10 @@ describe('validateRow is exactly the row format', () => {
     ['when without axis', { axis: undefined, match: { kind: 'zz.kind' }, when: ['silent'] }],
     ['http doc url', { vendorDoc: { url: 'http://example.com/x', readOn: '2026-12-13' } }],
     ['bad doc date', { vendorDoc: { url: 'https://example.com/x', readOn: 'yesterday' } }],
-    ['two ways to match', { match: { kind: 'zz.kind' } }],
+    ['axis and package', { package: { name: 'zz-pkg', versions: '<1.0.0' } }],
+    ['match and package', { axis: undefined, match: { kind: 'zz.kind' }, package: { name: 'zz-pkg', versions: '<1.0.0' } }],
+    ['axis, match and package', { match: { kind: 'zz.kind' }, package: { name: 'zz-pkg', versions: '<1.0.0' } }],
+    ['when with a package', { axis: undefined, when: ['silent'], package: { name: 'zz-pkg', versions: '<1.0.0' } }],
     ['no way to match', { axis: undefined }],
     ['match with unknown key', { axis: undefined, match: { kind: 'zz.kind', regex: '.*' } }],
     ['package without versions', { axis: undefined, package: { name: 'zz-pkg' } }],

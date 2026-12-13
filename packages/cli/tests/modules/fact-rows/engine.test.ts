@@ -4,6 +4,7 @@ import { evaluateRows, evaluateServedRows, inRange, inScope, type LocalFacts, ty
 import { validateRow, type FactRow } from '../../../src/modules/fact-rows/rows.js'
 
 type Cell = ReachAgent['axes']['runPrograms']
+type CellValueList = Array<NonNullable<Cell['value']>> | undefined
 const cell = (value: Cell['value'], judged = true): Cell => ({ value, judged })
 const agent = (over: { id?: string; version?: string | null; mode?: string | null; run?: Cell } = {}): ReachAgent => ({
   id: over.id ?? 'agent-one',
@@ -97,6 +98,84 @@ describe('plain fact and package rows', () => {
     const { status: _s, ...served } = { id: 'zz-row-a', agent: 'agent-one', modes: ['manual'], versionScope: { from: null, before: null }, axis: 'runPrograms', status: 'open' }
     const r = validateRow(served)!
     expect(evaluateRows([r], local([agent()])).open).toMatchObject([{ id: 'zz-row-a', status: 'open' }])
+  })
+})
+
+describe('axis and match together: both must hold', () => {
+  const M = { kind: 'zz.kind', key: 'k', equals: 'present' }
+  const holds: PlainFact[] = [{ kind: 'zz.kind', key: 'k', value: 'present' }]
+  const other: PlainFact[] = [{ kind: 'zz.kind', key: 'k', value: 'absent' }]
+  const otherKey: PlainFact[] = [{ kind: 'zz.kind', key: 'elsewhere', value: 'absent' }]
+  type State = 'open' | 'clear' | 'neither'
+  const run = (r: FactRow, run: Cell, facts: PlainFact[], ag: ReachAgent = agent({ run })): State => {
+    const out = evaluateRows([r], local([ag], { facts }))
+    return out.open.length === 1 && out.clear.length === 0 ? 'open' : out.clear.length === 1 && out.open.length === 0 ? 'clear' : out.open.length + out.clear.length === 0 ? 'neither' : (() => { throw new Error('row in both lists') })()
+  }
+  it.each<[string, Cell, PlainFact[], State]>([
+    ['both hold', cell('silent'), holds, 'open'],
+    ['only the axis holds, the fact has another value', cell('silent'), other, 'clear'],
+    ['only the axis holds, the fact was not read', cell('silent'), [], 'neither'],
+    ['only the axis holds, another key was read', cell('silent'), otherKey, 'neither'],
+    ['only the fact holds', cell('asks'), holds, 'clear'],
+    ['neither holds', cell('asks'), other, 'clear'],
+    ['axis does not hold, fact not read', cell('asks'), [], 'clear'],
+    ['axis not read, the fact holds', cell(null, false), holds, 'neither'],
+    ['axis not read, the fact was not read', cell(null, false), [], 'neither'],
+    ['axis not read, the fact has another value', cell(null, false), other, 'clear'],
+    ['axis judged but no value, the fact holds', cell(null, true), holds, 'neither'],
+  ])('%s', (_name, c, facts, want) => {
+    expect(run(row({ match: M }), c, facts)).toBe(want)
+  })
+  it('open carries both pieces of evidence; clear names the side that was proven false', () => {
+    const open = evaluateRows([row({ match: M })], local([agent()], { facts: holds })).open[0]!
+    expect(open).toMatchObject({ id: 'zz-row-a', status: 'open', axis: 'runPrograms', evidence: 'agent-one runPrograms: silent; zz.kind: k' })
+    expect(evaluateRows([row({ match: M })], local([agent()], { facts: other })).clear[0]!.evidence).toBe('zz.kind: k')
+    expect(evaluateRows([row({ match: M })], local([agent({ run: cell('asks') })], { facts: holds })).clear[0]!.evidence).toBe('agent-one runPrograms: asks')
+  })
+  it('a match with no key or no equals is never proven false by a missing fact; the axis can still clear it', () => {
+    const kindOnly = row({ match: { kind: 'zz.kind' } })
+    expect(run(kindOnly, cell('silent'), holds)).toBe('open')
+    expect(run(kindOnly, cell('silent'), [])).toBe('neither')
+    expect(run(kindOnly, cell('silent'), other)).toBe('open')
+    expect(run(kindOnly, cell('asks'), [])).toBe('clear')
+    expect(run(row({ match: { kind: 'zz.kind', key: 'k' } }), cell('silent'), [])).toBe('neither')
+  })
+  // The `when` narrowing: a row with a narrowing set fires only for the listed cell values, whatever the fact says.
+  it.each<[string, CellValueList, Cell, State]>([
+    ['default (silent) and a silent cell', undefined, cell('silent'), 'open'],
+    ['default (silent) and an asks cell', undefined, cell('asks'), 'clear'],
+    ['when asks and an asks cell', ['asks'], cell('asks'), 'open'],
+    ['when asks and a silent cell: narrowed away', ['asks'], cell('silent'), 'clear'],
+    ['when silent+asks and an asks cell', ['silent', 'asks'], cell('asks'), 'open'],
+    ['when a model decides and a model-decides cell', ['a model decides'], cell('a model decides'), 'open'],
+    ['when a model decides and a none cell: narrowed away', ['a model decides'], cell('none'), 'clear'],
+    ['when asks and an unread cell', ['asks'], cell(null, false), 'neither'],
+  ])('when: %s (the fact holds)', (_name, when, c, want) => {
+    expect(run(row({ match: M, ...(when && { when }) }), c, holds)).toBe(want)
+  })
+  it('mode, version scope and a missing agent apply nothing, as for any axis row', () => {
+    const r = row({ match: M, versionScope: { from: '1.5.0', before: '2.5.0' } })
+    expect(run(r, cell('silent'), holds)).toBe('open')
+    expect(run(r, cell('silent'), holds, agent({ mode: 'auto' }))).toBe('neither')
+    expect(run(r, cell('silent'), holds, agent({ version: '2.5.0' }))).toBe('neither')
+    expect(run(r, cell('silent'), holds, agent({ version: null }))).toBe('neither')
+    expect(run(r, cell('silent'), holds, agent({ id: 'agent-two' }))).toBe('neither')
+    expect(run(row({ match: M, agent: 'agent-two' }), cell('silent'), holds)).toBe('neither')
+  })
+  it('the same input gives the same output and the input is not changed', () => {
+    const l = local([agent()], { facts: holds })
+    const before = JSON.stringify(l)
+    const rows = [row({ match: M })]
+    expect(JSON.stringify(evaluateRows(rows, l))).toBe(JSON.stringify(evaluateRows(rows, l)))
+    expect(JSON.stringify(l)).toBe(before)
+  })
+  it('served as an entry, an axis+match row loads and fires; an axis+package row is ignored', () => {
+    const enc = (o: unknown): string => Buffer.from(JSON.stringify(o), 'utf8').toString('base64url')
+    const base = { agent: 'agent-one', modes: ['manual'], versionScope: { from: null, before: null }, axis: 'runPrograms' }
+    const rules = [{ id: 'sgmod-fact-rows.rows.x', matcher: { patterns: [`${enc({ ...base, id: 'zz-both', match: M })}|${enc({ ...base, id: 'zz-bad', package: { name: 'zz-pkg', versions: '<1.0.0' } })}`] } }]
+    const out = evaluateServedRows(rules, local([agent()], { facts: holds }))
+    expect(out.open.map((m) => m.id)).toEqual(['zz-both'])
+    expect(out.ignored).toBe(1)
   })
 })
 

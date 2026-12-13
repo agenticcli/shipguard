@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, unlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { approveSetup, checkSetup, detectChanges, loadSalt, lockPath, lockRewriteLine, projectIdOf, readLock, renderLines, saltPath } from '../../src/modules/change-guard/index.js'
@@ -113,6 +113,30 @@ describe('lock that cannot be trusted is never "all quiet"', () => {
     const body = JSON.parse(readFileSync(lockPath(dir), 'utf8')) as Record<string, unknown>
     writeFileSync(lockPath(dir), JSON.stringify({ ...body, lockSha256: sha('0') }), { mode: 0o600 })
     never(baseFacts(), 'lock-tampered')
+  })
+
+  it('a lock with an unknown layout number is not trusted and is not called older', () => {
+    approve(baseFacts())
+    const body = JSON.parse(readFileSync(lockPath(dir), 'utf8')) as Record<string, unknown>
+    for (const schema of ['shipguard-agent-lock/0', 'shipguard-agent-lock/4', 'shipguard-agent-lock/99']) {
+      writeFileSync(lockPath(dir), JSON.stringify({ ...body, schema }), { mode: 0o600 })
+      expect(readLock(dir).state, schema).toBe('unknown-schema')
+      expect(checkSetup(baseFacts(), { dir }).state, schema).toBe('lock-unknown')
+      const out = lines(baseFacts())
+      expect(out).toContain('layout this version of ShipGuard does not know')
+      expect(out).toContain('approve again')
+      expect(out).not.toContain('older version')
+      expect(out).not.toContain('all quiet')
+    }
+    // Only the two earlier layouts read as older.
+    for (const schema of ['shipguard-agent-lock/1', 'shipguard-agent-lock/2']) {
+      writeFileSync(lockPath(dir), JSON.stringify({ ...body, schema }), { mode: 0o600 })
+      expect(readLock(dir).state, schema).toBe('older')
+    }
+    // Approving again replaces an unknown layout.
+    writeFileSync(lockPath(dir), JSON.stringify({ ...body, schema: 'shipguard-agent-lock/4' }), { mode: 0o600 })
+    approve(baseFacts())
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('quiet')
   })
 
   it('an older lock gets its own plain line and still fails safe', () => {
@@ -443,7 +467,7 @@ describe('the rewrite line', () => {
     expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('none'))))).toBeNull()
   })
   it('a deny rule that names the lock folder closes the write route, but not the run-programs route', () => {
-    const deny = (c: ReturnType<typeof claude>): void => void c.denyRules.push('Write(/home/me/.config/shipguard/**)')
+    const deny = (c: ReturnType<typeof claude>): void => void c.denyRules.push('Edit(//home/me/.config/shipguard/**)')
     const writeOnly = edit(baseFacts(), (c) => {
       deny(c)
       c.cells.writeOutsideProject = cell('silent')
@@ -462,8 +486,8 @@ describe('the rewrite line', () => {
       'Read(/home/me/.config/shipguard/**)',
       'Bash(cat /home/me/.config/shipguard/agent.lock.json)',
       'Write(/home/me/.config/shipguard-other/**)',
-      'Edit(/home/me/.config/shipguard-other)',
-      'Write(/home/me/.config/shipguard/agent.lock.json.bak/x)',
+      'Edit(//home/me/.config/shipguard-other)',
+      'Edit(//home/me/.config/shipguard/agent.lock.json.bak/x)',
     ]) {
       const f = edit(baseFacts(), (c) => {
         c.denyRules.push(rule)
@@ -472,12 +496,12 @@ describe('the rewrite line', () => {
       expect(lockRewriteLine(f, '/home/me/.config/shipguard'), rule).toBe(SAY)
     }
   })
-  it('a real write deny on the folder (Write, Edit, MultiEdit, a folder above with a recursive glob) removes the write route', () => {
+  it('a real Edit deny on the folder (an absolute path, or a folder above it with a recursive glob) removes the write route', () => {
     for (const rule of [
-      'Write(/home/me/.config/shipguard/**)',
+      'Edit(//home/me/.config/shipguard/**)',
       'Edit(//home/me/.config/shipguard/*)',
-      'MultiEdit(/home/me/.config/shipguard)',
-      'Edit(/home/me/.config/**)',
+      'Edit(//home/me/.config/shipguard)',
+      'Edit(//home/me/.config/**)',
     ]) {
       const f = edit(baseFacts(), (c) => {
         c.denyRules.push(rule)
@@ -485,6 +509,60 @@ describe('the rewrite line', () => {
       })
       expect(lockRewriteLine(f, '/home/me/.config/shipguard'), rule).toBeNull()
     }
+  })
+
+  const SAY_WRITE = 'an agent here can write outside the project without asking, so it could rewrite this lock'
+  const writeOpen = (rule: string, layer?: string, project?: string): SetupFacts => {
+    const f = edit(baseFacts(), (c) => {
+      c.denyRules.push(rule)
+      if (layer !== undefined) c.denyLayers = [...c.denyRules.slice(0, -1).map(() => 'project'), layer]
+      c.cells.writeOutsideProject = cell('silent')
+    })
+    return project === undefined ? f : { ...f, project }
+  }
+
+  it('a Write, MultiEdit or NotebookEdit deny with a path matches nothing in Claude Code, so the line stays', () => {
+    for (const rule of [
+      'Write(//home/me/.config/shipguard/**)',
+      'Write(//home/me/.config/shipguard)',
+      'MultiEdit(//home/me/.config/shipguard/**)',
+      'NotebookEdit(//home/me/.config/shipguard/**)',
+      'Write(~/.config/shipguard/**)',
+    ]) {
+      expect(lockRewriteLine(writeOpen(rule), '/home/me/.config/shipguard'), rule).toBe(SAY_WRITE)
+    }
+  })
+
+  it('a path with one leading slash starts at the settings file, not the file system root', () => {
+    // Without a known layer, or in the user settings, it never reaches the lock folder.
+    for (const [rule, layer] of [
+      ['Edit(/home/me/.config/shipguard/**)', undefined],
+      ['Edit(/home/me/.config/shipguard/**)', 'user'],
+      ['Edit(/home/me/.config/**)', 'user'],
+      ['Edit(/home/me/.config/shipguard/**)', 'managed'],
+      // In project settings it starts at the project folder: not the lock folder in the home folder.
+      ['Edit(/home/me/.config/shipguard/**)', 'project'],
+      ['Edit(/home/me/.config/shipguard/**)', 'project-local'],
+    ] as const) {
+      expect(lockRewriteLine(writeOpen(rule, layer, '/work/app'), '/home/me/.config/shipguard'), `${layer}: ${rule}`).toBe(SAY_WRITE)
+    }
+  })
+
+  it('a single-slash project rule counts when the lock folder is inside the project folder it starts at', () => {
+    const lockDir = '/work/app/.cfg/shipguard'
+    expect(lockRewriteLine(writeOpen('Edit(/.cfg/shipguard/**)', 'project', '/work/app'), lockDir)).toBeNull()
+    expect(lockRewriteLine(writeOpen('Edit(/.cfg/shipguard/**)', 'user', '/work/app'), lockDir)).toBe(SAY_WRITE)
+    expect(lockRewriteLine(writeOpen('Edit(/.cfg/shipguard/**)', 'project'), lockDir)).toBe(SAY_WRITE)
+  })
+
+  it('an Edit deny with a leading ~/ or // closes the route from any layer, and a bare Edit deny closes it too', () => {
+    expect(lockRewriteLine(writeOpen('Edit(~/.config/shipguard/**)', 'user'), `${homedir()}/.config/shipguard`)).toBeNull()
+    expect(lockRewriteLine(writeOpen('Edit(//home/me/.config/shipguard/**)', 'managed'), '/home/me/.config/shipguard')).toBeNull()
+    expect(lockRewriteLine(writeOpen('Edit'), '/home/me/.config/shipguard')).toBeNull()
+  })
+
+  it('an Edit negation never closes the route', () => {
+    expect(lockRewriteLine(writeOpen('Edit(!//home/me/.config/shipguard/**)'), '/home/me/.config/shipguard')).toBe(SAY_WRITE)
   })
 })
 
