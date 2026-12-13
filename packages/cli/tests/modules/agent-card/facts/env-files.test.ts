@@ -50,25 +50,21 @@ describe('env.file-not-ignored', () => {
   })
 })
 
-describe('env.public-prefix-secret-name', () => {
-  const key = 'env.public-prefix-secret-name'
-  it('true for a browser prefix with a secret word, including after export', () => {
-    expect(valuesOf({ [at('.env')]: 'NEXT_PUBLIC_DB_PASSWORD=x' }, key)).toEqual(['true'])
-    expect(valuesOf({ [at('.env.local')]: 'export VITE_API_SECRET=x' }, key)).toEqual(['true'])
-    expect(valuesOf({ [at('.env')]: 'EXPO_PUBLIC_SERVICE_ROLE_KEY=x' }, key)).toEqual(['true'])
-  })
-  it('false for public-by-design names and for names without the prefix', () => {
-    expect(valuesOf({ [at('.env')]: '# note\nNEXT_PUBLIC_SUPABASE_ANON_KEY=x\nVITE_STRIPE_PUBLISHABLE_KEY=x\nNEXT_PUBLIC_MAP_TOKEN=x\nDB_PASSWORD=x\nSECRET=x' }, key)).toEqual(['false'])
-  })
-  it('nothing without an env file, with an unreadable one, or with a name that is not a name', () => {
-    expect(valuesOf({}, key)).toEqual([])
-    expect(valuesOf({ [at('.env')]: { unreadable: 'denied' } }, key)).toEqual([])
-    expect(valuesOf({ [at('.env')]: `${'A'.repeat(60)}=x\nB=x` }, key)).toEqual([])
-    // a hit is still a hit when another file is unreadable
-    expect(valuesOf({ [at('.env')]: { unreadable: 'denied' }, [at('.env.local')]: 'VITE_X_PRIVATE=x' }, key)).toEqual(['true'])
-  })
-  it('an env file over 256 KiB gives no name facts', () => {
-    expect(valuesOf({ [at('.env')]: `NEXT_PUBLIC_A_SECRET=x\n${'#'.repeat(256 * 1024)}` }, key)).toEqual([])
+describe('an env file is never opened', () => {
+  it('no env file of any kind is read, and facts that would need its insides are never emitted', () => {
+    const files: Files = {
+      [at('.env')]: 'NEXT_PUBLIC_DB_PASSWORD=x\nCODEX_HOME=x\nDOTENV_PUBLIC_KEY=x',
+      [at('.env.local')]: 'A=x', [at('.env.keys')]: 'x', [at('.env.bak')]: 'x', [at('.env.example')]: 'A=x',
+      [at('public/.env')]: 'A=x', [at('.gitignore')]: 'dist\n', [at('.claude/settings.json')]: J({ permissions: { deny: [] } }),
+    }
+    const i = inputsFrom(files, { modes: { [at('.env')]: 0o100644, [at('.env.local')]: 0o100600 } })
+    const reads: string[] = []
+    const reader = { ...i.reader, readText: (p: string) => { reads.push(p); return i.reader.readText(p) } }
+    const keys = agentFacts({ ...i, reader }).map((f) => f.key)
+    expect(reads.filter((p) => /\/\.env[^/]*$/.test(p))).toEqual([])
+    expect(keys).not.toContain('env.public-prefix-secret-name')
+    expect(keys).not.toContain('trust.env-file-sets-codex-home')
+    expect(keys).toContain('env.file-not-ignored')
   })
 })
 
@@ -138,7 +134,6 @@ describe('names of files that sit in the root', () => {
     }
     expect(run({ [at('.env.production')]: { symlink: true } }, 'env.production-file-present')).toEqual(['false'])
     expect(run({ [at('.env')]: { symlink: true }, [at('.gitignore')]: '' }, 'env.file-not-ignored')).toEqual(['false'])
-    expect(run({ [at('.env')]: { symlink: true } }, 'trust.env-file-sets-codex-home')).toEqual(['false'])
     expect(reads).not.toContain(at('.env'))
   })
   it('nothing when the root cannot be listed', () => {
@@ -164,34 +159,21 @@ describe('env.file-in-served-folder', () => {
 
 describe('env.key-beside-ciphertext', () => {
   const key = 'env.key-beside-ciphertext'
-  it('true for an encrypted file next to its key file, or a dotenvx style file', () => {
+  it('true for an encrypted file next to its key file', () => {
     expect(valuesOf({ [at('.env.vault')]: 'x', [at('.env.me')]: 'x' }, key)).toEqual(['true'])
     expect(valuesOf({ [at('.env.enc')]: 'x', [at('.env.keys')]: 'x' }, key)).toEqual(['true'])
-    expect(valuesOf({ [at('.env')]: 'DOTENV_PUBLIC_KEY=x', [at('.env.keys')]: 'x' }, key)).toEqual(['true'])
   })
   it('false when only one of the two is there', () => {
     expect(valuesOf({ [at('.env.vault')]: 'x' }, key)).toEqual(['false'])
-    expect(valuesOf({ [at('.env.keys')]: 'x', [at('.env')]: 'A=x' }, key)).toEqual(['false'])
+    expect(valuesOf({ [at('.env.keys')]: 'x' }, key)).toEqual(['false'])
   })
-  it('nothing when a key file sits there and an env file could not be read', () => {
-    expect(valuesOf({ [at('.env.keys')]: 'x', [at('.env')]: { unreadable: 'denied' } }, key)).toEqual([])
-  })
-})
-
-describe('trust.env-file-sets-codex-home', () => {
-  const key = 'trust.env-file-sets-codex-home'
-  it('true when a real env file names CODEX_HOME; false when files are read without it or there is none', () => {
-    expect(valuesOf({ [at('.env')]: 'export CODEX_HOME=x' }, key)).toEqual(['true'])
-    expect(valuesOf({ [at('.env.local')]: 'OTHER=x\n# CODEX_HOME=x' }, key)).toEqual(['false'])
-    expect(valuesOf({ [at('.env.example')]: 'CODEX_HOME=x' }, key)).toEqual(['false'])
-  })
-  it('nothing when an env file could not be read and no hit was seen', () => {
-    expect(valuesOf({ [at('.env')]: { unreadable: 'denied' } }, key)).toEqual([])
+  it('nothing when a key file sits beside a plain-named env file (it may be encrypted in place)', () => {
+    expect(valuesOf({ [at('.env.keys')]: 'x', [at('.env')]: 'A=x' }, key)).toEqual([])
   })
 })
 
 describe('values never leave the file', () => {
-  it('no fact carries a value from an env file, and a pasted token in the name spot is never echoed', () => {
+  it('no fact carries a name or value from an env file', () => {
     const files: Files = {
       [at('.env')]: 'NEXT_PUBLIC_API_SECRET=valuemarker1\nPLAIN=valuemarker2\nsk_made_up_token_0123456789_abcdefghijklmnopqrstuvwxyz_marker3=x',
       [at('.gitignore')]: 'nothing\n',

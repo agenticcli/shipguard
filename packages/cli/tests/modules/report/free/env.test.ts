@@ -6,7 +6,6 @@ import { REASON } from '../../../../src/modules/report/constants.js'
 
 const CASES: Array<{ id: string; key: string; bad: string; good: string; basis: string }> = [
   { id: 'keys.env-file-not-ignored', key: 'env.file-not-ignored', bad: 'true', good: 'false', basis: 'direct' },
-  { id: 'keys.env-public-prefix-secret-name', key: 'env.public-prefix-secret-name', bad: 'true', good: 'false', basis: 'pattern' },
   { id: 'keys.env-file-mode-open', key: 'env.file-mode-open', bad: 'true', good: 'false', basis: 'direct' },
   { id: 'keys.env-read-not-denied', key: 'env.read-denied', bad: 'false', good: 'true', basis: 'direct' },
 ]

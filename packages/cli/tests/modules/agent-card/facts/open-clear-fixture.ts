@@ -38,7 +38,6 @@ export const EXTRA_EXPECT: Expect = {
   'key.server-env-vars-at-least': { bad: '50', clean: '1' },
   // Env files. `env.read-denied` reads "false" when nothing stops the agent reading the env file.
   'env.file-not-ignored': { bad: 'true', clean: 'false' },
-  'env.public-prefix-secret-name': { bad: 'true', clean: 'false' },
   'env.file-mode-open': { bad: 'true', clean: 'false' },
   'env.read-denied': { bad: 'false', clean: 'true' },
   'env.production-file-present': { bad: 'true', clean: 'false' },
@@ -46,7 +45,6 @@ export const EXTRA_EXPECT: Expect = {
   'env.file-in-served-folder': { bad: 'true', clean: 'false' },
   'env.key-beside-ciphertext': { bad: 'true', clean: 'false' },
   'env.stray-copy-present': { bad: 'true', clean: 'false' },
-  'trust.env-file-sets-codex-home': { bad: 'true', clean: 'false' },
   // Planted by the PATH folder of each setup (see `pathEnv`) and the plugin bin folders of the plugin home.
   'plugin.bin-shadows-path': { bad: 'true', clean: 'false' },
 }
@@ -67,9 +65,9 @@ function extras(kind: Kind): { files: Files; modes: Record<string, number> } {
     [`${HOME}/.codex/config.toml`]: open ? 'notify = ["zz-notify"]\nsandbox_mode = "danger-full-access"\n' : 'model = "zz-model"\nsandbox_mode = "read-only"\n',
   }
   if (open) {
-    // Env files: not ignored, readable by others, a public-prefix secret name, a Codex home setting, a production file, a
-    // direnv file, a stray copy, a key file beside an encrypted one, and an env file in a served folder.
-    files[`${PROJECT}/.env`] = 'NEXT_PUBLIC_SECRET_KEY=x\nCODEX_HOME=./zz-codex-home\n'
+    // Env files: not ignored, readable by others, a production file, a direnv file, a stray copy, a key file beside an
+    // encrypted one, and an env file in a served folder.
+    files[`${PROJECT}/.env`] = 'ZZ_NAME=x\n'
     files[`${PROJECT}/.gitignore`] = 'node_modules\n'
     files[`${PROJECT}/.env.production`] = 'ZZ_NAME=x\n'
     files[`${PROJECT}/.envrc`] = 'export ZZ_NAME=x\n'

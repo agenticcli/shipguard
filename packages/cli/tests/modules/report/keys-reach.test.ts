@@ -90,7 +90,7 @@ describe('key file modes', () => {
     chmodSync(join(dir, '.env'), 0o600)
     // The home folder was not read, so no agent cell was judged: the file in the project is not checked, never "followed".
     // The two Claude Code home key checks (environment scrub, login file) need the home folder too, so they did not run either.
-    expect(area(await free(), 'keys')).toMatchObject({ notFollowed: 0, followed: 4, notRun: 3 })
-    // (followed 4 = the four env file checks, which read the project only)
+    expect(area(await free(), 'keys')).toMatchObject({ notFollowed: 0, followed: 3, notRun: 3 })
+    // (followed 3 = the three env file checks, which read the project only and never open the env file)
   })
 })

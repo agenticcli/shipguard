@@ -1,4 +1,4 @@
-/** Free checks over agent facts: env files in the project root. Only file names, modes and variable names are read, never a value. */
+/** Free checks over agent facts: env files in the project root. Only file names and modes are read; an env file is never opened. */
 import { factCheck, type FreeCheck } from './fact-check.js'
 
 export const FREE_ENV: readonly FreeCheck[] = [
@@ -10,16 +10,6 @@ export const FREE_ENV: readonly FreeCheck[] = [
       title: 'An env file in this project is not covered by the .gitignore, so it can be committed by mistake', severity: 'high',
       evidence: { path: '.gitignore', key: '.env' },
       fix: 'Add a line .env* to the .gitignore in the project root (and keep a .env.example with no real values if you want to share the names).',
-    },
-  }),
-  factCheck({
-    id: 'keys.env-public-prefix-secret-name', dimension: 'keys', basis: 'pattern',
-    practice: 'Never give a secret a browser-visible variable name',
-    key: 'env.public-prefix-secret-name', bad: (v) => v === 'true',
-    hit: {
-      title: 'An env variable has a browser-visible prefix (such as NEXT_PUBLIC_) and a secret-style name, so its value may ship to every visitor', severity: 'high',
-      evidence: { path: '.env' },
-      fix: 'Rename the variable without the public prefix and read it only in server code, or remove it if it is not meant to be secret.',
     },
   }),
   factCheck({
