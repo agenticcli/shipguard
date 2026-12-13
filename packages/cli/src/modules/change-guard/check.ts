@@ -4,15 +4,20 @@
  * A lock that is missing, unreadable or tampered is reported as exactly that, never as "all quiet". Layout of the table is
  * not decided here: `renderLines` returns plain lines only.
  */
+import { homedir } from 'node:os'
 import { getConfigDir } from '../../core/telemetry-config.js'
 import { detectChanges } from './diff.js'
-import { loadSalt, projectIdOf, readLock } from './lock.js'
+import { keyCheckOf, loadSalt, projectIdOf, readLock } from './lock.js'
 import type { CellFacts, ChangeReport, SetupFacts } from './types.js'
 
 export type CheckResult =
   | { state: 'lock-missing' }
   | { state: 'lock-unreadable'; why: string }
   | { state: 'lock-tampered'; why: string }
+  /** Written by an older version of ShipGuard: fails safe, and says so. */
+  | { state: 'lock-older'; why: string }
+  /** The lock is fine but the key file beside it is another one: never "no approved setup yet". */
+  | { state: 'key-changed'; why: string }
   /** The lock is fine, but nothing was approved for this project yet: never "all quiet". */
   | { state: 'project-not-approved' }
   | { state: 'quiet'; approvedAt: string; surfaces: number }
@@ -23,14 +28,35 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
   if (read.state === 'missing') return { state: 'lock-missing' }
   if (read.state === 'unreadable') return { state: 'lock-unreadable', why: read.why }
   if (read.state === 'tampered') return { state: 'lock-tampered', why: read.why }
+  if (read.state === 'older') return { state: 'lock-older', why: 'it was made by an older version of ShipGuard' }
   // Without the key the stored hashes cannot be compared: report that, never "all quiet".
   const key = loadSalt(opts.dir)
   if (!key.ok) return { state: 'lock-unreadable', why: key.why }
+  if (read.lock.keyCheck !== keyCheckOf(key.salt)) return { state: 'key-changed', why: 'the key file beside it changed' }
   const baseline = read.lock.projects[projectIdOf(key.salt, facts)]
   if (baseline === undefined) return { state: 'project-not-approved' }
   const report = detectChanges(baseline, facts, key.salt)
   if (report.state === 'quiet') return { state: 'quiet', approvedAt: report.approvedAt, surfaces: report.surfaces }
   return { state: 'changes', report }
+}
+
+const WRITE_DENY = /^(?:Write|Edit|MultiEdit|NotebookEdit)\((.*)\)$/s
+
+/**
+ * True when a deny rule is a write-type rule (Write, Edit, MultiEdit, NotebookEdit) whose path covers the lock folder: the
+ * folder itself, anything directly or deeply under it by a trailing glob, or a folder above it by a recursive glob. A read or
+ * Bash rule that only names the folder, and a sibling folder with a longer name, close nothing.
+ */
+export function closesLockWrite(rule: string, lockDir: string): boolean {
+  const m = WRITE_DENY.exec(rule.trim())
+  if (m === null || m[1] === undefined) return false
+  let path = m[1].trim()
+  if (path.startsWith('//')) path = path.slice(1)
+  else if (path === '~' || path.startsWith('~/')) path = homedir() + path.slice(1)
+  const recursive = path.endsWith('/**')
+  const base = (recursive ? path.slice(0, -3) : path.endsWith('/*') ? path.slice(0, -2) : path).replace(/\/+$/, '')
+  const folder = lockDir.replace(/\/+$/, '')
+  return base === folder || (recursive && folder.startsWith(`${base}/`))
 }
 
 /**
@@ -41,9 +67,8 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
  */
 export function lockRewriteLine(facts: SetupFacts, lockDir: string = getConfigDir()): string | null {
   const open = (c: CellFacts): boolean => c.judged && !c.sandboxed && (c.value === 'silent' || c.value === 'a model decides')
-  const closesLock = (rule: string): boolean => rule.includes(lockDir) || rule.includes('.config/shipguard')
   const run = facts.agents.map((a) => a.cells.runPrograms).filter(open)
-  const write = facts.agents.filter((a) => !a.denyRules.some(closesLock)).map((a) => a.cells.writeOutsideProject).filter(open)
+  const write = facts.agents.filter((a) => !a.denyRules.some((r) => closesLockWrite(r, lockDir))).map((a) => a.cells.writeOutsideProject).filter(open)
   if (run.length === 0 && write.length === 0) return null
   const what = run.length > 0 && write.length > 0 ? 'run programs or write outside the project' : run.length > 0 ? 'run programs' : 'write outside the project'
   const how = [...run, ...write].some((c) => c.value === 'silent') ? 'without asking' : 'when its model decides, not you'
@@ -69,6 +94,10 @@ export function renderLines(result: CheckResult, now: Date = new Date()): string
       return [`the approved setup cannot be read (${result.why}): changes cannot be checked`, APPROVE_HINT]
     case 'lock-tampered':
       return [`the approved setup was changed outside ShipGuard (${result.why}): changes cannot be trusted`, APPROVE_HINT]
+    case 'lock-older':
+      return ['the approved setup was made by an older version of ShipGuard: changes cannot be checked, approve again', APPROVE_HINT]
+    case 'key-changed':
+      return ['the key file beside the approved setup changed: changes cannot be checked, approve the setup again', APPROVE_HINT]
     case 'project-not-approved':
       return ['no approved setup for this project yet: nothing to compare with', APPROVE_HINT]
     case 'quiet':

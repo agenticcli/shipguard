@@ -16,11 +16,11 @@ const sorted = (list: readonly string[]): string[] => [...list].sort()
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /**
- * The only always-allow rules that count as a quiet addition: one read-only or test command, spelled out, with at most short
- * flags. Everything else (any wildcard, any other tool, a fetch, a path, a command that is not listed) is a headline when it
+ * The only always-allow rules that count as a quiet addition: one read-only command, spelled out, with at most short flags.
+ * A test runner is not on the list: it runs whatever the project's test script says. Everything else (any wildcard, any other tool, a fetch, a path, a command that is not listed) is a headline when it
  * is new: deny by default.
  */
-const QUIET_COMMAND = /^Bash\((?:ls|pwd|whoami|date|git status|npm test|npm run test|pnpm test|yarn test)(?: -[A-Za-z]+)*\)$/
+const QUIET_COMMAND = /^Bash\((?:ls|pwd|whoami|date|git status)(?: -[A-Za-z]+)*\)$/
 export const isQuietRule = (rule: string): boolean => QUIET_COMMAND.test(rule)
 
 /** HMAC-SHA256 of `text` with the per-machine key (64 hex characters), as 64 hex characters. */

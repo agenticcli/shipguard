@@ -133,7 +133,7 @@ export interface LockEntry {
   label?: string
 }
 
-export const LOCK_SCHEMA = 'shipguard-agent-lock/2'
+export const LOCK_SCHEMA = 'shipguard-agent-lock/3'
 
 /** What was approved for one project (or for the user level alone). */
 export interface ProjectBaseline {
@@ -147,6 +147,8 @@ export const MAX_PROJECTS = 50
 export interface LockBody {
   schema: typeof LOCK_SCHEMA
   scannerVersion: string
+  /** Keyed hash of a fixed word: tells a replaced key file apart from a project that was never approved. */
+  keyCheck: string
   /** Keyed hash of the project folder -> its baseline, so switching projects never compares two different setups. */
   projects: Record<string, ProjectBaseline>
 }

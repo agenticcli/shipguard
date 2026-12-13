@@ -115,6 +115,34 @@ describe('lock that cannot be trusted is never "all quiet"', () => {
     never(baseFacts(), 'lock-tampered')
   })
 
+  it('an older lock gets its own plain line and still fails safe', () => {
+    approve(baseFacts())
+    const body = JSON.parse(readFileSync(lockPath(dir), 'utf8')) as Record<string, unknown>
+    writeFileSync(lockPath(dir), JSON.stringify({ ...body, schema: 'shipguard-agent-lock/1' }), { mode: 0o600 })
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('lock-older')
+    const out = lines(baseFacts())
+    expect(out).toContain('older version of ShipGuard')
+    expect(out).toContain('approve again')
+    expect(out).not.toContain('changed outside ShipGuard')
+    expect(out).not.toContain('all quiet')
+    approve(baseFacts())
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('quiet')
+  })
+
+  it('a replaced key file says the key changed, not "no approved setup for this project yet"', () => {
+    approve(baseFacts())
+    writeFileSync(saltPath(dir), 'b'.repeat(64) + '\n', { mode: 0o600 })
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('key-changed')
+    const out = lines(baseFacts())
+    expect(out).toContain('key file beside the approved setup changed')
+    expect(out).toContain('approve the setup again')
+    expect(out).not.toContain('no approved setup for this project')
+    expect(out).not.toContain('all quiet')
+    // Approving again starts a lock that matches the key; the old, unreachable baselines are not carried over.
+    approve(baseFacts())
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('quiet')
+  })
+
   it('readable by others (mode 644)', () => {
     approve(baseFacts())
     chmodSync(lockPath(dir), 0o644)
@@ -160,10 +188,10 @@ describe('six lock sessions in a row', () => {
     expect(r.headlines[0]?.text).toBe('new always-allow: Bash(node *)')
   })
 
-  it('3. Bash(npm test) and an instruction-file text edit: no headline, quiet count 2 (quiet-narrower, quiet-edit)', () => {
+  it('3. Bash(ls) and an instruction-file text edit: no headline, quiet count 2 (quiet-narrower, quiet-edit)', () => {
     approve(baseFacts())
     const now = edit(baseFacts(), (c) => {
-      c.allowRules.push({ rule: 'Bash(npm test)', runsAnything: false, scope: 'user' })
+      c.allowRules.push({ rule: 'Bash(ls)', runsAnything: false, scope: 'user' })
       c.instructionFiles = [{ path: 'CLAUDE.md', sha256: sha('f') }]
     })
     const r = report(now)
@@ -428,6 +456,36 @@ describe('the rewrite line', () => {
     })
     expect(lockRewriteLine(both, '/home/me/.config/shipguard')).toBe(RUN)
   })
+  it('a rule that only mentions the folder, or a sibling folder, does not silence the line', () => {
+    const SAY = 'an agent here can write outside the project without asking, so it could rewrite this lock'
+    for (const rule of [
+      'Read(/home/me/.config/shipguard/**)',
+      'Bash(cat /home/me/.config/shipguard/agent.lock.json)',
+      'Write(/home/me/.config/shipguard-other/**)',
+      'Edit(/home/me/.config/shipguard-other)',
+      'Write(/home/me/.config/shipguard/agent.lock.json.bak/x)',
+    ]) {
+      const f = edit(baseFacts(), (c) => {
+        c.denyRules.push(rule)
+        c.cells.writeOutsideProject = cell('silent')
+      })
+      expect(lockRewriteLine(f, '/home/me/.config/shipguard'), rule).toBe(SAY)
+    }
+  })
+  it('a real write deny on the folder (Write, Edit, MultiEdit, a folder above with a recursive glob) removes the write route', () => {
+    for (const rule of [
+      'Write(/home/me/.config/shipguard/**)',
+      'Edit(//home/me/.config/shipguard/*)',
+      'MultiEdit(/home/me/.config/shipguard)',
+      'Edit(/home/me/.config/**)',
+    ]) {
+      const f = edit(baseFacts(), (c) => {
+        c.denyRules.push(rule)
+        c.cells.writeOutsideProject = cell('silent')
+      })
+      expect(lockRewriteLine(f, '/home/me/.config/shipguard'), rule).toBeNull()
+    }
+  })
 })
 
 describe('a real change is never all quiet', () => {
@@ -442,15 +500,24 @@ describe('a real change is never all quiet', () => {
     expect(lines(now)).not.toContain('no new way to run code')
   })
 
-  it('only a short list of read-only or test commands stays quiet as a new allow rule', () => {
+  it('only a short list of read-only commands stays quiet as a new allow rule', () => {
     approve(baseFacts())
-    for (const rule of ['Bash(ls)', 'Bash(pwd)', 'Bash(git status)', 'Bash(npm test)', 'Bash(git status -s)']) {
+    for (const rule of ['Bash(ls)', 'Bash(pwd)', 'Bash(git status)', 'Bash(git status -s)']) {
       const r = report(edit(baseFacts(), (c) => c.allowRules.push({ rule, runsAnything: false, scope: 'user' })))
       expect(r.headlines, rule).toHaveLength(0)
     }
-    for (const rule of ['Bash(cat ~/.ssh/id_rsa)', 'Bash(curl https://example.test)', 'Bash(npm test -- --node-options=x)', 'Bash(ls; curl x)', 'WebFetch(domain:example.test)', 'Read(~/.aws/credentials)', 'Bash', 'Edit(~/**)']) {
+    for (const rule of ['Bash(npm test)', 'Bash(npm run test)', 'Bash(pnpm test)', 'Bash(yarn test)', 'Bash(cat ~/.ssh/id_rsa)', 'Bash(curl https://example.test)', 'Bash(npm test -- --node-options=x)', 'Bash(ls; curl x)', 'WebFetch(domain:example.test)', 'Read(~/.aws/credentials)', 'Bash', 'Edit(~/**)']) {
       const r = report(edit(baseFacts(), (c) => c.allowRules.push({ rule, runsAnything: false, scope: 'project' })))
       expect(r.headlines.length, rule).toBe(1)
+    }
+  })
+
+  it('a new test runner is a new way to run code: the screen never says "no new way to run code"', () => {
+    approve(baseFacts())
+    for (const rule of ['Bash(npm test)', 'Bash(npm run test)', 'Bash(pnpm test)', 'Bash(yarn test)']) {
+      const now = edit(baseFacts(), (c) => c.allowRules.push({ rule, runsAnything: false, scope: 'user' }))
+      expect(lines(now), rule).toContain('1 change since you approved on 14 Dec')
+      expect(lines(now), rule).not.toContain('no new way to run code')
     }
   })
 
@@ -669,7 +736,7 @@ describe('the lock keeps no plain hash of anything secret-like', () => {
   it('another key (the project name no longer matches) is never all quiet', () => {
     approve(baseFacts())
     writeFileSync(saltPath(dir), 'b'.repeat(64) + '\n', { mode: 0o600 })
-    expect(checkSetup(baseFacts(), { dir }).state).toBe('project-not-approved')
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('key-changed')
     expect(lines(baseFacts())).not.toContain('all quiet')
   })
 

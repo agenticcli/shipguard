@@ -8,7 +8,7 @@
  *
  * The key for those hashes is 32 random bytes in `agent.lock.key` beside the lock (mode 600, never a symlink). Without it a
  * lock file cannot be used to confirm a guess at a short secret inside a rule. A lock whose key is missing or unusable is
- * reported as unreadable.
+ * reported as unreadable, and a lock that was written with another key is reported as that.
  *
  * `lockSha256` covers the rest of the file, so a hand edit or a half-written file is noticed. It is not a signature: a
  * program that can write the file can also recompute it, which is why `approve` says so. A lock that cannot be trusted is
@@ -28,7 +28,9 @@ export const LOCK_FILE = 'agent.lock.json'
 const MAX_LOCK_BYTES = 4 * 1024 * 1024
 
 export const KEY_FILE = 'agent.lock.key'
+const KEY_CHECK_WORD = 'lock-key-check'
 const KEY_HEX = /^[0-9a-f]{64}$/
+const OLDER_SCHEMA = /^shipguard-agent-lock\/[0-9]+$/
 const PROJECT_ID = /^[0-9a-f]{64}$/
 
 export const lockPath = (dir: string = getConfigDir()): string => join(dir, LOCK_FILE)
@@ -70,6 +72,8 @@ function createSalt(dir: string): SaltResult {
 /** Names the baseline of one project: a keyed hash of its folder (or of "no project"), never the folder itself. */
 export const projectIdOf = (salt: string, facts: SetupFacts): string => keyedHash(salt, `project:${facts.project ?? ''}`)
 
+export const keyCheckOf = (salt: string): string => keyedHash(salt, KEY_CHECK_WORD)
+
 const hashBody = (body: LockBody): string => createHash('sha256').update(stableStringify(body)).digest('hex')
 
 /** The lock with this project's baseline replaced by the setup now. Other projects are kept, up to MAX_PROJECTS (the oldest approval goes first). */
@@ -79,7 +83,7 @@ export function buildLock(facts: SetupFacts, approvedAt: string, scannerVersion:
   const projects: Record<string, ProjectBaseline> = { ...(previous?.projects ?? {}), [id]: baseline }
   const others = Object.keys(projects).filter((k) => k !== id).sort((x, y) => (projects[x]?.approvedAt ?? '').localeCompare(projects[y]?.approvedAt ?? ''))
   for (const old of others.slice(0, Math.max(0, others.length + 1 - MAX_PROJECTS))) delete projects[old]
-  const body: LockBody = { schema: LOCK_SCHEMA, scannerVersion, projects }
+  const body: LockBody = { schema: LOCK_SCHEMA, scannerVersion, keyCheck: keyCheckOf(salt), projects }
   return { ...body, lockSha256: hashBody(body) }
 }
 
@@ -95,13 +99,14 @@ export function writeLock(lock: LockFile, dir: string = getConfigDir()): WriteLo
 }
 
 /**
- * Records the setup now as approved for its project. A readable lock with a usable key keeps its other projects; any other
- * state (missing, unreadable, tampered, key missing or unusable) starts over with a new key.
+ * Records the setup now as approved for its project. A readable lock that matches a usable key keeps its other projects; any
+ * other state (missing, unreadable, tampered, older, a replaced key) starts over with an empty lock. The key itself is kept
+ * when it is usable; a new one is made only when it is missing or unusable.
  */
 export function approveSetup(facts: SetupFacts, approvedAt: string, scannerVersion: string, dir: string = getConfigDir()): WriteLockResult {
   const old = readLock(dir)
   const key = loadSalt(dir)
-  const usable = old.state === 'ok' && key.ok
+  const usable = old.state === 'ok' && key.ok && old.lock.keyCheck === keyCheckOf(key.salt)
   const salt = key.ok ? key : createSalt(dir)
   if (!salt.ok) return { ok: false, reason: salt.why }
   return writeLock(buildLock(facts, approvedAt, scannerVersion, salt.salt, usable && old.state === 'ok' ? old.lock : null), dir)
@@ -112,6 +117,8 @@ export type ReadLockResult =
   | { state: 'missing' }
   | { state: 'unreadable'; why: string }
   | { state: 'tampered'; why: string }
+  /** Written by an older version of ShipGuard: it cannot be compared, so it is approved again. */
+  | { state: 'older' }
 
 const isAttr = (v: unknown): v is AttrValue =>
   v === null || typeof v === 'string' || typeof v === 'boolean' || (Array.isArray(v) && v.every((x) => typeof x === 'string'))
@@ -145,8 +152,9 @@ export function readLock(dir: string = getConfigDir()): ReadLockResult {
     return { state: 'tampered', why: 'the file is not valid JSON' }
   }
   const o = parsed as Record<string, unknown> | null
+  if (o !== null && typeof o === 'object' && typeof o.schema === 'string' && o.schema !== LOCK_SCHEMA && OLDER_SCHEMA.test(o.schema)) return { state: 'older' }
   if (
-    o === null || typeof o !== 'object' || o.schema !== LOCK_SCHEMA || typeof o.scannerVersion !== 'string' ||
+    o === null || typeof o !== 'object' || o.schema !== LOCK_SCHEMA || typeof o.keyCheck !== 'string' || typeof o.scannerVersion !== 'string' ||
     typeof o.lockSha256 !== 'string' || !validProjects(o.projects)
   ) {
     return { state: 'tampered', why: 'the file does not have the lock layout' }
