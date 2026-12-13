@@ -19,7 +19,7 @@
 import type {
   Axes, AxisKey, Cell, CellValue, Counts, KeyFileRef, Layer, ManagedLayer, ReachReader, ResolveContext, Resolution, Resolver, Source, VersionInfo, VersionScope,
 } from './axes.js'
-import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell } from './axes.js'
+import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell, readInsideProject } from './axes.js'
 import { MANAGED } from '../agent-inventory/machine.js'
 import { RANK, asObject, claudeStartMode, dedupeSources, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
 import { classifyRule, parseRule, type RuleClass } from './run-anything.js'
@@ -52,8 +52,8 @@ export function readClaudeLayers(reader: ReachReader, ctx: ResolveContext): { la
     : { layer: 'managed', file: 'managed settings', state: 'missing', settings: {} }
   const layers: ClaudeLayer[] = [
     managed,
-    parseLayer('project-local', '.claude/settings.local.json', reader.readText(`${ctx.projectRoot}/.claude/settings.local.json`)),
-    parseLayer('project', '.claude/settings.json', reader.readText(`${ctx.projectRoot}/.claude/settings.json`)),
+    parseLayer('project-local', '.claude/settings.local.json', readInsideProject(reader, ctx.projectRoot, `${ctx.projectRoot}/.claude/settings.local.json`)),
+    parseLayer('project', '.claude/settings.json', readInsideProject(reader, ctx.projectRoot, `${ctx.projectRoot}/.claude/settings.json`)),
     parseLayer('user', '~/.claude/settings.json', reader.readText(`${ctx.home}/.claude/settings.json`)),
   ]
   // A server or device-management layer cannot be seen on disk, so an absent file is "not visible", never "none".

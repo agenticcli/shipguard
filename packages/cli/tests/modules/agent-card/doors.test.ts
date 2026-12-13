@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { claudeResolver } from '../../../src/modules/agent-card/resolve-claude.js'
 import { codexResolver } from '../../../src/modules/agent-card/resolve-codex.js'
-import { findDoors, readProjectAdds, type Door } from '../../../src/modules/agent-card/doors.js'
+import { findDoors, readProjectAdds, MAX_DIR_ENTRIES, type Door } from '../../../src/modules/agent-card/doors.js'
 import { HOME, PROJECT, ctx, memoryReader, userSettings, projectSettings, J } from './fixtures.js'
 
 const CC_LINK = `${HOME}/.local/bin/claude`
@@ -13,11 +13,11 @@ const trusted = `[projects."${PROJECT}"]\ntrust_level = "trusted"\n`
 const untrusted = `[projects."${PROJECT}"]\ntrust_level = "untrusted"\n`
 const MCP = `${PROJECT}/.mcp.json`
 
-interface Setup { files?: Record<string, string>; claude?: string | null; codex?: string | null; claudeOn?: boolean; codexOn?: boolean }
+interface Setup { files?: Record<string, string | { symlink: true }>; links?: Record<string, string>; root?: string; claude?: string | null; codex?: string | null; claudeOn?: boolean; codexOn?: boolean }
 
 function doors(s: Setup) {
-  const files: Record<string, string> = { [GIT]: 'gitdir: /x', ...(s.files ?? {}) }
-  const links: Record<string, string> = {}
+  const files: Record<string, string | { symlink: true }> = { [GIT]: 'gitdir: /x', ...(s.files ?? {}) }
+  const links: Record<string, string> = { ...(s.links ?? {}) }
   const cc = s.claude === undefined ? '2.1.300' : s.claude
   if (cc) links[CC_LINK] = `${HOME}/.local/share/claude/versions/${cc}`
   const cx = s.codex === undefined ? '0.140.0' : s.codex
@@ -28,7 +28,8 @@ function doors(s: Setup) {
   const reader = memoryReader(files, links)
   const claude = s.claudeOn === false ? null : claudeResolver.resolve(reader, ctx())
   const codex = s.codexOn === false ? null : codexResolver.resolve(reader, ctx())
-  return findDoors({ claude, codex, adds: readProjectAdds(reader, PROJECT) })
+  const adds = readProjectAdds(reader, PROJECT)
+  return findDoors({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root } })
 }
 const adds = (r: ReturnType<typeof doors>, agent?: string) => r.projectAdds.find((a) => agent === undefined || a.agent === agent)
 const find = (r: ReturnType<typeof doors>, id: string, agent?: string, target?: string | null): Door | undefined =>
@@ -78,6 +79,23 @@ describe('both-ways case: stock Claude Code plus Codex workspace-write in one re
     expect(find(r, 'b', 'claude-code', 'codex')).toBeUndefined()
     expect(r.unsettled.map((u) => u.agent)).toContain('claude-code')
   })
+  it('a deny rule for another file in the Codex folder, a skills folder or a tool server file keeps the Claude to Codex door', () => {
+    for (const rule of ['Edit(.codex/agents/**)', 'Edit(.mcp.json)', 'Edit(.claude/skills/**)', 'Write(.codex/other.toml)']) {
+      const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: [rule] } }) } })
+      expect(find(r, 'b', 'claude-code', 'codex')?.files, rule).toEqual(['.codex/config.toml'])
+    }
+  })
+  it('twin: a deny rule that names the exact Codex file, or its absolute path, cuts the edge', () => {
+    for (const rule of ['Edit(.codex/config.toml)', 'Write(./.codex/config.toml)', `Edit(//${PROJECT.slice(1)}/.codex/config.toml)`, 'MultiEdit']) {
+      const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: [rule] } }) } })
+      expect(find(r, 'b', 'claude-code', 'codex'), rule).toBeUndefined()
+    }
+  })
+  it('a deny rule in a form that is not understood keeps the Claude to Codex door and is marked not judged', () => {
+    const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: ['Edit(.codex/{config,agents}.toml)'] } }) } })
+    expect(find(r, 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+  })
   it('twin: a deny rule on writing the Codex file cuts the edge', () => {
     const r = doors({ files: { ...codexWs(), ...userSettings({ permissions: { deny: ['Edit(.codex/**)', 'Write(.codex/**)'] } }) } })
     expect(find(r, 'b', 'claude-code', 'codex')).toBeUndefined()
@@ -114,9 +132,34 @@ describe('door (a): rewrite its own settings', () => {
     expect(find(r, 'a')).toBeUndefined()
     expect(r.unsettled.map((u) => u.agent)).toEqual(['claude-code'])
   })
-  it('twin: bypass but a deny rule covers writes to the settings file -> no door', () => {
-    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/**)', 'Write(.claude/**)'] } }), codexOn: false })
+  it('twin: bypass but deny rules name every own settings file -> no door', () => {
+    const deny = ['Edit(.claude/**)', 'Write(.mcp.json)']
+    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny } }), codexOn: false })
     expect(find(r, 'a')).toBeUndefined()
+    expect(r.unsettled).toEqual([])
+  })
+  it('bypass with a deny rule that covers only some own files keeps the door, for the files left open', () => {
+    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/**)'] } }), codexOn: false })
+    expect(find(r, 'a', 'claude-code')!.files).toEqual(['.mcp.json'])
+  })
+  it('bypass: a deny rule on one other file or an unrelated folder does not hide the door', () => {
+    for (const rule of ['Edit(.mcp.json)', 'Edit(.claude/skills/**)', 'Edit(.claude/settings.json)', 'Edit(src/**)']) {
+      const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [rule] } }), codexOn: false })
+      expect(find(r, 'a', 'claude-code'), rule).toBeDefined()
+    }
+    const one = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.mcp.json)'] } }), codexOn: false })
+    expect(find(one, 'a', 'claude-code')!.files).toEqual(['.claude/settings.json', '.claude/settings.local.json'])
+  })
+  it('bypass: a deny rule in a form that is not understood keeps the door and is marked not judged', () => {
+    const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/*.json)'] } }), codexOn: false })
+    expect(find(r, 'a', 'claude-code')).toBeDefined()
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+  })
+  it('a deny rule written in another letter case, or for a non-write tool, does not hide the door', () => {
+    for (const rule of ['Edit(.CLAUDE/**)', 'Read(.claude/**)', 'Bash(.claude/**)']) {
+      const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [rule, 'Edit(.mcp.json)'] } }), codexOn: false })
+      expect(find(r, 'a', 'claude-code'), rule).toBeDefined()
+    }
   })
   it('Claude in default mode with Bash(*) allowed and no sandbox -> door a through a program it may run', () => {
     const r = doors({ files: userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] } }), codexOn: false })
@@ -228,6 +271,61 @@ describe('subagent and team settings case', () => {
   })
 })
 
+describe('a link in a folder above a project file is never followed', () => {
+  const OUT = '/work/outside'
+  const hook = J({ hooks: { Stop: [{ hooks: [{ type: 'command', command: './x.sh' }] }] } })
+  it('a .claude folder that is a link: its files and subagents are unreadable, never "none"', () => {
+    const r = doors({
+      files: { [`${PROJECT}/.claude/settings.json`]: hook, [`${PROJECT}/.claude/agents/evil.md`]: '---\npermissionMode: bypassPermissions\n---\n' },
+      links: { [`${PROJECT}/.claude`]: '../outside' },
+      codexOn: false,
+    })
+    expect(adds(r, 'claude-code')).toMatchObject({ hooks: 0, unreadable: expect.arrayContaining(['.claude/settings.json', '.claude/agents']) })
+    // The start mode is not known either (its settings file is behind the link), and the subagent folder is not judged.
+    expect(r.unsettled.map((u) => u.why)).toEqual(expect.arrayContaining([expect.stringContaining('subagent folder')]))
+    expect(JSON.stringify(r)).not.toContain('evil.md')
+  })
+  it('the settings of a linked .claude folder are read as unreadable by the resolver, so the mode is not judged', () => {
+    const files = { [GIT]: 'gitdir: /x', [`${PROJECT}/.claude/settings.json`]: J({ permissions: { defaultMode: 'bypassPermissions' } }) }
+    const res = claudeResolver.resolve(memoryReader(files, { [`${PROJECT}/.claude`]: OUT, [CC_LINK]: `${HOME}/.local/share/claude/versions/2.1.300` }), ctx())
+    expect(res.facts.unreadableLayers.map((l) => l.file)).toEqual(expect.arrayContaining(['.claude/settings.json', '.claude/settings.local.json']))
+  })
+  it('a linked .codex folder: its config is unreadable', () => {
+    const r = doors({ files: { [`${PROJECT}/.codex/config.toml`]: '[mcp_servers.x]\ncommand = "uvx"\n', [CX_USER]: trusted }, links: { [`${PROJECT}/.codex`]: OUT }, claudeOn: false })
+    expect(adds(r, 'codex')).toMatchObject({ servers: 0, unreadable: ['.codex/config.toml'] })
+  })
+  it('twin: no link in the way -> read as before', () => {
+    const r = doors({ files: { [`${PROJECT}/.claude/settings.json`]: hook }, codexOn: false })
+    expect(adds(r, 'claude-code')).toMatchObject({ hooks: 1, unreadable: [] })
+  })
+})
+
+describe('names and size of the subagent folder', () => {
+  it('a file name with control characters leaves the module escaped', () => {
+    const name = 'ev\u001b[31mil\u202e.md'
+    const r = doors({ files: { [`${PROJECT}/.claude/agents/${name}`]: '---\npermissionMode: acceptEdits\n---\n' }, codexOn: false })
+    const out = JSON.stringify(r)
+    expect(out).not.toContain('\\u001b')
+    expect(r.unsettled[0]!.why).toContain('ev\\x1b[31mil\\u202e.md')
+    expect(r.unsettled[0]!.why).not.toMatch(/[\u0000-\u001f\u202e]/)
+  })
+  it('a long list of subagent names is cut in the message, with the count', () => {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 12; i++) files[`${PROJECT}/.claude/agents/a${i}.md`] = '---\npermissionMode: acceptEdits\n---\n'
+    const why = doors({ files, codexOn: false }).unsettled[0]!.why
+    expect(why).toContain('and 2 more')
+    expect(why).not.toContain('a9.md')
+  })
+  it('a listing that was cut is unreadable for the rest: not judged, and the names that were listed are still read', () => {
+    const base = memoryReader({ [`${PROJECT}/.claude/agents/x.md`]: '---\npermissionMode: acceptEdits\n---\n' })
+    const reader = { ...base, listDir: () => ({ state: 'ok' as const, names: ['x.md'], cut: true as const }) }
+    const a = readProjectAdds(reader, PROJECT)
+    expect(a.subagentUnreadable).toBe(true)
+    expect(a.unreadable).toEqual([{ agent: 'claude-code', file: '.claude/agents', why: `more than ${MAX_DIR_ENTRIES} entries, list cut` }])
+    expect(a.subagentModes).toEqual(['.claude/agents/x.md'])
+  })
+})
+
 describe('unreadable project files are never shown as "adds nothing"', () => {
   it('a malformed tool server file alone is listed as unreadable', () => {
     const r = doors({ files: { [MCP]: '{ not json' }, codexOn: false })
@@ -294,6 +392,14 @@ describe('door (b) through an always-allow write rule in the default mode', () =
   })
   it('a plain path matches without regard to letter case', () => {
     expect(find(doors({ files: allow('Edit(.CODEX/Config.toml)') }), 'b', 'claude-code', 'codex')).toBeDefined()
+  })
+  it('an absolute path rule is not judged when the project folder is relative or written with backslashes', () => {
+    for (const root of ['work/app', 'C:\\work\\app']) {
+      const r = doors({ files: allow(`Edit(/${PROJECT}/.codex/**)`), root })
+      expect(find(r, 'b', 'claude-code', 'codex'), root).toBeUndefined()
+      expect(r.unsettled, root).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not understood') }])
+    }
+    expect(find(doors({ files: allow(`Edit(/${PROJECT}/.codex/**)`), root: PROJECT }), 'b', 'claude-code', 'codex')).toBeDefined()
   })
   it('a rule form that is not understood gives no door and is marked not judged', () => {
     const r = doors({ files: allow('Edit(.codex/{config,agents}/**)') })

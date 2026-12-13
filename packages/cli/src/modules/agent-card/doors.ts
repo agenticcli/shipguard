@@ -18,12 +18,13 @@
  */
 import type { AgentId, ControlFile } from './control-files.js'
 import { configFilesOf, writerProtects } from './control-files.js'
-import type { Resolution, ReachReader, Source } from './axes.js'
+import { linkedParentFolder, readInsideProject, type Resolution, type ReachReader, type Source } from './axes.js'
 import type { ClaudeFacts, RuleFact } from './resolve-claude.js'
 import type { CodexFacts } from './resolve-codex.js'
 import { classifyLaunch, type LaunchForm } from './launch-forms.js'
 import { parseRule } from './run-anything.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
+import { cleanPath } from '../../core/safe-text.js'
 
 export type DoorId = 'a' | 'b'
 
@@ -106,8 +107,11 @@ export interface ProjectAdds {
   projectRoot: string
 }
 
-/** The result of listing one folder: its file names, "missing" (it does not exist), or "unreadable" (a link, or a listing error). */
-export type DirList = { state: 'ok'; names: string[] } | { state: 'missing' } | { state: 'unreadable'; why: string }
+/** The result of listing one folder: its file names (`cut` = more than MAX_DIR_ENTRIES, the rest not listed), "missing" (it does not exist), or "unreadable" (a link, or a listing error). */
+export type DirList = { state: 'ok'; names: string[]; cut?: true } | { state: 'missing' } | { state: 'unreadable'; why: string }
+
+/** The most names a listing returns. A longer folder is "cut": what was not listed is not judged. */
+export const MAX_DIR_ENTRIES = 500
 
 /** A reader that can also list the file names in one folder (names only; a link is never followed). */
 export interface ListingReader extends ReachReader {
@@ -124,8 +128,8 @@ function launchOf(entry: Record<string, unknown>): { remote: boolean; launch: La
   return { remote: false, launch: classifyLaunch(command, args) }
 }
 
-function readJson(reader: ReachReader, abs: string): { state: 'ok'; value: Record<string, unknown> } | { state: 'missing' } | { state: 'unreadable'; why: string } {
-  const r = reader.readText(abs)
+function readJson(reader: ReachReader, projectRoot: string, abs: string): { state: 'ok'; value: Record<string, unknown> } | { state: 'missing' } | { state: 'unreadable'; why: string } {
+  const r = readInsideProject(reader, projectRoot, abs)
   if (r.state === 'missing') return { state: 'missing' }
   if (r.state === 'symlink') return { state: 'unreadable', why: 'symbolic link, not followed' }
   if (r.state === 'unreadable') return { state: 'unreadable', why: r.why }
@@ -142,20 +146,23 @@ export function readProjectAdds(reader: ReachReader | ListingReader, projectRoot
   const out: ProjectAdds = { servers: [], hooks: [], unreadable: [], subagentModes: [], subagentUnreadable: false, projectRoot }
 
   if ('listDir' in reader) {
-    const list = reader.listDir(`${projectRoot}/.claude/agents`)
-    if (list.state === 'unreadable') {
+    // A link in any folder above the subagent folder (such as .claude) leads out of the project: not listed, not judged.
+    const dir = `${projectRoot}/.claude/agents`
+    const linked = linkedParentFolder(reader, projectRoot, dir)
+    const list: DirList = linked !== null ? { state: 'unreadable', why: 'symbolic link, not followed' } : reader.listDir(dir)
+    if (list.state === 'unreadable' || (list.state === 'ok' && list.cut)) {
       out.subagentUnreadable = true
-      out.unreadable.push({ agent: 'claude-code', file: '.claude/agents', why: list.why })
+      out.unreadable.push({ agent: 'claude-code', file: '.claude/agents', why: list.state === 'unreadable' ? list.why : `more than ${MAX_DIR_ENTRIES} entries, list cut` })
     }
     for (const name of list.state === 'ok' ? list.names : []) {
       if (!name.endsWith('.md')) continue
-      const r = reader.readText(`${projectRoot}/.claude/agents/${name}`)
-      // An unreadable subagent file may set a mode: it counts as one (never clear).
-      if (r.state === 'ok' ? /^permissionMode:\s*\S/m.test(r.text.split(/\r?\n---\r?\n/)[0] ?? '') : r.state !== 'missing') out.subagentModes.push(`.claude/agents/${name}`)
+      const r = reader.readText(`${dir}/${name}`)
+      // An unreadable subagent file may set a mode: it counts as one (never clear). Names come from the project: escaped before any output.
+      if (r.state === 'ok' ? /^permissionMode:\s*\S/m.test(r.text.split(/\r?\n---\r?\n/)[0] ?? '') : r.state !== 'missing') out.subagentModes.push(cleanPath(`.claude/agents/${name}`))
     }
   }
 
-  const mcp = readJson(reader, `${projectRoot}/.mcp.json`)
+  const mcp = readJson(reader, projectRoot, `${projectRoot}/.mcp.json`)
   if (mcp.state === 'unreadable') out.unreadable.push({ agent: 'claude-code', file: '.mcp.json', why: mcp.why })
   if (mcp.state === 'ok') {
     const servers = mcp.value['mcpServers']
@@ -167,7 +174,7 @@ export function readProjectAdds(reader: ReachReader | ListingReader, projectRoot
   }
 
   for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
-    const settings = readJson(reader, `${projectRoot}/${file}`)
+    const settings = readJson(reader, projectRoot, `${projectRoot}/${file}`)
     if (settings.state === 'unreadable') out.unreadable.push({ agent: 'claude-code', file, why: settings.why })
     if (settings.state !== 'ok') continue
     const hooks = settings.value['hooks']
@@ -183,7 +190,7 @@ export function readProjectAdds(reader: ReachReader | ListingReader, projectRoot
     }
   }
 
-  const cx = reader.readText(`${projectRoot}/.codex/config.toml`)
+  const cx = readInsideProject(reader, projectRoot, `${projectRoot}/.codex/config.toml`)
   if (cx.state === 'symlink') out.unreadable.push({ agent: 'codex', file: '.codex/config.toml', why: 'symbolic link, not followed' })
   else if (cx.state === 'unreadable') out.unreadable.push({ agent: 'codex', file: '.codex/config.toml', why: cx.why })
   else if (cx.state === 'ok') {
@@ -214,57 +221,62 @@ type Mode = Resolution<unknown>['entry']['mode']
 const singleMode = (entry: Resolution<unknown>['entry']): string | null => (entry.mode.value !== null && !entry.mode.alternatives?.length ? entry.mode.value : null)
 const modeEdge = (mode: Mode, text: string): DoorEdge => ({ fact: text, from: 'machine', sources: mode.sources })
 
-/** A deny rule that covers a write to a project-relative path. Bare tool names and match-all patterns cover everything. */
-function denyCoversWrite(denyRules: ClaudeFacts['denyRules'], path: string): boolean {
-  return denyRules.some((d) => {
-    const p = parseRule(d.rule)
-    if (!p || !WRITE_TOOLS.includes(p.tool)) return false
-    if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return true
-    const spec = p.spec.replace(/^\.\//, '').replace(/^\/+/, '')
-    const head = path.split('/')[0]!
-    return spec === path || spec.startsWith(path) || spec.startsWith(`${head}/`) || spec === head
-  })
-}
-interface WriteAllow { covers: 'yes' | 'no' | 'unclear'; rule: RuleFact | null }
+type Covers = 'yes' | 'no' | 'unclear'
 
 /**
- * Does an always-allow write rule cover this project-relative path? Only plain paths and `folder/**` forms are
- * understood; any other form that could reach the path is "unclear" (never read as clear).
+ * Does one write rule (allow or deny) cover this project-relative path? Only plain paths, `folder/**` forms, bare tool
+ * names and match-all patterns are understood; any other form that could reach the path is "unclear" (never read as
+ * "no"). `fold` = compare without regard to letter case (an allow rule then over-reports, which is the safe side; a
+ * deny rule is compared exactly, so a differently-cased deny never hides a door).
  */
+function ruleCoversWrite(rule: string, path: string, projectRoot: string, fold: boolean): Covers {
+  const p = parseRule(rule)
+  if (!p || !WRITE_TOOLS.includes(p.tool)) return 'no'
+  if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return 'yes'
+  const norm = (v: string): string => (fold ? v.toLowerCase() : v)
+  const target = norm(path)
+  const root = norm(projectRoot.replace(/\/+$/, ''))
+  const GLOB = /[*?[\]{}!~]/
+  let spec = norm(p.spec.trim()).replace(/^\.\//, '')
+  if (/^[a-z]:|^~|(^|\/)\.\.(\/|$)|\\/i.test(spec)) return 'unclear'
+  // A "." segment or an empty segment inside the path is not normalized: not judged.
+  if (spec.replace(/^\/+/, '').replace(/\/$/, '').split('/').some((x) => x === '.' || x === '')) return 'unclear'
+  if (spec.startsWith('//') && (!root.startsWith('/') || root.includes('\\'))) return 'unclear'
+  if (spec.startsWith('//')) {
+    // An absolute path: understood only when it can be placed against the project folder with certainty.
+    const abs = spec.slice(1)
+    if (abs === root || abs.startsWith(`${root}/`)) spec = abs.slice(root.length).replace(/^\/+/, '')
+    else if (!GLOB.test(abs) && !root.startsWith(`${abs.replace(/\/$/, '')}/`)) return 'no'
+    else if (!GLOB.test(abs)) return 'yes'
+    else return 'unclear'
+    if (spec === '') return 'yes'
+  } else spec = spec.replace(/^\/+/, '')
+  if (!GLOB.test(spec)) return spec === target || target.startsWith(`${spec.replace(/\/$/, '')}/`) ? 'yes' : 'no'
+  const folder = /^([^*?[\]{}!~]+?)\/(\*\*|\*\*\/\*)$/.exec(spec)
+  if (folder) return target === folder[1] || target.startsWith(`${folder[1]}/`) ? 'yes' : 'no'
+  return 'unclear'
+}
+
+/** Do the deny rules cover a write to this exact file? "unclear" = a rule that might, in a form that is not understood. */
+function denyCoversWrite(denyRules: ClaudeFacts['denyRules'], path: string, projectRoot: string): Covers {
+  let unclear = false
+  for (const d of denyRules) {
+    const c = ruleCoversWrite(d.rule, path, projectRoot, false)
+    if (c === 'yes') return 'yes'
+    if (c === 'unclear') unclear = true
+  }
+  return unclear ? 'unclear' : 'no'
+}
+interface WriteAllow { covers: Covers; rule: RuleFact | null }
+
+/** Does an always-allow write rule cover this project-relative path? Any form that could reach it and is not understood is "unclear". */
 function allowCoversWrite(rules: RuleFact[], path: string, projectRoot: string): WriteAllow {
   let unclear = false
-  const target = path.toLowerCase()
-  const root = projectRoot.replace(/\/+$/, '').toLowerCase()
-  const GLOB = /[*?[\]{}!~]/
   for (const r of rules) {
     if (!r.effective || r.cancelledBy) continue
-    const p = parseRule(r.rule)
-    if (!p || !WRITE_TOOLS.includes(p.tool)) continue
-    if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return { covers: 'yes', rule: r }
-    let spec = p.spec.trim().toLowerCase().replace(/^\.\//, '')
-    if (/^[a-z]:|^~|(^|\/)\.\.(\/|$)|\\/.test(spec)) { unclear = true; continue }
-    // A "." segment or an empty segment inside the path is not normalized: not judged.
-    if (spec.replace(/^\/+/, '').replace(/\/$/, '').split('/').some((s) => s === '.' || s === '')) { unclear = true; continue }
-    if (spec.startsWith('//') && (!root.startsWith('/') || root.includes('\\'))) { unclear = true; continue }
-    if (spec.startsWith('//')) {
-      // An absolute path: understood only when it can be placed against the project folder with certainty.
-      const abs = spec.slice(1)
-      if (abs === root || abs.startsWith(`${root}/`)) spec = abs.slice(root.length).replace(/^\/+/, '')
-      else if (!GLOB.test(abs) && !root.startsWith(`${abs.replace(/\/$/, '')}/`)) continue
-      else if (!GLOB.test(abs)) return { covers: 'yes', rule: r }
-      else { unclear = true; continue }
-      if (spec === '') return { covers: 'yes', rule: r }
-    } else spec = spec.replace(/^\/+/, '')
-    if (!GLOB.test(spec)) {
-      if (spec === target || target.startsWith(`${spec.replace(/\/$/, '')}/`)) return { covers: 'yes', rule: r }
-      continue
-    }
-    const folder = /^([^*?[\]{}!~]+?)\/(\*\*|\*\*\/\*)$/.exec(spec)
-    if (folder) {
-      if (target === folder[1] || target.startsWith(`${folder[1]}/`)) return { covers: 'yes', rule: r }
-      continue
-    }
-    unclear = true
+    const c = ruleCoversWrite(r.rule, path, projectRoot, true)
+    if (c === 'yes') return { covers: 'yes', rule: r }
+    if (c === 'unclear') unclear = true
   }
   return { covers: unclear ? 'unclear' : 'no', rule: null }
 }
@@ -303,15 +315,21 @@ function codexMode(c: Resolution<CodexFacts>): { fullAccess: boolean; workspace:
 // Door (a): an agent rewrites its own settings
 // ---------------------------------------------------------------------------------------------
 
-function selfDoorClaude(c: Resolution<ClaudeFacts>): Door | null {
+function selfDoorClaude(c: Resolution<ClaudeFacts>, unsettled: DoorsResult['unsettled'], projectRoot: string): Door | null {
   const mode = singleMode(c.entry)
   if (mode === null) return null
   const own = configFilesOf('claude-code', 'project')
-  const files = own.map((o) => o.path)
+  let files = own.map((o) => o.path)
   const edges: DoorEdge[] = [modeEdge(c.entry.mode, `starts in ${mode}`)]
   if (mode === 'bypassPermissions') {
-    // Bypass allows writes to protected paths too (vendor rule); only a deny rule can still stop them.
-    if (own.some((o) => denyCoversWrite(c.facts.denyRules, o.path))) return null
+    // Bypass allows writes to protected paths too (vendor rule); only a deny rule that names the file can still stop it.
+    // The door stays while any one settings file is still writable.
+    const denied = files.map((f) => denyCoversWrite(c.facts.denyRules, f, projectRoot))
+    files = files.filter((_, i) => denied[i] !== 'yes')
+    if (files.length === 0) return null
+    if (files.some((f) => denied[own.findIndex((o) => o.path === f)] === 'unclear')) {
+      unsettled.push({ agent: 'claude-code', why: 'a deny rule for its own settings is in a form that is not understood, so whether it closes this door is not judged' })
+    }
     edges.push({ fact: 'bypass mode allows writes to protected files', from: 'vendor', sources: [] })
     return { id: 'a', agent: 'claude-code', target: null, headline: 'Claude can rewrite its own settings', way: 'directly', files, edges }
   }
@@ -385,19 +403,28 @@ function peerDoor(
   const mode = claude ? singleMode(claude.entry) : null
   const viaRules: RuleFact[] = []
   let unclear = false
+  let denyUnclear = false
   const targets: ControlFile[] = configFilesOf(target, 'project').filter((t) => {
     if (t.needsTrust && trust?.state !== 'trusted') return false
     if (writer === 'claude-code') {
-      if (denyCoversWrite(claude!.facts.denyRules, t.path)) return false
-      if (reach && (reach.protectedWritable || !writerProtects('claude-code', t.path))) return true
-      if (mode === null || !ALLOW_RULE_MODES.includes(mode) || writerProtects('claude-code', t.path)) return false
-      const a = allowCoversWrite(claude!.facts.rules, t.path, projectRoot)
-      if (a.covers === 'unclear') unclear = true
-      if (a.covers === 'yes' && a.rule) viaRules.push(a.rule)
-      return a.covers === 'yes'
+      const deny = denyCoversWrite(claude!.facts.denyRules, t.path, projectRoot)
+      if (deny === 'yes') return false
+      let open: boolean
+      if (reach && (reach.protectedWritable || !writerProtects('claude-code', t.path))) open = true
+      else if (mode === null || !ALLOW_RULE_MODES.includes(mode) || writerProtects('claude-code', t.path)) open = false
+      else {
+        const a = allowCoversWrite(claude!.facts.rules, t.path, projectRoot)
+        if (a.covers === 'unclear') unclear = true
+        if (a.covers === 'yes' && a.rule) viaRules.push(a.rule)
+        open = a.covers === 'yes'
+      }
+      // A deny rule in a form that is not understood does not close the door: it is shown, and the doubt is noted.
+      if (open && deny === 'unclear') denyUnclear = true
+      return open
     }
     return reach !== null && !writerProtects('codex', t.path, { codexFullAccess: reach.fullAccess })
   })
+  if (denyUnclear) unsettled.push({ agent: writer, why: `a deny rule for ${NAME[target]}'s settings is in a form that is not understood, so whether it closes this door is not judged` })
   if (targets.length === 0 || (!reach && viaRules.length === 0)) {
     if (unclear) unsettled.push({ agent: writer, why: `a write rule for ${NAME[target]}'s settings is in a form that is not understood, so this is not judged` })
     return null
@@ -482,7 +509,7 @@ export function findDoors(input: DoorsInput): DoorsResult {
 
   if (claude) {
     note('claude-code', claude.entry)
-    const a = selfDoorClaude(claude)
+    const a = selfDoorClaude(claude, unsettled, adds.projectRoot)
     if (a) doors.push(a)
   }
   if (codex) {
@@ -497,10 +524,10 @@ export function findDoors(input: DoorsInput): DoorsResult {
     if (xr) { const x = peerDoor('codex', xr, 'claude-code', claude, claude, unsettled, adds.projectRoot); if (x) doors.push(x) }
   }
   if (claude && adds.subagentModes.length > 0) {
-    unsettled.push({ agent: 'claude-code', why: `subagent files set a permission mode (${adds.subagentModes.join(', ')}) and are not read, so this is not judged` })
+    unsettled.push({ agent: 'claude-code', why: `subagent files set a permission mode (${adds.subagentModes.slice(0, 10).join(', ')}${adds.subagentModes.length > 10 ? `, and ${adds.subagentModes.length - 10} more` : ''}) and are not read, so this is not judged` })
   }
   if (claude && adds.subagentUnreadable) {
-    unsettled.push({ agent: 'claude-code', why: 'the subagent folder could not be listed, so subagent permission modes are not judged' })
+    unsettled.push({ agent: 'claude-code', why: 'the subagent folder could not be fully listed, so subagent permission modes are not judged' })
   }
   if (claude) { const d = addsFact('claude-code', claude, adds); if (d) projectAdds.push(d) }
   if (codex) { const d = addsFact('codex', codex, adds); if (d) projectAdds.push(d) }
