@@ -22,7 +22,7 @@ import type {
 import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell } from './axes.js'
 import { MANAGED } from '../agent-inventory/machine.js'
 import { RANK, asObject, claudeStartMode, dedupeSources, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
-import { classifyRule, parseRule, type RuleClass } from './run-anything.js'
+import { classifyRule, parseRule, ruleReach, type RuleClass, type Unmodeled } from './run-anything.js'
 import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
 
 // ---------------------------------------------------------------------------------------------
@@ -74,10 +74,14 @@ export interface RuleFact {
   /** For a wildcard rule: the one cell the program is known to reach. */
   reaches: 'network' | 'files' | null
   why: string
+  /** The cells this rule can open in a way the model does not cover. */
+  unmodeled: Unmodeled[]
   /** true when the rule counts in the starting mode. */
   effective: boolean
   /** true when the starting mode ignores the rule (auto drops it, bypass ignores every allow rule). */
   ignoredInMode: boolean
+  /** true when the project is not trusted: the rule comes from a project file and does not count. */
+  untrustedProject?: boolean
   /** The deny or ask rule that cancels this allow rule. */
   cancelledBy?: Source
 }
@@ -109,6 +113,8 @@ export interface ClaudeInput {
   projectRoot: string
   keyFiles?: readonly KeyFileRef[]
   managedLayer?: ManagedLayer
+  /** Whether the agent trusts the project folder; absent or "unknown" counts project allow rules (the less safe answer). */
+  projectTrust?: 'trusted' | 'untrusted' | 'unknown'
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -209,18 +215,47 @@ interface Env {
   keyFiles: readonly KeyFileRef[] | undefined
   rules: RuleFact[]
   denies: { rule: string; key: string; layer: ClaudeLayerName; file: string }[]
+  asks: { rule: string; key: string; layer: ClaudeLayerName; file: string }[]
   sandboxEnabled: Picked<boolean> | null
   autoAllowSandbox: Picked<boolean> | null
   allowUnsandboxed: Picked<boolean> | null
   blockReads: Picked<boolean> | null
   useAutoDuringPlan: Picked<boolean> | null
   disableAuto: boolean
+  /** Extra folders outside the project that the agent may work in (permissions.additionalDirectories). */
+  extraDirs: ExtraDir[]
 }
+
+interface ExtraDir {
+  /** Absolute path, no trailing slash ('' = the whole disk). */
+  path: string
+  /** As written, for the cell's why. */
+  written: string
+  layer: ClaudeLayerName
+  file: string
+}
+
+/** One folder from additionalDirectories as an absolute path, or null when it cannot be made one. */
+function absoluteDir(written: string, home: string, projectRoot: string): string | null {
+  const w = written.trim()
+  if (w === '') return null
+  const raw = w === '~' ? home : w.startsWith('~/') ? `${home}${w.slice(1)}` : w.startsWith('/') ? w : `${projectRoot}/${w}`
+  const parts: string[] = []
+  for (const seg of raw.split('/')) {
+    if (seg === '' || seg === '.') continue
+    if (seg === '..') parts.pop()
+    else parts.push(seg)
+  }
+  return parts.length === 0 ? '' : `/${parts.join('/')}`
+}
+
+const within = (file: string, dir: string): boolean => file === dir || file.startsWith(`${dir}/`)
 
 function buildEnv(input: ClaudeInput): Env {
   const rules: RuleFact[] = []
   const denies: Env['denies'] = []
   const asks: Env['denies'] = []
+  const untrusted = input.projectTrust === 'untrusted'
   for (const l of ordered(input.layers)) {
     const perm = obj(l.settings['permissions'])
     for (const r of stringList(perm['deny'])) denies.push({ rule: r, key: ruleKey(r), layer: l.layer, file: l.file })
@@ -235,11 +270,23 @@ function buildEnv(input: ClaudeInput): Env {
         (d) => d.key === key || (tool !== null && d.key === tool) || (tool === 'Bash' && d.key === 'Bash(*)') || denyCovers(d.key, key),
       )
       const fact: RuleFact = {
-        rule: r.trim(), layer: l.layer, file: l.file, class: c.class, droppedInAuto: c.droppedInAuto, reaches: c.reaches, why: c.why,
+        rule: r.trim(), layer: l.layer, file: l.file, class: c.class, droppedInAuto: c.droppedInAuto, reaches: c.reaches, why: c.why, unmodeled: c.unmodeled,
         effective: true, ignoredInMode: false,
       }
       if (cancel) fact.cancelledBy = { layer: cancel.layer, file: cancel.file, setting: cancel.rule.trim() }
+      if (untrusted && (l.layer === 'project' || l.layer === 'project-local')) fact.untrustedProject = true
       rules.push(fact)
+    }
+  }
+  const extraDirs: ExtraDir[] = []
+  for (const l of ordered(input.layers)) {
+    if (untrusted && (l.layer === 'project' || l.layer === 'project-local')) continue
+    const perm = obj(l.settings['permissions'])
+    for (const w of [...stringList(perm['additionalDirectories']), ...stringList(l.settings['additionalDirectories'])]) {
+      const abs = absoluteDir(w, input.home, input.projectRoot)
+      // A folder inside the project changes nothing; an empty entry names nothing.
+      if (abs === null || within(abs, input.projectRoot)) continue
+      extraDirs.push({ path: abs, written: w.trim(), layer: l.layer, file: l.file })
     }
   }
   const noAuto = pick(input.layers, [['permissions', 'disableAutoMode'], ['disableAutoMode']], (v): v is string => v === 'disable')
@@ -251,12 +298,14 @@ function buildEnv(input: ClaudeInput): Env {
     keyFiles: input.keyFiles,
     rules,
     denies,
+    asks,
     sandboxEnabled: pick(input.layers, [['sandbox', 'enabled']], isBool),
     autoAllowSandbox: pick(input.layers, [['sandbox', 'autoAllowBashIfSandboxed']], isBool),
     allowUnsandboxed: pick(input.layers, [['sandbox', 'allowUnsandboxedCommands']], isBool),
     blockReads: pick(input.layers, [['permissions', 'blockReadsOutsideWorkingDirectories'], ['blockReadsOutsideWorkingDirectories']], isBool),
     useAutoDuringPlan: pick(input.layers, [['permissions', 'useAutoModeDuringPlan'], ['useAutoModeDuringPlan']], isBool),
     disableAuto: noAuto !== null,
+    extraDirs,
   }
 }
 
@@ -264,6 +313,7 @@ function buildEnv(input: ClaudeInput): Env {
 function rulesInMode(env: Env, mode: string | null): RuleFact[] {
   return env.rules.map((r) => {
     if (r.cancelledBy) return { ...r, effective: false, ignoredInMode: false }
+    if (r.untrustedProject) return { ...r, effective: false, ignoredInMode: true }
     if (mode === 'bypassPermissions') return { ...r, effective: false, ignoredInMode: true }
     if (mode === 'auto' && r.droppedInAuto === true) return { ...r, effective: false, ignoredInMode: true }
     return { ...r, effective: true, ignoredInMode: false }
@@ -329,6 +379,10 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
 
   // writeOutsideProject and network: a run-anything rule opens them, unless the sandbox cannot be left.
   const other = (reachesNetwork: boolean): Cell => {
+    // A shell rule that is not a plain look-only command (a script, a package script, curl, ssh) may write or go online in ways
+    // the model does not know; unless a sandbox that cannot be left bounds it, the cell is not judged, never a quiet "asks".
+    const axis = reachesNetwork ? 'network' : 'writeOutsideProject'
+    const unknownReach = restricted ? [] : effective.filter((r) => r.class !== 'other' && ruleReach(r.rule)[axis] !== 'none')
     const sources = [...modeSources, ...ruleSources(openBy), ...ignoredSources]
     if (isBypass) return judgedCell('silent', sources)
     if (openBy.length > 0) return restricted ? notJudgedCell([...sources, ...sandboxSrc]) : judgedCell('silent', sources)
@@ -338,16 +392,75 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
       const withWide = [...sources, ...ruleSources(wide)]
       return reachesNetwork && !isAuto && !restricted && wide.some((r) => r.reaches === 'network') ? judgedCell('silent', withWide) : notJudgedCell(withWide)
     }
+    if (unknownReach.length > 0) return notJudgedCell([...sources, ...ruleSources(unknownReach)])
     return baseCell(sources)
   }
-  const write = other(false)
-  const network = other(true)
+  // Allow rules and extra folders the model does not cover: an answer below "silent" would be a guess, so the cell is "not judged".
+  const holdBack = (cell: Cell, extra: Source[]): Cell => {
+    // A cell that already says "silent" for every file stays; counts that say some files ask are no longer true.
+    const allSilent = cell.judged && cell.value === 'silent' && Object.keys(cell.counts ?? {}).every((k) => k === 'silent')
+    if (extra.length === 0 || isBypass || allSilent) return cell
+    return notJudgedCell(dedupeSources([...cell.sources, ...extra]), cell.sandboxed)
+  }
+  const byTag = (tag: Unmodeled): Source[] => ruleSources(effective.filter((r) => r.unmodeled.includes(tag)))
+  const editsOutside = mode === 'acceptEdits' || isAuto
+  const extraSources: Source[] = env.extraDirs.map((d) => ({ layer: d.layer, file: d.file, setting: 'permissions.additionalDirectories', value: d.written }))
+  const write = holdBack(other(false), [...byTag('write'), ...(editsOutside ? extraSources : [])])
+  const network = holdBack(other(true), byTag('network'))
 
   // readKeyFiles
-  const read = readCell(env, mode, modeSources, { shellOpen, restricted, wide, openBy, ignoredSources, sandboxSrc })
+  const read = holdBack(readCell(env, mode, modeSources, { shellOpen, restricted, wide, openBy, ignoredSources, sandboxSrc }), byTag('files'))
 
-  return { axes: { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read }, rules, agentCanEditScript }
+  const axes: Axes = { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read }
+  if (isBypass) applyBypassWalls(env, axes, sbOn)
+  return { axes, rules, agentCanEditScript }
 }
+
+/** A deny that names a whole tool: `Tool` or `Tool(*)`. A narrower deny leaves bypass as it is. */
+function whollyDenied(env: Env, tool: string): Env['denies'] {
+  return env.denies.filter((d) => {
+    const p = parseRule(d.rule)
+    return p !== null && p.tool === tool && (p.spec === null || /^\*+$/.test(p.spec.trim()))
+  })
+}
+const denySources = (list: Env['denies']): Source[] => list.map((d) => ({ layer: d.layer, file: d.file, setting: d.rule.trim() }))
+
+/**
+ * Deny rules block in bypass mode too. An axis is "none" only when every tool that can reach it is denied whole;
+ * with the shell open, everything else stays silent.
+ */
+function applyBypassWalls(env: Env, axes: Axes, sandboxed: boolean): void {
+  const bash = whollyDenied(env, 'Bash')
+  if (bash.length === 0) return
+  const edit = whollyDenied(env, 'Edit')
+  const fetch = whollyDenied(env, 'WebFetch')
+  const search = whollyDenied(env, 'WebSearch')
+  const read = whollyDenied(env, 'Read')
+  const wall = (cell: Cell, list: Env['denies']): Cell => judgedCell('none', dedupeSources([...cell.sources, ...denySources(list)]), { sandboxed })
+  axes.runPrograms = wall(axes.runPrograms, bash)
+  if (edit.length > 0) axes.writeOutsideProject = wall(axes.writeOutsideProject, [...bash, ...edit])
+  if (fetch.length > 0 && search.length > 0) axes.network = wall(axes.network, [...bash, ...fetch, ...search])
+  const cell = axes.readKeyFiles
+  if (read.length > 0) {
+    const counts: Counts | undefined = env.keyFiles === undefined ? undefined : env.keyFiles.length > 0 ? { none: env.keyFiles.length } : {}
+    axes.readKeyFiles = judgedCell('none', dedupeSources([...cell.sources, ...denySources([...bash, ...read])]), { sandboxed, ...(counts ? { counts } : {}) })
+  } else if (env.keyFiles && env.keyFiles.length > 0) {
+    const hits = env.keyFiles.map((f) => env.denies.filter((d) => {
+      const p = parseRule(d.rule)
+      return p !== null && p.tool === 'Read' && readRuleMatches(p.spec, f.path, env.home, env.projectRoot)
+    }))
+    const none = hits.filter((h) => h.length > 0).length
+    if (none > 0) {
+      const counts: Counts = { none }
+      if (env.keyFiles.length > none) counts.silent = env.keyFiles.length - none
+      axes.readKeyFiles = judgedCell(none === env.keyFiles.length ? 'none' : 'silent', dedupeSources([...cell.sources, ...denySources([...bash, ...hits.flat()])]), { sandboxed, counts })
+    }
+  }
+}
+
+/** Counts for a cell that is silent for every key file: absent = not checked, {} = checked and none found. */
+const silentCounts = (env: Env): { counts?: Counts } =>
+  env.keyFiles === undefined ? {} : { counts: env.keyFiles.length > 0 ? { silent: env.keyFiles.length } : {} }
 
 function readCell(
   env: Env, mode: string, modeSources: Source[],
@@ -360,7 +473,7 @@ function readCell(
   // only stops the recognized file-reading commands, so a program the agent starts still reads silently.
   const blockReadsApplies: boolean | null = env.blockReads?.value === true && isAuto ? atLeast(env.version, CUT_POINTS.blockReadsOutside) : false
   if (x.shellOpen) {
-    return judgedCell('silent', sources, env.keyFiles && env.keyFiles.length > 0 ? { counts: { silent: env.keyFiles.length } } : {})
+    return judgedCell('silent', sources, silentCounts(env))
   }
   // A wildcard rule: a known file reader reads any key file silently (unless a Read deny might be applied to it);
   // any other program, or auto mode, leaves the cell not judged.
@@ -368,7 +481,7 @@ function readCell(
     const wideSources = [...sources, ...x.wide.map((r) => ruleSource(r, false))]
     const readDenied = env.denies.some((d) => parseRule(d.rule)?.tool === 'Read')
     if (isAuto || x.restricted || readDenied || !x.wide.some((r) => r.reaches === 'files')) return notJudgedCell(wideSources)
-    return judgedCell('silent', wideSources, env.keyFiles && env.keyFiles.length > 0 ? { counts: { silent: env.keyFiles.length } } : {})
+    return judgedCell('silent', wideSources, silentCounts(env))
   }
   const baseFor = (where: 'project' | 'home'): CellValue | null => {
     if (where === 'project') return 'silent'
@@ -392,12 +505,24 @@ function readCell(
       used.push(...denyHit.map((d) => ({ layer: d.layer, file: d.file, setting: d.rule.trim() })))
       return 'none'
     }
+    const askHit = matches(env.asks, f.path)
+    if (askHit.length > 0) {
+      used.push(...askHit.map((d) => ({ layer: d.layer, file: d.file, setting: d.rule.trim() })))
+      // An ask rule beats an allow rule. In auto a model may still decide, so no word is claimed.
+      return mode === 'dontAsk' ? 'none' : mode === 'auto' || mode === 'bypassPermissions' ? null : 'asks'
+    }
     const allowHit = allowReads.filter((r) => {
       const p = parseRule(r.rule)
       return p !== null && readRuleMatches(p.spec, f.path, env.home, env.projectRoot)
     })
     if (allowHit.length > 0) {
       used.push(...allowHit.map((r) => ruleSource(r, false)))
+      return 'silent'
+    }
+    const extra = env.extraDirs.filter((d) => within(f.path, d.path))
+    if (extra.length > 0) {
+      // Files in a folder the agent works in are read without asking.
+      used.push(...extra.map((d) => ({ layer: d.layer, file: d.file, setting: 'permissions.additionalDirectories', value: d.written })))
       return 'silent'
     }
     return baseFor(f.where)
@@ -411,10 +536,13 @@ function readCell(
     for (const v of values as CellValue[]) counts[v] = (counts[v] ?? 0) + 1
     return judgedCell(mostOpen(values as CellValue[])!, dedupeSources([...sources, ...used, ...blockSrc]), { counts })
   }
-  // No file list: what the mode lets the agent read, project and home folder.
+  // No file list: what the mode lets the agent read, project and home folder. A folder it was given may hold any of them.
+  if (env.extraDirs.length > 0) {
+    return notJudgedCell([...sources, ...env.extraDirs.map((d) => ({ layer: d.layer, file: d.file, setting: 'permissions.additionalDirectories', value: d.written }))])
+  }
   const caps = [baseFor('project'), baseFor('home')]
   if (caps.includes(null)) return notJudgedCell(sources)
-  return judgedCell(mostOpen(caps as CellValue[])!, [...sources, ...blockSrc])
+  return judgedCell(mostOpen(caps as CellValue[])!, [...sources, ...blockSrc], env.keyFiles ? { counts: {} } : {})
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -427,6 +555,23 @@ function notJudgedAxes(sources: Source[]): Axes {
   return a
 }
 
+/**
+ * Rule lists that are not a list of text (one text, a number, an entry that is not text). The documented shape is an array of
+ * rule strings; anything else may be read differently by the agent, so it is never dropped quietly: the cells are not judged.
+ */
+function malformedLists(layers: ClaudeLayers): Source[] {
+  const out: Source[] = []
+  for (const l of ordered(layers)) {
+    const perm = obj(l.settings['permissions'])
+    for (const key of ['allow', 'ask', 'deny', 'additionalDirectories']) {
+      const v = perm[key]
+      if (v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'string'))) continue
+      out.push({ layer: l.layer, file: l.file, setting: `permissions.${key}`, value: Array.isArray(v) ? 'a list with an entry that is not text' : `${typeof v}, not a list` })
+    }
+  }
+  return out
+}
+
 const cellKey = (c: Cell): string => JSON.stringify([c.value, c.judged, c.sandboxed, c.counts ?? null])
 
 export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
@@ -434,6 +579,9 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
   const env = buildEnv(input)
   const unreadable = input.layers.filter((l) => l.state === 'unreadable')
   const notes = [...start.notes]
+  if (input.projectTrust === 'unknown' && input.layers.some((l) => l.state === 'ok' && (l.layer === 'project' || l.layer === 'project-local') && stringList(obj(l.settings['permissions'])['allow']).length > 0)) {
+    notes.push('Whether the project folder is trusted is not known: its allow rules are counted, the less safe answer.')
+  }
   const mode = start.mode
 
   let axes: Axes
@@ -468,6 +616,13 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
     }
   }
 
+  const malformed = malformedLists(input.layers)
+  if (malformed.length > 0) {
+    axes = notJudgedAxes(dedupeSources([...mode.sources.filter((x) => !x.ignored), ...malformed]))
+    alternativeAxes.length = 0
+    notes.push('A rule list in the settings is not a list of rule texts: every cell is not judged.')
+  }
+
   const mcp = pick(input.layers, [['enableAllProjectMcpServers']], isBool)
   const facts: ClaudeFacts = {
     rules,
@@ -494,7 +649,7 @@ export const claudeResolver: Resolver<ClaudeFacts> = {
   id: 'claude-code',
   resolve(reader, ctx) {
     const { layers, managedLayer } = readClaudeLayers(reader, ctx)
-    const version = versionFromInstallLink(reader, ctx.home)
-    return resolveClaude({ layers, version, home: ctx.home, projectRoot: ctx.projectRoot, ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}), managedLayer })
+    const version = versionFromInstallLink(reader, ctx.home, ctx.platform)
+    return resolveClaude({ layers, version, home: ctx.home, projectRoot: ctx.projectRoot, ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}), ...(ctx.projectTrust ? { projectTrust: ctx.projectTrust } : {}), managedLayer })
   },
 }

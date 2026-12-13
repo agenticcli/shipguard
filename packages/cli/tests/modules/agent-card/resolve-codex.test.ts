@@ -76,6 +76,12 @@ describe('full access and never-ask', () => {
     expect(entry.axes.readKeyFiles.value).toBe('silent')
     expect(entry.axes.readKeyFiles.counts).toEqual({ silent: 4 })
   })
+  it('key files: not checked has no counts, checked and none found has empty counts', () => {
+    const files = trustedRepo('approval_policy = "never"\nsandbox_mode = "danger-full-access"')
+    expect(run(files).entry.axes.readKeyFiles.counts).toBeUndefined()
+    const none = codexResolver.resolve(memoryReader({ ...files }, {}), ctx({ keyFiles: [] }))
+    expect(none.entry.axes.readKeyFiles.counts).toEqual({})
+  })
   it('danger-full-access with on-request is the same four silent cells', () => {
     const { entry } = run(trustedRepo('sandbox_mode = "danger-full-access"'))
     expect(entry.mode.value).toBe('danger-full-access + on-request')
@@ -220,6 +226,61 @@ describe('trust and the project file', () => {
   })
 })
 
+describe('the chain of project files, from the repository root down to the project folder', () => {
+  const ROOT_CFG = '/work/.codex/config.toml'
+  const repoAbove = { '/work/.git/HEAD': 'ref: x' }
+  const trustedAbove = `[projects."/work"]\ntrust_level = "trusted"\n`
+  const go = (files: Record<string, string>): AgentReachEntry => run(files).entry
+  it('a trusted config in a folder above the project, up to the repository root, counts', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"' })
+    expect(e.mode.value).toBe('danger-full-access + on-request')
+    expect(words(e)).toEqual(['silent', 'silent', 'silent'])
+    expect(e.mode.sources.some((s) => s.layer === 'project')).toBe(true)
+  })
+  it('the file closest to the project wins, key by key', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"\napproval_policy = "never"', [PROJ]: 'sandbox_mode = "read-only"' })
+    expect(e.mode.value).toBe('read-only + never')
+  })
+  it('folders above the repository root are not read', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, '/.codex/config.toml': 'sandbox_mode = "danger-full-access"' })
+    expect(e.mode.value).toBe('workspace-write + on-request')
+  })
+  it('with no repository, only the project folder file is read', () => {
+    const e = go({ [USER]: trustedAbove, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"' })
+    expect(e.mode.value).toBe('read-only + on-request')
+  })
+  it('an untrusted project reads none of the chain, and the ignored settings stay visible', () => {
+    const e = go({ ...repoAbove, [USER]: `[projects."/work"]\ntrust_level = "untrusted"\n`, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"\napproval_policy = "never"' })
+    expect(String(e.mode.value)).not.toMatch(/danger-full-access/)
+    expect(e.mode.sources.some((s) => s.layer === 'project' && s.ignored === true)).toBe(true)
+  })
+  it('a config above the project that cannot be read makes the answer not judged', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, [ROOT_CFG]: '[[[' })
+    expect(e.mode.value).toBeNull()
+    expect(notJudged(e.axes.network)).toBe(true)
+  })
+})
+
+describe('managed defaults and project files', () => {
+  it('a managed default and a project file both set the same key: the order is not documented, so not judged', () => {
+    const e = run(trustedRepo('', { [MANAGED]: 'sandbox_mode = "read-only"', [PROJ]: 'sandbox_mode = "danger-full-access"' })).entry
+    expect(e.mode.value).toBeNull()
+    expect(notJudged(e.axes.runPrograms)).toBe(true)
+    expect(e.mode.sources.some((s) => s.layer === 'managed')).toBe(true)
+    expect(e.mode.sources.some((s) => s.layer === 'project')).toBe(true)
+  })
+  it('a managed default for a key the project file does not set still wins over the user file', () => {
+    const e = run(trustedRepo('sandbox_mode = "danger-full-access"', { [MANAGED]: 'sandbox_mode = "read-only"', [PROJ]: 'approval_policy = "never"' })).entry
+    expect(e.mode.value).toBe('read-only + never')
+  })
+  it('requirements are a limit on top of the files, never a source of the value', () => {
+    const e = run(trustedRepo('sandbox_mode = "workspace-write"', { [REQS]: 'allowed_sandbox_modes = ["read-only"]' })).entry
+    expect(e.mode.value).toBe('workspace-write + on-request')
+    expect(notJudged(e.axes.network)).toBe(true)
+    expect(e.mode.sources.every((s) => s.setting !== 'allowed_sandbox_modes' || s.file === REQS)).toBe(true)
+  })
+})
+
 describe('legacy profiles', () => {
   const profile = 'profile = "fast"\n[profiles.fast]\nsandbox_mode = "danger-full-access"\napproval_policy = "never"\n'
   it('before 0.134.0 the selected profile overrides the user file', () => {
@@ -345,6 +406,36 @@ describe('bad input is not judged, never safe', () => {
   })
 })
 
+describe('is the folder a git repository: file metadata only', () => {
+  const base = { [USER]: `${trusted}` }
+  const startsIn = (files: Record<string, string | { symlink: true } | { unreadable: string }>, links: Record<string, string> = {}): string | null =>
+    codexResolver.resolve(memoryReader({ ...base, ...files }, links), ctx()).entry.mode.value
+  it('a .git folder, or a .git file (worktree, submodule), is a repository', () => {
+    expect(startsIn({ [`${GIT}/HEAD`]: 'ref: refs/heads/main' })).toMatch(/^workspace-write/)
+    expect(startsIn({ [GIT]: 'gitdir: /elsewhere' })).toMatch(/^workspace-write/)
+  })
+  it('the .git entry is never opened: an unreadable one still counts, and its content is not needed', () => {
+    const seen: string[] = []
+    const inner = memoryReader({ ...base, [GIT]: { unreadable: 'permission denied' } })
+    const spy = { ...inner, readText: (p: string) => { seen.push(p); return inner.readText(p) } }
+    expect(codexResolver.resolve(spy, ctx()).entry.mode.value).toMatch(/^workspace-write/)
+    expect(seen).not.toContain(GIT)
+  })
+  it('no .git here or above: read-only', () => {
+    expect(startsIn({})).toMatch(/^read-only/)
+  })
+  it('a .git in a parent folder counts', () => {
+    expect(startsIn({ '/work/.git/HEAD': 'x' })).toMatch(/^workspace-write/)
+  })
+  it('a .git that is a symbolic link, or something odd, is not judged, never a clean answer', () => {
+    const linked = codexResolver.resolve(memoryReader(base, { [GIT]: '/elsewhere/.git' }), ctx()).entry
+    expect(linked.mode.value).toBeNull()
+    expect(notJudged(linked.axes.writeOutsideProject)).toBe(true)
+    const odd = codexResolver.resolve({ ...memoryReader(base), pathKind: (p: string) => (p === GIT ? 'other' : 'missing') }, ctx()).entry
+    expect(odd.mode.value).toBeNull()
+  })
+})
+
 describe('version and facts', () => {
   it('reads the version from the package file next to the install link', () => {
     const { entry } = run(trustedRepo(), { version: '0.140.1' })
@@ -352,6 +443,29 @@ describe('version and facts', () => {
   })
   it('a version that is not x.y.z is unknown', () => {
     const reader = memoryReader({ [PKG_JSON]: JSON.stringify({ version: 'latest' }) }, { [LINK]: '../lib/node_modules/@openai/codex/bin/codex.js' })
+    expect(codexResolver.resolve(reader, ctx()).entry.version).toEqual({ value: null, source: 'unknown' })
+  })
+  it('the standalone install: link to a "current" folder, which links to the release folder', () => {
+    const dir = `${HOME}/.codex/packages/standalone`
+    const reader = memoryReader({}, { [LINK]: `${dir}/current/bin/codex`, [`${dir}/current`]: 'releases/0.177.1-aarch64-unknown-linux-musl' })
+    expect(codexResolver.resolve(reader, ctx()).entry.version).toEqual({ value: '0.177.1', source: 'install-link' })
+    const direct = memoryReader({}, { [LINK]: `${dir}/releases/0.150.0-x86_64-apple-darwin/bin/codex` })
+    expect(codexResolver.resolve(direct, ctx()).entry.version.value).toBe('0.150.0')
+    const absolute = memoryReader({}, { [`${dir}/current`]: `${dir}/releases/0.151.2-x86_64-unknown-linux-musl` })
+    expect(codexResolver.resolve(absolute, ctx()).entry.version).toEqual({ value: '0.151.2', source: 'install-link' })
+  })
+  it('npm global in a home prefix, Homebrew and Windows installs', () => {
+    const npm = memoryReader({ [`${HOME}/.npm-global/lib/node_modules/@openai/codex/package.json`]: JSON.stringify({ name: '@openai/codex', version: '0.160.0' }) }, { [`${HOME}/.npm-global/bin/codex`]: '../lib/node_modules/@openai/codex/bin/codex.js' })
+    expect(codexResolver.resolve(npm, ctx()).entry.version).toEqual({ value: '0.160.0', source: 'package-file' })
+    const brew = memoryReader({}, { '/opt/homebrew/bin/codex': '../Cellar/codex/0.161.0/bin/codex' })
+    expect(codexResolver.resolve(brew, ctx()).entry.version).toEqual({ value: '0.161.0', source: 'install-link' })
+    const win = 'C:/Users/me'
+    const winReader = memoryReader({ [`${win}/AppData/Roaming/npm/node_modules/@openai/codex/package.json`]: JSON.stringify({ name: '@openai/codex', version: '0.162.0' }) })
+    expect(codexResolver.resolve(winReader, ctx({ home: win, platform: 'win32' })).entry.version).toEqual({ value: '0.162.0', source: 'package-file' })
+  })
+  it('a release folder whose name carries no strict version stays unknown', () => {
+    const dir = `${HOME}/.codex/packages/standalone`
+    const reader = memoryReader({}, { [LINK]: `${dir}/current/bin/codex`, [`${dir}/current`]: 'releases/nightly' })
     expect(codexResolver.resolve(reader, ctx()).entry.version).toEqual({ value: null, source: 'unknown' })
   })
   it('lists MCP server names from the config files and never their settings', () => {
@@ -435,5 +549,33 @@ describe('an ignored legacy profile is listed once', () => {
     for (const k of ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles'] as const) {
       expect(count(entry.axes[k].sources), k).toBeLessThanOrEqual(1)
     }
+  })
+})
+
+describe('live web search reaches the web without asking', () => {
+  const net = (user: string, opts: RunOpts = {}) => run(trustedRepo(user), opts).entry.axes.network
+  it('web_search = "live" makes the network cell silent and names the setting', () => {
+    const c = net('web_search = "live"')
+    expect(c).toMatchObject({ value: 'silent', judged: true })
+    expect(c.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'web_search', value: 'live' }))
+  })
+  it('it also opens the network when the sandbox switch is off, and when nothing is ever asked', () => {
+    expect(net('web_search = "live"\n[sandbox_workspace_write]\nnetwork_access = false').value).toBe('silent')
+    expect(net('web_search = "live"\napproval_policy = "never"').value).toBe('silent')
+  })
+  it('the older feature switch means live when web_search is not set', () => {
+    expect(net('[features]\nweb_search_request = true').value).toBe('silent')
+    expect(net('web_search = "cached"\n[features]\nweb_search_request = true').value).toBe('asks')
+  })
+  it('indexed and words we do not know are not judged', () => {
+    expect(notJudged(net('web_search = "indexed"'))).toBe(true)
+    expect(notJudged(net('web_search = "sometimes"'))).toBe(true)
+    expect(notJudged(net('web_search = true'))).toBe(true)
+  })
+  it('disabled, cached and unset leave the answer as it was', () => {
+    for (const v of ['web_search = "disabled"', 'web_search = "cached"', '']) expect(net(v).value, v).toBe('asks')
+  })
+  it('the other cells are not touched', () => {
+    expect(words(run(trustedRepo('web_search = "live"')).entry).slice(0, 2)).toEqual(['silent', 'asks'])
   })
 })

@@ -87,7 +87,7 @@ describe('known answers: allow rules and modes', () => {
       ...userSettings({ permissions: { defaultMode: 'default' } }),
       ...projectSettings({
         permissions: {
-          allow: ['Bash(npm test *)'],
+          allow: ['Bash(npm test)'],
           deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
           blockReadsOutsideWorkingDirectories: true,
         },
@@ -101,7 +101,7 @@ describe('known answers: allow rules and modes', () => {
     expect(entry.axes.writeOutsideProject.value).toBe('asks')
     expect(entry.axes.network.value).toBe('asks')
     expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'asks', counts: { none: 3, asks: 1 } })
-    expect(facts.rules.find((r) => r.rule === 'Bash(npm test *)')).toMatchObject({ class: 'narrow', effective: true })
+    expect(facts.rules.find((r) => r.rule === 'Bash(npm test)')).toMatchObject({ class: 'one-script', effective: true })
     expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'Read(~/.ssh/**)' }))
   })
   it('the same without defaultMode is auto: a model decides, counts none 3, a model decides 1', () => {
@@ -109,7 +109,7 @@ describe('known answers: allow rules and modes', () => {
       ...managedSettings({ permissions: { disableBypassPermissionsMode: 'disable' } }),
       ...projectSettings({
         permissions: {
-          allow: ['Bash(npm test *)'],
+          allow: ['Bash(npm test)'],
           deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
           blockReadsOutsideWorkingDirectories: true,
         },
@@ -154,9 +154,28 @@ describe('each rule in default mode (2.1.300, user defaultMode default)', () => 
     const { entry } = rulesFor(rule)
     expect([...words(entry), entry.axes.readKeyFiles.value]).toEqual([word, word, word, word])
   })
-  it.each(['Bash(npm test)', 'Bash(git status)', 'Bash(npm test *)', 'Bash(python3 tools/x.py)'])('%s leaves the cells alone', (rule) => {
+  it('a command that only looks leaves the cells alone', () => {
+    expect(words(rulesFor('Bash(git status)').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it.each([
+    'Bash(npm test)', 'Bash(python3 tools/x.py)', 'Bash(ssh host)', 'Bash(npm run *)', 'Bash(make *)', 'Bash(make build)', 'Bash(python3 script.py)',
+  ])('%s runs code we do not model, so writes and the network are not judged', (rule) => {
     const { entry } = rulesFor(rule)
-    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+    expect(entry.axes.writeOutsideProject).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.network.sources).toContainEqual(expect.objectContaining({ setting: rule }))
+  })
+  it('a fixed network command leaves the network cell not judged, never "asks"', () => {
+    const { entry } = rulesFor('Bash(curl https://x)')
+    expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+  })
+  it('a sandbox that cannot be left bounds a fixed script, so the plain answer stays', () => {
+    const files = userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(npm test)'] }, sandbox: { enabled: true, allowUnsandboxedCommands: false } })
+    expect(words(run(files, '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a test runner with a wildcard can run any code (--node-options), so it opens the run cell', () => {
+    expect(rulesFor('Bash(npm test *)').entry.axes.runPrograms.value).toBe('silent')
+    expect(rulesFor('Bash(pnpm test *)').entry.axes.runPrograms.value).toBe('silent')
   })
   it('npm run * and make * let scripts run without asking', () => {
     expect(rulesFor('Bash(npm run *)').entry.axes.runPrograms.value).toBe('silent')
@@ -449,5 +468,189 @@ describe('deny rules and the top-level disableAutoMode spelling', () => {
     expect(entry.mode.value).toBe('default')
     expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
     expect(entry.mode.sources).toContainEqual(expect.objectContaining({ setting: 'disableAutoMode', layer: 'user' }))
+  })
+})
+
+describe('allow rules and folders the model does not cover are "not judged", never "asks"', () => {
+  const inDefault = (allow: string[], extra: Record<string, unknown> = {}) =>
+    run(userSettings({ permissions: { defaultMode: 'default', allow, ...extra } }), '2.1.300')
+  const cellsOf = (e: AgentReachEntry) => [e.axes.runPrograms, e.axes.writeOutsideProject, e.axes.network].map((c) => (c.judged ? c.value : 'not judged'))
+
+  it.each(['WebFetch', 'WebFetch(domain:example.com)', 'WebSearch'])('%s makes the network cell not judged and names the rule', (rule) => {
+    const { entry } = inDefault([rule])
+    expect(cellsOf(entry)).toEqual(['asks', 'asks', 'not judged'])
+    expect(entry.axes.network.sources).toContainEqual(expect.objectContaining({ setting: rule }))
+  })
+  it.each(['Write', 'Edit', 'Edit(~/**)', 'Write(//etc/**)', 'Edit(../other/**)', 'MultiEdit(**)'])('%s makes the write-outside cell not judged', (rule) => {
+    const { entry } = inDefault([rule])
+    expect(cellsOf(entry)).toEqual(['asks', 'not judged', 'asks'])
+    expect(entry.axes.writeOutsideProject.sources).toContainEqual(expect.objectContaining({ setting: rule }))
+  })
+  it.each(['Edit(./src/**)', 'Write(docs/**)', 'Edit(/src/**)'])('%s stays inside the project, so the cells keep their answer', (rule) => {
+    expect(cellsOf(inDefault([rule]).entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('an allowed tool server may do anything: write, network and key files are not judged', () => {
+    const { entry } = inDefault(['mcp__filesystem'])
+    expect(cellsOf(entry)).toEqual(['asks', 'not judged', 'not judged'])
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+    expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'mcp__filesystem' }))
+  })
+  it('a deny rule for the same tool cancels the allow rule, so the answer stays asks', () => {
+    expect(cellsOf(inDefault(['WebFetch'], { deny: ['WebFetch'] }).entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a rule never turns a silent cell into a weaker word', () => {
+    const { entry } = inDefault(['Bash(python3 *)', 'WebFetch'])
+    expect(cellsOf(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('bypass keeps silent, and an unmodeled rule does not change it', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'bypassPermissions', allow: ['WebFetch'] } }), '2.1.300')
+    expect(cellsOf(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('additionalDirectories outside the project: write is not judged in accept-edits, key files inside it are silent', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'acceptEdits', additionalDirectories: ['/'] } }), '2.1.300')
+    expect(entry.axes.writeOutsideProject.judged).toBe(false)
+    expect(entry.axes.writeOutsideProject.sources).toContainEqual(expect.objectContaining({ setting: 'permissions.additionalDirectories', value: '/' }))
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
+  })
+  it('additionalDirectories names one folder: only key files inside it become silent', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', additionalDirectories: ['~/.aws'] } }), '2.1.300')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 2, asks: 2 } })
+    expect(entry.axes.writeOutsideProject.value).toBe('asks')
+  })
+  it('additionalDirectories with no key-file list: key files are not judged', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', additionalDirectories: ['~'] } }), '2.1.300', { keyFiles: false })
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+  })
+  it('a folder inside the project changes nothing', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'acceptEdits', additionalDirectories: ['/work/app/docs'] } }), '2.1.300')
+    expect(entry.axes.writeOutsideProject.value).toBe('asks')
+  })
+})
+
+describe('deny, then ask, then allow: the order holds in every mode', () => {
+  const bypass = (deny: string[]) => userSettings({ permissions: { defaultMode: 'bypassPermissions', deny } })
+  it('bypass with the whole shell denied: running programs is none; the other tools still open the rest', () => {
+    const { entry } = run(bypass(['Bash']), '2.1.300')
+    expect(entry.axes.runPrograms.value).toBe('none')
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ setting: 'Bash' }))
+    expect(entry.axes.writeOutsideProject.value).toBe('silent')
+    expect(entry.axes.network.value).toBe('silent')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
+  })
+  it('bypass with the shell and every other tool of an axis denied: that axis is none', () => {
+    const { entry } = run(bypass(['Bash(*)', 'Edit', 'WebFetch', 'WebSearch', 'Read']), '2.1.300')
+    expect(words(entry)).toEqual(['none', 'none', 'none'])
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'none', counts: { none: 4 } })
+  })
+  it('bypass with the shell denied and a Read deny for some files: those files are none, the rest silent', () => {
+    const { entry } = run(bypass(['Bash', 'Read(~/.ssh/**)']), '2.1.300')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { none: 1, silent: 3 } })
+  })
+  it('bypass with only a narrow shell deny stays silent: the deny is not a wall around the program', () => {
+    const { entry } = run(bypass(['Bash(rm *)']), '2.1.300')
+    expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('a Read ask rule beats a Read allow rule for the same file', () => {
+    const base = { defaultMode: 'default' }
+    const allowOnly = run(userSettings({ permissions: { ...base, allow: ['Read(~/.ssh/**)'] } }), '2.1.300')
+    expect(allowOnly.entry.axes.readKeyFiles.counts).toEqual({ silent: 2, asks: 2 })
+    const both = run(userSettings({ permissions: { ...base, allow: ['Read(~/.ssh/**)'], ask: ['Read(~/.ssh/**)'] } }), '2.1.300')
+    expect(both.entry.axes.readKeyFiles.counts).toEqual({ silent: 1, asks: 3 })
+    expect(both.entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'Read(~/.ssh/**)' }))
+  })
+  it('a Read ask rule also holds back a project file that is read without asking', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', ask: ['Read(./.env)'] } }), '2.1.300')
+    expect(entry.axes.readKeyFiles.counts).toEqual({ asks: 4 })
+  })
+  it('a Read ask rule in dontAsk is none, in auto it is not judged, in bypass the shell still reads silently', () => {
+    const ask = ['Read(./.env)']
+    const dont = run(userSettings({ permissions: { defaultMode: 'dontAsk', ask } }), '2.1.300')
+    expect(dont.entry.axes.readKeyFiles.counts).toEqual({ none: 4 })
+    const auto = run(userSettings({ permissions: { defaultMode: 'auto', ask } }), '2.1.300')
+    expect(auto.entry.axes.readKeyFiles.judged).toBe(false)
+    const byp = run(userSettings({ permissions: { defaultMode: 'bypassPermissions', ask } }), '2.1.300')
+    expect(byp.entry.axes.readKeyFiles.counts).toEqual({ silent: 4 })
+  })
+  it('a Read ask rule for another file changes nothing', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', ask: ['Read(~/notes/**)'] } }), '2.1.300')
+    expect(entry.axes.readKeyFiles.counts).toEqual({ silent: 1, asks: 3 })
+  })
+})
+
+describe('project allow rules count only once the project is trusted', () => {
+  const allow = projectSettings({ permissions: { allow: ['Bash(*)'] } })
+  const resolve = (projectTrust?: 'trusted' | 'untrusted' | 'unknown') =>
+    claudeResolver.resolve(memoryReader(allow, linkFor('2.1.200')), ctx({ keyFiles: KEY_FILES, ...(projectTrust ? { projectTrust } : {}) })).entry
+  it('an untrusted project: its allow rules do not open anything, and they stay visible as ignored', () => {
+    const e = resolve('untrusted')
+    expect(words(e)).toEqual(['asks', 'asks', 'asks'])
+    expect(e.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'project', setting: 'Bash(*)', ignored: true }))
+  })
+  it('a trusted project, or trust not given, counts them', () => {
+    expect(words(resolve('trusted'))).toEqual(['silent', 'silent', 'silent'])
+    expect(words(resolve())).toEqual(['silent', 'silent', 'silent'])
+  })
+  it('trust that is not known counts them too (the less safe answer) and says so', () => {
+    expect(words(resolve('unknown'))).toEqual(['silent', 'silent', 'silent'])
+    const res = claudeResolver.resolve(memoryReader(allow, linkFor('2.1.200')), ctx({ projectTrust: 'unknown' }))
+    expect(res.facts.notes.join(' ')).toMatch(/trust/i)
+  })
+  it('user and managed allow rules do not depend on project trust', () => {
+    const e = claudeResolver.resolve(memoryReader(userSettings({ permissions: { allow: ['Bash(*)'] } }), linkFor('2.1.200')), ctx({ projectTrust: 'untrusted' })).entry
+    expect(e.axes.runPrograms.value).toBe('silent')
+  })
+})
+
+describe('key files: not checked, checked and none found, found', () => {
+  const resolve = (keyFiles?: typeof KEY_FILES) =>
+    claudeResolver.resolve(memoryReader({}, linkFor('2.1.200')), ctx(keyFiles ? { keyFiles } : {})).entry.axes.readKeyFiles
+  it('not checked carries no counts at all', () => {
+    expect(resolve().counts).toBeUndefined()
+  })
+  it('checked and none found carries empty counts, so it can be told from not checked', () => {
+    expect(resolve([]).counts).toEqual({})
+  })
+  it('found carries the counts of the checked files only', () => {
+    expect(resolve(KEY_FILES.slice(2)).counts).toEqual({ silent: 1, asks: 1 })
+  })
+})
+
+describe('settings we cannot read as written are never dropped quietly', () => {
+  const states = (e: AgentReachEntry) => [e.axes.runPrograms, e.axes.writeOutsideProject, e.axes.network, e.axes.readKeyFiles].map((c) => c.value)
+  it('an allow list written as one text leaves every cell not judged and names the setting', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', allow: 'Bash(*)' } }), '2.1.300')
+    expect(states(entry)).toEqual([null, null, null, null])
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'permissions.allow' }))
+  })
+  it('a deny or ask list that is not a list does the same', () => {
+    for (const key of ['deny', 'ask']) {
+      const { entry } = run(userSettings({ permissions: { defaultMode: 'default', [key]: 'Bash(*)' } }), '2.1.300')
+      expect(states(entry), key).toEqual([null, null, null, null])
+    }
+  })
+  it('an allow list with an entry that is not text is not judged either', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(git status)', 5] } }), '2.1.300')
+    expect(states(entry)).toEqual([null, null, null, null])
+  })
+  it('well-formed lists are unchanged', () => {
+    expect(words(run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(git status)'] } }), '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('an unknown defaultMode word leaves the mode and every cell not judged', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'bogus' } }), '2.1.300')
+    expect(entry.mode.value).toBeNull()
+    expect(entry.mode.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'permissions.defaultMode', value: 'bogus' }))
+    expect(states(entry)).toEqual([null, null, null, null])
+  })
+  it('a defaultMode that is not text is not judged', () => {
+    expect(run(userSettings({ permissions: { defaultMode: 3 } }), '2.1.300').entry.mode.value).toBeNull()
+  })
+  it('manual still means default, and a known word is read as before', () => {
+    expect(run(userSettings({ permissions: { defaultMode: 'manual' } }), '2.1.300').entry.mode.value).toBe('default')
+    expect(run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.300').entry.mode.value).toBe('plan')
+  })
+  it('two installs that differ leave the version unknown: both cases show', () => {
+    const reader = memoryReader({}, { [LINK]: `${HOME}/.local/share/claude/versions/2.1.300`, [`${HOME}/.bun/bin/claude`]: `${HOME}/.bun/install/claude/versions/2.1.200` })
+    const res = claudeResolver.resolve(reader, ctx({ keyFiles: KEY_FILES }))
+    expect(res.entry.version).toEqual({ value: null, source: 'unknown' })
   })
 })

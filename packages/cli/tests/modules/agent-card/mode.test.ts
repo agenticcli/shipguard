@@ -193,10 +193,20 @@ describe('files that cannot be trusted', () => {
   it('a missing layer is simply skipped', () => {
     expect(start([withMode('user', 'plan')], '2.1.300').mode.value).toBe('plan')
   })
-  it('an unknown mode word is ignored and listed as ignored', () => {
+  it('an unknown mode word leaves the mode unknown and is listed as the reason', () => {
     const r = start([withMode('user', 'whatever')], '2.1.300')
-    expect(r.mode.value).toBe('auto')
-    expect(r.mode.sources).toContainEqual(expect.objectContaining({ layer: 'user', value: 'whatever', ignored: true }))
+    expect(r.mode.value).toBeNull()
+    expect(r.mode.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'permissions.defaultMode', value: 'whatever' }))
+    expect(r.notes.join(' ')).toMatch(/not a mode we know/)
+  })
+  it('an unknown mode word above a known one still leaves the mode unknown', () => {
+    expect(start([withMode('project', 'whatever'), withMode('user', 'plan')], '2.1.300').mode.value).toBeNull()
+  })
+  it('an unknown mode word below the file that decides changes nothing', () => {
+    expect(start([withMode('project', 'plan'), withMode('user', 'whatever')], '2.1.300').mode.value).toBe('plan')
+  })
+  it('a mode that is not text counts as an unknown word', () => {
+    expect(start([layer('user', { permissions: { defaultMode: 7 } })], '2.1.300').mode.value).toBeNull()
   })
   it('a non-object permissions block is ignored', () => {
     expect(start([layer('user', { permissions: 'oops' })], '2.1.300').mode.value).toBe('auto')

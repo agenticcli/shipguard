@@ -5,6 +5,7 @@
  * link points into (for example ~/.local/bin/claude -> .../claude/versions/2.1.339). Anything else is
  * "unknown", and every resolver then prints both cases instead of guessing.
  */
+import { posix } from 'node:path'
 import type { ReachReader, VersionInfo } from './axes.js'
 
 /** Version cut points of the Claude Code permission model (vendor pages read 2026-12-13). */
@@ -48,22 +49,67 @@ export function atLeast(version: string | null, cut: string): boolean | null {
   return compareVersion(version, cut) >= 0
 }
 
-/** Where an install link usually lives, relative to the home folder. */
-const INSTALL_LINKS = ['.local/bin/claude']
+/** The version in the package file of a package folder, only when the file names that package and holds a strict x.y.z. */
+export function packageFileVersion(reader: ReachReader, dir: string, packageName: string): string | null {
+  const pkg = reader.readText(`${dir}/package.json`)
+  if (pkg.state !== 'ok') return null
+  try {
+    const j = JSON.parse(pkg.text) as { name?: unknown; version?: unknown }
+    return j.name === packageName && typeof j.version === 'string' && parseVersion(j.version) ? j.version : null
+  } catch {
+    return null // not JSON: the version stays unknown
+  }
+}
+
+/** Where an install link usually lives, relative to the home folder (native install, npm prefix in the home folder, older local install, bun). */
+const INSTALL_LINKS = ['.local/bin/claude', '.npm-global/bin/claude', '.claude/local/claude', '.bun/bin/claude']
+/** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
+const SYSTEM_LINKS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/home/linuxbrew/.linuxbrew/bin/claude', '/usr/bin/claude']
+const PKG = '@anthropic-ai/claude-code'
+const PKG_MARK = `/node_modules/${PKG}`
 
 const VERSION_IN_TARGET = [
   /\/claude[^/]*\/versions\/(\d+\.\d+\.\d+)(?=$|[/.-])/,
   /\/claude-code\/(\d+\.\d+\.\d+)(?=\/|$)/,
+  /\/(?:Caskroom|Cellar)\/claude-code(?:@[a-z]+)?\/(\d+\.\d+\.\d+)(?=[/_]|$)/,
 ]
 
-export function versionFromInstallLink(reader: ReachReader, home: string): VersionInfo {
-  for (const rel of INSTALL_LINKS) {
-    const target = reader.readLink(`${home}/${rel}`)
+/** Folders an npm global install of the package lands in (the folder holding `node_modules`), when no link leads there. */
+function packageHomes(home: string, platform: NodeJS.Platform): string[] {
+  const dirs = [`${home}/.npm-global/lib`, `${home}/.claude/local`, '/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']
+  if (platform === 'win32') dirs.unshift(`${home}/AppData/Roaming/npm`)
+  return dirs
+}
+
+/**
+ * The version of the install on disk. Every install place is checked: when two installs say different versions, which one a
+ * session starts is not on disk, so the version is unknown and the resolvers print both cases. Installs that agree count once.
+ */
+export function versionFromInstallLink(reader: ReachReader, home: string, platform: NodeJS.Platform = 'linux'): VersionInfo {
+  const found: VersionInfo[] = []
+  for (const link of [...INSTALL_LINKS.map((rel) => `${home}/${rel}`), ...SYSTEM_LINKS]) {
+    const target = reader.readLink(link)
     if (target === null) continue
+    const abs = posix.resolve(posix.dirname(link), target)
+    let linked: VersionInfo | null = null
     for (const re of VERSION_IN_TARGET) {
-      const m = re.exec(target)
-      if (m && parseVersion(m[1]!)) return { value: m[1]!, source: 'install-link' }
+      const m = re.exec(target) ?? re.exec(abs)
+      if (m && parseVersion(m[1]!)) {
+        linked = { value: m[1]!, source: 'install-link' }
+        break
+      }
     }
+    const at = abs.indexOf(`${PKG_MARK}/`)
+    if (linked === null && at >= 0) {
+      const v = packageFileVersion(reader, abs.slice(0, at + PKG_MARK.length), PKG)
+      if (v !== null) linked = { value: v, source: 'package-file' }
+    }
+    if (linked !== null) found.push(linked)
   }
-  return { value: null, source: 'unknown' }
+  for (const dir of packageHomes(home, platform)) {
+    const v = packageFileVersion(reader, `${dir}/node_modules/${PKG}`, PKG)
+    if (v !== null) found.push({ value: v, source: 'package-file' })
+  }
+  if (found.length === 0 || found.some((f) => f.value !== found[0]!.value)) return { value: null, source: 'unknown' }
+  return found[0]!
 }
