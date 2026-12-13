@@ -7,6 +7,7 @@
  * "Timeout calling onTaskUpdate" though every test passed.
  */
 import { spawn } from 'node:child_process'
+import { afterEach } from 'vitest'
 
 /** Default kill timeout: < the 30s file-scoped testTimeout of the e2e files. */
 export const DEFAULT_KILL_TIMEOUT_MS = 25_000
@@ -15,15 +16,30 @@ const KILL_GRACE_MS = 2_000
 // Children still running. The child is detached (own process group), so if the test worker itself
 // dies (test-file timeout, SIGTERM) it would survive as an orphan; reap them when the worker exits.
 const liveGroups = new Set<number>()
-process.once('exit', () => {
+
+/** Kill every child process group still running (a test that ended or timed out must leave none behind). */
+export function killLiveGroups(): void {
   for (const pid of liveGroups) {
     try {
       process.kill(-pid, 'SIGKILL')
-    } catch {
-      /* ESRCH: already gone */
+    } catch (err) {
+      // ESRCH: already gone. Anything else is shown, never swallowed.
+      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') console.warn(`spawn-cli: could not kill group ${pid}: ${(err as Error).message}`)
     }
   }
-})
+  liveGroups.clear()
+}
+
+process.once('exit', killLiveGroups)
+// The exit hook above does not run when the worker is stopped by a signal: kill the children first, then let the signal act.
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+  process.once(sig, () => {
+    killLiveGroups()
+    process.kill(process.pid, sig)
+  })
+}
+// A test that ended (passed, failed or timed out) must not leave a child running behind it.
+afterEach(killLiveGroups)
 
 export interface SpawnResult {
   code: number
