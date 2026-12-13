@@ -46,6 +46,19 @@ beforeAll(() => {
   writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { demo: { command: 'npx', args: ['made-up-server@1.2.3'] } } }))
   writeFileSync(join(project, '.codex', 'config.toml'), 'approval_policy = "on-request"\n[mcp_servers.other]\ncommand = "made-up-runner"\n')
   writeFileSync(join(project, '.env'), 'MADE_UP=1\n')
+  writeFileSync(join(project, '.env.local'), 'MADE_UP_TOO=2\n')
+  // Two installed plugins: one with a `bin` folder and a recorded commit, and a marketplace clone (made-up names, no real commit).
+  const plugins = join(home, '.claude', 'plugins')
+  const one = join(plugins, 'cache', 'made-up-market', 'made-up-plugin', '1.0.0')
+  const clone = join(plugins, 'marketplaces', 'made-up-market')
+  for (const d of [join(one, 'bin'), join(clone, '.git')]) mkdirSync(d, { recursive: true })
+  writeFileSync(join(one, 'bin', 'made-up-tool'), '#!/bin/sh\n')
+  writeFileSync(join(clone, '.git', 'HEAD'), `${'a'.repeat(40)}\n`)
+  writeFileSync(
+    join(plugins, 'installed_plugins.json'),
+    JSON.stringify({ version: 2, plugins: { 'made-up-plugin@made-up-market': [{ scope: 'user', installPath: one, version: '1.0.0', gitCommitSha: 'b'.repeat(40) }] } })
+  )
+  writeFileSync(join(plugins, 'known_marketplaces.json'), JSON.stringify({ 'made-up-market': { source: { source: 'github', repo: 'made-up/market' }, installLocation: clone, autoUpdate: true } }))
   writeFileSync(join(home, '.claude', 'settings.json'), settings)
   writeFileSync(join(home, '.codex', 'config.toml'), 'sandbox_mode = "workspace-write"\n')
   // The home settings file that also keeps chat history: made-up history padding next to two servers (one for this project).
@@ -95,6 +108,11 @@ describe('what one agents run reads', () => {
     expect(requests).toBe(0)
     // The run did read the settings (it is not a run over nothing).
     expect(calls.get(`readText ${join(project, '.claude', 'settings.json')}`)).toBe(1)
+    // The plugin records were read (the lanes ran), and an env file is never opened: names and modes only.
+    expect(calls.get(`readText ${join(home, '.claude', 'plugins', 'installed_plugins.json')}`) ?? 0).toBeGreaterThanOrEqual(1)
+    expect([...calls.keys()].some((k) => k.startsWith('listDir ') && k.endsWith('/made-up-plugin/1.0.0/bin'))).toBe(true)
+    const opened =[...calls.keys()].filter((k) => /\/\.env[^/]*$/.test(k) && !k.startsWith('listDir'))
+    expect(opened).toEqual([])
   })
 
   it('from a nested folder too: the project root is found and no path is read twice', async () => {
