@@ -46,7 +46,7 @@ describe('public copy', () => {
 
   it('the README lists what Free stops, warns about and checks, and what Pro adds, with no stack names as checks', () => {
     const t = read('README.md')
-    for (const w of ['Leaked keys and secrets', 'Warnings', 'One agent setup check', 'What passed', 'agent setup guard', '10 kinds of risky setting']) expect(t, w).toContain(w)
+    for (const w of ['Leaked keys and secrets', 'Warnings', 'Agent setup checks', 'What passed', 'agent setup guard', '10 kinds of risky setting']) expect(t, w).toContain(w)
     const checks = t.slice(t.indexOf('## What it checks'), t.indexOf('## Use it in CI'))
     expect(checks).not.toMatch(/Next\.js|Supabase|Firebase|Prisma|Express/)
     expect(checks).not.toMatch(/open CORS|debug mode/)
