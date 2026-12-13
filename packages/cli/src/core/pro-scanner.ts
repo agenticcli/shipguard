@@ -809,8 +809,11 @@ export function runProRules(
 
     for (const p of prepared) {
       const { rule } = p
-      // Glob pre-filter: skip files that don't match the rule's fileGlob
-      if (!minimatch(file.relativePath, rule.matcher.fileGlob)) continue
+      // Glob pre-filter: skip files that don't match the rule's fileGlob.
+      // `dot: true`: a `**` must also cross dot-folders (.claude/, .codex/, .github/), where agent
+      // setup files live. Which folders are walked is decided earlier, by the file collection and its
+      // ignore list; this only matches files that were already collected.
+      if (!minimatch(file.relativePath, rule.matcher.fileGlob, { dot: true })) continue
 
       // Cheap required-text check: skip the regex engine when this rule provably cannot match the
       // file (see rule-prefilter.ts). Never applied to the fail-closed requiresPattern path, which
