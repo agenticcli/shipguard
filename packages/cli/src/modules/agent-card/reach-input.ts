@@ -9,12 +9,14 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
-import type { SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, SecretFact, ServerFacts, SettingValue } from '../change-guard/types.js'
+import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, SecretFact, ServerFacts, SettingValue } from '../change-guard/types.js'
 import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
-import { collectKeyFilePresence, type KeyFilePresence, type PresenceDeps } from './cred-presence.js'
+import { collectKeyFilePresence, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
 import { findDoors, readProjectAdds, type DoorsResult, type ProjectAdds } from './doors.js'
 import { classifyEnvValue, classifyLaunch, fetchesAndRuns, type LaunchForm } from './launch-forms.js'
-import { claudeResolver, type ClaudeFacts } from './resolve-claude.js'
+import { claudeResolver, readClaudeLayers, type ClaudeFacts } from './resolve-claude.js'
+import type { ClaudeLayers } from './mode.js'
+import { buildRowFacts } from './row-facts.js'
 import { codexResolver, type CodexFacts } from './resolve-codex.js'
 import { fsReader } from './reader.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
@@ -43,8 +45,8 @@ export interface Gathered {
   doors: DoorsResult | null
   /** What the project's own files add (names and hashes only). */
   adds: ProjectLockFacts
-  /** The facts served rows are matched against. */
-  rowFacts: LocalFacts
+  /** The facts served rows are matched against. Takes the change report of the setup check (null when there is no approved setup). */
+  rowFacts: (changes: ChangeReport | null) => LocalFacts
 }
 
 const inside = (root: string, p: string): boolean => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
@@ -234,16 +236,29 @@ function setupFacts(claude: ClaudeFacts | null, entries: AgentReach['agents'], p
   return { agents, project: realProjectPath(projectDir) }
 }
 
-/** The facts the served rows are matched against: only what this run read from the machine. Presence and versions, never contents. */
-function rowFactsOf(entries: AgentReach['agents'], found: readonly KeyFileRef[], adds: ProjectLockFacts): LocalFacts {
-  const facts: PlainFact[] = []
-  const yes = (key: string): void => { facts.push({ kind: 'fact', key, value: 'true' }) }
-  if (found.some((f) => f.where === 'project')) yes('key-file-project-found')
-  if (found.some((f) => f.where === 'home')) yes('key-file-home-found')
+/** What the facts producer reads: the resolutions, the settings layers, key file presence and the project's own additions. */
+interface RowFactsSource {
+  claude: Resolution<ClaudeFacts> | null
+  claudeLayers: ClaudeLayers | null
+  codex: Resolution<CodexFacts> | null
+  presence: KeyFilePresenceResult
+  complete: boolean
+}
+
+/**
+ * The facts the served rows are matched against: only what this run read from the machine. The plain facts come from
+ * `buildRowFacts`; the packages come from the project's tool servers. Presence and versions, never contents.
+ */
+function rowFactsOf(entries: AgentReach['agents'], adds: ProjectLockFacts, src: RowFactsSource, changes: ChangeReport | null): LocalFacts {
   const servers = Object.values(adds.servers).flat()
-  if (servers.some((s) => s.secrets.some((x) => x.form === 'literal'))) yes('server-token-typed-in')
-  if (servers.some((s) => s.pkg !== null && s.pinned === 'floating')) yes('server-version-not-fixed')
-  if (adds.hooks.some((h) => h.fetchPipe)) yes('hook-fetch-pipe')
+  const facts = buildRowFacts({
+    claude: src.claude,
+    claudeLayers: src.claudeLayers,
+    codex: src.codex,
+    keyFiles: { project: src.presence.project, home: src.presence.home },
+    adds: { servers, hooks: adds.hooks, complete: src.complete },
+    changes,
+  })
   const packages = servers.filter((s) => s.pkg !== null).map((s) => ({ name: s.pkg as string, version: s.versionText }))
   return { agents: entries, facts, packages }
 }
@@ -393,7 +408,15 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
     homeStatus,
     doors,
     adds,
-    rowFacts: rowFactsOf(entries, k.found, adds),
+    rowFacts: (changes) =>
+      rowFactsOf(entries, adds, {
+        claude: claude as Resolution<ClaudeFacts>,
+        claudeLayers: readClaudeLayers(reader, ctx).layers,
+        codex: codex as Resolution<CodexFacts>,
+        presence,
+        // Complete only when no project file was left unread (an unreadable or not understood file is "not judged").
+        complete: projectAdds(reader, opts.projectDir).notJudged.length === 0,
+      }, changes),
   }
 }
 

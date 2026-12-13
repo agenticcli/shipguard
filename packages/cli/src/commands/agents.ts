@@ -56,7 +56,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (g.homeStatus !== 'read' && refusal === null) refusal = `Home folder not read: ${notRead.join(', ')} were not checked.`
   else if (refusal !== null) refusal = `${refusal} Not checked: ${notRead.join(', ')}.`
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
-  const paid = await loadPaidRows(g.rowFacts, deps.rows, deps.homeDir)
+  const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), deps.rows, deps.homeDir)
   if (o.json) {
     return {
       lines: [],
