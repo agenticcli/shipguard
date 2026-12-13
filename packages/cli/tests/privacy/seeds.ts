@@ -159,3 +159,16 @@ export function findLeaks(
 export function formatLeaks(leaks: Leak[]): string {
   return leaks.map((l) => `${l.channel}: ${l.kind} ${l.detail}`).join('\n')
 }
+
+// ---- startup-code readers: one canary file per reader (a seeded secret inside a project file the reader opens) ------------
+
+/** Project-relative files the startup readers open. Each holds a seeded secret value as a comment; no output may carry it. */
+export const STARTUP_CANARY_FILES = [
+  '.github/workflows/zz-canary.yml',
+  '.devcontainer/devcontainer.json',
+  '.codex/agents/zz-canary.toml',
+  '.git/config',
+  '.gitattributes',
+  'AGENTS.md',
+  'CLAUDE.local.md',
+] as const
