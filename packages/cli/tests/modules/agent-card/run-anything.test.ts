@@ -95,7 +95,7 @@ describe('run-anything classifier (the rule table of the known answers)', () => 
   })
   it('known runners with a wildcard run any program, no auto label', () => {
     for (const r of [
-      'Bash(docker run *)', 'Bash(uv run *)', 'Bash(go run *)', 'Bash(cargo run *)', 'Bash(npm *)', 'Bash(yarn *)', 'Bash(npm install *)',
+      'Bash(docker run *)', 'Bash(uv run *)', 'Bash(go run *)', 'Bash(cargo run *)', 'Bash(devbox run *)', 'Bash(mise exec *)', 'Bash(direnv exec *)', 'Bash(npm *)', 'Bash(yarn *)', 'Bash(npm install *)',
       'Bash(find . -exec *)', 'Bash(find * -exec *)', 'Bash(awk *)', 'Bash(sed *)', 'Bash(ssh *)', 'Bash(git -c *)', 'Bash(git *)',
     ]) {
       expect(cls(r), r).toEqual({ class: 'any-program', dropped: null })

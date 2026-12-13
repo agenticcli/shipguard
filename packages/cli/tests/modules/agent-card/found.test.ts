@@ -67,7 +67,7 @@ describe('found counts', () => {
   it('the servers and hooks area always carries the one fixed not-checked line', async () => {
     const g = await gatherReach({ projectDir: proj, homeDir: home, consent: async () => true })
     const r = buildReport({ tier: 'free', localFacts: g.report.localFacts, doors: g.report.doors, keyFiles: g.report.keyFiles, changes: null, rows: null })
-    const a = r.dimensions.find((x) => x.id === 'servers')!
+    const a = r.dimensions.find((x) => x.id === 'mcp')!
     expect(a.notChecked.filter((n) => n.reason === REASON.pluginPartsNotRead)).toHaveLength(1)
   })
 })

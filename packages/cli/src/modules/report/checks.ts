@@ -3,7 +3,8 @@
  * it is never multiplied by the agents or the files it looks at. A check that cannot run says why, with a fixed reason.
  *
  *   Agent permissions   4 cells, starting mode, policy layer, run-any-program rules, door a, door b (two agents needed)
- *   Servers and hooks   version not fixed, launch unknown, approved without asking, outside sandbox, token typed in, hook download
+ *   MCP security        version not fixed, launch unknown, approved without asking, token typed in (and a note: outside the sandbox)
+ *   Hooks               hook download
  *   Keys within reach   one question over the closed list of key file paths
  */
 import { maskRule } from '../agent-card/doors.js'
@@ -98,7 +99,8 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
       const u = unreadableOf(a)
       if (u) return u
       if (a.mode === null) return { state: 'not-run', reason: REASON.notSeen }
-      return a.mode === 'bypassPermissions' ? { state: 'open' } : { state: 'closed' }
+      // Claude Code bypassPermissions, and Codex full access with never-ask: both start with nothing asked.
+      return a.mode === 'bypassPermissions' || a.mode === 'danger-full-access + never' ? { state: 'open' } : { state: 'closed' }
     }), modeBase, (idx) => ({
       title: `${names(idx)} starts in a mode that asks nothing`, severity: 'high', evidence: { path: safeName(agents[idx[0]!]!.id), key: 'mode' },
       fix: 'Start in a mode that asks before it acts.',
@@ -163,11 +165,11 @@ function serverChecks(input: ReportInput): CodeCheck[] {
     // Direct: a launch the table does not recognize is an exact fact about that launch.
     { id: 'servers.launch-unknown', practice: 'Tool server launch can be read', basis: 'direct' },
     { id: 'servers.approved-without-asking', practice: 'Ask before approving project tool servers', basis: 'direct' },
-    { id: 'servers.outside-sandbox', practice: 'Tool servers and hooks run inside the sandbox', basis: 'direct' },
     { id: 'servers.token-typed-in', practice: 'No secret typed into a tool server', basis: 'pattern' },
     { id: 'servers.hook-fetch-pipe', practice: 'No hook downloads and runs code', basis: 'pattern' },
   ] as const
-  const withDim = bases.map((b) => ({ ...b, dimension: 'servers' as const }))
+  // The hook check is the "Hooks" area; every tool-server practice is "MCP security".
+  const withDim = bases.map((b) => ({ ...b, dimension: b.id === 'servers.hook-fetch-pipe' ? ('hooks' as const) : ('mcp' as const) }))
   const firstUnreadable = s.unreadable[0] !== undefined ? safeName(s.unreadable[0]) : undefined
   if (!s.read) return withDim.map((b) => (firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : notRun(b, REASON.notSeen)))
 
@@ -192,11 +194,6 @@ function serverChecks(input: ReportInput): CodeCheck[] {
       evidence: { path: 'settings', key: 'enableAllProjectMcpServers' },
       fix: 'Turn off the setting that approves every project tool server, and approve them one by one.',
     } : null,
-    s.runsOutsideSandbox && s.servers.length + s.hooks.length > 0 ? {
-      title: 'Tool servers and hooks run outside the sandbox', severity: 'medium',
-      evidence: { path: where(s.servers[0]?.file ?? s.hooks[0]?.file, 'project'), key: 'sandbox' },
-      fix: 'Run tool servers and hooks only from sources you trust, or do not start them while the sandbox is on.',
-    } : null,
     tokens.length > 0 ? {
       title: `${nameList(tokens.map((x) => x.name))}: token typed in`, severity: 'high',
       evidence: { path: where(tokens[0]!.file, 'project tool servers'), key: safeName(tokens[0]!.name) },
@@ -209,13 +206,18 @@ function serverChecks(input: ReportInput): CodeCheck[] {
     } : null,
   ]
   // A file that could not be read means a clean answer is not proven: only a hit counts as run.
-  return withDim.map((b, i) => {
+  const rated = withDim.map((b, i) => {
     const hit = hits[i]
     if (hit) return ran(b, hit)
     // A launch that was not recognized cannot be judged for a fixed version: a clean answer is not proven.
     if (b.id === 'servers.version-not-fixed' && unknown.length > 0) return notRun(b, REASON.notSeen)
     return firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : ran(b)
   })
+  // Servers and hooks start outside the sandbox: said as a note (never rated, never counted), because it is how the sandbox works.
+  const noted: CodeCheck[] = s.runsOutsideSandbox && s.servers.length + s.hooks.length > 0
+    ? [{ id: 'servers.outside-sandbox', dimension: 'mcp', practice: 'Tool servers and hooks run outside the sandbox', basis: 'direct', ran: true, note: true }]
+    : []
+  return [...rated, ...noted]
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -273,9 +275,9 @@ export function codeChecks(input: ReportInput): { checks: CodeCheck[]; info: Inf
   const info: InfoLine[] = []
   const { launchFlagsRead = false, toolDescriptionsRead = false, servers } = input.localFacts
   if (!launchFlagsRead) info.push({ dimension: 'permissions', reason: REASON.launchFlagsNotRead })
-  if (!toolDescriptionsRead && servers.servers.length > 0) info.push({ dimension: 'servers', reason: REASON.toolDescriptionsNotRead })
+  if (!toolDescriptionsRead && servers.servers.length > 0) info.push({ dimension: 'mcp', reason: REASON.toolDescriptionsNotRead })
   // Always said: nothing reads plugin-provided servers or hooks, or the Codex hook trust state, so the area is never silent about them.
-  info.push({ dimension: 'servers', reason: REASON.pluginPartsNotRead })
+  info.push({ dimension: 'mcp', reason: REASON.pluginPartsNotRead })
   const keys = keyCheck(input)
   return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check, ...(keys.extra ?? [])], info: [...info, ...keys.info] }
 }

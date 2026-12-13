@@ -20,7 +20,8 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     const r = buildReport(base())
     // a pattern check that did not fire counts as followed at its starting confidence
     expect(area(r, 'permissions')).toMatchObject({ followed: 8, checked: 8, notFollowed: 0, uncovered: 0, total: 8, rating: 10 })
-    expect(area(r, 'servers')).toMatchObject({ followed: 6, checked: 6, uncovered: 0, total: 6, rating: 10 })
+    expect(area(r, 'mcp')).toMatchObject({ followed: 4, checked: 4, uncovered: 0, total: 4, rating: 10 })
+    expect(area(r, 'hooks')).toMatchObject({ followed: 1, checked: 1, uncovered: 0, total: 1, rating: 10 })
     expect(area(r, 'keys')).toMatchObject({ followed: 1, checked: 1, rating: 10 })
   })
 
@@ -60,11 +61,12 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     })
     const risky = buildReport(base({ localFacts: facts({ servers: planted }) }))
     const clean = buildReport(base())
-    const a = area(risky, 'servers')
-    const b = area(clean, 'servers')
-    expect(a).toMatchObject({ followed: 2, notFollowed: 4, uncovered: 0, checked: 6, total: 6, rating: 3 })
-    expect(b).toMatchObject({ followed: 6, notFollowed: 0, uncovered: 0, checked: 6, total: 6, rating: 10 })
+    const a = area(risky, 'mcp')
+    const b = area(clean, 'mcp')
+    expect(a).toMatchObject({ followed: 1, notFollowed: 3, uncovered: 0, checked: 4, total: 4, rating: 2 })
+    expect(b).toMatchObject({ followed: 4, notFollowed: 0, uncovered: 0, checked: 4, total: 4, rating: 10 })
     expect(a.rating!).toBeLessThan(b.rating!)
+    expect(area(risky, 'hooks')).toMatchObject({ followed: 0, notFollowed: 1, checked: 1, total: 1, rating: 0 })
     // the two pattern hits are listed with their starting confidence
     expect(risky.findings.filter((f) => f.shown).map((f) => [f.id, f.confidence, f.confidenceBasis])).toEqual(
       expect.arrayContaining([['servers.token-typed-in', 75, 'starting'], ['servers.hook-fetch-pipe', 75, 'starting']]),
@@ -91,13 +93,14 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
   })
 
   it('an area rated on one check says so beside the rating', () => {
-    const line = render(buildReport(base())).find((l) => l.startsWith('3 Keys'))!
+    const line = render(buildReport(base())).find((l) => l.startsWith('4 Keys'))!
     expect(line).toMatch(/10\/10 on 1 of 1$/)
   })
 
   it('an area nothing could read is not rated, with the reason', () => {
     const r = buildReport(base({ localFacts: facts({ servers: servers({ read: false, unreadable: ['.mcp.json'] }) }) }))
-    expect(area(r, 'servers')).toMatchObject({ checked: 0, notRun: 6, total: 6, rating: null, notRatedReason: 'no check ran' })
+    expect(area(r, 'mcp')).toMatchObject({ checked: 0, notRun: 4, total: 4, rating: null, notRatedReason: 'no check ran' })
+    expect(area(r, 'hooks')).toMatchObject({ checked: 0, notRun: 1, total: 1, rating: null, notRatedReason: 'no check ran' })
   })
 
   it('half of the checks read: rated on what ran, with the not-checked line', () => {
@@ -107,20 +110,28 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
       hooks: [{ name: 'made-up-hook', fetchPipe: true }],
     })
     const r = buildReport(base({ localFacts: facts({ servers: s }) }))
-    const d = area(r, 'servers')
-    expect(d).toMatchObject({ checked: 3, notFollowed: 3, followed: 0, notRun: 3, total: 6, rating: 0 })
-    expect(d.notChecked).toContainEqual({ reason: 'could not read', file: '.mcp.json', checks: 3 })
+    const d = area(r, 'mcp')
+    expect(d).toMatchObject({ checked: 2, notFollowed: 2, followed: 0, notRun: 2, total: 4, rating: 0 })
+    expect(d.notChecked).toContainEqual({ reason: 'could not read', file: '.mcp.json', checks: 2 })
+    expect(area(r, 'hooks')).toMatchObject({ checked: 1, notFollowed: 1, notRun: 0, total: 1, rating: 0 })
     expect(render(r).join('\n')).toContain('Not checked: could not read .mcp.json')
   })
 
   it('few checks read: rated on what ran, with the basis beside the rating; a raised minCoverage can refuse', () => {
     const s = servers({ unreadable: ['.mcp.json'], approvedWithoutAsking: true })
     const input = base({ localFacts: facts({ servers: s }) })
-    expect(area(buildReport(input), 'servers')).toMatchObject({ checked: 1, total: 6, rating: 0 })
-    expect(render(buildReport(input)).find((l) => l.startsWith('2 Servers'))).toMatch(/0\/10 on 1 of 6$/)
-    const d = area(buildReport({ ...input, options: { minCoverage: 0.5 } }), 'servers')
-    expect(d).toMatchObject({ checked: 1, total: 6, rating: null })
+    expect(area(buildReport(input), 'mcp')).toMatchObject({ checked: 1, total: 4, rating: 0 })
+    expect(render(buildReport(input)).find((l) => l.startsWith('2 MCP'))).toMatch(/0\/10 on 1 of 4$/)
+    const d = area(buildReport({ ...input, options: { minCoverage: 0.5 } }), 'mcp')
+    expect(d).toMatchObject({ checked: 1, total: 4, rating: null })
     expect(d.notRatedReason).toMatch(/fewer than 50%/)
+  })
+
+  it('Codex full access with never-ask opens the mode check; asking or a narrower sandbox does not', () => {
+    const modeOf = (mode: string) => buildReport(base({ localFacts: facts({ agents: [agent({ id: 'codex', name: 'Codex', mode })] }) })).findings.some((x) => x.id === 'permissions.mode')
+    expect(modeOf('danger-full-access + never')).toBe(true)
+    expect(modeOf('danger-full-access + on-request')).toBe(false)
+    expect(modeOf('workspace-write + never')).toBe(false)
   })
 
   it('the high cap, when on, holds an area with a listed high finding at the cap; off gives no cap', () => {
@@ -225,7 +236,7 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
 
   it('a Free report never shows a Pro area', () => {
     const r = buildReport(base())
-    expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'servers', 'keys'])
+    expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'mcp', 'hooks', 'keys'])
   })
 
   it('keys: a project path that could not be checked is not a clean answer; home not read is said', () => {
@@ -238,11 +249,12 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
     const s = servers({ servers: [{ name: 'made-up', versionNotFixed: false, launchUnknown: false, tokenTypedIn: false }] })
     const r = buildReport(base({ localFacts: facts({ servers: s }) }))
     expect(area(r, 'permissions').notChecked).toContainEqual({ reason: 'launch flags not read', checks: 0 })
-    expect(area(r, 'servers').notChecked).toContainEqual({ reason: 'tool descriptions not read', checks: 0 })
+    expect(area(r, 'mcp').notChecked).toContainEqual({ reason: 'tool descriptions not read', checks: 0 })
     const read = buildReport(base({ localFacts: facts({ servers: s, launchFlagsRead: true, toolDescriptionsRead: true }) }))
     expect(area(read, 'permissions').notChecked).toEqual([])
     // The one fixed line for what nothing reads yet stays, whatever else was read.
-    expect(area(read, 'servers').notChecked).toEqual([{ reason: REASON.pluginPartsNotRead, checks: 0 }])
+    expect(area(read, 'mcp').notChecked).toEqual([{ reason: REASON.pluginPartsNotRead, checks: 0 }])
+    expect(area(read, 'hooks').notChecked).toEqual([])
   })
 })
 
@@ -303,8 +315,8 @@ describe('rows', () => {
   it('rows land in the area the dimension rule names; change-class rows leave the areas', () => {
     const where = (key: string, kind: 'fact' | 'setting' | 'agentFile' | 'changeClass' = 'fact', extra = {}) =>
       buildReport(base({ tier: 'pro', rows: rows({ open: [openRow('r1', { match: { kind, key }, ...extra })] }) })).findings[0]?.dimension
-    expect(where('server-x')).toBe('servers')
-    expect(where('hook-x')).toBe('servers')
+    expect(where('server-x')).toBe('mcp')
+    expect(where('hook-x')).toBe('hooks')
     expect(where('skill-x')).toBe('plugins')
     expect(where('key-file-x')).toBe('keys')
     expect(where('anything', 'agentFile')).toBe('subagents')

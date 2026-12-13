@@ -11,7 +11,7 @@ import type { RowMatch, SkippedRow } from '../fact-rows/engine.js'
 export type Tier = 'free' | 'pro'
 export type Severity = 'high' | 'medium' | 'low'
 
-export const DIMENSION_IDS = ['permissions', 'servers', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'flaws'] as const
+export const DIMENSION_IDS = ['permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'flaws'] as const
 export type DimensionId = (typeof DIMENSION_IDS)[number]
 
 /** One agent as read on this machine. */
