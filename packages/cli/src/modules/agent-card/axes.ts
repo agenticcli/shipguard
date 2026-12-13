@@ -128,7 +128,7 @@ export interface ResolveContext {
   home: string
   /** Absolute project root (the working directory of the agent). */
   projectRoot: string
-  platform: 'linux' | 'darwin' | 'other'
+  platform: NodeJS.Platform
   /** When given, readKeyFiles is computed per file and carries counts. */
   keyFiles?: readonly KeyFileRef[]
 }

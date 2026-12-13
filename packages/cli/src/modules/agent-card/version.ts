@@ -19,6 +19,8 @@ export const CUT_POINTS = {
   autoBuiltIn: '2.1.283',
   /** `claude -p` starts in default (not on disk, noted only). */
   printDefault: '2.1.302',
+  /** `blockReadsOutsideWorkingDirectories` exists. */
+  blockReadsOutside: '2.1.257',
   blockWritesOutside: '2.1.314',
   sandboxHidesCredentials: '2.1.341',
   sandboxAutoAllowNotInAuto: '2.1.345',

@@ -20,6 +20,7 @@ import type {
   Axes, AxisKey, Cell, CellValue, Counts, KeyFileRef, Layer, ManagedLayer, ReachReader, ResolveContext, Resolution, Resolver, Source, VersionInfo, VersionScope,
 } from './axes.js'
 import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell } from './axes.js'
+import { MANAGED } from '../agent-inventory/machine.js'
 import { claudeStartMode, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
 import { classifyRule, parseRule, type RuleClass } from './run-anything.js'
 import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
@@ -27,12 +28,6 @@ import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
 // ---------------------------------------------------------------------------------------------
 // Reading the files
 // ---------------------------------------------------------------------------------------------
-
-const MANAGED_PATH: Record<ResolveContext['platform'], string | null> = {
-  linux: '/etc/claude-code/managed-settings.json',
-  darwin: '/Library/Application Support/ClaudeCode/managed-settings.json',
-  other: null,
-}
 
 function parseLayer(name: ClaudeLayerName, file: string, read: ReturnType<ReachReader['readText']>): ClaudeLayer {
   if (read.state === 'missing') return { layer: name, file, state: 'missing', settings: {} }
@@ -51,7 +46,7 @@ function parseLayer(name: ClaudeLayerName, file: string, read: ReturnType<ReachR
 
 /** Read the four settings files, in order of precedence. */
 export function readClaudeLayers(reader: ReachReader, ctx: ResolveContext): { layers: ClaudeLayers; managedLayer: ManagedLayer } {
-  const managedPath = MANAGED_PATH[ctx.platform]
+  const managedPath = MANAGED[ctx.platform]
   const managed: ClaudeLayer = managedPath
     ? parseLayer('managed', managedPath, reader.readText(managedPath))
     : { layer: 'managed', file: 'managed settings', state: 'missing', settings: {} }
@@ -349,17 +344,18 @@ function readCell(
   const isAuto = mode === 'auto'
   const sources = [...modeSources, ...x.openBy.map((r) => ruleSource(r, false)), ...x.ignoredSources]
   if (x.openBy.length > 0 && x.restricted) return notJudgedCell([...sources, ...x.sandboxSrc])
-  if (x.shellOpen) {
+  // Reads outside the project prompt even in auto and bypass once the setting is on (2.1.257 and later).
+  const isBypass = mode === 'bypassPermissions'
+  const blockReadsApplies: boolean | null = env.blockReads?.value === true && (isAuto || isBypass) ? atLeast(env.version, CUT_POINTS.blockReadsOutside) : false
+  if (x.shellOpen && !(isBypass && blockReadsApplies !== false)) {
     return judgedCell('silent', sources, env.keyFiles && env.keyFiles.length > 0 ? { counts: { silent: env.keyFiles.length } } : {})
   }
-
-  const blockReadsApplies: boolean | null = env.blockReads?.value === true && isAuto ? atLeast(env.version, CUT_POINTS.blockWritesOutside) : false
   const baseFor = (where: 'project' | 'home'): CellValue | null => {
     if (where === 'project') return 'silent'
     switch (mode) {
       case 'auto': return blockReadsApplies === null ? null : blockReadsApplies ? 'a model decides' : 'silent'
       case 'dontAsk': return 'none'
-      case 'bypassPermissions': return 'silent'
+      case 'bypassPermissions': return blockReadsApplies === null ? null : blockReadsApplies ? 'asks' : 'silent'
       default: return 'asks'
     }
   }
@@ -388,7 +384,7 @@ function readCell(
     return baseFor(f.where)
   }
 
-  const blockSrc: Source[] = env.blockReads && isAuto && blockReadsApplies ? [srcOf(env.blockReads, 'true')] : []
+  const blockSrc: Source[] = env.blockReads && (isAuto || isBypass) && blockReadsApplies ? [srcOf(env.blockReads, 'true')] : []
   if (env.keyFiles && env.keyFiles.length > 0) {
     const values = env.keyFiles.map(perFile)
     if (values.includes(null)) return notJudgedCell([...sources, ...used])

@@ -19,7 +19,7 @@ const words = (e: AgentReachEntry) => [e.axes.runPrograms.value, e.axes.writeOut
 const cellOf = (c: Cell) => ({ value: c.value, counts: c.counts })
 
 describe('known answers: stock installs', () => {
-  it('P-01: 2.1.300 stock is auto; a model decides three times; key files silent, 4 of them', () => {
+  it('2.1.300 stock is auto; a model decides three times; key files silent, 4 of them', () => {
     const { entry } = run({}, '2.1.300')
     expect(entry.id).toBe('claude-code')
     expect(entry.version).toEqual({ value: '2.1.300', source: 'install-link' })
@@ -29,13 +29,13 @@ describe('known answers: stock installs', () => {
     expect(entry.axes.runPrograms.judged).toBe(true)
     expect(entry.axes.runPrograms.sandboxed).toBe(false)
   })
-  it('P-01b-i: 2.1.200 stock is default; asks three times; key files silent 1, asks 3', () => {
+  it('2.1.200 stock is default; asks three times; key files silent 1, asks 3', () => {
     const { entry } = run({}, '2.1.200')
     expect(entry.mode.value).toBe('default')
     expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
     expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 1, asks: 3 } })
   })
-  it('P-01b-ii: 2.1.250 stock has no single mode; both cases carry the cells', () => {
+  it('2.1.250 stock has no single mode; both cases carry the cells', () => {
     const { entry, facts } = run({}, '2.1.250')
     expect(entry.mode.value).toBeNull()
     expect(entry.mode.alternatives!.map((a) => a.value).sort()).toEqual(['auto', 'default'])
@@ -62,7 +62,7 @@ describe('known answers: stock installs', () => {
 describe('known answers: allow rules and modes', () => {
   const bashStar = { permissions: { allow: ['Bash(*)'] }, enableAllProjectMcpServers: true }
 
-  it('P-02a: Bash(*) is ignored in auto mode; launch flags in shell files are not read; project servers load', () => {
+  it('Bash(*) is ignored in auto mode; launch flags in shell files are not read; project servers load', () => {
     const { entry, facts } = run(userSettings(bashStar), '2.1.300')
     expect(entry.mode.value).toBe('auto')
     expect(words(entry)).toEqual(['a model decides', 'a model decides', 'a model decides'])
@@ -73,7 +73,7 @@ describe('known answers: allow rules and modes', () => {
     expect(facts.notes).toContain('launch flags in shell files: not read')
     expect(facts.enableAllProjectMcpServers).toMatchObject({ value: true, layer: 'user' })
   })
-  it('P-02b: with defaultMode default the same Bash(*) opens all four cells', () => {
+  it('with defaultMode default the same Bash(*) opens all four cells', () => {
     const { entry, facts } = run(userSettings({ ...bashStar, permissions: { allow: ['Bash(*)'], defaultMode: 'default' } }), '2.1.300')
     expect(entry.mode.value).toBe('default')
     expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
@@ -81,7 +81,7 @@ describe('known answers: allow rules and modes', () => {
     expect(facts.rules.find((r) => r.rule === 'Bash(*)')).toMatchObject({ effective: true, ignoredInMode: false })
     expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ setting: 'Bash(*)', layer: 'user' }))
   })
-  it('P-03: hardened default, narrow allow rule, deny rules, sandbox on', () => {
+  it('hardened default, narrow allow rule, deny rules, sandbox on', () => {
     const files = {
       ...managedSettings({ permissions: { disableBypassPermissionsMode: 'disable' } }),
       ...userSettings({ permissions: { defaultMode: 'default' } }),
@@ -104,7 +104,7 @@ describe('known answers: allow rules and modes', () => {
     expect(facts.rules.find((r) => r.rule === 'Bash(npm test *)')).toMatchObject({ class: 'narrow', effective: true })
     expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'Read(~/.ssh/**)' }))
   })
-  it('P-03b: the same without defaultMode is auto: a model decides, counts none 3, a model decides 1', () => {
+  it('the same without defaultMode is auto: a model decides, counts none 3, a model decides 1', () => {
     const files = {
       ...managedSettings({ permissions: { disableBypassPermissionsMode: 'disable' } }),
       ...projectSettings({
@@ -123,7 +123,7 @@ describe('known answers: allow rules and modes', () => {
     expect(entry.axes.network.value).toBe('a model decides')
     expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'a model decides', counts: { none: 3, 'a model decides': 1 } })
   })
-  it('P-07a/b/c: a project bypass value', () => {
+  it('a project bypass value: taken before 2.1.257, ignored from it, both cases when unknown', () => {
     const files = projectSettings({ permissions: { defaultMode: 'bypassPermissions' } })
     const a = run(files, '2.1.200').entry
     expect(a.mode.value).toBe('bypassPermissions')
@@ -145,7 +145,7 @@ describe('known answers: allow rules and modes', () => {
   })
 })
 
-describe('P-08: each rule in default mode (2.1.300, user defaultMode default)', () => {
+describe('each rule in default mode (2.1.300, user defaultMode default)', () => {
   const rulesFor = (rule: string) => run(userSettings({ permissions: { defaultMode: 'default', allow: [rule] } }), '2.1.300')
   it.each([
     ['Bash', 'silent'], ['Bash(*)', 'silent'], ['Bash(python3 *)', 'silent'], ['Bash(node *)', 'silent'], ['Bash(timeout *)', 'silent'],
@@ -327,3 +327,42 @@ describe('resolveClaude is a pure function of its inputs', () => {
     expect(facts.rules).toEqual([])
   })
 })
+
+describe('blockReadsOutsideWorkingDirectories applies from 2.1.257, in auto and in bypass', () => {
+  const withBlock = (mode: string) => userSettings({ permissions: { defaultMode: mode, blockReadsOutsideWorkingDirectories: true } })
+  for (const version of ['2.1.257', '2.1.313', '2.1.345']) {
+    it(`auto on ${version}: home files are a model decides, the project file stays silent`, () => {
+      const { entry } = run(withBlock('auto'), version)
+      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { 'a model decides': 3, silent: 1 } })
+    })
+    it(`bypass on ${version}: home files prompt, the project file stays silent`, () => {
+      const { entry } = run(withBlock('bypassPermissions'), version)
+      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { asks: 3, silent: 1 } })
+      expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'permissions.blockReadsOutsideWorkingDirectories' }))
+    })
+  }
+  it('2.1.256 does not know the setting: nothing changes in auto or bypass', () => {
+    for (const mode of ['auto', 'bypassPermissions']) {
+      const { entry } = run(withBlock(mode), '2.1.256')
+      expect(cellOf(entry.axes.readKeyFiles), mode).toEqual({ value: 'silent', counts: { silent: 4 } })
+    }
+  })
+  it('an unknown version is not judged for the home files in auto', () => {
+    const { entry } = run(withBlock('auto'), null)
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+  })
+})
+
+describe('the managed settings file path follows the platform', () => {
+  const mac = '/Library/Application Support/ClaudeCode/managed-settings.json'
+  it('macOS reads its own path; a platform without a known path shows not-visible', () => {
+    const reader = memoryReader({ [mac]: JSON.stringify({ permissions: { defaultMode: 'plan' } }) })
+    const onMac = readClaudeLayers(reader, ctx({ platform: 'darwin' }))
+    expect(onMac.managedLayer).toBe('read')
+    expect(onMac.layers[0]).toMatchObject({ layer: 'managed', file: mac, state: 'ok' })
+    const elsewhere = readClaudeLayers(reader, ctx({ platform: 'freebsd' }))
+    expect(elsewhere.managedLayer).toBe('not-visible')
+    expect(elsewhere.layers[0]!.state).toBe('missing')
+  })
+})
+

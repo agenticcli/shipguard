@@ -76,7 +76,8 @@ interface Target {
   maxBytes: number
 }
 
-const MANAGED: Readonly<Partial<Record<NodeJS.Platform, string>>> = {
+/** Where each platform keeps the managed Claude Code settings file. */
+export const MANAGED: Readonly<Partial<Record<NodeJS.Platform, string>>> = {
   linux: '/etc/claude-code/managed-settings.json',
   darwin: '/Library/Application Support/ClaudeCode/managed-settings.json',
   win32: 'C:\\Program Files\\ClaudeCode\\managed-settings.json',

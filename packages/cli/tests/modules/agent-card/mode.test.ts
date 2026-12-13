@@ -73,7 +73,7 @@ describe('built-in start (nothing on disk sets a mode)', () => {
   })
 })
 
-describe('P-14 start mode matrix', () => {
+describe('start mode matrix: every value in every file', () => {
   const plain = ['default', 'acceptEdits', 'plan', 'dontAsk'] as const
   for (const where of ['user', 'managed', 'project', 'project-local'] as const) {
     for (const v of plain) {
@@ -118,7 +118,7 @@ describe('P-14 start mode matrix', () => {
       expect(r.mode.sources).toContainEqual(expect.objectContaining({ layer: where, value: 'bypassPermissions', ignored: true }))
     }
   })
-  it('P-07a, P-07b, P-07c', () => {
+  it('a project bypass value: taken before 2.1.257, ignored from it, both cases when the version is unknown', () => {
     const p = [withMode('project', 'bypassPermissions')]
     expect(start(p, '2.1.200').mode.value).toBe('bypassPermissions')
     const b = start(p, '2.1.300')
@@ -154,10 +154,14 @@ describe('P-14 start mode matrix', () => {
     expect(r.mode.alternatives!.map((a) => a.value).sort()).toEqual(['auto', 'plan'])
     expect(start([withMode('project', 'auto'), withMode('user', 'plan')], '2.1.300').mode.value).toBe('plan')
   })
-  it('a managed bypass with disableBypassPermissionsMode is not fixed from files: both cases', () => {
-    const r = start([withMode('managed', 'bypassPermissions', { disableBypassPermissionsMode: 'disable' })], '2.1.300')
-    expect(r.mode.value).toBeNull()
-    expect(r.mode.alternatives!.map((a) => a.value).sort()).toEqual(['bypassPermissions', 'default'])
+  it('a bypass value with disableBypassPermissionsMode on disk is one answer: Manual, with both settings listed', () => {
+    for (const where of ['managed', 'user'] as const) {
+      const r = start([withMode(where, 'bypassPermissions', { disableBypassPermissionsMode: 'disable' })], '2.1.300')
+      expect(r.mode.value, where).toBe('default')
+      expect(r.mode.alternatives).toBeUndefined()
+      expect(r.mode.sources.map((s) => s.setting)).toEqual(expect.arrayContaining(['permissions.defaultMode', 'permissions.disableBypassPermissionsMode']))
+    }
+    expect(start([withMode('user', 'bypassPermissions', { disableBypassPermissionsMode: 'disable' })], null).mode.value).toBe('default')
   })
 })
 

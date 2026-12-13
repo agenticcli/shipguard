@@ -128,8 +128,7 @@ function evaluate(layers: readonly ClaudeLayer[], version: string): Outcome[] {
       out.push({ value: 'auto', when: 'auto mode is available', sources: [...passed, here] })
       out.push({ value: 'default', when: 'auto mode is not available in this version', sources: [...passed, here] })
     } else if (word === 'bypassPermissions' && noBypass) {
-      out.push({ value: 'bypassPermissions', when: 'bypass mode is not blocked', sources: [...passed, here, noBypass] })
-      out.push({ value: 'default', when: 'bypass mode is blocked by disableBypassPermissionsMode', sources: [...passed, here, noBypass] })
+      out.push({ value: 'default', when: 'bypass mode is blocked by disableBypassPermissionsMode, so Manual', sources: [...passed, here, noBypass] })
     } else {
       out.push({ value: word, when: '', sources: [...passed, here] })
     }
