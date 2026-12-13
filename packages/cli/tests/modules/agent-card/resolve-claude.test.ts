@@ -87,7 +87,7 @@ describe('known answers: allow rules and modes', () => {
       ...userSettings({ permissions: { defaultMode: 'default' } }),
       ...projectSettings({
         permissions: {
-          allow: ['Bash(npm test *)'],
+          allow: ['Bash(npm test)'],
           deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
           blockReadsOutsideWorkingDirectories: true,
         },
@@ -101,7 +101,7 @@ describe('known answers: allow rules and modes', () => {
     expect(entry.axes.writeOutsideProject.value).toBe('asks')
     expect(entry.axes.network.value).toBe('asks')
     expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'asks', counts: { none: 3, asks: 1 } })
-    expect(facts.rules.find((r) => r.rule === 'Bash(npm test *)')).toMatchObject({ class: 'narrow', effective: true })
+    expect(facts.rules.find((r) => r.rule === 'Bash(npm test)')).toMatchObject({ class: 'one-script', effective: true })
     expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'Read(~/.ssh/**)' }))
   })
   it('the same without defaultMode is auto: a model decides, counts none 3, a model decides 1', () => {
@@ -109,7 +109,7 @@ describe('known answers: allow rules and modes', () => {
       ...managedSettings({ permissions: { disableBypassPermissionsMode: 'disable' } }),
       ...projectSettings({
         permissions: {
-          allow: ['Bash(npm test *)'],
+          allow: ['Bash(npm test)'],
           deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
           blockReadsOutsideWorkingDirectories: true,
         },
@@ -154,9 +154,13 @@ describe('each rule in default mode (2.1.300, user defaultMode default)', () => 
     const { entry } = rulesFor(rule)
     expect([...words(entry), entry.axes.readKeyFiles.value]).toEqual([word, word, word, word])
   })
-  it.each(['Bash(npm test)', 'Bash(git status)', 'Bash(npm test *)', 'Bash(python3 tools/x.py)'])('%s leaves the cells alone', (rule) => {
+  it.each(['Bash(npm test)', 'Bash(git status)', 'Bash(python3 tools/x.py)'])('%s leaves the cells alone', (rule) => {
     const { entry } = rulesFor(rule)
     expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a test runner with a wildcard can run any code (--node-options), so it opens the run cell', () => {
+    expect(rulesFor('Bash(npm test *)').entry.axes.runPrograms.value).toBe('silent')
+    expect(rulesFor('Bash(pnpm test *)').entry.axes.runPrograms.value).toBe('silent')
   })
   it('npm run * and make * let scripts run without asking', () => {
     expect(rulesFor('Bash(npm run *)').entry.axes.runPrograms.value).toBe('silent')

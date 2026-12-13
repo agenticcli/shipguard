@@ -65,14 +65,17 @@ const RUN_SUBCOMMANDS: Record<string, readonly string[]> = {
   uv: ['run', 'tool'], go: ['run'], cargo: ['run'],
 }
 /** Programs that reach the network, and programs that read any file they are given. */
-const NETWORK_PROGRAMS = new Set(['curl', 'wget', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat', 'git'])
+const NETWORK_PROGRAMS = new Set(['curl', 'wget', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat'])
+/** The git commands that talk to a remote. */
+const GIT_NETWORK = new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'remote', 'submodule'])
 const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'grep', 'rg', 'cp', 'base64', 'strings', 'xxd', 'od'])
 /** The short narrow list: commands that only look, with a wildcard (the program, then the first word after it). */
 const NARROW_WILDCARD: readonly (readonly string[])[] = [
   ['ls'], ['pwd'], ['wc'], ['which'], ['whoami'], ['date'], ['echo'],
-  ['git', 'status'], ['git', 'diff'], ['git', 'log'], ['git', 'show'], ['git', 'branch'], ['git', 'ls-files'], ['git', 'rev-parse'],
-  ['npm', 'test'], ['pnpm', 'test'], ['yarn', 'test'], ['bun', 'test'],
+  ['git', 'status'], ['git', 'branch'], ['git', 'ls-files'], ['git', 'rev-parse'],
 ]
+/** Package managers whose `test` runs the project's own test script (and `--node-options` runs any code). */
+const PM_TEST = new Set(['test', 't', 'tst'])
 
 const hasWildcard = (s: string): boolean => s.includes('*')
 const base = (s: string): string => s.split('/').pop() ?? s
@@ -106,6 +109,7 @@ export function classifyRule(raw: string): RuleClassification {
   // A wildcard inside the program name itself, such as python*.
   if (hasWildcard(first)) {
     const stem = name.replace(/\*.*$/, '')
+    if (stem === 'git') return result(raw, p, 'any-program', null, 'runs any program (git can be told to start one)')
     if (LAUNCHERS.has(stem) || [...LAUNCHERS].some((l) => stem !== '' && l.startsWith(stem))) {
       return result(raw, p, 'any-program', true, 'runs any program (a wildcarded interpreter)')
     }
@@ -134,6 +138,8 @@ export function classifyRule(raw: string): RuleClassification {
 
   if (PACKAGE_MANAGERS.has(name) && rest.length > 0) {
     const sub = rest[0]!
+    // `npm test` with fixed words runs one project script; with a wildcard the options are free (`--node-options` runs any code).
+    if (PM_TEST.has(sub) && rest.length === 1 && !hasWildcard(spec)) return result(raw, p, 'one-script', false, 'runs one script')
     if (rest.some(hasWildcard)) {
       if (PM_EXEC.has(sub)) return result(raw, p, 'any-program', null, 'runs any package program')
       if (PM_RUN.has(sub)) return result(raw, p, 'project-scripts', true, 'runs project scripts')
@@ -156,9 +162,13 @@ export function classifyRule(raw: string): RuleClassification {
     return result(raw, p, 'any-program', null, 'runs any program (find -exec)')
   }
   if (name === 'git' && rest.includes('-c')) return result(raw, p, 'any-program', null, 'runs any program (git -c can set a program to run)')
+  // Git with a wildcard or an option where the command should be: any git command, and git can start programs (core.fsmonitor, aliases).
+  if (name === 'git' && (rest.length === 0 || hasWildcard(rest[0]!) || rest[0]!.startsWith('-'))) {
+    return result(raw, p, 'any-program', null, 'runs any program (any git command, and git can be set to start a program)')
+  }
 
   if (isNarrowWildcard(name, rest)) return result(raw, p, 'narrow', false, 'a command that only looks')
-  if (NETWORK_PROGRAMS.has(name)) return result(raw, p, 'wildcard', null, 'reaches the network with whatever the wildcard allows', 'network')
+  if (NETWORK_PROGRAMS.has(name) || (name === 'git' && GIT_NETWORK.has(rest[0] ?? ''))) return result(raw, p, 'wildcard', null, 'reaches the network with whatever the wildcard allows', 'network')
   if (FILE_READERS.has(name)) return result(raw, p, 'wildcard', null, 'reads any file the wildcard allows', 'files')
   return result(raw, p, 'wildcard', null, 'a wildcard: what it can reach is not fixed')
 }

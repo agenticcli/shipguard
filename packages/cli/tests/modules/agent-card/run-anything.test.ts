@@ -58,25 +58,45 @@ describe('run-anything classifier (the rule table of the known answers)', () => 
     expect(cls('Bash(python3 tools/x.py)')).toEqual({ class: 'one-script', dropped: false })
   })
   it('narrow rules stay', () => {
-    expect(cls('Bash(npm test)')).toEqual({ class: 'narrow', dropped: false })
     expect(cls('Bash(git status)')).toEqual({ class: 'narrow', dropped: false })
-    expect(cls('Bash(npm test *)')).toEqual({ class: 'narrow', dropped: false })
     expect(cls('Bash(python3 -m pytest)')).toEqual({ class: 'narrow', dropped: false })
   })
   it('read-only commands with a wildcard stay narrow', () => {
-    for (const r of ['Bash(git status *)', 'Bash(git diff *)', 'Bash(ls *)', 'Bash(npm test *)', 'Bash(pnpm test *)']) {
+    for (const r of ['Bash(git status *)', 'Bash(git ls-files *)', 'Bash(git rev-parse *)', 'Bash(git branch *)', 'Bash(ls *)']) {
       expect(cls(r), r).toEqual({ class: 'narrow', dropped: false })
     }
   })
+  it('a test runner with a wildcard runs project code, so it is not narrow', () => {
+    for (const r of ['Bash(npm test *)', 'Bash(pnpm test *)', 'Bash(yarn test *)', 'Bash(npm t *)']) {
+      expect(cls(r), r).toEqual({ class: 'any-program', dropped: null })
+    }
+  })
+  it('bun test with a wildcard is not judged (bun runs preload code)', () => {
+    expect(cls('Bash(bun test *)')).toEqual({ class: 'wildcard', dropped: null })
+  })
+  it('a fixed test runner line runs one project script', () => {
+    for (const r of ['Bash(npm test)', 'Bash(pnpm test)', 'Bash(yarn test)']) expect(cls(r), r).toEqual({ class: 'one-script', dropped: false })
+  })
+  it('git log, show and diff with a wildcard can write files or start programs, so they are not judged', () => {
+    for (const r of ['Bash(git log *)', 'Bash(git show *)', 'Bash(git diff *)', 'Bash(git log --oneline *)']) {
+      expect(cls(r), r).toEqual({ class: 'wildcard', dropped: null })
+      expect(classifyRule(r).reaches, r).toBeNull()
+    }
+  })
+  it('git with a wildcard in the place of the command runs any program', () => {
+    for (const r of ['Bash(git *)', 'Bash(git * status)', 'Bash(git --no-pager *)', 'Bash(git -C . *)', 'Bash(git -c core.fsmonitor=x status *)']) {
+      expect(cls(r), r).toEqual({ class: 'any-program', dropped: null })
+    }
+  })
   it('a wildcard rule that is not on the narrow list is never called narrow, and gets no auto label', () => {
-    for (const r of ['Bash(python3 tools/*.py)', 'Bash(foo *)', 'Bash(curl *)', 'Bash(cat *)', 'Bash(git *)']) {
+    for (const r of ['Bash(python3 tools/*.py)', 'Bash(foo *)', 'Bash(curl *)', 'Bash(cat *)']) {
       expect(cls(r), r).toEqual({ class: 'wildcard', dropped: null })
     }
   })
   it('known runners with a wildcard run any program, no auto label', () => {
     for (const r of [
       'Bash(docker run *)', 'Bash(uv run *)', 'Bash(go run *)', 'Bash(cargo run *)', 'Bash(npm *)', 'Bash(yarn *)', 'Bash(npm install *)',
-      'Bash(find . -exec *)', 'Bash(find * -exec *)', 'Bash(awk *)', 'Bash(sed *)', 'Bash(ssh *)', 'Bash(git -c *)',
+      'Bash(find . -exec *)', 'Bash(find * -exec *)', 'Bash(awk *)', 'Bash(sed *)', 'Bash(ssh *)', 'Bash(git -c *)', 'Bash(git *)',
     ]) {
       expect(cls(r), r).toEqual({ class: 'any-program', dropped: null })
     }
@@ -85,7 +105,7 @@ describe('run-anything classifier (the rule table of the known answers)', () => 
     expect(cls('Bash(env FOO=1 *)')).toEqual({ class: 'any-program', dropped: true })
   })
   it('network programs and file readers say what they reach', () => {
-    for (const r of ['Bash(curl *)', 'Bash(wget *)', 'Bash(scp *)', 'Bash(nc *)', 'Bash(git *)']) expect(classifyRule(r).reaches, r).toBe('network')
+    for (const r of ['Bash(curl *)', 'Bash(wget *)', 'Bash(scp *)', 'Bash(nc *)', 'Bash(git push *)', 'Bash(git fetch *)']) expect(classifyRule(r).reaches, r).toBe('network')
     for (const r of ['Bash(cat *)', 'Bash(head *)', 'Bash(tail *)', 'Bash(less *)', 'Bash(grep *)', 'Bash(cp *)', 'Bash(base64 *)']) {
       expect(classifyRule(r).reaches, r).toBe('files')
     }
