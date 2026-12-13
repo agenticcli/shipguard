@@ -3,14 +3,14 @@
  *
  * `rank` says how open the setting leaves the agent (higher = more open); null = not ranked, so a change is rolled into
  * the quiet count instead of being called wider or narrower. A key that is not in this table is never ranked.
- * `cls` is the headline class when the setting moves toward open: R5-92 for a network setting, R5-93 otherwise.
+ * `cls` is the headline class when the setting moves toward open: new-network for a network setting, wider otherwise.
  */
 import type { SettingValue } from './types.js'
 
 export interface SettingRule {
   /** Short name used in the printed line, after the agent name (`Codex sandbox: ...`). */
   label: string
-  cls: 'R5-92' | 'R5-93'
+  cls: 'new-network' | 'wider'
   rank: (v: SettingValue) => number | null
   words: (v: SettingValue) => string
   /** Words put before the old value only, so the line reads `sandbox: internet off, now on`. */
@@ -36,25 +36,25 @@ const flag = (openWhen: boolean, absentIs: boolean | null) => (v: SettingValue):
 const closedWhenDisable = (v: SettingValue): number | null => (v === null ? 1 : v === 'disable' ? 0 : null)
 
 export const SETTING_RULES: Readonly<Record<string, SettingRule>> = {
-  sandbox_mode: { label: 'sandbox mode', cls: 'R5-93', rank: enumRank(['read-only', 'workspace-write', 'danger-full-access']), words: plain },
-  approval_policy: { label: 'approvals', cls: 'R5-93', rank: enumRank(['untrusted', 'on-request', 'on-failure', 'never']), words: plain },
-  approvals_reviewer: { label: 'approvals reviewer', cls: 'R5-93', rank: enumRank(['user', 'auto_review']), words: plain },
+  sandbox_mode: { label: 'sandbox mode', cls: 'wider', rank: enumRank(['read-only', 'workspace-write', 'danger-full-access']), words: plain },
+  approval_policy: { label: 'approvals', cls: 'wider', rank: enumRank(['untrusted', 'on-request', 'on-failure', 'never']), words: plain },
+  approvals_reviewer: { label: 'approvals reviewer', cls: 'wider', rank: enumRank(['user', 'auto_review']), words: plain },
   'sandbox_workspace_write.network_access': {
     label: 'sandbox',
-    cls: 'R5-92',
+    cls: 'new-network',
     rank: flag(true, false),
     lead: 'internet ',
     words: (v) => (v === true ? 'on' : 'off'),
   },
-  'sandbox.enabled': { label: 'sandbox', cls: 'R5-93', rank: flag(false, true), words: onOff },
-  'sandbox.allowUnsandboxedCommands': { label: 'unsandboxed retry', cls: 'R5-93', rank: flag(true, null), words: onOff },
-  'sandbox.failIfUnavailable': { label: 'stop if sandbox unavailable', cls: 'R5-93', rank: flag(false, null), words: onOff },
-  'permissions.blockReadsOutsideWorkingDirectories': { label: 'block reads outside project', cls: 'R5-93', rank: flag(false, false), words: onOff },
-  'permissions.blockWritesOutsideWorkingDirectories': { label: 'block writes outside project', cls: 'R5-93', rank: flag(false, false), words: onOff },
-  enableAllProjectMcpServers: { label: 'approve all project tool servers', cls: 'R5-93', rank: flag(true, false), words: onOff },
-  skipDangerousModePermissionPrompt: { label: 'bypass prompt skipped', cls: 'R5-93', rank: flag(true, false), words: onOff },
-  disableBypassPermissionsMode: { label: 'bypass mode blocked', cls: 'R5-93', rank: closedWhenDisable, words: (v) => (v === 'disable' ? 'yes' : 'no') },
-  disableAutoMode: { label: 'auto mode blocked', cls: 'R5-93', rank: closedWhenDisable, words: (v) => (v === 'disable' ? 'yes' : 'no') },
+  'sandbox.enabled': { label: 'sandbox', cls: 'wider', rank: flag(false, true), words: onOff },
+  'sandbox.allowUnsandboxedCommands': { label: 'unsandboxed retry', cls: 'wider', rank: flag(true, null), words: onOff },
+  'sandbox.failIfUnavailable': { label: 'stop if sandbox unavailable', cls: 'wider', rank: flag(false, null), words: onOff },
+  'permissions.blockReadsOutsideWorkingDirectories': { label: 'block reads outside project', cls: 'wider', rank: flag(false, false), words: onOff },
+  'permissions.blockWritesOutsideWorkingDirectories': { label: 'block writes outside project', cls: 'wider', rank: flag(false, false), words: onOff },
+  enableAllProjectMcpServers: { label: 'approve all project tool servers', cls: 'wider', rank: flag(true, false), words: onOff },
+  skipDangerousModePermissionPrompt: { label: 'bypass prompt skipped', cls: 'wider', rank: flag(true, false), words: onOff },
+  disableBypassPermissionsMode: { label: 'bypass mode blocked', cls: 'wider', rank: closedWhenDisable, words: (v) => (v === 'disable' ? 'yes' : 'no') },
+  disableAutoMode: { label: 'auto mode blocked', cls: 'wider', rank: closedWhenDisable, words: (v) => (v === 'disable' ? 'yes' : 'no') },
 }
 
 /** Starting-mode names as Claude Code uses them, from closed to open. `manual` is the vendor's alias of `default`. */

@@ -40,6 +40,22 @@ describe('lock file', () => {
     expect(JSON.stringify(buildLock(a, 't', 'v'))).toBe(JSON.stringify(buildLock(b, 't', 'v')))
   })
 
+  it('stores a hash of each always-allow rule, never its text (a rule can carry a typed token)', () => {
+    const facts = edit(baseFacts(), (c) => c.allowRules.push({ rule: 'Bash(curl -H "Authorization: Bearer fake-token-1234" *)', runsAnything: true, scope: 'user' }))
+    approve(facts)
+    const text = readFileSync(lockPath(dir), 'utf8')
+    expect(text).not.toContain('fake-token-1234')
+    expect(text).not.toContain('Read(*)')
+    expect(readLock(dir).state).toBe('ok')
+    expect(checkSetup(facts, { dir }).state).toBe('quiet')
+  })
+
+  it('a removed always-allow rule is a quiet line that names no text', () => {
+    approve(edit(baseFacts(), (c) => c.allowRules.push({ rule: 'Bash(ls)', runsAnything: false, scope: 'user' })))
+    const r = report(baseFacts())
+    expect(r.quiet.items[0]?.text).toBe('an always-allow rule was removed')
+  })
+
   it('holds names and hashes only: a secret value smuggled into the facts never reaches the file', () => {
     const facts = edit(baseFacts(), (c) => {
       c.servers = [server({ secrets: [{ name: 'GITHUB_TOKEN', form: 'literal', value: 'fake-token-value-0000' } as never] })]
@@ -61,7 +77,7 @@ describe('lock that cannot be trusted is never "all quiet"', () => {
 
   it('hand edited', () => {
     approve(baseFacts())
-    writeFileSync(lockPath(dir), readFileSync(lockPath(dir), 'utf8').replace('Read(*)', 'Bash(*)'), { mode: 0o600 })
+    writeFileSync(lockPath(dir), readFileSync(lockPath(dir), 'utf8').replace('"runsAnything": false', '"runsAnything": true'), { mode: 0o600 })
     never(baseFacts(), 'lock-tampered')
   })
 
@@ -106,7 +122,7 @@ describe('unchanged setup', () => {
   })
 })
 
-describe('P-13 six lock sessions', () => {
+describe('six lock sessions in a row', () => {
   it('1. approve writes the lock at mode 600', () => {
     approve(baseFacts())
     expect(statSync(lockPath(dir)).mode & 0o777).toBe(0o600)
@@ -118,11 +134,11 @@ describe('P-13 six lock sessions', () => {
     const r = report(now)
     expect(r.state).toBe('headlines')
     expect(r.headlines).toHaveLength(1)
-    expect(r.headlines[0]).toMatchObject({ class: 'R5-93', new: 'Bash(node *)', old: null })
+    expect(r.headlines[0]).toMatchObject({ class: 'wider', new: 'Bash(node *)', old: null })
     expect(r.headlines[0]?.text).toBe('new always-allow: Bash(node *)')
   })
 
-  it('3. Bash(npm test) and an instruction-file text edit: no headline, quiet count 2 (R5-96, R5-94)', () => {
+  it('3. Bash(npm test) and an instruction-file text edit: no headline, quiet count 2 (quiet-narrower, quiet-edit)', () => {
     approve(baseFacts())
     const now = edit(baseFacts(), (c) => {
       c.allowRules.push({ rule: 'Bash(npm test)', runsAnything: false, scope: 'user' })
@@ -131,23 +147,23 @@ describe('P-13 six lock sessions', () => {
     const r = report(now)
     expect(r.headlines).toHaveLength(0)
     expect(r.quiet.count).toBe(2)
-    expect(r.quiet.items.map((c) => c.class).sort()).toEqual(['R5-94', 'R5-96'])
+    expect(r.quiet.items.map((c) => c.class).sort()).toEqual(['quiet-edit', 'quiet-narrower'])
     expect(r.state).toBe('quiet-changes')
   })
 
-  it('4. a fixed server version 1.2.0 to 1.2.1 is quiet (R5-95)', () => {
+  it('4. a fixed server version 1.2.0 to 1.2.1 is quiet (quiet-version)', () => {
     approve(baseFacts())
-    const now = edit(baseFacts(), (c) => (c.servers = [server({ versionText: '1.2.1', defSha256: sha('9') })]))
+    const now = edit(baseFacts(), (c) => (c.servers = [server({ versionText: '1.2.1' })]))
     const r = report(now)
     expect(r.headlines).toHaveLength(0)
-    expect(r.quiet.items.map((c) => c.class)).toEqual(['R5-95'])
+    expect(r.quiet.items.map((c) => c.class)).toEqual(['quiet-version'])
     expect(r.quiet.items[0]?.text).toBe('github server: version 1.2.0, now 1.2.1')
   })
 
-  it('5. fixed to no version plus a new plugin hook = two headlines (R5-90)', () => {
+  it('5. fixed to no version plus a new plugin hook = two headlines (new-way-to-run)', () => {
     approve(baseFacts())
     const now = edit(baseFacts(), (c) => {
-      c.servers = [server({ versionText: null, pinned: 'floating', defSha256: sha('9') })]
+      c.servers = [server({ versionText: null, pinned: 'floating' })]
       const p = c.plugins[0]
       if (p) {
         p.version = '1.5'
@@ -156,7 +172,7 @@ describe('P-13 six lock sessions', () => {
     })
     const r = report(now)
     expect(r.headlines).toHaveLength(2)
-    expect(r.headlines.every((h) => h.class === 'R5-90')).toBe(true)
+    expect(r.headlines.every((h) => h.class === 'new-way-to-run')).toBe(true)
     expect(r.headlines.map((h) => h.text).sort()).toEqual([
       'github server: version 1.2.0, now none',
       'plugin acme-tools 1.4 to 1.5: adds a hook',
@@ -176,13 +192,13 @@ describe('P-13 six lock sessions', () => {
   })
 })
 
-describe('every new way to run code is a headline (R5-90)', () => {
+describe('every new way to run code is a headline (new-way-to-run)', () => {
   const cases: [string, (c: ReturnType<typeof claude>) => void][] = [
-    ['a new local server', (c) => c.servers.push(server({ name: 'docs', pkg: 'mcp-remote', versionText: '0.1.15', shapeSha256: sha('1'), defSha256: sha('2') }))],
-    ['a changed server launch', (c) => (c.servers = [server({ shapeSha256: sha('3'), defSha256: sha('4') })])],
+    ['a new local server', (c) => c.servers.push(server({ name: 'docs', pkg: 'mcp-remote', versionText: '0.1.15', shapeSha256: sha('1') }))],
+    ['a changed server launch', (c) => (c.servers = [server({ shapeSha256: sha('3') })])],
     ['a new hook', (c) => c.hooks.push({ id: 'pre-0', scope: 'user', event: 'PreToolUse', commandSha256: sha('5'), fetchPipe: false })],
-    ['a new plugin with a program', (c) => c.plugins.push({ name: 'x', scope: 'user', version: '1', contentSha256: sha('6'), hookSha256s: [], binSha256s: [sha('6')], commandSource: false, autoUpdate: false, marketplaceRef: null })],
-    ['a new skill with a script', (c) => c.skills.push({ name: 'build', scope: 'user', scriptSha256: sha('8'), contentSha256: sha('8'), allowedTools: [] })],
+    ['a new plugin with a hook', (c) => c.plugins.push({ name: 'x', scope: 'user', version: '1', contentSha256: sha('6'), hookSha256s: [sha('6')] })],
+    ['a new skill with a script', (c) => c.skills.push({ name: 'build', scope: 'user', scriptSha256: sha('8'), allowedTools: [] })],
     ['a skill script that changed', (c) => {
       const s = c.skills[0]
       if (s) s.scriptSha256 = sha('8')
@@ -193,7 +209,7 @@ describe('every new way to run code is a headline (R5-90)', () => {
       approve(baseFacts())
       const r = report(edit(baseFacts(), (c) => change(c)))
       expect(r.headlines.length, name).toBeGreaterThan(0)
-      expect(r.headlines[0]?.class).toBe('R5-90')
+      expect(r.headlines[0]?.class).toBe('new-way-to-run')
     })
   }
 
@@ -201,44 +217,41 @@ describe('every new way to run code is a headline (R5-90)', () => {
     const base = edit(baseFacts(), (c) => c.hooks.push({ id: 'h', scope: 'user', event: 'Stop', commandSha256: sha('5'), fetchPipe: false }))
     approve(base)
     const r = report(edit(base, (c) => (c.hooks = [{ id: 'h', scope: 'user', event: 'Stop', commandSha256: sha('5'), fetchPipe: true }])))
-    expect(r.headlines[0]?.class).toBe('R5-90')
+    expect(r.headlines[0]?.class).toBe('new-way-to-run')
   })
 
   it('the new server line names the package and version', () => {
     approve(baseFacts())
-    const r = report(edit(baseFacts(), (c) => c.servers.push(server({ name: 'docs', pkg: 'mcp-remote', versionText: '0.1.15', shapeSha256: sha('1'), defSha256: sha('2'), secrets: [] }))))
+    const r = report(edit(baseFacts(), (c) => c.servers.push(server({ name: 'docs', pkg: 'mcp-remote', versionText: '0.1.15', shapeSha256: sha('1'), secrets: [] }))))
     expect(r.headlines[0]?.text).toBe('new server docs: mcp-remote 0.1.15')
   })
 })
 
 describe('other headline classes', () => {
-  it('R5-91 a new secret handed to a server; a reference turned into a typed value', () => {
+  it('a new secret handed to a server; a reference turned into a typed value', () => {
     approve(baseFacts())
-    const r = report(edit(baseFacts(), (c) => (c.servers = [server({ secrets: [{ name: 'GITHUB_TOKEN', form: 'literal' }, { name: 'AWS_KEY', form: 'reference' }], defSha256: sha('9') })])))
-    expect(r.headlines[0]?.class).toBe('R5-91')
+    const r = report(edit(baseFacts(), (c) => (c.servers = [server({ secrets: [{ name: 'GITHUB_TOKEN', form: 'literal' }, { name: 'AWS_KEY', form: 'reference' }] })])))
+    expect(r.headlines[0]?.class).toBe('new-secret')
     expect(r.headlines[0]?.text).toContain('AWS_KEY')
     expect(r.headlines[0]?.text).toContain('GITHUB_TOKEN')
   })
 
-  it('R5-92 a new network target: remote server, https to http', () => {
-    const remote = server({ name: 'api', launchKind: 'http-remote', pkg: null, versionText: null, pinned: 'n/a', remoteHost: 'a.example.test', hostClass: 'public', scheme: 'https', secrets: [] })
+  it('a new network target: remote server, moved host', () => {
+    const remote = server({ name: 'api', launchKind: 'http-remote', pkg: null, versionText: null, pinned: 'n/a', remoteHost: 'a.example.test', secrets: [] })
     const base = edit(baseFacts(), (c) => c.servers.push(remote))
     approve(base)
-    expect(report(edit(base, (c) => c.servers.push(server({ name: 'b', launchKind: 'http-remote', pkg: null, versionText: null, pinned: 'n/a', remoteHost: 'b.example.test', hostClass: 'public', scheme: 'https', secrets: [], shapeSha256: sha('1') })))).headlines[0]?.class).toBe('R5-92')
-    const moved = report(edit(base, (c) => (c.servers = c.servers.map((s) => (s.name === 'api' ? { ...s, remoteHost: 'c.example.test', defSha256: sha('2') } : s)))))
-    expect(moved.headlines[0]).toMatchObject({ class: 'R5-92', old: 'a.example.test', new: 'c.example.test' })
-    const plain = report(edit(base, (c) => (c.servers = c.servers.map((s) => (s.name === 'api' ? { ...s, scheme: 'http' as const, defSha256: sha('2') } : s)))))
-    expect(plain.headlines[0]?.class).toBe('R5-92')
+    expect(report(edit(base, (c) => c.servers.push(server({ name: 'b', launchKind: 'http-remote', pkg: null, versionText: null, pinned: 'n/a', remoteHost: 'b.example.test', secrets: [], shapeSha256: sha('1') })))).headlines[0]?.class).toBe('new-network')
+    const moved = report(edit(base, (c) => (c.servers = c.servers.map((s) => (s.name === 'api' ? { ...s, remoteHost: 'c.example.test' } : s)))))
+    expect(moved.headlines[0]).toMatchObject({ class: 'new-network', old: 'a.example.test', new: 'c.example.test' })
   })
 
-  it('R5-93 autonomy widened: auto-approve, more tools, deny rule removed, mode, sandbox network', () => {
+  it('autonomy widened: auto-approve, deny rule removed, mode, sandbox network', () => {
     approve(baseFacts())
-    expect(report(edit(baseFacts(), (c) => (c.servers = [server({ autoApprove: true, defSha256: sha('9') })]))).headlines[0]?.class).toBe('R5-93')
-    expect(report(edit(baseFacts(), (c) => (c.servers = [server({ toolsAllowed: '*', defSha256: sha('9') })]))).headlines[0]?.class).toBe('R5-93')
-    expect(report(edit(baseFacts(), (c) => (c.denyRules = []))).headlines[0]).toMatchObject({ class: 'R5-93', new: null })
-    expect(report(edit(baseFacts(), (c) => (c.mode = 'bypassPermissions'))).headlines[0]?.class).toBe('R5-93')
+    expect(report(edit(baseFacts(), (c) => (c.servers = [server({ autoApprove: true })]))).headlines[0]?.class).toBe('wider')
+    expect(report(edit(baseFacts(), (c) => (c.denyRules = []))).headlines[0]).toMatchObject({ class: 'wider', new: null })
+    expect(report(edit(baseFacts(), (c) => (c.mode = 'bypassPermissions'))).headlines[0]?.class).toBe('wider')
     const net = report(edit(baseFacts(), (_c, x) => (x.settings['sandbox_workspace_write.network_access'] = true)))
-    expect(net.headlines[0]).toMatchObject({ class: 'R5-92', old: 'false', new: 'true' })
+    expect(net.headlines[0]).toMatchObject({ class: 'new-network', old: 'false', new: 'true' })
     expect(net.headlines[0]?.text).toBe('Codex sandbox: internet off, now on')
   })
 
@@ -254,7 +267,7 @@ describe('other headline classes', () => {
   it('the always-allow rule that now runs anything', () => {
     approve(baseFacts())
     const r = report(edit(baseFacts(), (c) => (c.allowRules = [{ rule: 'Read(*)', runsAnything: true, scope: 'user' }])))
-    expect(r.headlines[0]?.class).toBe('R5-93')
+    expect(r.headlines[0]?.class).toBe('wider')
   })
 
   it('a widened cell is a headline line with old and new', () => {
@@ -269,26 +282,22 @@ describe('other headline classes', () => {
 
 describe('harmless edits roll into the quiet count', () => {
   const cases: [string, (c: ReturnType<typeof claude>, x: ReturnType<typeof codex>) => void, string][] = [
-    ['a narrow allow rule', (c) => c.allowRules.push({ rule: 'Bash(ls)', runsAnything: false, scope: 'user' }), 'R5-96'],
-    ['a new deny rule', (c) => c.denyRules.push('Bash(curl *)'), 'R5-96'],
-    ['a removed allow rule', (c) => (c.allowRules = []), 'R5-96'],
-    ['a removed server', (c) => (c.servers = []), 'R5-96'],
-    ['an instruction file edit', (c) => (c.instructionFiles = [{ path: 'CLAUDE.md', sha256: sha('0') }]), 'R5-94'],
-    ['a new instruction file', (c) => c.instructionFiles.push({ path: 'AGENTS.md', sha256: sha('0') }), 'R5-94'],
-    ['a skill text edit', (c) => {
-      const s = c.skills[0]
-      if (s) s.contentSha256 = sha('0')
-    }, 'R5-94'],
+    ['a narrow allow rule', (c) => c.allowRules.push({ rule: 'Bash(ls)', runsAnything: false, scope: 'user' }), 'quiet-narrower'],
+    ['a new deny rule', (c) => c.denyRules.push('Bash(curl *)'), 'quiet-narrower'],
+    ['a removed allow rule', (c) => (c.allowRules = []), 'quiet-narrower'],
+    ['a removed server', (c) => (c.servers = []), 'quiet-narrower'],
+    ['an instruction file edit', (c) => (c.instructionFiles = [{ path: 'CLAUDE.md', sha256: sha('0') }]), 'quiet-edit'],
+    ['a new instruction file', (c) => c.instructionFiles.push({ path: 'AGENTS.md', sha256: sha('0') }), 'quiet-edit'],
     ['a plugin version bump with no new code', (c) => {
       const p = c.plugins[0]
       if (p) {
         p.version = '1.5'
         p.contentSha256 = sha('0')
       }
-    }, 'R5-95'],
+    }, 'quiet-version'],
     ['the sandbox network turned off', (_c, x) => (x.settings['sandbox_workspace_write.network_access'] = false), ''],
-    ['the mode narrowed', (c) => (c.mode = 'plan'), 'R5-96'],
-    ['an agent version bump', (c) => (c.version = '2.2.0'), 'R5-95'],
+    ['the mode narrowed', (c) => (c.mode = 'plan'), 'quiet-narrower'],
+    ['an agent version bump', (c) => (c.version = '2.2.0'), 'quiet-version'],
   ]
   for (const [name, change, cls] of cases) {
     it(name, () => {
@@ -306,7 +315,7 @@ describe('harmless edits roll into the quiet count', () => {
     const base = edit(baseFacts(), (c) => (c.settings = { theme: 'dark' }))
     approve(base)
     const r = report(edit(base, (c) => (c.settings = { theme: 'light' })))
-    expect(r.quiet.items[0]).toMatchObject({ class: 'R5-94', old: 'dark', new: 'light' })
+    expect(r.quiet.items[0]).toMatchObject({ class: 'quiet-edit', old: 'dark', new: 'light' })
   })
 
   it('the quiet count is printed and the quiet details are in the report', () => {
@@ -321,7 +330,7 @@ describe('named changes print old and new', () => {
   it('shows the panel lines for a whole drifted setup', () => {
     approve(baseFacts())
     const now = edit(baseFacts(), (c, x) => {
-      c.servers = [server({ versionText: null, pinned: 'floating', defSha256: sha('9') }), server({ name: 'docs', pkg: 'mcp-remote', versionText: '0.1.15', shapeSha256: sha('1'), defSha256: sha('2') })]
+      c.servers = [server({ versionText: null, pinned: 'floating' }), server({ name: 'docs', pkg: 'mcp-remote', versionText: '0.1.15', shapeSha256: sha('1') })]
       const sk = c.skills[0]
       if (sk) sk.allowedTools = [{ rule: 'Bash(*)', runsAnything: true }]
       const p = c.plugins[0]

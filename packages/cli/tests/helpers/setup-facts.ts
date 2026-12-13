@@ -14,13 +14,9 @@ export function server(over: Partial<ServerFacts> = {}): ServerFacts {
     versionText: '1.2.0',
     pinned: 'exact',
     shapeSha256: sha('a'),
-    defSha256: sha('b'),
     remoteHost: null,
-    hostClass: null,
-    scheme: null,
     secrets: [{ name: 'GITHUB_TOKEN', form: 'reference' }],
     autoApprove: false,
-    toolsAllowed: null,
     ...over,
   }
 }
@@ -42,9 +38,9 @@ export function claude(over: Partial<AgentFacts> = {}): AgentFacts {
     servers: [server()],
     hooks: [],
     plugins: [
-      { name: 'acme-tools', scope: 'user', version: '1.4', contentSha256: sha('c'), hookSha256s: [], binSha256s: [], commandSource: false, autoUpdate: false, marketplaceRef: 'main' },
+      { name: 'acme-tools', scope: 'user', version: '1.4', contentSha256: sha('c'), hookSha256s: [] },
     ],
-    skills: [{ name: 'deploy', scope: 'user', scriptSha256: null, contentSha256: sha('d'), allowedTools: [{ rule: 'Bash(git *)', runsAnything: false }] }],
+    skills: [{ name: 'deploy', scope: 'user', scriptSha256: null, allowedTools: [{ rule: 'Bash(git *)', runsAnything: false }] }],
     instructionFiles: [{ path: 'CLAUDE.md', sha256: sha('e') }],
     ...over,
   }

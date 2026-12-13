@@ -1,15 +1,18 @@
 /**
- * change-guard/types.ts: the facts the lock is made from, and the shapes it and the change report use.
+ * change-guard/types.ts: the facts the lock is made from, and the shapes the lock and the change report use.
  *
  * `SetupFacts` is what the resolvers hand over: names, values and hashes of settings content only. It has no field for a
  * secret value, a key-file content or project source, so none can reach the lock file. Hashes are computed by the caller
  * (a hash of a secret is never stored).
  */
 
+// Same names and shapes as agent-card/axes.ts (CellValue, AxisKey, AXIS_KEYS). Declared here only until that file is on this
+// branch; then replace this block with `import { AXIS_KEYS, type AxisKey, type CellValue } from '../agent-card/axes.js'`.
 export type CellValue = 'none' | 'asks' | 'a model decides' | 'silent'
-export type Axis = 'runPrograms' | 'writeOutsideProject' | 'network' | 'readKeyFiles'
-export const AXES: readonly Axis[] = ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles']
+export type AxisKey = 'runPrograms' | 'writeOutsideProject' | 'network' | 'readKeyFiles'
+export const AXIS_KEYS: readonly AxisKey[] = ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles']
 
+/** The part of an agent-card cell the lock keeps (no sources). */
 export interface CellFacts {
   /** null only when judged is false. */
   value: CellValue | null
@@ -31,7 +34,6 @@ export interface AllowRuleFact extends RuleFact {
 
 /** How a launch pins what it runs. */
 export type Pinned = 'exact' | 'digest' | 'sha' | 'floating' | 'n/a'
-export type HostClass = 'public' | 'private' | 'localhost' | 'raw-ip'
 
 export interface SecretFact {
   /** The variable or header NAME. Never the value. */
@@ -50,15 +52,9 @@ export interface ServerFacts {
   pinned: Pinned
   /** Hash of the launch (command, arguments, package, URL) WITHOUT the version spec. */
   shapeSha256: string
-  /** Hash of the whole normalized definition (shape + version + environment + headers). */
-  defSha256: string
   remoteHost: string | null
-  hostClass: HostClass | null
-  scheme: 'https' | 'http' | null
   secrets: SecretFact[]
   autoApprove: boolean
-  /** Tools the server is pre-approved for: a list of names, '*' for all, null when none are declared. */
-  toolsAllowed: string[] | '*' | null
 }
 
 export interface HookFacts {
@@ -79,12 +75,6 @@ export interface PluginFacts {
   contentSha256: string | null
   /** Hashes of every hook command the plugin adds. */
   hookSha256s: string[]
-  /** Hashes of every program file the plugin ships (bin folder). */
-  binSha256s: string[]
-  /** The plugin runs a command to produce its content: its output varies per run. */
-  commandSource: boolean
-  autoUpdate: boolean
-  marketplaceRef: string | null
 }
 
 export interface SkillFacts {
@@ -92,8 +82,6 @@ export interface SkillFacts {
   scope: Scope
   /** Hash of the skill's script files; null when it ships none. */
   scriptSha256: string | null
-  /** Hash of the skill's text. */
-  contentSha256: string
   allowedTools: RuleFact[]
 }
 
@@ -110,10 +98,10 @@ export interface AgentFacts {
   version: string | null
   /** The starting mode as the agent names it; null when it depends on something not on disk. */
   mode: string | null
-  cells: Record<Axis, CellFacts>
+  cells: Record<AxisKey, CellFacts>
   allowRules: AllowRuleFact[]
   denyRules: string[]
-  /** Settings that widen or narrow what the agent can do (see settings.ts for the ones that are ranked). Key path -> value; null = key absent. */
+  /** Settings that widen or narrow what the agent can do (the ranked ones are in settings.ts). Key path -> value; null = key absent. */
   settings: Record<string, SettingValue>
   servers: ServerFacts[]
   hooks: HookFacts[]
@@ -135,10 +123,12 @@ export const ENTRY_KINDS: readonly EntryKind[] = ['agent', 'cell', 'setting', 'a
 export type AttrValue = string | boolean | null | string[]
 
 export interface LockEntry {
-  /** `<agent>|<scope>|<kind>|<name>` style identity. */
+  /** `<agent>|<scope>|<kind>|<name>` style identity. An allow rule is named by the hash of its text. */
   key: string
   kind: EntryKind
   attrs: Record<string, AttrValue>
+  /** In memory only, never written to the lock: the readable text of an entry named by a hash (an allow rule). */
+  label?: string
 }
 
 export const LOCK_SCHEMA = 'shipguard-agent-lock/1'
@@ -158,8 +148,12 @@ export interface LockFile extends LockBody {
 // ---------------------------------------------------------------------------
 // The change report
 
-/** R5-90..93 are headlines; R5-94..96 roll into the quiet count. */
-export type ChangeClass = 'R5-90' | 'R5-91' | 'R5-92' | 'R5-93' | 'R5-94' | 'R5-95' | 'R5-96'
+/**
+ * Headlines: new-way-to-run (code), new-secret (handed over), new-network (target), wider (autonomy).
+ * Quiet (rolled into a count): quiet-edit (text or other harmless edits), quiet-version (version moves with the same launch),
+ * quiet-narrower (narrow additions, removals and narrowing).
+ */
+export type ChangeClass = 'new-way-to-run' | 'new-secret' | 'new-network' | 'wider' | 'quiet-edit' | 'quiet-version' | 'quiet-narrower'
 
 export interface Change {
   key: string
@@ -177,7 +171,7 @@ export interface Change {
 
 export interface CellChange {
   agent: string
-  axis: Axis
+  axis: AxisKey
   old: string
   new: string
   widened: boolean
@@ -193,6 +187,6 @@ export interface ChangeReport {
   cellChanges: CellChange[]
   /** Items in the lock that are the same now (cells not counted). */
   unchanged: number
-  /** Items in the lock (cells not counted). */
+  /** Items in the setup now (cells not counted). */
   surfaces: number
 }

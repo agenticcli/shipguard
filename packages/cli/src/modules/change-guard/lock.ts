@@ -37,7 +37,7 @@ export function stableStringify(value: unknown, indent?: number): string {
 const hashBody = (body: LockBody): string => createHash('sha256').update(stableStringify(body)).digest('hex')
 
 export function buildLock(facts: SetupFacts, approvedAt: string, scannerVersion: string): LockFile {
-  const body: LockBody = { schema: LOCK_SCHEMA, approvedAt, scannerVersion, entries: toEntries(facts) }
+  const body: LockBody = { schema: LOCK_SCHEMA, approvedAt, scannerVersion, entries: toEntries(facts).map(({ key, kind, attrs }) => ({ key, kind, attrs })) }
   return { ...body, lockSha256: hashBody(body) }
 }
 
