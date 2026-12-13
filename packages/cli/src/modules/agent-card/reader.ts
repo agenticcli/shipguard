@@ -6,8 +6,9 @@ import { lstatSync, readdirSync, readlinkSync } from 'node:fs'
 import { logger } from '../../utils/logger.js'
 import { MAX_ITEM_BYTES, readRegularFile } from '../agent-inventory/read.js'
 import type { ReachReader, TextRead } from './axes.js'
+import type { DirList } from './doors.js'
 
-export const fsReader: ReachReader & { listDir(absDir: string): string[] | null } = {
+export const fsReader: ReachReader & { listDir(absDir: string): DirList } = {
   readText(absPath: string): TextRead {
     const r = readRegularFile(absPath, MAX_ITEM_BYTES)
     switch (r.state) {
@@ -19,15 +20,18 @@ export const fsReader: ReachReader & { listDir(absDir: string): string[] | null 
       default: return { state: 'unreadable', why: r.why }
     }
   },
-  /** File names in one folder (names only, no contents). null = missing, a link, or not listable. */
-  listDir(absDir: string): string[] | null {
+  /** File names in one folder (names only, no contents). Only a folder that does not exist is "missing"; a link or any error is "unreadable". */
+  listDir(absDir: string): DirList {
     try {
-      if (!lstatSync(absDir).isDirectory()) return null
-      return readdirSync(absDir)
+      const st = lstatSync(absDir)
+      if (st.isSymbolicLink()) return { state: 'unreadable', why: 'symbolic link, not followed' }
+      if (!st.isDirectory()) return { state: 'unreadable', why: 'not a folder' }
+      return { state: 'ok', names: readdirSync(absDir) }
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') logger.debug(`agent-card: cannot list a folder (${code ?? 'error'})`)
-      return null
+      if (code === 'ENOENT') return { state: 'missing' }
+      logger.debug(`agent-card: cannot list a folder (${code ?? 'error'})`)
+      return { state: 'unreadable', why: code ? `cannot be listed (${code})` : 'cannot be listed' }
     }
   },
   readLink(absPath: string): string | null {

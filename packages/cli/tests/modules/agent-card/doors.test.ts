@@ -214,6 +214,14 @@ describe('subagent and team settings case', () => {
     expect(r.doors).toEqual([])
     expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('subagent') }])
   })
+  it('a subagent folder that is a link or cannot be listed is unreadable and not judged; a missing one is clear', () => {
+    for (const bad of [{ symlink: true }, { unreadable: 'denied' }]) {
+      const r = doors({ files: { [`${PROJECT}/.claude/agents`]: bad as never }, codexOn: false })
+      expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('subagent folder') }])
+      expect(adds(r, 'claude-code')).toMatchObject({ unreadable: ['.claude/agents'] })
+    }
+    expect(doors({ codexOn: false }).unsettled).toEqual([])
+  })
   it('twin: subagent files without a permission mode are clear', () => {
     const files = { [`${PROJECT}/.claude/agents/x.md`]: '---\nname: x\n---\nbody', [`${PROJECT}/.claude/agents/notes.txt`]: 'permissionMode: acceptEdits' }
     expect(doors({ files, codexOn: false }).unsettled).toEqual([])
@@ -259,6 +267,23 @@ describe('door (b) through an always-allow write rule in the default mode', () =
   it('twin: Codex project not trusted -> no door', () => {
     const files = { ...projectSettings({ permissions: { defaultMode: 'default', allow: ['Edit(.codex/**)'] } }), [CX_USER]: untrusted }
     expect(find(doors({ files }), 'b', 'claude-code', 'codex')).toBeUndefined()
+  })
+  it('an absolute path rule that points at the Codex settings opens the door', () => {
+    expect(find(doors({ files: allow(`Edit(/${PROJECT}/.codex/**)`) }), 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(find(doors({ files: allow(`Edit(/${PROJECT}/.codex/config.toml)`) }), 'b', 'claude-code', 'codex')).toBeDefined()
+  })
+  it('an absolute path elsewhere is clear; one that cannot be placed, and a home form, are not judged', () => {
+    const other = doors({ files: allow('Edit(//other/place/file.txt)') })
+    expect(find(other, 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(other.unsettled).toEqual([])
+    for (const rule of ['Edit(//other/**)', 'Edit(~/.codex/**)', 'Edit(../app/.codex/**)']) {
+      const r = doors({ files: allow(rule) })
+      expect(find(r, 'b', 'claude-code', 'codex'), rule).toBeUndefined()
+      expect(r.unsettled, rule).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not understood') }])
+    }
+  })
+  it('a plain path matches without regard to letter case', () => {
+    expect(find(doors({ files: allow('Edit(.CODEX/Config.toml)') }), 'b', 'claude-code', 'codex')).toBeDefined()
   })
   it('a rule form that is not understood gives no door and is marked not judged', () => {
     const r = doors({ files: allow('Edit(.codex/{config,agents}/**)') })

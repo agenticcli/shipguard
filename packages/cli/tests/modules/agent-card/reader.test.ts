@@ -20,10 +20,13 @@ describe('fsReader', () => {
     expect(fsReader.readText(join(dir, 'nope.json'))).toEqual({ state: 'missing' })
     expect(fsReader.readText(join(dir, 'link.json')).state).toBe('symlink')
   })
-  it('lists names in a folder; a file or a missing folder gives null', () => {
-    expect(fsReader.listDir(dir)?.sort()).toEqual(['a.json', 'link.json'])
-    expect(fsReader.listDir(join(dir, 'a.json'))).toBeNull()
-    expect(fsReader.listDir(join(dir, 'nope'))).toBeNull()
+  it('lists names in a folder; only a missing folder is "missing"; a link or a file is unreadable', () => {
+    const listed = fsReader.listDir(dir)
+    expect(listed.state === 'ok' ? [...listed.names].sort() : listed).toEqual(['a.json', 'link.json'])
+    expect(fsReader.listDir(join(dir, 'nope'))).toEqual({ state: 'missing' })
+    expect(fsReader.listDir(join(dir, 'a.json')).state).toBe('unreadable')
+    symlinkSync(dir, join(dir, 'dirlink'))
+    expect(fsReader.listDir(join(dir, 'dirlink')).state).toBe('unreadable')
   })
   it('reads a link target without following it; a regular file or a missing path gives null', () => {
     expect(fsReader.readLink(join(dir, 'link.json'))).toBe(join(dir, 'a.json'))
