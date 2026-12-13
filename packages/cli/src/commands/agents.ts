@@ -29,17 +29,23 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     return o.json ? { lines: [], json: whatItReadsJson(), gathered: null } : { lines: whatItReadsLines(), json: null, gathered: null }
   }
   let refusal: string | null = null
+  let refusalReason: string | null = null
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
       const r = await agentReachConsent()
-      if (!r.ok) refusal = consentRefusedLine(r.reason)
+      if (!r.ok) {
+        refusal = consentRefusedLine(r.reason)
+        refusalReason = r.reason.toLowerCase().replace(/_/g, '-')
+      }
       return r.ok
     })
   const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent })
   const now = deps.now ? deps.now() : new Date()
   const check = checkSetup(g.setup, deps.lockDir ? { dir: deps.lockDir } : {})
-  if (o.json) return { lines: [], json: { agentReach: agentReachJson(g.reach) }, gathered: g }
+  // The home folder was or was not read: said outright in the JSON too, with the reason when the question was refused.
+  const homeFolder = g.homeStatus === 'read' ? { read: true } : { read: false, reason: refusalReason ?? 'no-consent', ...(refusal ? { message: refusal } : {}) }
+  if (o.json) return { lines: [], json: { agentReach: agentReachJson(g.reach), homeFolder }, gathered: g }
   const lines = [...renderReachScreen(g.reach, g.facts)]
   const rows = renderRows(g.reach)
   if (rows.length > 0) lines.push('', ...rows)

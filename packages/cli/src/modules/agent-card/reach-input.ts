@@ -12,6 +12,7 @@ import { collectKeyFilePresence, type KeyFilePresence, type PresenceDeps } from 
 import { claudeResolver, type ClaudeFacts } from './resolve-claude.js'
 import { codexResolver } from './resolve-codex.js'
 import { fsReader } from './reader.js'
+import { parseTomlLite } from '../agent-inventory/toml-lite.js'
 import { renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
 import { hasConsent } from '../consent.js'
 import { logger } from '../../utils/logger.js'
@@ -122,35 +123,65 @@ export function projectPlugins(reader: ReachReader, projectDir: string): Project
   return { state: count > 0 ? 'enabled' : notRead ? 'not-read' : 'none', count, names: [...names] }
 }
 
+type Parsed = { state: 'missing' } | { state: 'bad' } | { state: 'ok'; value: Record<string, unknown> }
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/** A project file read as JSON or TOML. A file that cannot be read, is a link, does not parse or is not a table is `bad`, never empty. */
+function readParsed(reader: ReachReader, path: string, kind: 'json' | 'toml'): Parsed {
+  const r = reader.readText(path)
+  if (r.state === 'missing') return { state: 'missing' }
+  if (r.state !== 'ok') return { state: 'bad' }
+  let value: unknown
+  if (kind === 'json') {
+    try {
+      value = JSON.parse(r.text)
+    } catch {
+      return { state: 'bad' }
+    }
+  } else value = parseTomlLite(r.text)
+  return isObject(value) ? { state: 'ok', value } : { state: 'bad' }
+}
+
+/**
+ * What the project's own files add for an agent: tool servers (.mcp.json, the Codex project file) and hooks (both Claude settings
+ * files, the Codex project file). A file that cannot be read or whose form is not understood is listed in `notJudged`; it never
+ * counts as zero.
+ */
+export function projectAdds(reader: ReachReader, projectDir: string): { servers: number; hooks: number; notJudged: string[] } {
+  let servers = 0
+  let hooks = 0
+  const notJudged: string[] = []
+  const count = (file: string, parsed: Parsed, key: 'mcpServers' | 'mcp_servers' | 'hooks'): number => {
+    if (parsed.state === 'missing') return 0
+    if (parsed.state === 'bad') {
+      if (!notJudged.includes(file)) notJudged.push(file)
+      return 0
+    }
+    const v = parsed.value[key]
+    if (v === undefined) return 0
+    if (isObject(v)) return Object.keys(v).length
+    if (!notJudged.includes(file)) notJudged.push(file)
+    return 0
+  }
+  servers += count('.mcp.json', readParsed(reader, `${projectDir}/.mcp.json`, 'json'), 'mcpServers')
+  for (const f of ['.claude/settings.json', '.claude/settings.local.json']) hooks += count(f, readParsed(reader, `${projectDir}/${f}`, 'json'), 'hooks')
+  const codex = readParsed(reader, `${projectDir}/.codex/config.toml`, 'toml')
+  servers += count('.codex/config.toml', codex, 'mcp_servers')
+  hooks += count('.codex/config.toml', codex, 'hooks')
+  return { servers, hooks, notJudged }
+}
+
 function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDir: string, homeStatus: 'read' | 'no-consent'): ProjectSetup {
   const mine = (claude?.rules ?? []).filter((r) => r.layer === 'project' || r.layer === 'project-local')
   const any = mine.filter((r) => r.class === 'any-program')
-  let servers = 0
-  const mcp = reader.readText(`${projectDir}/.mcp.json`)
-  if (mcp.state === 'ok') {
-    try {
-      const parsed = JSON.parse(mcp.text) as { mcpServers?: unknown }
-      const m = parsed.mcpServers
-      if (m !== null && typeof m === 'object' && !Array.isArray(m)) servers = Object.keys(m).length
-    } catch {
-      servers = 0
-    }
-  }
-  let hooks = 0
-  const settings = reader.readText(`${projectDir}/.claude/settings.json`)
-  if (settings.state === 'ok') {
-    try {
-      const h = (JSON.parse(settings.text) as { hooks?: unknown }).hooks
-      if (h !== null && typeof h === 'object' && !Array.isArray(h)) hooks = Object.keys(h).length
-    } catch {
-      hooks = 0
-    }
-  }
+  const adds = projectAdds(reader, projectDir)
   return {
     scope: 'project',
     machine: homeStatus === 'read' ? 'read' : 'not-read:no-consent',
     allowRules: { total: mine.length, runAnything: any.length },
-    projectAdds: { servers, hooks },
+    projectAdds: { servers: adds.servers, hooks: adds.hooks },
+    notJudged: adds.notJudged,
     plugins: projectPlugins(reader, projectDir),
     personStep: 'shipguard agents',
     detail: {
@@ -205,7 +236,7 @@ export async function scanAgentBlock(projectDir: string, homeDir: string, deps: 
     const stored = deps.stored ?? (() => hasConsent('agent-reach-read'))
     const g = await gatherReach({ projectDir, homeDir, consent: async () => stored(), ...(deps.reader ? { reader: deps.reader } : {}) })
     const p = g.project
-    if (p.allowRules.total === 0 && p.projectAdds.servers === 0 && p.projectAdds.hooks === 0 && p.plugins.state === 'none') return []
+    if (p.allowRules.total === 0 && p.projectAdds.servers === 0 && p.projectAdds.hooks === 0 && p.plugins.state === 'none' && p.notJudged.length === 0) return []
     return renderAgentSetupBlock(p)
   } catch (err) {
     logger.warn(`agent setup block skipped: ${(err as Error).message}`)

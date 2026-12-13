@@ -10,6 +10,7 @@
  *  - no counts of ShipGuard rules; nothing from the paid tier is written in this file: paid rows arrive as data.
  */
 import { createHash } from 'node:crypto'
+import { visibleEscapes } from '../../core/safe-text.js'
 import { APPROVE_HINT, shortDate } from '../change-guard/check.js'
 import { AXIS_KEYS, type AgentReachEntry, type AxisKey, type Cell, type Counts } from './axes.js'
 import { compareVersion, parseVersion } from './version.js'
@@ -58,6 +59,11 @@ export interface ProjectSetup {
   allowRules: { total: number; runAnything: number }
   projectAdds: { servers: number; hooks: number }
   /**
+   * Project files that could not be read, or whose form is not understood. The counts above leave them out, so the screen says
+   * "not judged" for them and never "adds no tool servers or hooks". Fixed relative file names only.
+   */
+  notJudged: string[]
+  /**
    * Plugins the project settings switch on (enabledPlugins entries set to true). What a plugin brings is never read here.
    * `not-read` = a settings file could not be read or has a shape that is not understood: never shown as "none".
    */
@@ -100,12 +106,24 @@ const AXIS_LABELS: Readonly<Record<AxisKey, string>> = {
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 /**
- * One printable form for any text taken from a person's files: control characters show as \xNN (so an escape sequence cannot
- * repaint the screen or a prompt) and a long token-like run is hidden.
+ * One printable form for any text taken from a person's files: control, direction (bidi) and zero-width characters show as
+ * visible escapes (so an escape sequence cannot repaint the screen and a direction mark cannot reorder a line), a long
+ * token-like run is hidden, and any run longer than MAX_VALUE characters is cut with a visible marker.
  */
 export function printable(text: string): string {
-  const shown = text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`)
-  return shown.replace(/[A-Za-z0-9_\-+/=]{24,}/g, (w) => (/[0-9]/.test(w) && /[A-Za-z]/.test(w) ? '<hidden>' : w))
+  const shown = visibleEscapes(text, { keepLayout: true })
+  return shown
+    .replace(/[A-Za-z0-9_\-+/=]{24,}/g, (w) => (/[0-9]/.test(w) && /[A-Za-z]/.test(w) ? '<hidden>' : w))
+    .replace(/\S{121,}/gu, (w) => `${Array.from(w).slice(0, MAX_VALUE).join('')}${CUT_MARK}`)
+}
+
+/** The longest value taken from a person's file that the screen prints; a longer one ends with a visible cut marker. */
+export const MAX_VALUE = 120
+const CUT_MARK = '...(cut)'
+
+export function clip(text: string, max: number = MAX_VALUE): string {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : `${chars.slice(0, max).join('')}${CUT_MARK}`
 }
 
 /** Wrap words to the width; continuation lines get `rest` spaces of indent. A word longer than the width stays whole. */
@@ -374,20 +392,22 @@ export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREE
   const out = [`${title}${' '.repeat(Math.max(1, width - title.length - tag.length))}${tag}`]
   const d = setup.detail ?? {}
   const rules = setup.allowRules
-  let r = `Always-allow rules: ${rules.total}${d.allowFile ? ` in ${d.allowFile}` : ''}`
-  r += rules.runAnything > 0 ? `; ${rules.runAnything} runs any program${d.runAnythingExample ? `: ${d.runAnythingExample}` : ''}` : '; none run any program'
+  // A rule such as `Bash(python3 *)` is masked on the screen exactly as in the JSON: the tool name and a short hash only.
+  let r = `Always-allow rules: ${rules.total}${d.allowFile ? ` in ${clip(d.allowFile)}` : ''}`
+  r += rules.runAnything > 0 ? `; ${rules.runAnything} runs any program${d.runAnythingExample ? `: ${clip(redactSetting(d.runAnythingExample))}` : ''}` : '; none run any program'
   out.push(...wrap(r, width, 2, 5))
   if (rules.runAnything > 0 && d.ignoredInAuto) out.push(...wrap('(ignored while Claude Code is in auto mode, vendor doc)', width, 5, 5))
   const add = setup.projectAdds
   const plugins = setup.plugins
-  if (add.servers === 0 && add.hooks === 0 && plugins.state === 'none') out.push(...wrap('This project adds no tool servers or hooks', width, 2, 5))
+  if (add.servers === 0 && add.hooks === 0 && plugins.state === 'none' && setup.notJudged.length === 0) out.push(...wrap('This project adds no tool servers or hooks', width, 2, 5))
   else if (add.servers > 0 || add.hooks > 0) {
-    const inner = [d.serverFile, d.unfixed && d.unfixed.count > 0 ? `${d.unfixed.count} with no fixed version${d.unfixed.example ? `: ${d.unfixed.example}` : ''}` : null]
+    const inner = [d.serverFile ? clip(d.serverFile) : undefined, d.unfixed && d.unfixed.count > 0 ? `${d.unfixed.count} with no fixed version${d.unfixed.example ? `: ${clip(d.unfixed.example)}` : ''}` : null]
       .filter((x): x is string => Boolean(x)).join('; ')
     const servers = `${plural(add.servers, 'tool server', 'tool servers')}${inner ? ` (${inner})` : ''}`
     out.push(...wrap(`This project adds ${servers} and ${plural(add.hooks, 'hook', 'hooks')}`, width, 2, 5))
     if (add.servers > 0) out.push(...wrap(TOOL_DESCRIPTIONS_LINE, width, 5, 5))
   }
+  if (setup.notJudged.length > 0) out.push(...wrap(`Not judged, because a file could not be read or is not understood: ${setup.notJudged.join(', ')}`, width, 2, 5))
   if (plugins.state === 'not-read') out.push(...wrap('A project settings file could not be read, so the plugins it switches on are not known', width, 2, 5))
   if (plugins.state === 'enabled') {
     const shown = plugins.names.slice(0, 3).join(', ')
@@ -455,6 +475,7 @@ export function agentSetupJson(setup: ProjectSetup): Omit<ProjectSetup, 'detail'
     scope: setup.scope, machine: setup.machine,
     allowRules: { total: setup.allowRules.total, runAnything: setup.allowRules.runAnything },
     projectAdds: { servers: setup.projectAdds.servers, hooks: setup.projectAdds.hooks },
+    notJudged: [...setup.notJudged],
     plugins: { state: setup.plugins.state, count: setup.plugins.count, names: [...setup.plugins.names] },
     toolDescriptions: 'not-read',
     personStep: setup.personStep,

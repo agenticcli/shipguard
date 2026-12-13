@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  SCREEN_WIDTH, agentReachJson, agentSetupJson, cellChangeLines, cellText, handoffLines, modeLine, orderScanOutput,
+  SCREEN_WIDTH, printable, wrap, agentReachJson, agentSetupJson, cellChangeLines, cellText, handoffLines, modeLine, orderScanOutput,
   renderAfterFixes, renderAgentSetupBlock, renderChanges, renderQuietRollup, renderReachScreen, renderRows, rowApplies,
   type AgentReach, type ChangeView, type ProjectSetup, type ReachRow,
 } from '../../../src/modules/agent-card/screen.js'
@@ -296,6 +296,7 @@ describe('C2: a coding agent runs the scan in the repo', () => {
     scope: 'project', machine: 'not-read:no-consent',
     allowRules: { total: 12, runAnything: 1 },
     projectAdds: { servers: 2, hooks: 1 },
+    notJudged: [],
     plugins: { state: 'none', count: 0, names: [] },
     personStep: 'npx @agenticcli/shipguard agents',
     detail: {
@@ -309,7 +310,7 @@ describe('C2: a coding agent runs the scan in the repo', () => {
       'AGENT SETUP IN THIS PROJECT             [Free]',
       '  Always-allow rules: 12 in',
       '     .claude/settings.local.json; 1 runs any',
-      '     program: Bash(python3 *)',
+      '     program: Bash(rule 8726c474)',
       '     (ignored while Claude Code is in auto',
       '     mode, vendor doc)',
       '  This project adds 2 tool servers (.mcp.json;',
@@ -368,10 +369,32 @@ describe('C2: a coding agent runs the scan in the repo', () => {
     expect(text).toContain('A project settings file could not be read, so the plugins it switches on are not known')
   })
 
+  it('a file that was not read or not understood is "not judged", never "adds no tool servers or hooks"', () => {
+    const none = { ...setup, allowRules: { total: 0, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, detail: undefined }
+    const lines = renderAgentSetupBlock({ ...none, notJudged: ['.mcp.json', '.codex/config.toml'] })
+    const text = lines.join(' ').replace(/\s+/g, ' ')
+    expect(text).not.toContain('adds no tool servers or hooks')
+    expect(text).toContain('Not judged, because a file could not be read or is not understood: .mcp.json, .codex/config.toml')
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
+    expect(agentSetupJson({ ...none, notJudged: ['.mcp.json'] }).notJudged).toEqual(['.mcp.json'])
+  })
+
+  it('the rule example is masked on the screen as in the JSON: tool name and a short hash only', () => {
+    const text = renderAgentSetupBlock(setup).join('\n')
+    expect(text).toContain('Bash(rule 8726c474)')
+    expect(text).not.toContain('python3')
+  })
+
+  it('a very long value from a file is cut with a visible marker', () => {
+    const text = renderAgentSetupBlock({ ...setup, detail: { ...setup.detail, serverFile: 'x'.repeat(5000) } }).join('\n')
+    expect(text).toContain('...(cut)')
+    expect(text.length).toBeLessThan(1500)
+  })
+
   it('JSON carries the exact agentSetup object and none of the screen detail', () => {
     expect(agentSetupJson(setup)).toEqual({
       scope: 'project', machine: 'not-read:no-consent',
-      allowRules: { total: 12, runAnything: 1 }, projectAdds: { servers: 2, hooks: 1 },
+      allowRules: { total: 12, runAnything: 1 }, projectAdds: { servers: 2, hooks: 1 }, notJudged: [],
       plugins: { state: 'none', count: 0, names: [] }, toolDescriptions: 'not-read',
       personStep: 'npx @agenticcli/shipguard agents',
     })
@@ -414,11 +437,24 @@ describe('JSON agentReach block', () => {
   })
 })
 
+describe('text from a person\'s files', () => {
+  it('shows direction and zero-width characters as visible escapes', () => {
+    const out = printable('a\u202eb\u2066c\u2069d\u200ee\u200ff\u202ag\u202cX')
+    expect(out).toBe('a\\u202eb\\u2066c\\u2069d\\u200ee\\u200ff\\u202ag\\u202cX')
+    expect(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/.test(out)).toBe(false)
+  })
+  it('cuts a long run with a visible marker and keeps line breaks as spaces', () => {
+    const out = printable(`ok ${'-'.repeat(500)}`)
+    expect(out).toBe(`ok ${'-'.repeat(120)}...(cut)`)
+    expect(wrap('one\ntwo')).toEqual(['one two'])
+  })
+})
+
 describe('output order', () => {
   const header = ['ShipGuard 0.16.0 · scanning acme-app · 214 files · general rules']
   const result = ['SAFE TO SHIP · 0 blocking findings · 2 warnings']
   const block = renderAgentSetupBlock({
-    scope: 'project', machine: 'not-read:no-consent', allowRules: { total: 1, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, plugins: { state: 'none', count: 0, names: [] }, personStep: 'npx @agenticcli/shipguard agents',
+    scope: 'project', machine: 'not-read:no-consent', allowRules: { total: 1, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, notJudged: [], plugins: { state: 'none', count: 0, names: [] }, personStep: 'npx @agenticcli/shipguard agents',
   })
   it('prints the header, then the agent block, then the result last', () => {
     const out = orderScanOutput({ header, block, result })

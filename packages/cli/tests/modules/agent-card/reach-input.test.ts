@@ -1,9 +1,9 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAgents } from '../../../src/commands/agents.js'
-import { gatherReach, projectPlugins, scanAgentBlock } from '../../../src/modules/agent-card/reach-input.js'
+import { gatherReach, projectAdds, projectPlugins, scanAgentBlock } from '../../../src/modules/agent-card/reach-input.js'
 import { orderScanOutput, printable } from '../../../src/modules/agent-card/screen.js'
 import { fsReader } from '../../../src/modules/agent-card/reader.js'
 import { validateAgentReach } from './schema-check.js'
@@ -153,5 +153,99 @@ describe('plugins the project switches on', () => {
     } finally {
       rmSync(only, { recursive: true, force: true })
     }
+  })
+})
+
+describe('what the project adds: unreadable is "not judged", never zero', () => {
+  const only = (setup: (dir: string) => void): { dir: string; done: () => void } => {
+    const dir = mkdtempSync(join(tmpdir(), 'reach-adds-'))
+    mkdirSync(join(dir, '.claude'), { recursive: true })
+    mkdirSync(join(dir, '.codex'), { recursive: true })
+    setup(dir)
+    return { dir, done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  it('an .mcp.json that is not JSON, and a settings file that is not JSON, are listed as not judged', async () => {
+    const t = only((d) => {
+      writeFileSync(join(d, '.mcp.json'), '{ not json')
+      writeFileSync(join(d, '.claude', 'settings.json'), '[1,2]')
+    })
+    try {
+      expect(projectAdds(fsReader, t.dir)).toEqual({ servers: 0, hooks: 0, notJudged: ['.mcp.json', '.claude/settings.json'] })
+      const block = (await scanAgentBlock(t.dir, home, { stored: () => false })).join('\n')
+      expect(block).not.toContain('adds no tool servers or hooks')
+      expect(block.replace(/\s+/g, ' ')).toContain('Not judged, because a file could not be read or is not understood: .mcp.json, .claude/settings.json')
+    } finally {
+      t.done()
+    }
+  })
+
+  it('an oversized or linked file is not judged', () => {
+    const t = only((d) => {
+      writeFileSync(join(d, '.mcp.json'), `{"mcpServers":{"a":{"x":"${'y'.repeat(300_000)}"}}}`)
+      symlinkSync(join(d, '.mcp.json'), join(d, '.claude', 'settings.local.json'))
+    })
+    try {
+      expect(projectAdds(fsReader, t.dir)).toEqual({ servers: 0, hooks: 0, notJudged: ['.mcp.json', '.claude/settings.local.json'] })
+    } finally {
+      t.done()
+    }
+  })
+
+  it('a wrong shape (mcpServers or hooks that is not an object) is not judged', () => {
+    const t = only((d) => {
+      writeFileSync(join(d, '.mcp.json'), JSON.stringify({ mcpServers: ['a'] }))
+      writeFileSync(join(d, '.claude', 'settings.json'), JSON.stringify({ hooks: 'x' }))
+    })
+    try {
+      expect(projectAdds(fsReader, t.dir).notJudged).toEqual(['.mcp.json', '.claude/settings.json'])
+    } finally {
+      t.done()
+    }
+  })
+
+  it('files that are all absent, or read and empty, add nothing and are judged', () => {
+    const t = only((d) => writeFileSync(join(d, '.mcp.json'), JSON.stringify({ mcpServers: {} })))
+    try {
+      expect(projectAdds(fsReader, t.dir)).toEqual({ servers: 0, hooks: 0, notJudged: [] })
+    } finally {
+      t.done()
+    }
+  })
+
+  it('counts hooks in settings.local.json too', () => {
+    const t = only((d) => {
+      writeFileSync(join(d, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
+      writeFileSync(join(d, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { Stop: [], PostToolUse: [] } }))
+    })
+    try {
+      expect(projectAdds(fsReader, t.dir)).toEqual({ servers: 0, hooks: 3, notJudged: [] })
+    } finally {
+      t.done()
+    }
+  })
+
+  it('counts Codex project tool servers and hooks, and does not judge a Codex file it cannot parse', () => {
+    const t = only((d) => writeFileSync(join(d, '.codex', 'config.toml'), '[mcp_servers.docs]\ncommand = "x"\n[mcp_servers.db]\ncommand = "y"\n[hooks]\nstop = "z"\n'))
+    try {
+      expect(projectAdds(fsReader, t.dir)).toEqual({ servers: 2, hooks: 1, notJudged: [] })
+    } finally {
+      t.done()
+    }
+    const bad = only((d) => writeFileSync(join(d, '.codex', 'config.toml'), 'this = = nope [['))
+    try {
+      expect(projectAdds(fsReader, bad.dir)).toEqual({ servers: 0, hooks: 0, notJudged: ['.codex/config.toml'] })
+    } finally {
+      bad.done()
+    }
+  })
+})
+
+describe('--json says whether the home folder was read', () => {
+  it('names the refusal and its reason', async () => {
+    const off = await runAgents({ json: true }, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
+    expect((off.json as { homeFolder: unknown }).homeFolder).toEqual({ read: false, reason: 'no-consent' })
+    const on = await runAgents({ json: true }, { projectDir: proj, homeDir: home, consent: async () => true, lockDir: join(root, 'lock') })
+    expect((on.json as { homeFolder: unknown }).homeFolder).toEqual({ read: true })
   })
 })
