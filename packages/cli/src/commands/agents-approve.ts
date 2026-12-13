@@ -5,7 +5,8 @@ import { getConfigDir } from '../core/telemetry-config.js'
 import { logger } from '../utils/logger.js'
 import { askOnTerminal } from '../modules/consent.js'
 import { APPROVE_HINT, checkSetup, lockRewriteLine, renderLines } from '../modules/change-guard/check.js'
-import { buildLock, lockPath, writeLock } from '../modules/change-guard/lock.js'
+import { approveSetup, lockPath } from '../modules/change-guard/lock.js'
+import { printable } from '../modules/change-guard/printable.js'
 import type { SetupFacts } from '../modules/change-guard/types.js'
 
 /** How long the question waits: the person is reading a change list. */
@@ -47,7 +48,8 @@ const REFUSALS = {
 } as const
 
 function summary(facts: SetupFacts): string {
-  const names = facts.agents.map((a) => a.id)
+  // Agent ids come from settings files: shown as visible escapes and bounded, like every other name.
+  const names = facts.agents.map((a) => printable(a.id, 60))
   const items = facts.agents.reduce(
     (n, a) => n + a.allowRules.length + a.servers.length + a.hooks.length + a.plugins.length + a.skills.length + a.instructionFiles.length,
     0,
@@ -63,8 +65,9 @@ export async function runApprove(
 ): Promise<ApproveOutcome> {
   const lines: string[] = []
   const print = (l: string): void => {
-    lines.push(l)
-    if (!opts.json) (deps.print ?? ((x: string) => void process.stdout.write(`${x}\n`)))(l)
+    const safe = printable(l, 400)
+    lines.push(safe)
+    if (!opts.json) (deps.print ?? ((x: string) => void process.stdout.write(`${x}\n`)))(safe)
   }
   const refuse = (reason: keyof typeof REFUSALS): ApproveOutcome => {
     print(REFUSALS[reason])
@@ -81,13 +84,13 @@ export async function runApprove(
   const current = checkSetup(facts, { dir })
   if (current.state === 'changes' || current.state === 'quiet') {
     for (const l of renderLines(current, new Date(nowMs))) if (l !== APPROVE_HINT) print(l)
-  } else if (current.state === 'lock-missing') {
+  } else if (current.state === 'lock-missing' || current.state === 'project-not-approved') {
     print(summary(facts))
   } else {
     print(`the old approved setup cannot be trusted (${current.why}); this approval replaces it`)
     print(summary(facts))
   }
-  const rewrite = lockRewriteLine(facts)
+  const rewrite = lockRewriteLine(facts, dir)
   if (rewrite !== null) print(`note: ${rewrite}`)
 
   const ask = deps.ask ?? ((q: string) => askOnTerminal(q, APPROVE_TIMEOUT_MS))
@@ -100,7 +103,7 @@ export async function runApprove(
     print('not approved: the lock is unchanged')
     return { approved: false, exitCode: EXIT_CODES.SAFE, reason: 'declined', lines }
   }
-  const written = writeLock(buildLock(facts, new Date(nowMs).toISOString(), CLI_VERSION), dir)
+  const written = approveSetup(facts, new Date(nowMs).toISOString(), CLI_VERSION, dir)
   if (!written.ok) {
     print(written.reason)
     return { approved: false, exitCode: EXIT_CODES.RUNTIME_ERROR, reason: 'write-failed', lines }

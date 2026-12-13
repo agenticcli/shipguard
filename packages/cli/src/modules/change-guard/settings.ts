@@ -37,7 +37,9 @@ const closedWhenDisable = (v: SettingValue): number | null => (v === null ? 1 : 
 
 export const SETTING_RULES: Readonly<Record<string, SettingRule>> = {
   sandbox_mode: { label: 'sandbox mode', cls: 'wider', rank: enumRank(['read-only', 'workspace-write', 'danger-full-access']), words: plain },
-  approval_policy: { label: 'approvals', cls: 'wider', rank: enumRank(['untrusted', 'on-request', 'on-failure', 'never']), words: plain },
+  // Not ranked: whether `never` is wider or narrower than `on-request` depends on the sandbox (`never` also closes the way out of
+  // it), so the cell lines carry the effect and this line is only a quiet edit.
+  approval_policy: { label: 'approvals', cls: 'wider', rank: () => null, words: plain },
   approvals_reviewer: { label: 'approvals reviewer', cls: 'wider', rank: enumRank(['user', 'auto_review']), words: plain },
   'sandbox_workspace_write.network_access': {
     label: 'sandbox',
