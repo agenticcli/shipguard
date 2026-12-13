@@ -82,7 +82,7 @@ describe('key file modes', () => {
     writeFileSync(join(dir, '.env'), 'X=1\n')
     chmodSync(join(dir, '.env'), 0o644)
     const free = async () => {
-      const g = await gatherReach({ projectDir: dir, homeDir: join(dir, 'nohome'), consent: async () => false })
+      const g = await gatherReach({ projectDir: dir, homeDir: join(tmpdir(), 'sg-no-such-home-for-test'), consent: async () => false })
       return buildReport({ tier: 'free', localFacts: g.report.localFacts, doors: g.report.doors, keyFiles: g.report.keyFiles, changes: null, rows: null })
     }
     // Two questions see the same file: the key file list and the env file mode check.
