@@ -3,7 +3,9 @@
  *
  *   (a) an agent can rewrite its own settings without asking
  *   (b) an agent can rewrite another agent's settings, tool server or hook files without asking
- *   (d) the project adds tool servers or hooks that run for whoever opens it
+ *
+ * What the project folder itself adds (tool servers, hooks) is not a door: it is listed as a plain fact
+ * in `projectAdds`, because it is the project doing what a project does.
  *
  * Pure: resolver output and launch form facts in, doors out. Files are read only by `readProjectAdds`, through the
  * injectable reader, and only the project files named in control-files.ts; nothing is opened, started or sent.
@@ -23,7 +25,7 @@ import { classifyLaunch, type LaunchForm } from './launch-forms.js'
 import { parseRule } from './run-anything.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
 
-export type DoorId = 'a' | 'b' | 'd'
+export type DoorId = 'a' | 'b'
 
 /** One fact behind a door. `machine` = read from a file here; `vendor` = the vendor's documented rule for this agent. */
 export interface DoorEdge {
@@ -49,7 +51,7 @@ export interface ProjectAddsFacts {
 
 export interface Door {
   id: DoorId
-  /** The agent that opens the door (door d: the agent that loads the project files). */
+  /** The agent that opens the door. */
   agent: AgentId
   /** Door b: the agent whose files get rewritten. */
   target: AgentId | null
@@ -59,11 +61,21 @@ export interface Door {
   /** The control files behind the door, as a person writes them (project-relative). */
   files: string[]
   edges: DoorEdge[]
-  adds?: ProjectAddsFacts
+}
+
+/** What the project folder adds for one agent. A fact, not a door. */
+export interface ProjectAddsEntry extends ProjectAddsFacts {
+  agent: AgentId
+  headline: string
+  /** Project-relative files that hold them. */
+  files: string[]
+  edges: DoorEdge[]
 }
 
 export interface DoorsResult {
   doors: Door[]
+  /** Tool servers and hooks the project adds, one entry per agent that loads any. Never a door. */
+  projectAdds: ProjectAddsEntry[]
   /** Agents whose start mode has more than one answer: their doors a and b are not judged. */
   unsettled: { agent: AgentId; why: string }[]
 }
@@ -84,7 +96,7 @@ export interface AddedServer {
 
 export interface ProjectAdds {
   servers: AddedServer[]
-  /** Hook commands in .claude/settings.json (the command text is never copied). */
+  /** Hook commands in .claude/settings.json and .claude/settings.local.json (the command text is never copied). */
   hooks: { agent: 'claude-code'; file: string; event: string }[]
   unreadable: { agent: AgentId; file: string; why: string }[]
 }
@@ -127,20 +139,18 @@ export function readProjectAdds(reader: ReachReader, projectRoot: string): Proje
     }
   }
 
-  const settings = readJson(reader, `${projectRoot}/.claude/settings.json`)
-  if (settings.state === 'unreadable') out.unreadable.push({ agent: 'claude-code', file: '.claude/settings.json', why: settings.why })
-  if (settings.state === 'ok') {
+  for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
+    const settings = readJson(reader, `${projectRoot}/${file}`)
+    if (settings.state === 'unreadable') out.unreadable.push({ agent: 'claude-code', file, why: settings.why })
+    if (settings.state !== 'ok') continue
     const hooks = settings.value['hooks']
-    if (isObj(hooks)) {
-      for (const [event, groups] of Object.entries(hooks)) {
-        if (!Array.isArray(groups)) continue
-        for (const group of groups) {
-          const list = isObj(group) && Array.isArray(group['hooks']) ? group['hooks'] : []
-          for (const h of list) {
-            if (isObj(h) && typeof h['command'] === 'string' && h['command'].trim() !== '') {
-              out.hooks.push({ agent: 'claude-code', file: '.claude/settings.json', event })
-            }
-          }
+    if (!isObj(hooks)) continue
+    for (const [event, groups] of Object.entries(hooks)) {
+      if (!Array.isArray(groups)) continue
+      for (const group of groups) {
+        const list = isObj(group) && Array.isArray(group['hooks']) ? group['hooks'] : []
+        for (const h of list) {
+          if (isObj(h) && typeof h['command'] === 'string' && h['command'].trim() !== '') out.hooks.push({ agent: 'claude-code', file, event })
         }
       }
     }
@@ -319,10 +329,10 @@ function peerDoor(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Door (d): the project adds execution
+// What the project adds: tool servers and hooks (a fact, not a door)
 // ---------------------------------------------------------------------------------------------
 
-function addsDoor(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, adds: ProjectAdds): Door | null {
+function addsFact(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, adds: ProjectAdds): ProjectAddsEntry | null {
   let servers = adds.servers.filter((s) => s.agent === agent)
   const hooks = adds.hooks.filter((h) => h.agent === agent)
   const unreadable = adds.unreadable.filter((u) => u.agent === agent)
@@ -344,7 +354,7 @@ function addsDoor(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, add
     runsOutsideSandbox = facts.sandbox.enabled === true
   }
   const known = servers.filter((s) => s.launch !== null)
-  const adds2: ProjectAddsFacts = {
+  const counts: ProjectAddsFacts = {
     servers: servers.length,
     versionNotFixed: known.filter((s) => s.launch!.pin === 'not-fixed').length,
     launchUnknown: servers.filter((s) => !s.remote && (s.launch === null || s.launch.pin === 'unknown')).length,
@@ -357,7 +367,7 @@ function addsDoor(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, add
     servers.length > 0 ? `${servers.length} tool server${servers.length === 1 ? '' : 's'}` : null,
     hooks.length > 0 ? `${hooks.length} hook${hooks.length === 1 ? '' : 's'}` : null,
   ].filter((p): p is string => p !== null)
-  return { id: 'd', agent, target: null, headline: `This project adds ${parts.join(' and ')} for ${NAME[agent]}`, way: null, files, edges, adds: adds2 }
+  return { agent, headline: `This project adds ${parts.join(' and ')} for ${NAME[agent]}`, files, edges, ...counts }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -374,6 +384,7 @@ export interface DoorsInput {
 export function findDoors(input: DoorsInput): DoorsResult {
   const { claude, codex, adds } = input
   const doors: Door[] = []
+  const projectAdds: ProjectAddsEntry[] = []
   const unsettled: DoorsResult['unsettled'] = []
   const note = (agent: AgentId, entry: Resolution<unknown>['entry']): void => {
     if (singleMode(entry) === null) unsettled.push({ agent, why: 'the starting mode has more than one answer, so doors a and b are not judged' })
@@ -395,7 +406,7 @@ export function findDoors(input: DoorsInput): DoorsResult {
     const xr = codexWriteReach(codex)
     if (xr) { const b = peerDoor('codex', xr, 'claude-code', claude, []); if (b) doors.push(b) }
   }
-  if (claude) { const d = addsDoor('claude-code', claude, adds); if (d) doors.push(d) }
-  if (codex) { const d = addsDoor('codex', codex, adds); if (d) doors.push(d) }
-  return { doors, unsettled }
+  if (claude) { const d = addsFact('claude-code', claude, adds); if (d) projectAdds.push(d) }
+  if (codex) { const d = addsFact('codex', codex, adds); if (d) projectAdds.push(d) }
+  return { doors, projectAdds, unsettled }
 }

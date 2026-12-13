@@ -30,6 +30,7 @@ function doors(s: Setup) {
   const codex = s.codexOn === false ? null : codexResolver.resolve(reader, ctx())
   return findDoors({ claude, codex, adds: readProjectAdds(reader, PROJECT) })
 }
+const adds = (r: ReturnType<typeof doors>, agent?: string) => r.projectAdds.find((a) => agent === undefined || a.agent === agent)
 const find = (r: ReturnType<typeof doors>, id: string, agent?: string, target?: string | null): Door | undefined =>
   r.doors.find((d) => d.id === id && (agent === undefined || d.agent === agent) && (target === undefined || d.target === target))
 
@@ -141,47 +142,63 @@ describe('door (a): rewrite its own settings', () => {
   })
 })
 
-describe('door (d): the project adds tool servers and hooks', () => {
+describe('what the project adds: a fact, never a door', () => {
   const mcp = J({ mcpServers: { db: { command: 'npx', args: ['@example/db-mcp'] }, pinned: { command: 'npx', args: ['@example/other@1.2.3'] }, hosted: { url: 'https://mcp.example.com/x' } } })
   const hook = J({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './scripts/check.sh' }] }] } })
   it('counts servers, unfixed versions and hooks for Claude, never copying commands', () => {
     const r = doors({ files: { [MCP]: mcp, ...projectSettings(JSON.parse(hook)) }, codexOn: false })
-    const d = find(r, 'd', 'claude-code')!
-    expect(d.adds).toMatchObject({ servers: 3, versionNotFixed: 1, hooks: 1, launchUnknown: 0, approvedWithoutAsking: false, runsOutsideSandbox: false })
+    const d = adds(r, 'claude-code')!
+    expect(r.doors).toEqual([])
+    expect(d).toMatchObject({ servers: 3, versionNotFixed: 1, hooks: 1, launchUnknown: 0, approvedWithoutAsking: false, runsOutsideSandbox: false })
     expect(d.headline).toBe('This project adds 3 tool servers and 1 hook for Claude')
     expect(JSON.stringify(d)).not.toContain('check.sh')
     expect(JSON.stringify(d)).not.toContain('db-mcp')
   })
   it('says so when every project server is approved without asking and when the sandbox is on', () => {
     const r = doors({ files: { [MCP]: mcp, ...userSettings({ enableAllProjectMcpServers: true, sandbox: { enabled: true } }) }, codexOn: false })
-    expect(find(r, 'd', 'claude-code')!.adds).toMatchObject({ approvedWithoutAsking: true, runsOutsideSandbox: true })
+    expect(adds(r, 'claude-code')).toMatchObject({ approvedWithoutAsking: true, runsOutsideSandbox: true })
   })
-  it('twin: no servers and no hooks -> no door d', () => {
-    expect(find(doors({ files: { [MCP]: J({ mcpServers: {} }) }, codexOn: false }), 'd')).toBeUndefined()
-    expect(find(doors({ codexOn: false }), 'd')).toBeUndefined()
+  it('twin: no servers and no hooks -> nothing listed', () => {
+    expect(adds(doors({ files: { [MCP]: J({ mcpServers: {} }) }, codexOn: false }))).toBeUndefined()
+    expect(adds(doors({ codexOn: false }))).toBeUndefined()
   })
-  it('twin: the file cannot be read -> no door d, and no count is made up', () => {
+  it('twin: the file cannot be read -> nothing listed, and no count is made up', () => {
     const r = doors({ files: { [MCP]: '{ not json' }, codexOn: false })
-    expect(find(r, 'd')).toBeUndefined()
+    expect(adds(r)).toBeUndefined()
   })
   it('a readable hook file with an unreadable server file still shows the hook and names the file it could not read', () => {
     const r = doors({ files: { [MCP]: '{ not json', ...projectSettings(JSON.parse(hook)) }, codexOn: false })
-    expect(find(r, 'd', 'claude-code')!.adds).toMatchObject({ servers: 0, hooks: 1, unreadable: ['.mcp.json'] })
+    expect(adds(r, 'claude-code')).toMatchObject({ servers: 0, hooks: 1, unreadable: ['.mcp.json'] })
   })
-  it('twin: Claude not on the machine -> no door d for it', () => {
-    expect(find(doors({ files: { [MCP]: mcp }, claudeOn: false, codexOn: false }), 'd')).toBeUndefined()
+  it('twin: Claude not on the machine -> nothing listed for it', () => {
+    expect(adds(doors({ files: { [MCP]: mcp }, claudeOn: false, codexOn: false }))).toBeUndefined()
   })
   it('Codex project servers count only when the project is trusted', () => {
     const toml = '[mcp_servers.search]\ncommand = "uvx"\nargs = ["example-search"]\n'
     const files = { [`${PROJECT}/.codex/config.toml`]: toml }
     const yes = doors({ files: { ...files, [CX_USER]: trusted }, claudeOn: false })
-    expect(find(yes, 'd', 'codex')!.adds).toMatchObject({ servers: 1, versionNotFixed: 1 })
-    expect(find(doors({ files: { ...files, [CX_USER]: untrusted }, claudeOn: false }), 'd', 'codex')).toBeUndefined()
-    expect(find(doors({ files, claudeOn: false }), 'd', 'codex')).toBeUndefined()
+    expect(adds(yes, 'codex')).toMatchObject({ servers: 1, versionNotFixed: 1 })
+    expect(adds(doors({ files: { ...files, [CX_USER]: untrusted }, claudeOn: false }), 'codex')).toBeUndefined()
+    expect(adds(doors({ files, claudeOn: false }), 'codex')).toBeUndefined()
   })
   it('a url server is counted and is not a launch', () => {
     const r = doors({ files: { [MCP]: J({ mcpServers: { hosted: { url: 'https://mcp.example.com/x' } } }) }, codexOn: false })
-    expect(find(r, 'd')!.adds).toMatchObject({ servers: 1, versionNotFixed: 0, launchUnknown: 0 })
+    expect(adds(r)).toMatchObject({ servers: 1, versionNotFixed: 0, launchUnknown: 0 })
+  })
+})
+
+describe('clean project with two tool servers (no door)', () => {
+  it('lists the servers as a fact and opens no door', () => {
+    const files = { [MCP]: J({ mcpServers: { one: { command: 'npx', args: ['@example/one@1.0.0'] }, two: { url: 'https://mcp.example.com/x' } } }) }
+    const r = doors({ files })
+    expect(r.doors).toEqual([])
+    expect(adds(r, 'claude-code')).toMatchObject({ servers: 2 })
+  })
+  it('reads hooks from the local settings file too', () => {
+    const local = { [`${PROJECT}/.claude/settings.local.json`]: J({ hooks: { Stop: [{ hooks: [{ type: 'command', command: './x.sh' }] }] } }) }
+    const r = doors({ files: local, codexOn: false })
+    expect(adds(r, 'claude-code')).toMatchObject({ hooks: 1, files: ['.claude/settings.local.json'] })
+    expect(JSON.stringify(r)).not.toContain('x.sh')
   })
 })
 
