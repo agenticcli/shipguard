@@ -415,7 +415,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const totalsShort: Line = [sp(1), seg('br', `${checked} of ${total}`), seg('', ' checked: '), seg('ok', `${followed} followed`), seg('', ` ${dot} `), seg(notFollowed > 0 ? 'hi' : 'dim', `${notFollowed} not followed`)]
   const totals = pick([totalsFull, totalsMid, totalsShort], cols)
 
-  const reasons = [...new Set(report.dimensions.flatMap((d) => d.notChecked.map((n) => clean(n.reason, 80))))]
+  const reasons = [...new Set(report.dimensions.flatMap((d) => d.notChecked.map((n) => clean(n.file !== undefined ? `${n.reason} ${n.file}` : n.reason, 80))))]
   const notRun = report.dimensions.reduce((n, d) => n + d.notRun, 0)
   const uncovered = report.dimensions.reduce((n, d) => n + d.uncovered, 0)
   // Every reason is named (a place that was not read must be visible); the text wraps to a second row rather than hiding some.

@@ -33,6 +33,7 @@ export const REASON = {
   notSeen: 'not seen',
   rulebookNotLoaded: 'rulebook not loaded',
   noChecksLoaded: 'no checks loaded',
+  noAgentSetUp: 'no agent set up',
   homeFolderNotRead: 'home folder not read',
   launchFlagsNotRead: 'launch flags not read',
   toolDescriptionsNotRead: 'tool descriptions not read',

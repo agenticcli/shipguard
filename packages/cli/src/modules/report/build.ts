@@ -201,6 +201,8 @@ export function buildReport(input: ReportInput): Report {
   }
 
   const defs = pro ? DIMENSIONS : DIMENSIONS.filter((d) => d.tier === 'free')
+  const { agents: seenAgents, servers: seenServers } = input.localFacts
+  const noAgentSetup = seenAgents.length === 0 && seenServers.servers.length === 0 && seenServers.hooks.length === 0
   const dimensions: ReportDimension[] = defs.map((def) => {
     const mine = entries.filter((e) => e.dimension === def.id)
     const list = mine.map((e) => e.check)
@@ -226,12 +228,18 @@ export function buildReport(input: ReportInput): Report {
     const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }, o, false).rating
     // A Pro area whose rulebook is not loaded has nothing rated: its code checks (if any) never stand in for the rows.
     const unrated = rulebookMissing && (def.tier === 'pro' || total === 0)
+    // A rating rests on what was really checked: not when a source file of the area could not be read (a clean answer is not
+    // proven), and not when there is no agent setup at all and the area found nothing (a rating of nothing).
+    const unread = notChecked.find((n) => n.reason === REASON.couldNotRead)
+    const nothingThere = def.tier === 'free' && noAgentSetup && mine.every((e) => e.finding === undefined)
+    const held = unrated || r.rating === null ? null : unread ? `${REASON.couldNotRead}${unread.file !== undefined ? ` ${unread.file}` : ''}` : nothingThere ? REASON.noAgentSetUp : null
+    const noRating = unrated || held !== null
     return {
       id: def.id, number: DIMENSIONS.indexOf(def) + 1, name: def.name, tier: def.tier, checked, followed, notFollowed, uncovered, notRun, notes, total,
-      rating: unrated ? null : r.rating,
-      ...(unrated ? { notRatedReason: REASON.rulebookNotLoaded } : r.reason !== undefined ? { notRatedReason: r.reason } : {}),
+      rating: noRating ? null : r.rating,
+      ...(unrated ? { notRatedReason: REASON.rulebookNotLoaded } : held !== null ? { notRatedReason: held } : r.reason !== undefined ? { notRatedReason: r.reason } : {}),
       notChecked, ...(rulebookChecks !== undefined ? { rulebookChecks } : {}), checks: list,
-      high, ifHighFixed: unrated ? null : afterHigh,
+      high, ifHighFixed: noRating ? null : afterHigh,
     }
   })
 
