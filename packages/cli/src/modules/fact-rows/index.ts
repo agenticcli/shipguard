@@ -5,5 +5,5 @@ import { stubModule } from '../types.js'
 export const module = stubModule('fact-rows')
 export { loadRows, decodeRow, validateRow, ROW_RULE_PREFIX } from './rows.js'
 export type { FactRow, LoadedRows } from './rows.js'
-export { evaluateRows, inRange, inScope } from './engine.js'
+export { evaluateRows, evaluateServedRows, inRange, inScope } from './engine.js'
 export type { LocalFacts, RowMatch, RowResult, ReachAgent, PlainFact } from './engine.js'

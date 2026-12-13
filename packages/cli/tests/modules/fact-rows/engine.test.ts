@@ -1,6 +1,6 @@
 /** The row engine: served rows in, matches out. Every id and text here is made up. */
 import { describe, expect, it } from 'vitest'
-import { evaluateRows, inRange, inScope, type LocalFacts, type ReachAgent } from '../../../src/modules/fact-rows/engine.js'
+import { evaluateRows, evaluateServedRows, inRange, inScope, type LocalFacts, type ReachAgent } from '../../../src/modules/fact-rows/engine.js'
 import { validateRow, type FactRow } from '../../../src/modules/fact-rows/rows.js'
 
 type Cell = ReachAgent['axes']['runPrograms']
@@ -96,5 +96,15 @@ describe('ranges', () => {
     expect(inScope('1.0.0', { from: '1.0.0', before: '2.0.0' })).toBe(true)
     expect(inScope('2.0.0', { from: '1.0.0', before: '2.0.0' })).toBe(false)
     expect(inScope(null, { from: null, before: null })).toBe(true)
+  })
+})
+
+describe('evaluateServedRows', () => {
+  it('no served rules: empty result, nothing ignored', () => {
+    expect(evaluateServedRows(undefined, { agents: [], facts: [], packages: [] })).toEqual({ open: [], clear: [], ignored: 0 })
+  })
+  it('a bad entry is counted, not applied', () => {
+    const r = evaluateServedRows([{ id: 'sgmod-fact-rows.rows.x', matcher: { patterns: ['!!!'] } }], { agents: [], facts: [], packages: [] })
+    expect(r).toEqual({ open: [], clear: [], ignored: 1 })
   })
 })

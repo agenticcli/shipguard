@@ -3,7 +3,7 @@
  * input gives the same output in the same order. Unknown is never a match: an unread mode or version applies a row only when
  * the row is open-ended on that side (`any` modes, a scope with no bounds).
  */
-import type { Axis, CellValue, FactRow } from './rows.js'
+import { loadRows, type Axis, type CellValue, type FactRow } from './rows.js'
 
 export interface ReachCell { value: CellValue | null; judged: boolean }
 /** The part of an agentReach agent entry the engine reads. */
@@ -111,4 +111,16 @@ export function evaluateRows(rows: readonly FactRow[], local: LocalFacts): RowRe
     else out.clear.push(hit)
   }
   return out
+}
+
+/**
+ * The one call a command makes: the verified served rules the scan already holds plus the local facts in, matched rows
+ * and the count of served rows that were ignored out. No served rows (Free, or a failed fetch) = empty result.
+ */
+export function evaluateServedRows(
+  verifiedRules: Parameters<typeof loadRows>[0],
+  local: LocalFacts,
+): RowResult & { ignored: number } {
+  const { rows, ignored } = loadRows(verifiedRules)
+  return { ...evaluateRows(rows, local), ignored }
 }
