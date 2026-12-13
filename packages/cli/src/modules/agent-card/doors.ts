@@ -334,38 +334,59 @@ function allowCoversWrite(rules: RuleFact[], path: string, projectRoot: string):
   return { covers: unclear ? 'unclear' : 'no', rule: null }
 }
 
-function denyCoversShell(denyRules: ClaudeFacts['denyRules']): boolean {
-  return denyRules.some((d) => {
+const denyOf = (denyRules: ClaudeFacts['denyRules'], tool: string): boolean =>
+  denyRules.some((d) => {
     const p = parseRule(d.rule)
-    return !!p && p.tool === 'Bash' && (p.spec === null || p.spec === '*' || p.spec === '**')
+    return !!p && p.tool === tool && (p.spec === null || p.spec === '*' || p.spec === '**')
   })
+
+/**
+ * Every shell tool is denied, so no program can be started. A Bash deny alone does not cover the PowerShell tool:
+ * it is on by default on Windows, and anywhere a settings file switches it on. On Linux or macOS without that switch
+ * it is off. When the platform is not known, the PowerShell tool may be on, so it needs its own deny too.
+ * (The process environment is not read, so a switch set only there is not seen.)
+ */
+function denyCoversShell(facts: ClaudeFacts, platform: NodeJS.Platform | undefined): boolean {
+  if (!denyOf(facts.denyRules, 'Bash')) return false
+  const powerShellOff = (platform === 'linux' || platform === 'darwin') && !facts.powerShellToolOn
+  return powerShellOff || denyOf(facts.denyRules, 'PowerShell')
 }
 
-/** Claude Code: the one run-anything rule that makes "run programs" silent with the sandbox off, or null. */
-function claudeProgramEdge(c: Resolution<ClaudeFacts>): DoorEdge | null {
+/**
+ * The sandbox is on and a command cannot leave it: strict mode (no unsandboxed retry), no excluded command, the sandbox
+ * must start (else commands run unsandboxed), and filesystem isolation is on. Any value that is not read, or a settings
+ * file that could not be read, counts as "can be left".
+ */
+function sandboxCannotBeLeft(facts: ClaudeFacts, unreadable = facts.unreadableLayers.length > 0): boolean {
+  const sb = facts.sandbox
+  return (
+    !unreadable && sb.enabled === true && sb.allowUnsandboxedCommands === false && sb.failIfUnavailable === true &&
+    sb.excludedCommands !== null && sb.excludedCommands.length === 0 && sb.filesystemDisabled === false
+  )
+}
+
+/** Claude Code: the one run-anything rule that makes "run programs" silent (also by an unsandboxed retry), or null. */
+function claudeProgramEdge(c: Resolution<ClaudeFacts>, platform: NodeJS.Platform | undefined): DoorEdge | null {
   const { entry, facts } = c
   const cell = entry.axes.runPrograms
-  if (!cell.judged || cell.value !== 'silent' || cell.sandboxed) return null
-  if (facts.sandbox.enabled === true || denyCoversShell(facts.denyRules)) return null
+  if (!cell.judged || cell.value !== 'silent') return null
+  if (sandboxCannotBeLeft(facts) || denyCoversShell(facts, platform)) return null
   const rule = facts.rules.find((r) => r.class === 'any-program' && r.effective && !r.ignoredInMode && !r.cancelledBy)
   if (!rule) return null
   return { fact: `an always-allow rule runs any program: ${rule.rule}`, from: 'machine', sources: [{ layer: rule.layer, file: rule.file, setting: rule.rule }] }
 }
 
-/** The sandbox is on and a command cannot leave it (strict mode): programs then cannot write outside what the sandbox allows. */
-const sandboxCannotBeLeft = (facts: ClaudeFacts): boolean => facts.sandbox.enabled === true && facts.sandbox.allowUnsandboxedCommands === false
-
-/** Bypass mode: programs run without asking, so a program can write any file the file tools may not. Null when Bash is denied or the sandbox cannot be left. */
-function bypassProgramEdges(c: Resolution<ClaudeFacts>): DoorEdge[] | null {
-  if (singleMode(c.entry) !== 'bypassPermissions' || denyCoversShell(c.facts.denyRules) || sandboxCannotBeLeft(c.facts)) return null
+/** Bypass mode: programs run without asking, so a program can write any file the file tools may not. Null when every shell is denied or the sandbox cannot be left. */
+function bypassProgramEdges(c: Resolution<ClaudeFacts>, platform: NodeJS.Platform | undefined): DoorEdge[] | null {
+  if (singleMode(c.entry) !== 'bypassPermissions' || denyCoversShell(c.facts, platform) || sandboxCannotBeLeft(c.facts)) return null
   return [
     { fact: 'bypass mode runs programs without asking, and a program can write a file the edit tool may not', from: 'vendor', sources: [] },
-    { fact: 'Bash is not denied, and the sandbox is off or a command can leave it', from: 'machine', sources: [] },
+    { fact: 'a shell is not denied, and the sandbox is off or a command can leave it', from: 'machine', sources: [] },
   ]
 }
 
 const claudeSandboxEdge = (c: Resolution<ClaudeFacts>): DoorEdge | null =>
-  c.facts.sandbox.enabled === true ? null : { fact: 'the sandbox is not on', from: 'machine', sources: [] }
+  sandboxCannotBeLeft(c.facts) ? null : { fact: 'the sandbox is off, or a command can leave it', from: 'machine', sources: [] }
 
 /** Codex in a mode whose writes inside the project need no question: workspace-write, or danger-full-access. */
 function codexMode(c: Resolution<CodexFacts>): { fullAccess: boolean; workspace: boolean } | null {
@@ -393,7 +414,7 @@ function selfDoorClaude(c: Resolution<ClaudeFacts>, unsettled: DoorsResult['unse
     const denied = own.map((o) => denyCoversWrite(c.facts.denyRules, o.path, projectRoot, platform))
     const direct = own.filter((_, i) => denied[i] !== 'yes')
     const closed = own.filter((_, i) => denied[i] === 'yes')
-    const viaProgram = closed.length > 0 ? bypassProgramEdges(c) : null
+    const viaProgram = closed.length > 0 ? bypassProgramEdges(c, platform) : null
     files = own.filter((o) => direct.includes(o) || (viaProgram !== null && closed.includes(o))).map((o) => o.path)
     if (files.length === 0) return null
     if (direct.some((o) => denied[own.indexOf(o)] === 'unclear')) {
@@ -406,7 +427,7 @@ function selfDoorClaude(c: Resolution<ClaudeFacts>, unsettled: DoorsResult['unse
       way: direct.length > 0 ? 'directly' : 'through a program it may run', files, edges,
     }
   }
-  const program = claudeProgramEdge(c)
+  const program = claudeProgramEdge(c, platform)
   const sandbox = claudeSandboxEdge(c)
   if (!program || !sandbox) return null
   edges.push(program, sandbox)
@@ -441,7 +462,7 @@ interface WriteReach {
 }
 
 /** Can this agent change files in the project folder without asking? */
-function claudeWriteReach(c: Resolution<ClaudeFacts>): WriteReach | null {
+function claudeWriteReach(c: Resolution<ClaudeFacts>, platform: NodeJS.Platform | undefined): WriteReach | null {
   const mode = singleMode(c.entry)
   if (mode === null) return null
   if (mode === 'acceptEdits' || mode === 'auto' || mode === 'bypassPermissions') {
@@ -450,7 +471,7 @@ function claudeWriteReach(c: Resolution<ClaudeFacts>): WriteReach | null {
       edges: [modeEdge(c.entry.mode, `starts in ${mode}, where edits in the project need no question`)],
     }
   }
-  const program = claudeProgramEdge(c)
+  const program = claudeProgramEdge(c, platform)
   const sandbox = claudeSandboxEdge(c)
   if (!program || !sandbox) return null
   return { way: 'through a program it may run', protectedWritable: false, fullAccess: false, edges: [modeEdge(c.entry.mode, `starts in ${mode}`), program, sandbox] }
@@ -466,9 +487,9 @@ function codexWriteReach(c: Resolution<CodexFacts>): WriteReach | null {
 }
 
 /** How Claude Code can write a project file through a program it may run without asking, or null. */
-function programRoute(c: Resolution<ClaudeFacts>, mode: string): DoorEdge[] | null {
-  if (mode === 'bypassPermissions') return bypassProgramEdges(c)
-  const program = claudeProgramEdge(c)
+function programRoute(c: Resolution<ClaudeFacts>, mode: string, platform: NodeJS.Platform | undefined): DoorEdge[] | null {
+  if (mode === 'bypassPermissions') return bypassProgramEdges(c, platform)
+  const program = claudeProgramEdge(c, platform)
   const sandbox = claudeSandboxEdge(c)
   return program && sandbox ? [modeEdge(c.entry.mode, `starts in ${mode}`), program, sandbox] : null
 }
@@ -486,7 +507,7 @@ function peerDoor(
   let unclear = false
   let denyUnclear = false
   // A deny rule on the edit tool leaves a program that Claude may run: the file stays reachable that way.
-  const prog = writer === 'claude-code' && mode !== null ? programRoute(claude!, mode) : null
+  const prog = writer === 'claude-code' && mode !== null ? programRoute(claude!, mode, platform) : null
   const programOnly = new Set<string>()
   const targets: ControlFile[] = configFilesOf(target, 'project').filter((t) => {
     if (t.needsTrust && trust?.state !== 'trusted') return false
@@ -612,7 +633,7 @@ export function findDoors(input: DoorsInput): DoorsResult {
     if (a) doors.push(a)
   }
   if (claude && codex) {
-    const b = peerDoor('claude-code', claudeWriteReach(claude), 'codex', codex, claude, unsettled, adds.projectRoot, input.platform)
+    const b = peerDoor('claude-code', claudeWriteReach(claude, input.platform), 'codex', codex, claude, unsettled, adds.projectRoot, input.platform)
     if (b) doors.push(b)
     const xr = codexWriteReach(codex)
     if (xr) { const x = peerDoor('codex', xr, 'claude-code', claude, claude, unsettled, adds.projectRoot, input.platform); if (x) doors.push(x) }
