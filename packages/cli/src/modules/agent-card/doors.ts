@@ -243,6 +243,9 @@ function allowCoversWrite(rules: RuleFact[], path: string, projectRoot: string):
     if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return { covers: 'yes', rule: r }
     let spec = p.spec.trim().toLowerCase().replace(/^\.\//, '')
     if (/^[a-z]:|^~|(^|\/)\.\.(\/|$)|\\/.test(spec)) { unclear = true; continue }
+    // A "." segment or an empty segment inside the path is not normalized: not judged.
+    if (spec.replace(/^\/+/, '').replace(/\/$/, '').split('/').some((s) => s === '.' || s === '')) { unclear = true; continue }
+    if (spec.startsWith('//') && (!root.startsWith('/') || root.includes('\\'))) { unclear = true; continue }
     if (spec.startsWith('//')) {
       // An absolute path: understood only when it can be placed against the project folder with certainty.
       const abs = spec.slice(1)

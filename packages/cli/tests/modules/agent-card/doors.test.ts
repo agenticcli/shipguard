@@ -282,6 +282,16 @@ describe('door (b) through an always-allow write rule in the default mode', () =
       expect(r.unsettled, rule).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not understood') }])
     }
   })
+  it('a path with a dot segment or an empty segment is not judged, never clear', () => {
+    for (const rule of [`Edit(/${PROJECT}/./.codex/**)`, 'Edit(.codex/./config.toml)', 'Edit(.codex//config.toml)']) {
+      const r = doors({ files: allow(rule) })
+      expect(find(r, 'b', 'claude-code', 'codex'), rule).toBeUndefined()
+      expect(r.unsettled, rule).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not understood') }])
+    }
+  })
+  it('a plain leading ./ is understood and still opens the door', () => {
+    expect(find(doors({ files: allow('Edit(./.codex/config.toml)') }), 'b', 'claude-code', 'codex')).toBeDefined()
+  })
   it('a plain path matches without regard to letter case', () => {
     expect(find(doors({ files: allow('Edit(.CODEX/Config.toml)') }), 'b', 'claude-code', 'codex')).toBeDefined()
   })
