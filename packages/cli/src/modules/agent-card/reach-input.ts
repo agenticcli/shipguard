@@ -535,7 +535,11 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   // One run is one snapshot: every path is asked of the disk once, whoever asks (the checks, the lock facts, the paid-row facts).
   const base = cachedReader(given.reader ?? fsReader)
   const projectRoot = projectRootOf(base, given.projectDir, given.homeDir)
-  const opts: GatherOptions = { ...given, projectDir: projectRoot }
+  // Run from the home folder (or a folder that holds it) there is no project: every file under home is a home file, read only
+  // with consent. The project readers get a path that holds nothing, so no home value is ever taken as a project value.
+  const homeTrimmed = given.homeDir.replace(/(.)\/+$/, '$1')
+  const noProject = inside(projectRoot.replace(/(.)\/+$/, '$1'), homeTrimmed)
+  const opts: GatherOptions = { ...given, projectDir: noProject ? `${projectRoot.replace(/\/+$/, '')}/.shipguard-no-project` : projectRoot }
   const platform = opts.platform ?? process.platform
   const presence = await collectKeyFilePresence({
     projectDir: opts.projectDir,
@@ -596,7 +600,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   return {
     reach,
     facts,
-    setup: setupFacts(claude.facts as ClaudeFacts, entries, opts.projectDir, adds),
+    setup: setupFacts(claude.facts as ClaudeFacts, entries, projectRoot, adds),
     project: projectSetup(claude.facts as ClaudeFacts, reader, opts.projectDir, homeStatus),
     homeStatus,
     projectRoot,

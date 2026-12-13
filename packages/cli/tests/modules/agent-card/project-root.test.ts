@@ -72,4 +72,23 @@ describe('project root', () => {
     const g = await gatherReach({ projectDir: nested, homeDir: home, consent: async () => true })
     expect(g.report.localFacts.servers.servers.some((s) => s.name === 'here' && s.scope === 'local')).toBe(true)
   })
+
+  it('run from the home folder there is no project: home values need consent and are never read as project values', async () => {
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions', allow: ['Bash(zz-home-rule:*)'] } }))
+    writeFileSync(join(home, '.mcp.json'), JSON.stringify({ mcpServers: { homeserver: { command: 'node', args: ['a.js'] } } }))
+    const without = await gatherReach({ projectDir: home, homeDir: home, consent: async () => false })
+    expect(without.homeStatus).toBe('no-consent')
+    expect(JSON.stringify(without.reach)).not.toMatch(/bypass/i)
+    expect(JSON.stringify(without.setup)).not.toMatch(/zz-home-rule|bypass/i)
+    expect(without.report.localFacts.servers.servers).toEqual([])
+    const withConsent = await gatherReach({ projectDir: home, homeDir: home, consent: async () => true })
+    expect(withConsent.homeStatus).toBe('read')
+    const claude = withConsent.reach.agents.find((a) => a.id === 'claude-code')!
+    expect(JSON.stringify(claude)).toMatch(/bypass/i)
+    expect(withConsent.setup.agents.flatMap((a) => a.allowRules).filter((r) => r.rule.includes('zz-home-rule')).every((r) => r.scope !== 'project')).toBe(true)
+    expect(withConsent.report.localFacts.servers.servers.filter((s) => s.scope === 'project')).toEqual([])
+    // A folder that holds the home folder is no project either.
+    const above = await gatherReach({ projectDir: base, homeDir: home, consent: async () => false })
+    expect(JSON.stringify(above.reach)).not.toMatch(/bypass/i)
+  })
 })
