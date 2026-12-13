@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CONTROL_FILES, configFilesOf, controlFilesOf, writerProtects } from '../../../src/modules/agent-card/control-files.js'
+import { CONTROL_FILES, configFilesOf, controlFilesOf, protectionListCovers, writerProtects } from '../../../src/modules/agent-card/control-files.js'
 
 describe('control file map', () => {
   it('lists settings, tool server, plugin, skill, agent and instruction files for each agent', () => {
@@ -35,5 +35,15 @@ describe('control file map', () => {
     expect(writerProtects('codex', '.claude/settings.json')).toBe(false)
     expect(writerProtects('codex', '.mcp.json')).toBe(false)
     expect(writerProtects('codex', '.codex/config.toml', { codexFullAccess: true })).toBe(false)
+  })
+  it('a protection list only counts for the versions it was read for; an unknown version is unknown', () => {
+    expect(protectionListCovers('claude-code', '2.1.5')).toBe(true)
+    expect(protectionListCovers('claude-code', '3.0.0')).toBe(false)
+    expect(protectionListCovers('claude-code', '1.9.0')).toBe(false)
+    expect(protectionListCovers('codex', '0.134.0')).toBe(true)
+    expect(protectionListCovers('codex', '0.133.9')).toBe(false)
+    expect(protectionListCovers('codex', '1.2.0')).toBe(false)
+    expect(protectionListCovers('codex', null)).toBeNull()
+    expect(protectionListCovers('codex', 'not-a-version')).toBeNull()
   })
 })

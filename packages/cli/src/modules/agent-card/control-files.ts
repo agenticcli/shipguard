@@ -14,6 +14,8 @@
  *     page). In danger-full-access nothing is protected. It does not protect .claude or CLAUDE.md.
  */
 
+import { compareVersion, parseVersion } from './version.js'
+
 export type AgentId = 'claude-code' | 'codex'
 export type ControlRole = 'settings' | 'hooks' | 'mcp' | 'plugins' | 'skills' | 'agents' | 'instructions'
 
@@ -66,6 +68,23 @@ export const configFilesOf = (agent: AgentId, scope?: 'project' | 'home'): Contr
 const PROTECTED: Record<AgentId, readonly string[]> = {
   'claude-code': ['.claude/', '.git/', '.vscode/', '.mcp.json', '.claude.json', '.npmrc', '.bashrc', '.zshrc', '.profile', '.bash_profile', '.zprofile'],
   codex: ['.git/', '.agents/', '.codex/', '.aws/'],
+}
+
+/**
+ * The agent versions each protection list above was read for. Outside this range the list is not known to hold, so a caller
+ * must treat "protected" as unknown there. `from` is included, `before` is not. Widen a range only after reading the
+ * vendor page again for the new version.
+ */
+export const PROTECTION_VERSIONS: Record<AgentId, { from: string; before: string; readOn: string }> = {
+  'claude-code': { from: '2.1.0', before: '3.0.0', readOn: '2026-12-13' },
+  codex: { from: '0.134.0', before: '1.0.0', readOn: '2026-12-13' },
+}
+
+/** true = the list was read for this version; false = it was not; null = the version is not known. */
+export function protectionListCovers(writer: AgentId, version: string | null): boolean | null {
+  if (version === null || parseVersion(version) === null) return null
+  const range = PROTECTION_VERSIONS[writer]
+  return compareVersion(version, range.from) >= 0 && compareVersion(version, range.before) < 0
 }
 
 /**

@@ -17,7 +17,7 @@
  * No file content is copied: names, counts and setting paths only.
  */
 import type { AgentId, ControlFile } from './control-files.js'
-import { configFilesOf, writerProtects } from './control-files.js'
+import { configFilesOf, protectionListCovers, writerProtects } from './control-files.js'
 import { linkedParentFolder, readInsideProject, type DirList, type Resolution, type ReachReader, type Source } from './axes.js'
 import type { ClaudeFacts, RuleFact } from './resolve-claude.js'
 import type { CodexFacts } from './resolve-codex.js'
@@ -367,6 +367,7 @@ const ALLOW_RULE_MODES = ['default', 'acceptEdits', 'auto', 'dontAsk']
 function peerDoor(
   writer: AgentId, reach: WriteReach | null, target: AgentId, targetRes: Resolution<ClaudeFacts | CodexFacts>,
   claude: Resolution<ClaudeFacts> | null, unsettled: DoorsResult['unsettled'], projectRoot: string, platform: NodeJS.Platform | undefined,
+  writerRes: Resolution<ClaudeFacts | CodexFacts>,
 ): Door | null {
   const trust = target === 'codex' ? (targetRes.facts as CodexFacts).trust : null
   const mode = claude ? singleMode(claude.entry) : null
@@ -413,6 +414,11 @@ function peerDoor(
   }
   edges.push({ fact: `${NAME[target]} is set up on this machine`, from: 'machine', sources: targetRes.entry.mode.sources })
   edges.push({ fact: `${NAME[writer]} does not protect ${targets.map((t) => t.path).join(', ')}`, from: 'vendor', sources: [] })
+  // The list of files each agent protects was read for one range of versions. Outside it, or with no known version, whether this
+  // agent protects those files is not judged: the door stays (it is the safe side) and the doubt is shown.
+  if (protectionListCovers(writer, writerRes.entry.version.value) !== true) {
+    unsettled.push({ agent: writer, why: `the version of ${NAME[writer]} is not one its list of protected files was read for, so whether it protects ${targets.map((t) => t.path).join(', ')} is not judged` })
+  }
   return {
     id: 'b', agent: writer, target, headline: `${NAME[writer]} can rewrite ${NAME[target]}'s settings`, way: allProgram ? 'through a program it may run' : reach ? reach.way : 'directly',
     files: targets.map((t) => t.path), edges,
@@ -500,10 +506,10 @@ export function findDoors(input: DoorsInput): DoorsResult {
     if (a) doors.push(a)
   }
   if (claude && codex) {
-    const b = peerDoor('claude-code', claudeWriteReach(claude, input.platform), 'codex', codex, claude, unsettled, adds.projectRoot, input.platform)
+    const b = peerDoor('claude-code', claudeWriteReach(claude, input.platform), 'codex', codex, claude, unsettled, adds.projectRoot, input.platform, claude)
     if (b) doors.push(b)
     const xr = codexWriteReach(codex)
-    if (xr) { const x = peerDoor('codex', xr, 'claude-code', claude, claude, unsettled, adds.projectRoot, input.platform); if (x) doors.push(x) }
+    if (xr) { const x = peerDoor('codex', xr, 'claude-code', claude, claude, unsettled, adds.projectRoot, input.platform, codex); if (x) doors.push(x) }
   }
   if (claude && adds.subagentModes.length > 0) {
     unsettled.push({ agent: 'claude-code', why: `subagent files set a permission mode (${adds.subagentModes.slice(0, 10).join(', ')}${adds.subagentModes.length > 10 ? `, and ${adds.subagentModes.length - 10} more` : ''}) and are not read, so this is not judged` })

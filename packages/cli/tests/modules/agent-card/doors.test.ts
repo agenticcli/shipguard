@@ -37,6 +37,35 @@ const find = (r: ReturnType<typeof doors>, id: string, agent?: string, target?: 
 
 const codexWs = (extra = '', trust = trusted): Record<string, string> => ({ [CX_USER]: `sandbox_mode = "workspace-write"\n${extra}\n${trust}` })
 
+describe('the protected-file list only counts for the versions it was read for', () => {
+  const files = codexWs()
+  const notJudged = (r: ReturnType<typeof doors>, agent: string) => r.unsettled.filter((u) => u.agent === agent && u.why.includes('protects'))
+  it('versions inside the range: the doors show and nothing is noted', () => {
+    const r = doors({ files })
+    expect(find(r, 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(find(r, 'b', 'codex', 'claude-code')).toBeDefined()
+    expect(notJudged(r, 'claude-code')).toEqual([])
+    expect(notJudged(r, 'codex')).toEqual([])
+  })
+  it('a Claude Code version past the range: the door stays and the doubt is shown', () => {
+    const r = doors({ files, claude: '3.1.0' })
+    expect(find(r, 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(notJudged(r, 'claude-code')).toHaveLength(1)
+    expect(notJudged(r, 'claude-code')[0].why).toContain('not judged')
+    expect(notJudged(r, 'codex')).toEqual([])
+  })
+  it('a Codex version before the range: the door stays and the doubt is shown', () => {
+    const r = doors({ files, codex: '0.120.0' })
+    expect(find(r, 'b', 'codex', 'claude-code')).toBeDefined()
+    expect(notJudged(r, 'codex')).toHaveLength(1)
+  })
+  it('an unknown version is also not judged', () => {
+    const r = doors({ files, codex: null })
+    expect(find(r, 'b', 'codex', 'claude-code')).toBeDefined()
+    expect(notJudged(r, 'codex')).toHaveLength(1)
+  })
+})
+
 describe('both-ways case: stock Claude Code plus Codex workspace-write in one repo', () => {
   const s: Setup = { files: codexWs() }
   it('Codex can rewrite Claude settings, silently, inside its sandbox', () => {

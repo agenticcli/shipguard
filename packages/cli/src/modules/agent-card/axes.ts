@@ -9,6 +9,7 @@
  *  - Resolvers are pure functions over file contents and a version. The only input/output is the
  *    injectable `ReachReader` below; nothing here prints, starts a process or opens a socket.
  */
+import { trimTrailingSlashes } from '../../utils/trim-slashes.js'
 
 export const CELL_VALUES = ['none', 'asks', 'a model decides', 'silent'] as const
 export type CellValue = (typeof CELL_VALUES)[number]
@@ -137,7 +138,7 @@ export type DirList =
  * The last part of the path is not checked here (the reader refuses a link there itself).
  */
 export function linkedParentFolder(reader: ReachReader, projectRoot: string, absPath: string): string | null {
-  const root = projectRoot.replace(/\/+$/, '')
+  const root = trimTrailingSlashes(projectRoot)
   if (!absPath.startsWith(`${root}/`)) return null
   const parts = absPath.slice(root.length + 1).split('/')
   for (let i = 1; i < parts.length; i++) {

@@ -739,7 +739,9 @@ export function classifyShellLine(line: string): LaunchForm | null {
 
 export type EnvValueClass = 'typed-in' | 'referenced' | 'empty' | 'plain'
 
-const REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=?+][^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{env:[A-Za-z_][A-Za-z0-9_]*\}|\$\{input:[A-Za-z0-9_.-]+\}/g
+// The default after `:-` is capped (256 characters): without a cap, a long run of `${A:-` with no closing brace is scanned to the end
+// of the value once per start (quadratic). A default longer than the cap is not read as a reference, so the value counts as typed in.
+const REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=?+][^}]{0,256})?\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{env:[A-Za-z_][A-Za-z0-9_]*\}|\$\{input:[A-Za-z0-9_.-]+\}/g
 const SCHEME_WORDS = /^(?:bearer|basic|token|apikey|api-key)?[\s:=,"'-]*$/i
 
 /**

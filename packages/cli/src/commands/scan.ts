@@ -1,5 +1,6 @@
 import { Command, Option } from 'commander'
 import { existsSync, statSync } from 'node:fs'
+import { scanFolderAlive } from '../utils/cwd-guard.js'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
@@ -1195,8 +1196,25 @@ async function runScan(ctx: {
     } catch (error) {
       // Loud. A failed report write never changes the verdict or the exit
       // code, but it is never swallowed either.
-      if (!saveProblem(error)) logger.error(`Report generation failed: ${error instanceof Error ? error.message : error}`)
+      // A folder that is gone is reported once, by the check just below, which ends the run.
+      if (!saveProblem(error) && scanFolderAlive(cwd)) logger.error(`Report generation failed: ${error instanceof Error ? error.message : error}`)
     }
+  }
+
+  // The folder being scanned was removed or moved during the scan: its result cannot be trusted. A runtime error (exit 3) with
+  // one plain line on stderr; no recommendation is printed, and --json gets the error object, never a result that reads as a pass.
+  if (!scanFolderAlive(cwd)) {
+    return failWith(
+      buildErrorEnvelope({
+        code: 'INTERNAL_ERROR',
+        message: 'The folder being scanned no longer exists (removed or moved during the scan), so the result is not trusted.',
+        cliVersion: CLI_VERSION,
+        runId: scanId,
+        cause: 'the scan folder disappeared while the scan ran',
+        fix: 'Run the scan again on a folder that stays in place',
+      }),
+      { startTime, projectDir: cwd, opts, policy },
+    )
   }
 
   // Warnings that carry a command go to stderr, one line each: stdout line 1 stays the verdict. The JSON

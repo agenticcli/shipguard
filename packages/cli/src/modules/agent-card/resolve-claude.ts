@@ -216,17 +216,56 @@ function denyCovers(denyKey: string, allowKey: string): boolean {
 // Read rules: a small, conservative path matcher
 // ---------------------------------------------------------------------------------------------
 
-function globToRegex(glob: string): RegExp | null {
-  let out = ''
+/** The longest glob read: a longer one is not understood (it matches nothing), so a hostile rule costs bounded time. */
+export const MAX_GLOB_CHARS = 4096
+
+type GlobToken = { k: 'lit'; c: string } | { k: 'one' } | { k: 'seg' } | { k: 'any' } | { k: 'dirs' }
+
+function globTokens(glob: string): GlobToken[] {
+  const out: GlobToken[] = []
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i]!
     if (c === '*' && glob[i + 1] === '*') {
-      if (glob[i + 2] === '/') { out += '(?:.*/)?'; i += 2 } else { out += '.*'; i += 1 }
-    } else if (c === '*') out += '[^/]*'
-    else if (c === '?') out += '[^/]'
-    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      if (glob[i + 2] === '/') { out.push({ k: 'dirs' }); i += 2 } else { out.push({ k: 'any' }); i += 1 }
+    } else if (c === '*') out.push({ k: 'seg' })
+    else if (c === '?') out.push({ k: 'one' })
+    else out.push({ k: 'lit', c })
   }
-  try { return new RegExp(`^${out}$`) } catch { return null }
+  return out
+}
+
+/**
+ * Does a path glob (`*` one name part, `**` anything, `**` + `/` any folders, `?` one character) name this file?
+ * Runs every token position side by side, one pass over the file: time is the glob length times the file length, whatever
+ * the glob holds (a regular expression built from a glob can backtrack for ever on `**`+`/` repeated).
+ */
+export function globMatches(glob: string, file: string): boolean {
+  if (glob.length > MAX_GLOB_CHARS) return false
+  const t = globTokens(glob)
+  const n = t.length
+  let now = new Uint8Array(n + 2)
+  let next = new Uint8Array(n + 2)
+  const close = (s: Uint8Array): void => {
+    for (let i = 0; i < n; i++) if (s[i] && t[i]!.k !== 'lit' && t[i]!.k !== 'one') s[i + 1] = 1
+  }
+  now[0] = 1
+  close(now)
+  for (let j = 0; j < file.length; j++) {
+    const ch = file[j]!
+    next.fill(0)
+    for (let i = 0; i < n; i++) {
+      if (!now[i]) continue
+      const k = t[i]!
+      if (k.k === 'lit') { if (ch === k.c) next[i + 1] = 1 }
+      else if (k.k === 'one') { if (ch !== '/') next[i + 1] = 1 }
+      else if (k.k === 'seg') { if (ch !== '/') next[i] = 1 }
+      else if (k.k === 'any') next[i] = 1
+      else { next[i] = 1; if (ch === '/') next[i + 1] = 1 }
+    }
+    close(next)
+    ;[now, next] = [next, now]
+  }
+  return now[n] === 1
 }
 
 /** Whether a `Read(...)` rule names this file. Patterns that cannot be understood match nothing. */
@@ -238,10 +277,8 @@ function readRuleMatches(spec: string | null, file: string, home: string, projec
   else if (spec.startsWith('/')) abs = `${projectRoot}${spec}`
   else if (spec.startsWith('./')) abs = `${projectRoot}/${spec.slice(2)}`
   else abs = `${projectRoot}/${spec}`
-  const re = globToRegex(abs)
-  if (!re) return false
   // A folder path names everything inside it.
-  return re.test(file) || (!abs.includes('*') && file.startsWith(`${abs.replace(/\/$/, '')}/`))
+  return globMatches(abs, file) || (!abs.includes('*') && file.startsWith(`${abs.replace(/\/$/, '')}/`))
 }
 
 // ---------------------------------------------------------------------------------------------
