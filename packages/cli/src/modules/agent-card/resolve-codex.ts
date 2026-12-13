@@ -174,8 +174,8 @@ export interface CodexInput {
   home: string
   projectRoot: string
   platform?: NodeJS.Platform
-  /** true when the project folder (or a parent) holds a .git entry. */
-  gitRepo: boolean
+  /** true when the project folder (or a parent) holds a .git folder or file; null when a .git entry is there but is neither (a link or an odd entry): not judged. */
+  gitRepo: boolean | null
   keyFiles?: readonly KeyFileRef[]
   managedLayer?: ManagedLayer
 }
@@ -477,7 +477,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
 // ---------------------------------------------------------------------------------------------
 
 function buildCases(input: CodexInput, trust: CodexFacts['trust'], notes: string[]): CaseSpec[] {
-  const git = input.gitRepo ? 'workspace-write' : 'read-only'
+  const git = input.gitRepo === null ? null : input.gitRepo ? 'workspace-write' : 'read-only'
   const trustCases: Pick<CaseSpec, 'when' | 'projectApplies' | 'untrusted' | 'builtinSandbox'>[] =
     trust.state === 'trusted' ? [{ when: 'the project is trusted', projectApplies: true, untrusted: false, builtinSandbox: git }]
       : trust.state === 'untrusted' ? [{ when: 'the project is untrusted', projectApplies: false, untrusted: true, builtinSandbox: null }]
@@ -597,10 +597,13 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
   }
 }
 
-function insideGit(reader: ReachReader, projectRoot: string): boolean {
+/** Looks at the file metadata of each `.git` on the way up; the entry is never opened or followed. */
+function insideGit(reader: ReachReader, projectRoot: string): boolean | null {
   let dir = projectRoot
   for (;;) {
-    if (reader.readText(`${dir}/.git`).state !== 'missing') return true
+    const kind = reader.pathKind(`${dir}/.git`)
+    if (kind === 'dir' || kind === 'file') return true
+    if (kind !== 'missing') return null
     const up = posix.dirname(dir)
     if (up === dir) return false
     dir = up

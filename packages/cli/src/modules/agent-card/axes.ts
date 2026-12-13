@@ -114,7 +114,11 @@ export type TextRead =
 export interface ReachReader {
   readText(absPath: string): TextRead
   readLink(absPath: string): string | null
+  /** What is at this path, from file metadata only (nothing is opened or followed). "other" = anything else, or metadata that could not be read. */
+  pathKind(absPath: string): PathKind
 }
+
+export type PathKind = 'missing' | 'file' | 'dir' | 'link' | 'other'
 
 /** A file that usually holds keys, as found on this machine (names and place only; never contents). */
 export interface KeyFileRef {

@@ -345,6 +345,36 @@ describe('bad input is not judged, never safe', () => {
   })
 })
 
+describe('is the folder a git repository: file metadata only', () => {
+  const base = { [USER]: `${trusted}` }
+  const startsIn = (files: Record<string, string | { symlink: true } | { unreadable: string }>, links: Record<string, string> = {}): string | null =>
+    codexResolver.resolve(memoryReader({ ...base, ...files }, links), ctx()).entry.mode.value
+  it('a .git folder, or a .git file (worktree, submodule), is a repository', () => {
+    expect(startsIn({ [`${GIT}/HEAD`]: 'ref: refs/heads/main' })).toMatch(/^workspace-write/)
+    expect(startsIn({ [GIT]: 'gitdir: /elsewhere' })).toMatch(/^workspace-write/)
+  })
+  it('the .git entry is never opened: an unreadable one still counts, and its content is not needed', () => {
+    const seen: string[] = []
+    const inner = memoryReader({ ...base, [GIT]: { unreadable: 'permission denied' } })
+    const spy = { ...inner, readText: (p: string) => { seen.push(p); return inner.readText(p) } }
+    expect(codexResolver.resolve(spy, ctx()).entry.mode.value).toMatch(/^workspace-write/)
+    expect(seen).not.toContain(GIT)
+  })
+  it('no .git here or above: read-only', () => {
+    expect(startsIn({})).toMatch(/^read-only/)
+  })
+  it('a .git in a parent folder counts', () => {
+    expect(startsIn({ '/work/.git/HEAD': 'x' })).toMatch(/^workspace-write/)
+  })
+  it('a .git that is a symbolic link, or something odd, is not judged, never a clean answer', () => {
+    const linked = codexResolver.resolve(memoryReader(base, { [GIT]: '/elsewhere/.git' }), ctx()).entry
+    expect(linked.mode.value).toBeNull()
+    expect(notJudged(linked.axes.writeOutsideProject)).toBe(true)
+    const odd = codexResolver.resolve({ ...memoryReader(base), pathKind: (p: string) => (p === GIT ? 'other' : 'missing') }, ctx()).entry
+    expect(odd.mode.value).toBeNull()
+  })
+})
+
 describe('version and facts', () => {
   it('reads the version from the package file next to the install link', () => {
     const { entry } = run(trustedRepo(), { version: '0.140.1' })
