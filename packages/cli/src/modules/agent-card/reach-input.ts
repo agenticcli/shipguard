@@ -13,8 +13,8 @@ import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, Instru
 import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
 import { collectKeyFilePresence, notFollowedFolders, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
 import { findDoorsWithNotSeen, launchOf, readProjectAdds, type DoorsResultWithNotSeen, type ProjectAdds } from './doors.js'
-import { isObject, readHomeAdds, readParsed, type HomeAdds } from './home-adds.js'
-import type { ReportAgent, ReportLocalFacts, ReportScope, ReportServer } from '../report/types.js'
+import { isObject, noHomeAdds, readCodexProjectHooks, readHomeAdds, readParsed, type DeclaredHook, type HomeAdds } from './home-adds.js'
+import type { ReportAgent, ReportHook, ReportLocalFacts, ReportScope, ReportServer } from '../report/types.js'
 import { classifyEnvValue, classifyLaunch, fetchesAndRuns, type LaunchForm } from './launch-forms.js'
 import { claudeResolver, readClaudeLayers, type ClaudeFacts } from './resolve-claude.js'
 import type { ClaudeDepthFacts } from './depth-claude.js'
@@ -112,7 +112,10 @@ function reportLocalFacts(
       read: unreadable.length === 0,
       unreadable,
       servers,
-      hooks: adds.hooks.map((h) => ({ name: h.id, fetchPipe: h.fetchPipe })),
+      hooks: [
+        ...adds.hooks.filter((h) => h.scope === 'project').map((h): ReportHook => ({ name: h.id, scope: 'project', fetchPipe: h.fetchPipe })),
+        ...numberedHooks(home.hooks).map(({ h, id }): ReportHook => ({ name: id, file: h.file, scope: h.declared, fetchPipe: fetchesAndRuns(h.command) })),
+      ],
       approvedWithoutAsking: claude.facts.enableAllProjectMcpServers?.value === true,
       runsOutsideSandbox: claude.facts.sandbox.enabled === true,
     },
@@ -154,7 +157,10 @@ const refs = (rows: readonly KeyFilePresence[], projectDir: string, homeDir: str
 /** What the project's own files add, in the shape the lock keeps (names, versions and hashes; never a value or a command text). */
 export interface ProjectLockFacts {
   servers: Record<string, ServerFacts[]>
+  /** Claude Code hooks: the project's own and the person's user settings, told apart by `scope`. */
   hooks: HookFacts[]
+  /** Codex hooks: the person's `~/.codex` files and the project's `.codex` files. */
+  codexHooks: HookFacts[]
   /** Project instruction files an agent loads, by agent id: path and content hash (the text itself is dropped). */
   instructionFiles: Record<string, InstructionFileFacts[]>
   /** Claude Code plugins the project settings switch on: the plain `name@marketplace` keys only. The plugin files are not read. */
@@ -233,6 +239,17 @@ function serverFactsOf(name: string, entry: Record<string, unknown>, scope: Serv
   }
 }
 
+/** Names each hook `<event>#<n>`, counted per agent, place and event, so two files of one place never give one name twice. */
+function numberedHooks(list: readonly DeclaredHook[]): { h: DeclaredHook; id: string }[] {
+  const seen = new Map<string, number>()
+  return list.map((h) => {
+    const key = `${h.agent}|${h.declared}|${h.event}`
+    const n = (seen.get(key) ?? 0) + 1
+    seen.set(key, n)
+    return { h, id: `${h.event}#${n}` }
+  })
+}
+
 /**
  * Tool servers (.mcp.json for Claude Code, the project file for Codex) and hooks (both Claude settings files) in the shape the lock
  * keeps. A file that cannot be read adds nothing here: the setup block already says "not judged" for it, and the lock never learns a
@@ -273,9 +290,14 @@ export function projectLockFacts(reader: ReachReader, projectDir: string, home: 
     const t = reader.readText(`${projectDir}/${file}`)
     if (t.state === 'ok') instructionFiles[agent]!.push({ path: file, sha256: sha256(t.text) })
   }
+  // Hooks from the home folder and the Codex project files: named by event and position, counted per agent and place.
+  const codexHooks: HookFacts[] = []
+  for (const { h, id } of numberedHooks(home?.hooks ?? [])) {
+    ;(h.agent === 'claude-code' ? hooks : codexHooks).push({ id, scope: h.declared, event: h.event, commandSha256: sha256(h.command), fetchPipe: fetchesAndRuns(h.command) })
+  }
   // The plugin files are not read, so a plugin has a name and a place and nothing else: a new one shows as new, a changed one does not show.
   const plugins: PluginFacts[] = projectPlugins(reader, projectDir).names.map((name) => ({ name, scope: 'project', version: null, contentSha256: null, hookSha256s: [] }))
-  return { servers, hooks, instructionFiles, plugins }
+  return { servers, hooks, codexHooks, instructionFiles, plugins }
 }
 
 /** The settings the resolver read that widen or narrow what Claude Code can do. null = not set or not a plain true/false. */
@@ -330,7 +352,7 @@ function setupFacts(claude: ClaudeFacts | null, entries: AgentReach['agents'], p
       denyLayers: isClaude ? claude.denyRules.map((d) => d.layer) : [],
       settings: isClaude ? claudeSettings(claude) : {},
       servers: adds.servers[e.id] ?? [],
-      hooks: e.id === 'claude-code' ? adds.hooks : [],
+      hooks: e.id === 'claude-code' ? adds.hooks : e.id === 'codex' ? adds.codexHooks : [],
       plugins: e.id === 'claude-code' ? adds.plugins : [],
       skills: isClaude ? skillFactsOf(claude) : [],
       instructionFiles: adds.instructionFiles[e.id] ?? [],
@@ -359,7 +381,7 @@ function rowFactsOf(entries: AgentReach['agents'], adds: ProjectLockFacts, src: 
     claudeLayers: src.claudeLayers,
     codex: src.codex,
     keyFiles: { project: src.presence.project, home: src.presence.home },
-    adds: { servers, hooks: adds.hooks, complete: src.complete },
+    adds: { servers, hooks: [...adds.hooks, ...adds.codexHooks], complete: src.complete },
     changes,
   })
   const packages = servers.filter((s) => s.pkg !== null).map((s) => ({ name: s.pkg as string, version: s.versionText }))
@@ -497,8 +519,14 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
       ...(linked.length > 0 ? { notFollowed: linked } : {}),
     },
   }
-  // The person's own servers: read only with the yes (the reader answers "unreadable" for the home folder otherwise, and nothing is opened).
-  const home: HomeAdds = homeOk ? readHomeAdds(reader, opts.homeDir, [opts.projectDir]) : { servers: [], unreadable: [] }
+  // The person's own servers and hooks: read only with the yes (the reader answers "unreadable" for the home folder otherwise, and
+  // nothing is opened). The Codex project hooks files come in too, unless the project is marked untrusted (then Codex loads none).
+  const home: HomeAdds = homeOk ? readHomeAdds(reader, opts.homeDir, [opts.projectDir]) : noHomeAdds()
+  if ((codex.facts as CodexFacts).trust.state !== 'untrusted') {
+    const cp = readCodexProjectHooks(reader, opts.projectDir)
+    home.hooks.push(...cp.hooks)
+    home.unreadable.push(...cp.unreadable)
+  }
   const adds = projectLockFacts(reader, opts.projectDir, home)
   let doors: DoorsResultWithNotSeen | null = null
   const projectAddsRead: ProjectAdds = readProjectAdds(reader, opts.projectDir)

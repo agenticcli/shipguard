@@ -46,6 +46,8 @@ export interface ReportServer {
 export interface ReportHook {
   name: string
   file?: string
+  /** Where it was declared. Absent = project. */
+  scope?: ReportScope
   /** The command downloads something and pipes it into a shell. */
   fetchPipe: boolean
 }

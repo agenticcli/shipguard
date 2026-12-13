@@ -27,10 +27,58 @@ export interface HomeServer {
   entry: Record<string, unknown>
 }
 
+/** One command hook: where it was declared and the command text (classified by the caller, never printed). */
+export interface DeclaredHook {
+  agent: AgentId
+  declared: 'project' | 'user'
+  file: string
+  event: string
+  command: string
+}
+
 export interface HomeAdds {
   servers: HomeServer[]
-  /** Home files that could not be read or understood. */
+  /** Command hooks of the home folder (both agents) and of the Codex project files. */
+  hooks: DeclaredHook[]
+  /** Files that could not be read or understood. */
   unreadable: string[]
+}
+
+export const noHomeAdds = (): HomeAdds => ({ servers: [], hooks: [], unreadable: [] })
+
+/**
+ * The command hooks inside a `hooks` table of an event -> groups map. A group holds `hooks: [{ command }]` or, in the short form, a
+ * `command` of its own. A shape that is not understood is `false`: the file is then listed as not read, never read as "no hooks".
+ */
+function hooksOf(table: unknown, agent: AgentId, declared: 'project' | 'user', file: string, into: DeclaredHook[]): boolean {
+  if (table === undefined) return true
+  if (!isObject(table)) return false
+  let ok = true
+  for (const [event, groups] of Object.entries(table)) {
+    // A non-list entry (for example a trust record) is not a hook list: it is not counted and not an error.
+    if (!Array.isArray(groups)) continue
+    for (const g of groups) {
+      if (!isObject(g)) { ok = false; continue }
+      const list = Array.isArray(g['hooks']) ? g['hooks'] : [g]
+      for (const h of list) {
+        if (!isObject(h) || typeof h['command'] !== 'string' || h['command'].trim() === '') continue
+        into.push({ agent, declared, file, event, command: h['command'] })
+      }
+    }
+  }
+  return ok
+}
+
+/** Codex hooks the project folder holds: `.codex/hooks.json` and inline hooks in `.codex/config.toml`. Call only when the project is not untrusted. */
+export function readCodexProjectHooks(reader: ReachReader, projectDir: string): { hooks: DeclaredHook[]; unreadable: string[] } {
+  const hooks: DeclaredHook[] = []
+  const unreadable: string[] = []
+  const hj = readParsed(reader, `${projectDir}/.codex/hooks.json`, 'json')
+  if (hj.state === 'bad' || (hj.state === 'ok' && !hooksOf(hj.value['hooks'], 'codex', 'project', '.codex/hooks.json', hooks))) unreadable.push('.codex/hooks.json')
+  const cfg = readParsed(reader, `${projectDir}/.codex/config.toml`, 'toml')
+  if (cfg.state === 'bad') unreadable.push('.codex/config.toml')
+  else if (cfg.state === 'ok' && !hooksOf(cfg.value['hooks'], 'codex', 'project', '.codex/config.toml', hooks)) unreadable.push('.codex/config.toml')
+  return { hooks, unreadable }
 }
 
 export const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -57,7 +105,11 @@ const trimSlash = (p: string): string => (p.length > 1 && p.endsWith('/') ? p.sl
 
 /** The user-level servers of both agents. `projectPaths` are the folders Claude Code may key a project's own servers by. */
 export function readHomeAdds(reader: ReachReader, homeDir: string, projectPaths: readonly string[]): HomeAdds {
-  const out: HomeAdds = { servers: [], unreadable: [] }
+  const out = noHomeAdds()
+
+  const settingsFile = '~/.claude/settings.json'
+  const cs = readParsed(reader, `${homeDir}/.claude/settings.json`, 'json')
+  if (cs.state === 'bad' || (cs.state === 'ok' && !hooksOf(cs.value['hooks'], 'claude-code', 'user', settingsFile, out.hooks))) out.unreadable.push(settingsFile)
 
   const claudeFile = '~/.claude.json'
   const cj = readParsed(reader, `${homeDir}/.claude.json`, 'json', true)
@@ -92,7 +144,11 @@ export function readHomeAdds(reader: ReachReader, homeDir: string, projectPaths:
     else if (isObject(servers)) {
       for (const [name, entry] of Object.entries(servers)) if (isObject(entry)) out.servers.push({ agent: 'codex', name, declared: 'user', file: codexFile, entry })
     }
+    if (!hooksOf(cx.value['hooks'], 'codex', 'user', codexFile, out.hooks)) out.unreadable.push(codexFile)
   }
+  const codexHooksFile = '~/.codex/hooks.json'
+  const ch = readParsed(reader, `${homeDir}/.codex/hooks.json`, 'json')
+  if (ch.state === 'bad' || (ch.state === 'ok' && !hooksOf(ch.value['hooks'], 'codex', 'user', codexHooksFile, out.hooks))) out.unreadable.push(codexHooksFile)
   out.unreadable = [...new Set(out.unreadable)]
   return out
 }
