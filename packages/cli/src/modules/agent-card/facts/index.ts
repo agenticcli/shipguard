@@ -7,6 +7,7 @@
  * Facts are neutral: a name, yes/no, a short word or a number. Which value is bad lives in the served rows, never here.
  */
 import type { PlainFact } from '../../fact-rows/index.js'
+import { ENV_FILES_PRODUCERS } from './code/env-files.js'
 import { HOOKS_SKILLS_PRODUCERS } from './code/hooks-skills.js'
 import { MCP_PRODUCERS } from './code/mcp.js'
 import { PLUGINS_KEYS_PRODUCERS } from './code/plugins-keys.js'
@@ -24,7 +25,7 @@ export { FACT_CONTRACT, CONTRACT_AREAS } from './contract.js'
 export type { ContractArea, ReadType } from './contract.js'
 export { TABLE }
 
-export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS]
+export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...ENV_FILES_PRODUCERS]
 
 /**
  * Every agent fact. A producer that throws gives no facts (its rows read "not checked"), never a failed run: a broken file

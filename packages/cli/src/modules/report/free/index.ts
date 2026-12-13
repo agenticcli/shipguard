@@ -5,6 +5,7 @@
 import type { PlainFact } from '../../fact-rows/index.js'
 import type { CodeCheck } from '../checks.js'
 import type { FreeCheck } from './fact-check.js'
+import { FREE_ENV } from './env.js'
 import { FREE_HOOKS } from './hooks.js'
 import { FREE_KEYS } from './keys.js'
 import { FREE_MCP } from './mcp.js'
@@ -14,7 +15,7 @@ import { FREE_SKILLS } from './skills.js'
 export { factCheck } from './fact-check.js'
 export type { FactCheckSpec, FreeCheck } from './fact-check.js'
 
-export const FREE_AGENT_CHECKS: readonly FreeCheck[] = [...FREE_PERMISSIONS, ...FREE_MCP, ...FREE_HOOKS, ...FREE_SKILLS, ...FREE_KEYS]
+export const FREE_AGENT_CHECKS: readonly FreeCheck[] = [...FREE_PERMISSIONS, ...FREE_MCP, ...FREE_HOOKS, ...FREE_SKILLS, ...FREE_KEYS, ...FREE_ENV]
 
 /**
  * Every Free agent-fact check, in area order. With `agents` (the ids of the agents found), a check about one agent is left
