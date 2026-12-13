@@ -335,7 +335,7 @@
           "items": { "$ref": "#/definitions/cellValue" }
         },
         "match": {
-          "description": "Non-axis rows: a plain fact read from the machine.",
+          "description": "A plain fact read from the machine. A row names exactly one of: axis alone, match alone, package alone, or axis together with match (both must hold). Any other mix is ignored.",
           "type": "object",
           "additionalProperties": false,
           "required": ["kind"],

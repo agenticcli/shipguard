@@ -33,7 +33,7 @@ export interface FactRow {
   vendorDoc?: { url: string; readOn: string; quote?: string }
   /** Axis rows: the local cell values that make the row fire. Default ['silent']. */
   when?: CellValue[]
-  /** Non-axis rows: a plain fact the scan read. */
+  /** A plain fact the scan read. Alone, or together with `axis` (then both must hold). */
   match?: { kind: string; key?: string; equals?: string | number | boolean }
   /** Advisory rows: an exact package and the versions it holds for (a semver range). */
   package?: { name: string; versions: string }
@@ -122,9 +122,13 @@ export function validateRow(v: unknown): FactRow | null {
     if (aid === null || t === null) return null
     row.advisory = { id: aid, text: t }
   }
-  // A row must say what it matches on: an axis cell, a plain fact or a package. More than one way would be a guess.
-  const ways = [row.axis !== undefined, row.match !== undefined, row.package !== undefined].filter(Boolean).length
-  if (ways !== 1) return null
+  // A row must say what it matches on: an axis cell alone, a plain fact alone, a package alone, or an axis cell together with a
+  // plain fact (both must hold). Any other mix would be a guess.
+  const hasAxis = row.axis !== undefined
+  const hasMatch = row.match !== undefined
+  const hasPackage = row.package !== undefined
+  const shapeOk = hasPackage ? !hasAxis && !hasMatch : hasAxis || hasMatch
+  if (!shapeOk) return null
   if (row.when !== undefined && row.axis === undefined) return null
   return row
 }
