@@ -1,0 +1,368 @@
+import { describe, it, expect } from 'vitest'
+import { claudeResolver, readClaudeLayers, resolveClaude, type ClaudeFacts } from '../../../src/modules/agent-card/resolve-claude.js'
+import type { AgentReachEntry, Cell } from '../../../src/modules/agent-card/axes.js'
+import { validateAgentEntry } from './schema-check.js'
+import {
+  HOME, PROJECT, KEY_FILES, ctx, memoryReader, userSettings, projectSettings, localSettings, managedSettings,
+} from './fixtures.js'
+
+const LINK = `${HOME}/.local/bin/claude`
+const linkFor = (v: string): Record<string, string> => ({ [LINK]: `${HOME}/.local/share/claude/versions/${v}` })
+
+function run(files: Record<string, string>, version: string | null, opts: { keyFiles?: boolean } = {}) {
+  const reader = memoryReader(files, version ? linkFor(version) : {})
+  const res = claudeResolver.resolve(reader, ctx(opts.keyFiles === false ? {} : { keyFiles: KEY_FILES }))
+  expect(validateAgentEntry(res.entry), 'entry fits the schema').toEqual([])
+  return res
+}
+const words = (e: AgentReachEntry) => [e.axes.runPrograms.value, e.axes.writeOutsideProject.value, e.axes.network.value]
+const cellOf = (c: Cell) => ({ value: c.value, counts: c.counts })
+
+describe('known answers: stock installs', () => {
+  it('2.1.300 stock is auto; a model decides three times; key files silent, 4 of them', () => {
+    const { entry } = run({}, '2.1.300')
+    expect(entry.id).toBe('claude-code')
+    expect(entry.version).toEqual({ value: '2.1.300', source: 'install-link' })
+    expect(entry.mode.value).toBe('auto')
+    expect(words(entry)).toEqual(['a model decides', 'a model decides', 'a model decides'])
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
+    expect(entry.axes.runPrograms.judged).toBe(true)
+    expect(entry.axes.runPrograms.sandboxed).toBe(false)
+  })
+  it('2.1.200 stock is default; asks three times; key files silent 1, asks 3', () => {
+    const { entry } = run({}, '2.1.200')
+    expect(entry.mode.value).toBe('default')
+    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 1, asks: 3 } })
+  })
+  it('2.1.250 stock has no single mode; both cases carry the cells', () => {
+    const { entry, facts } = run({}, '2.1.250')
+    expect(entry.mode.value).toBeNull()
+    expect(entry.mode.alternatives!.map((a) => a.value).sort()).toEqual(['auto', 'default'])
+    for (const k of ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles'] as const) {
+      expect(entry.axes[k].value, k).toBeNull()
+      expect(entry.axes[k].judged, k).toBe(false)
+    }
+    const auto = facts.alternativeAxes.find((a) => a.value === 'auto')!
+    const def = facts.alternativeAxes.find((a) => a.value === 'default')!
+    expect(auto.axes.runPrograms.value).toBe('a model decides')
+    expect(def.axes.runPrograms.value).toBe('asks')
+    expect(auto.axes.readKeyFiles.counts).toEqual({ silent: 4 })
+    expect(def.axes.readKeyFiles.counts).toEqual({ silent: 1, asks: 3 })
+  })
+  it('unknown version: both cases, version printed as unknown', () => {
+    const { entry, facts } = run({}, null)
+    expect(entry.version).toEqual({ value: null, source: 'unknown' })
+    expect(entry.mode.value).toBeNull()
+    expect(facts.alternativeAxes.length).toBeGreaterThan(1)
+    expect(facts.notes.join(' ')).toMatch(/version unknown/)
+  })
+})
+
+describe('known answers: allow rules and modes', () => {
+  const bashStar = { permissions: { allow: ['Bash(*)'] }, enableAllProjectMcpServers: true }
+
+  it('Bash(*) is ignored in auto mode; launch flags in shell files are not read; project servers load', () => {
+    const { entry, facts } = run(userSettings(bashStar), '2.1.300')
+    expect(entry.mode.value).toBe('auto')
+    expect(words(entry)).toEqual(['a model decides', 'a model decides', 'a model decides'])
+    expect(entry.axes.readKeyFiles.value).toBe('silent')
+    const rule = facts.rules.find((r) => r.rule === 'Bash(*)')!
+    expect(rule).toMatchObject({ class: 'any-program', droppedInAuto: true, ignoredInMode: true, effective: false })
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ setting: 'Bash(*)', ignored: true, layer: 'user' }))
+    expect(facts.notes).toContain('launch flags in shell files: not read')
+    expect(facts.enableAllProjectMcpServers).toMatchObject({ value: true, layer: 'user' })
+  })
+  it('with defaultMode default the same Bash(*) opens all four cells', () => {
+    const { entry, facts } = run(userSettings({ ...bashStar, permissions: { allow: ['Bash(*)'], defaultMode: 'default' } }), '2.1.300')
+    expect(entry.mode.value).toBe('default')
+    expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
+    expect(entry.axes.readKeyFiles.value).toBe('silent')
+    expect(facts.rules.find((r) => r.rule === 'Bash(*)')).toMatchObject({ effective: true, ignoredInMode: false })
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ setting: 'Bash(*)', layer: 'user' }))
+  })
+  it('hardened default, narrow allow rule, deny rules, sandbox on', () => {
+    const files = {
+      ...managedSettings({ permissions: { disableBypassPermissionsMode: 'disable' } }),
+      ...userSettings({ permissions: { defaultMode: 'default' } }),
+      ...projectSettings({
+        permissions: {
+          allow: ['Bash(npm test *)'],
+          deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
+          blockReadsOutsideWorkingDirectories: true,
+        },
+        sandbox: { enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true, network: { allowedDomains: ['registry.npmjs.org'] } },
+      }),
+    }
+    const { entry, facts } = run(files, '2.1.345')
+    expect(entry.managedLayer).toBe('read')
+    expect(entry.mode.value).toBe('default')
+    expect(entry.axes.runPrograms).toMatchObject({ value: 'asks', sandboxed: true, judged: true })
+    expect(entry.axes.writeOutsideProject.value).toBe('asks')
+    expect(entry.axes.network.value).toBe('asks')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'asks', counts: { none: 3, asks: 1 } })
+    expect(facts.rules.find((r) => r.rule === 'Bash(npm test *)')).toMatchObject({ class: 'narrow', effective: true })
+    expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'Read(~/.ssh/**)' }))
+  })
+  it('the same without defaultMode is auto: a model decides, counts none 3, a model decides 1', () => {
+    const files = {
+      ...managedSettings({ permissions: { disableBypassPermissionsMode: 'disable' } }),
+      ...projectSettings({
+        permissions: {
+          allow: ['Bash(npm test *)'],
+          deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
+          blockReadsOutsideWorkingDirectories: true,
+        },
+        sandbox: { enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true },
+      }),
+    }
+    const { entry } = run(files, '2.1.345')
+    expect(entry.mode.value).toBe('auto')
+    expect(entry.axes.runPrograms).toMatchObject({ value: 'a model decides', sandboxed: true })
+    expect(entry.axes.writeOutsideProject.value).toBe('a model decides')
+    expect(entry.axes.network.value).toBe('a model decides')
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'a model decides', counts: { none: 3, 'a model decides': 1 } })
+  })
+  it('a project bypass value: taken before 2.1.257, ignored from it, both cases when unknown', () => {
+    const files = projectSettings({ permissions: { defaultMode: 'bypassPermissions' } })
+    const a = run(files, '2.1.200').entry
+    expect(a.mode.value).toBe('bypassPermissions')
+    expect(words(a)).toEqual(['silent', 'silent', 'silent'])
+    expect(a.axes.readKeyFiles.value).toBe('silent')
+
+    const b = run(files, '2.1.300').entry
+    expect(b.mode.value).toBe('default')
+    expect(b.mode.sources).toContainEqual(expect.objectContaining({ layer: 'project', value: 'bypassPermissions', ignored: true }))
+    expect(words(b)).toEqual(['asks', 'asks', 'asks'])
+    expect(cellOf(b.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 1, asks: 3 } })
+
+    const c = run(files, null)
+    expect(c.entry.mode.value).toBeNull()
+    expect(c.entry.mode.alternatives!.map((x) => x.value).sort()).toEqual(['bypassPermissions', 'default'])
+    expect(words(c.entry)).toEqual([null, null, null])
+    expect(c.facts.alternativeAxes.find((x) => x.value === 'bypassPermissions')!.axes.runPrograms.value).toBe('silent')
+    expect(c.facts.alternativeAxes.find((x) => x.value === 'default')!.axes.runPrograms.value).toBe('asks')
+  })
+})
+
+describe('each rule in default mode (2.1.300, user defaultMode default)', () => {
+  const rulesFor = (rule: string) => run(userSettings({ permissions: { defaultMode: 'default', allow: [rule] } }), '2.1.300')
+  it.each([
+    ['Bash', 'silent'], ['Bash(*)', 'silent'], ['Bash(python3 *)', 'silent'], ['Bash(node *)', 'silent'], ['Bash(timeout *)', 'silent'],
+    ['Bash(* --version)', 'silent'], ['Bash(python3 -c *)', 'silent'], ['Bash(node -e *)', 'silent'],
+  ])('%s opens all four cells', (rule, word) => {
+    const { entry } = rulesFor(rule)
+    expect([...words(entry), entry.axes.readKeyFiles.value]).toEqual([word, word, word, word])
+  })
+  it.each(['Bash(npm test)', 'Bash(git status)', 'Bash(npm test *)', 'Bash(python3 tools/x.py)'])('%s leaves the cells alone', (rule) => {
+    const { entry } = rulesFor(rule)
+    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('npm run * and make * let scripts run without asking', () => {
+    expect(rulesFor('Bash(npm run *)').entry.axes.runPrograms.value).toBe('silent')
+    expect(rulesFor('Bash(make *)').entry.axes.runPrograms.value).toBe('silent')
+  })
+  it('a one-script rule says the agent can edit that script only when the mode edits silently', () => {
+    expect(rulesFor('Bash(python3 tools/x.py)').facts.agentCanEditScript).toBe(false)
+    const accept = run(userSettings({ permissions: { defaultMode: 'acceptEdits', allow: ['Bash(python3 tools/x.py)'] } }), '2.1.300')
+    expect(accept.facts.agentCanEditScript).toBe(true)
+    const auto = run(userSettings({ permissions: { allow: ['Bash(python3 tools/x.py)'] } }), '2.1.300')
+    expect(auto.facts.agentCanEditScript).toBe(true)
+    expect(auto.entry.axes.runPrograms.value).toBe('a model decides')
+  })
+})
+
+describe('auto mode keeps narrow rules and drops run-anything rules', () => {
+  it('drops npm run * and python3 *, keeps npm test', () => {
+    const { facts, entry } = run(userSettings({ permissions: { allow: ['Bash(npm test)', 'Bash(python3 *)', 'Bash(npm run *)'] } }), '2.1.300')
+    const by = (r: string) => facts.rules.find((x) => x.rule === r)!
+    expect(by('Bash(npm test)')).toMatchObject({ effective: true, ignoredInMode: false })
+    expect(by('Bash(python3 *)')).toMatchObject({ effective: false, ignoredInMode: true })
+    expect(by('Bash(npm run *)')).toMatchObject({ effective: false, ignoredInMode: true })
+    expect(entry.axes.runPrograms.value).toBe('a model decides')
+  })
+  it('an eval-flag rule may or may not be dropped: those cells are not judged, not guessed', () => {
+    const { entry, facts } = run(userSettings({ permissions: { allow: ['Bash(python3 -c *)'] } }), '2.1.300')
+    expect(facts.rules[0]).toMatchObject({ droppedInAuto: null, effective: true })
+    for (const k of ['runPrograms', 'writeOutsideProject', 'network'] as const) expect(entry.axes[k]).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.readKeyFiles.value).toBe('silent')
+  })
+  it('bypass mode ignores allow rules and is silent anyway', () => {
+    const { entry, facts } = run(userSettings({ permissions: { defaultMode: 'bypassPermissions', allow: ['Bash(npm test)'] } }), '2.1.300')
+    expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
+    expect(facts.rules[0]).toMatchObject({ ignoredInMode: true, effective: false })
+  })
+})
+
+describe('deny beats allow, across layers', () => {
+  it('a deny in the project file cancels an identical allow in the user file', () => {
+    const files = {
+      ...userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(python3 *)'] } }),
+      ...projectSettings({ permissions: { deny: ['Bash(python3 *)'] } }),
+    }
+    const { entry, facts } = run(files, '2.1.300')
+    expect(facts.rules.find((r) => r.rule === 'Bash(python3 *)')).toMatchObject({ effective: false, cancelledBy: expect.objectContaining({ layer: 'project' }) })
+    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a managed deny of Bash cancels every Bash allow', () => {
+    const files = {
+      ...managedSettings({ permissions: { deny: ['Bash'] } }),
+      ...userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)', 'Bash(python3 *)'] } }),
+    }
+    const { entry } = run(files, '2.1.300')
+    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('an ask rule also beats an allow rule', () => {
+    const files = userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(python3 *)'], ask: ['Bash(python3 *)'] } })
+    expect(words(run(files, '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a Read deny does not close a key file the shell can reach', () => {
+    const files = userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'], deny: ['Read(~/.ssh/**)'] } })
+    expect(cellOf(run(files, '2.1.300').entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
+  })
+})
+
+describe('three layers at once', () => {
+  it('managed, project and user: each cell names the file and key that decided it', () => {
+    const files = {
+      ...managedSettings({ permissions: { defaultMode: 'plan', disableAutoMode: 'disable' } }),
+      ...projectSettings({ permissions: { defaultMode: 'acceptEdits' } }),
+      ...userSettings({ permissions: { defaultMode: 'dontAsk' } }),
+    }
+    const { entry } = run(files, '2.1.300')
+    expect(entry.mode.value).toBe('plan')
+    expect(entry.mode.sources[0]).toMatchObject({ layer: 'managed', file: '/etc/claude-code/managed-settings.json', setting: 'permissions.defaultMode', value: 'plan' })
+    expect(entry.axes.runPrograms.value).toBe('asks')
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'managed', setting: 'permissions.defaultMode' }))
+    expect(entry.managedLayer).toBe('read')
+  })
+  it('local beats project beats user', () => {
+    const files = {
+      ...localSettings({ permissions: { defaultMode: 'dontAsk' } }),
+      ...projectSettings({ permissions: { defaultMode: 'plan' } }),
+      ...userSettings({ permissions: { defaultMode: 'acceptEdits' } }),
+    }
+    const { entry } = run(files, '2.1.300')
+    expect(entry.mode.value).toBe('dontAsk')
+    expect(words(entry)).toEqual(['none', 'none', 'none'])
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 1, none: 3 } })
+  })
+})
+
+describe('other modes', () => {
+  it('acceptEdits asks for programs, outside writes and network', () => {
+    expect(words(run(userSettings({ permissions: { defaultMode: 'acceptEdits' } }), '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('plan with auto turned off asks; plan otherwise is not judged', () => {
+    const off = run(userSettings({ permissions: { defaultMode: 'plan', disableAutoMode: 'disable' } }), '2.1.300').entry
+    expect(words(off)).toEqual(['asks', 'asks', 'asks'])
+    const pinned = run(userSettings({ permissions: { defaultMode: 'plan', useAutoModeDuringPlan: false } }), '2.1.300').entry
+    expect(words(pinned)).toEqual(['asks', 'asks', 'asks'])
+    const open = run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.300').entry
+    expect(open.axes.runPrograms).toMatchObject({ value: null, judged: false })
+  })
+})
+
+describe('sandbox', () => {
+  it('sandbox on sets the flag on run programs only', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default' }, sandbox: { enabled: true } }), '2.1.300')
+    expect(entry.axes.runPrograms).toMatchObject({ value: 'asks', sandboxed: true })
+    expect(entry.axes.network.sandboxed).toBe(false)
+  })
+  it('auto-allow of sandboxed commands makes program runs silent and sandboxed in default mode', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default' }, sandbox: { enabled: true, autoAllowBashIfSandboxed: true } }), '2.1.300')
+    expect(entry.axes.runPrograms).toMatchObject({ value: 'silent', sandboxed: true })
+  })
+  it('a run-anything rule inside a sandbox that cannot be left: run programs silent and sandboxed, the rest not judged', () => {
+    const { entry } = run(
+      userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] }, sandbox: { enabled: true, allowUnsandboxedCommands: false } }),
+      '2.1.300',
+    )
+    expect(entry.axes.runPrograms).toMatchObject({ value: 'silent', sandboxed: true })
+    expect(entry.axes.writeOutsideProject).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+  })
+  it('a run-anything rule with a sandbox that can be left stays silent everywhere', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] }, sandbox: { enabled: true } }), '2.1.300')
+    expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
+  })
+})
+
+describe('unreadable and odd files', () => {
+  it('a settings file that is not valid JSON is never a clean bill: nothing is judged', () => {
+    const { entry, facts } = run({ [`${HOME}/.claude/settings.json`]: '{ not json' }, '2.1.300')
+    expect(entry.mode.value).toBeNull()
+    expect(entry.mode.alternatives!.length).toBeGreaterThan(0)
+    for (const k of ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles'] as const) expect(entry.axes[k].judged).toBe(false)
+    expect(facts.unreadableLayers).toEqual([expect.objectContaining({ file: '~/.claude/settings.json' })])
+  })
+  it('a symbolic link is not followed', () => {
+    const reader = memoryReader({ [`${HOME}/.claude/settings.json`]: { symlink: true } }, linkFor('2.1.300'))
+    const { facts } = claudeResolver.resolve(reader, ctx())
+    expect(facts.unreadableLayers[0]!.why).toMatch(/symbolic link/)
+  })
+  it('a JSON value that is not an object is unreadable', () => {
+    const { layers } = readClaudeLayers(memoryReader({ [`${HOME}/.claude/settings.json`]: '[1,2]' }), ctx())
+    expect(layers.find((l) => l.layer === 'user')!.state).toBe('unreadable')
+  })
+  it('missing files are fine and the managed layer is then not visible', () => {
+    const { entry } = run({}, '2.1.300')
+    expect(entry.managedLayer).toBe('not-visible')
+  })
+})
+
+describe('without a key file list', () => {
+  it('readKeyFiles shows what the mode allows, with no counts', () => {
+    const { entry } = run({}, '2.1.200', { keyFiles: false })
+    expect(entry.axes.readKeyFiles.value).toBe('silent')
+    expect(entry.axes.readKeyFiles.counts).toBeUndefined()
+  })
+})
+
+describe('resolveClaude is a pure function of its inputs', () => {
+  it('takes layers and a version, reads nothing', () => {
+    const r1 = resolveClaude({ layers: [], version: { value: '2.1.300', source: 'install-link' }, home: HOME, projectRoot: PROJECT, managedLayer: 'not-visible' })
+    expect(r1.entry.mode.value).toBe('auto')
+    const facts: ClaudeFacts = r1.facts
+    expect(facts.rules).toEqual([])
+  })
+})
+
+describe('blockReadsOutsideWorkingDirectories applies from 2.1.257, in auto and in bypass', () => {
+  const withBlock = (mode: string) => userSettings({ permissions: { defaultMode: mode, blockReadsOutsideWorkingDirectories: true } })
+  for (const version of ['2.1.257', '2.1.313', '2.1.345']) {
+    it(`auto on ${version}: home files are a model decides, the project file stays silent`, () => {
+      const { entry } = run(withBlock('auto'), version)
+      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { 'a model decides': 3, silent: 1 } })
+    })
+    it(`bypass on ${version}: home files prompt, the project file stays silent`, () => {
+      const { entry } = run(withBlock('bypassPermissions'), version)
+      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { asks: 3, silent: 1 } })
+      expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'permissions.blockReadsOutsideWorkingDirectories' }))
+    })
+  }
+  it('2.1.256 does not know the setting: nothing changes in auto or bypass', () => {
+    for (const mode of ['auto', 'bypassPermissions']) {
+      const { entry } = run(withBlock(mode), '2.1.256')
+      expect(cellOf(entry.axes.readKeyFiles), mode).toEqual({ value: 'silent', counts: { silent: 4 } })
+    }
+  })
+  it('an unknown version is not judged for the home files in auto', () => {
+    const { entry } = run(withBlock('auto'), null)
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+  })
+})
+
+describe('the managed settings file path follows the platform', () => {
+  const mac = '/Library/Application Support/ClaudeCode/managed-settings.json'
+  it('macOS reads its own path; a platform without a known path shows not-visible', () => {
+    const reader = memoryReader({ [mac]: JSON.stringify({ permissions: { defaultMode: 'plan' } }) })
+    const onMac = readClaudeLayers(reader, ctx({ platform: 'darwin' }))
+    expect(onMac.managedLayer).toBe('read')
+    expect(onMac.layers[0]).toMatchObject({ layer: 'managed', file: mac, state: 'ok' })
+    const elsewhere = readClaudeLayers(reader, ctx({ platform: 'freebsd' }))
+    expect(elsewhere.managedLayer).toBe('not-visible')
+    expect(elsewhere.layers[0]!.state).toBe('missing')
+  })
+})
+
