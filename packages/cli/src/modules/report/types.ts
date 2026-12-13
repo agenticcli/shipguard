@@ -28,9 +28,14 @@ export interface ReportAgent {
   unreadable: string[]
 }
 
+/** Where a tool server or hook was declared: the project's own file, the person's user settings, or the person's setting for this project. */
+export type ReportScope = 'project' | 'user' | 'local'
+
 export interface ReportServer {
   name: string
   file?: string
+  /** Where it was declared. Absent = project. */
+  scope?: ReportScope
   versionNotFixed: boolean
   /** The launch could not be read for sure. */
   launchUnknown: boolean
