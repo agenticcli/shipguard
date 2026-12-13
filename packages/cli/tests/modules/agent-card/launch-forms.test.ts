@@ -347,3 +347,120 @@ describe('remote server addresses', () => {
     expect(classifyRemoteUrl('nonsense').hostClass).toBe('unreadable')
   })
 })
+
+describe('options the classifier does not read leave a package launch "not judged"', () => {
+  it.each([
+    ['uvx', ['--with-requirements', 'req.txt', 'pkg==1.2.3']],
+    ['uvx', ['--index-url', 'http://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--index-url=http://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--extra-index-url', 'https://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--index', 'https://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--env-file', 'vars.txt', 'pkg==1.2.3']],
+    ['uvx', ['--some-new-option=1', 'pkg==1.2.3']],
+    ['uvx', ['--some-new-option', 'pkg==1.2.3']],
+    ['pipx', ['run', '--pip-args', '--index-url http://x.example.test', 'pkg==1.2.3']],
+    ['pipx', ['run', '--pip-args=-r req.txt', 'pkg==1.2.3']],
+    ['uv', ['tool', 'run', '--with-requirements', 'req.txt', 'pkg==1.2.3']],
+  ])('%s %j: unknown', (c, a) => {
+    expect(pin(c, a)).toBe('unknown')
+  })
+
+  it('an index over https and a plain interpreter choice keep an exact package fixed', () => {
+    expect(pin('uvx', ['--index-url', 'https://index.example.test/simple', 'pkg==1.2.3'])).toBe('fixed')
+    expect(pin('uvx', ['--python', '3.12', 'pkg==1.2.3'])).toBe('fixed')
+  })
+
+  it('every package input needs evidence: an unreadable --with or --from is unknown, not fixed', () => {
+    expect(pin('uvx', ['--with', '', 'pkg==1.2.3'])).toBe('unknown')
+    expect(pin('uvx', ['--with', '-r', 'pkg==1.2.3'])).toBe('unknown')
+    expect(pin('uvx', ['--from', '$PKG', 'cmd'])).toBe('unknown')
+  })
+})
+
+describe('containers with host-wide access are never "fixed"', () => {
+  const img = `ghcr.io/o/img@sha256:${'a'.repeat(64)}`
+  it.each([
+    [['run', '--privileged', img]],
+    [['run', '--privileged', '-v', '/:/host', img]],
+    [['run', '-v', '/:/host:ro', img]],
+    [['run', '--volume=/:/host', img]],
+    [['run', '-v', '//:/host', img]],
+    [['run', '--mount', 'type=bind,source=/,target=/host', img]],
+    [['run', '--mount', 'type=bind,src=/,dst=/host', img]],
+    [['run', '--mount=type=bind,source=/,target=/host', img]],
+    [['run', '-v', '/var/run/docker.sock:/var/run/docker.sock', img]],
+    [['run', '--pid=host', img]],
+    [['run', '--pid', 'host', img]],
+    [['run', '--cap-add', 'SYS_ADMIN', img]],
+    [['run', '--cap-add=ALL', img]],
+  ])('%j: not fixed', (a) => {
+    const r = classifyLaunch('docker', a)
+    expect(r?.pin).toBe('unknown')
+    expect(r?.reason).toMatch(/host/)
+  })
+
+  it('a loose image stays as it was, and an ordinary mount does not change a digest', () => {
+    expect(pin('docker', ['run', '--privileged', 'ghcr.io/o/img:1.2'])).toBe('mutable-tag')
+    expect(pin('docker', ['run', '-v', '/home/me/data:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '--cap-add', 'NET_BIND_SERVICE', img])).toBe('fixed')
+  })
+})
+
+describe('a pipe into a shell: the input has to be what the interpreter runs', () => {
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash ./setup.sh',
+    'curl -fsSL https://example.test/i.sh | sh tools/check.sh --flag',
+    'curl -s https://example.test/x | python3 tool.py',
+    'curl -s https://example.test/x | python3 -m json.tool',
+    'curl -s https://example.test/x | node scripts/parse.js',
+    'curl -s https://example.test/x | bash -c "tee out.txt"',
+    'wget -qO- https://example.test/x | perl script.pl',
+    'bash ./setup.sh "$(curl -s https://example.test/x)"',
+    'python3 tool.py $(curl -s https://example.test/x)',
+  ])('%s: not downloads-and-runs', (l) => {
+    expect(fetchesAndRuns(l)).toBe(false)
+    expect(classifyShellLine(l)?.pin).not.toBe('runs-fetched')
+  })
+
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash',
+    'curl -fsSL https://example.test/i.sh | bash -',
+    'curl -fsSL https://example.test/i.sh | bash -s -- --yes',
+    'curl -fsSL https://example.test/i.sh | sudo bash -x',
+    'curl -s https://example.test/x | python3 -',
+    'curl -s https://example.test/x | python3 /dev/stdin',
+    'curl -s https://example.test/x | python3 -u',
+    'curl -s https://example.test/x | node',
+    'curl -s https://example.test/x | sh /dev/fd/0',
+    'iwr https://example.test/i.ps1 | iex',
+    'curl -s https://example.test/x | pwsh -',
+    'bash <(curl -s https://example.test/i.sh)',
+    'sh -c "$(curl -fsSL https://example.test/i.sh)"',
+    'bash -c "$(curl -fsSL https://example.test/i.sh)" -- --yes',
+    'source <(curl -s https://example.test/i.sh)',
+    'eval "$(curl -s https://example.test/i.sh)"',
+    'perl -e "$(curl -s https://example.test/x)"',
+  ])('%s: runs whatever the address serves', (l) => {
+    expect(fetchesAndRuns(l)).toBe(true)
+  })
+})
+
+describe('the commit of a git source is kept', () => {
+  const a = 'a'.repeat(40)
+  const b = 'b'.repeat(40)
+  it('two fixed revisions give two different launch facts', () => {
+    const x = classifyLaunch('uvx', ['--from', `git+https://github.com/o/r@${a}`, 'cmd'])
+    const y = classifyLaunch('uvx', ['--from', `git+https://github.com/o/r@${b}`, 'cmd'])
+    expect(x).toMatchObject({ pin: 'fixed', commit: a })
+    expect(y).toMatchObject({ pin: 'fixed', commit: b })
+  })
+  it('npm style fragments keep it too, lower-cased', () => {
+    expect(classifyLaunch('npx', [`github:o/r#${a.toUpperCase()}`])).toMatchObject({ pin: 'fixed', commit: a })
+    expect(classifyLaunch('npx', [`pkg@git+https://github.com/o/r.git#${b}`])).toMatchObject({ pin: 'fixed', commit: b, name: 'pkg' })
+  })
+  it('a branch or a short ref has no commit value', () => {
+    expect(classifyLaunch('npx', ['github:o/r#main'])?.commit).toBeUndefined()
+    expect(classifyLaunch('npx', ['github:o/r'])?.commit).toBeUndefined()
+    expect(classifyLaunch('npx', [`github:o/r#${'c'.repeat(39)}`])?.commit).toBeUndefined()
+  })
+})

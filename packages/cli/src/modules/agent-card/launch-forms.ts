@@ -29,6 +29,8 @@ export interface LaunchForm {
   name?: string
   /** The version, tag or range as written, only when it is plainly a version-like word. */
   spec?: string
+  /** The full commit of a git source, only when it is fixed to one (lower case hex). Two fixed revisions differ by this value. */
+  commit?: string
   /** One plain sentence for the screen. */
   reason: string
 }
@@ -114,18 +116,97 @@ function stageProgram(stage: string): string {
   return ''
 }
 
-const SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:(?:sudo|env|command)\s+)*(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b/i
+const SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:(?:sudo|env|command)\s+)*(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b/i
+
+const SUBST = '\u0001FETCHED\u0001'
+const STDIN_FILES = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0'])
+/** Options that take a value and sit before the script an interpreter runs (so the value is not mistaken for the script). */
+const VALUE_FLAGS = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file', '-W', '-X', '-r', '--require', '--import', '-executionpolicy', '-ep', '-workingdirectory', '-wd'])
+const CODE_FLAGS = new Set(['-e', '-p', '-E', '--eval', '--print', '-command', '-c', '-encodedcommand'])
+const SHELL_PROGRAMS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
+
+/** The words of a stage after the wrappers (`sudo`, `env A=b`, options of a wrapper): [program, ...arguments]. */
+function stageWords(stage: string): string[] {
+  const words = splitWords(stage.trim()) ?? stage.trim().split(/\s+/)
+  let i = 0
+  while (i < words.length && (words[i] === '' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || PREFIX_WORDS.has(words[i].toLowerCase()) || words[i].startsWith('-'))) i++
+  return words.slice(i).map((w, k) => (k === 0 ? baseName(w.replace(/^["'(]+/, '')) : w))
+}
+
+/** Replace each fetch substitution (`$(curl ..)`, `<(curl ..)`, backticks) with a marker, so a word can be asked "is this the fetched text?". */
+function markSubstitutions(stage: string): string {
+  let out = stage
+  for (let guard = 0; guard < 8; guard++) {
+    const m = SUBSTITUTED_FETCH.exec(out)
+    if (!m) break
+    let end = out.length
+    if (m[0].startsWith('`')) {
+      const close = out.indexOf('`', m.index + 1)
+      end = close < 0 ? out.length : close + 1
+    } else {
+      let depth = 0
+      for (let i = m.index + 1; i < out.length; i++) {
+        if (out[i] === '(') depth++
+        else if (out[i] === ')' && --depth === 0) {
+          end = i + 1
+          break
+        }
+      }
+    }
+    out = out.slice(0, m.index) + SUBST + out.slice(end)
+  }
+  return out
+}
+
+/**
+ * What an interpreter stage runs, as evidence: 'stdin' when it reads its program from the pipe, the word itself when the program is
+ * a file or a `-c` / `-e` string (an argument), nothing when it only runs a module or reads the pipe as data.
+ * `curl u | bash ./setup.sh` runs the file and hands the pipe to it as input: that is not "runs what the address serves".
+ */
+function executedInputs(words: string[]): string[] {
+  const prog = words[0] ?? ''
+  const args = words.slice(1)
+  if (prog === 'iex' || prog === 'invoke-expression') return ['stdin', ...args]
+  if (prog === 'eval') return args
+  if (prog === 'source' || prog === '.') {
+    const file = args.find((a) => !a.startsWith('-') || a === '-')
+    return file === undefined ? [] : STDIN_FILES.has(file) ? ['stdin'] : [file]
+  }
+  const shell = SHELL_PROGRAMS.has(prog)
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const low = a.toLowerCase()
+    if (a === '--') continue
+    if (STDIN_FILES.has(a) || (a === '-s' && shell)) return ['stdin']
+    if (a === '-m') return []
+    if (CODE_FLAGS.has(low) || (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(a))) {
+      const code = args[i + 1]
+      return code === undefined ? [] : STDIN_FILES.has(code) ? ['stdin'] : [code]
+    }
+    if (VALUE_FLAGS.has(low) || VALUE_FLAGS.has(a)) {
+      i++
+      continue
+    }
+    if (a.startsWith('-') || a.startsWith('+')) continue
+    return STDIN_FILES.has(a) ? ['stdin'] : [a]
+  }
+  return ['stdin']
+}
 
 /**
  * True when the line has the structure "a fetcher feeds an interpreter": `curl u | sh`, `iwr u | iex`, `bash <(curl u)`,
- * `python -c "$(curl u)"`. A structure test, not a phrase search: `echo "curl x | sh"` and `curl u -o file` are not matches.
+ * `python -c "$(curl u)"`, and the interpreter runs that fetched text (its program comes from the pipe or the substitution).
+ * A structure test, not a phrase search: `echo "curl x | sh"`, `curl u -o file` and `curl u | bash ./local.sh` are not matches.
  */
 export function fetchesAndRuns(line: string): boolean {
   for (const stages of chunksOf(line)) {
     const progs = stages.map(stageProgram)
     const f = progs.findIndex((p) => FETCHERS.has(p))
-    if (f >= 0 && progs.slice(f + 1).some((p) => INTERPRETERS.has(p))) return true
-    if (INTERPRETERS.has(progs[0] ?? '') && SUBSTITUTED_FETCH.test(stages[0])) return true
+    if (f >= 0 && stages.slice(f + 1).some((st, k) => INTERPRETERS.has(progs[f + 1 + k]) && executedInputs(stageWords(st)).includes('stdin'))) return true
+    for (const st of stages) {
+      if (!INTERPRETERS.has(stageProgram(st)) || !SUBSTITUTED_FETCH.test(st)) continue
+      if (executedInputs(stageWords(markSubstitutions(st))).some((w) => w.includes(SUBST))) return true
+    }
   }
   return false
 }
@@ -171,6 +252,7 @@ function gitForm(launcher: string, spec: string): LaunchForm {
     form: 'git-source',
     pin: fixed ? 'fixed' : 'not-fixed',
     launcher,
+    ...(fixed ? { commit: ref.toLowerCase() } : {}),
     reason: fixed ? 'git source fixed to a full commit' : ref === '' ? 'git source with no commit named: it follows the default branch' : 'git source follows a branch or tag name, not a full commit',
   }
 }
@@ -228,7 +310,9 @@ function npmFamily(launcher: string, rest: string[]): LaunchForm {
 
 // ---- Python family ---------------------------------------------------------------------------------------------------
 
-const PY_FLAGS_VALUE = new Set(['--python', '-p', '--index-url', '--extra-index-url', '--index', '--env-file', '--directory', '--python-version', '--pip-args', '--suffix', '--with-requirements'])
+const PY_FLAGS_VALUE = new Set(['--python', '-p', '--directory', '--python-version', '--suffix'])
+/** The package index to use: only a web address over https is read; anything else (plain http, a variable) can serve other content. */
+const PY_INDEX_FLAGS = new Set(['--index-url', '-i', '--default-index'])
 const PY_FLAGS_NO_VALUE = new Set(['--isolated', '--no-cache', '-q', '--quiet', '--refresh', '--offline', '--no-progress', '--native-tls', '--no-config', '--system-site-packages', '--no-index', '--verbose', '-v'])
 
 function pySpecForm(launcher: string, spec: string): LaunchForm {
@@ -260,8 +344,11 @@ function pyFamily(launcher: string, rest: string[]): LaunchForm {
       if (from === undefined) return { form: 'python-package', pin: 'unknown', launcher, reason: 'source option without a value' }
     } else if (a.startsWith('--from=')) from = a.slice('--from='.length)
     else if (a.startsWith('--spec=')) from = a.slice('--spec='.length)
-    else if (PY_FLAGS_VALUE.has(a)) i++
-    else if (PY_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('='))) continue
+    else if (PY_INDEX_FLAGS.has(a) || a.startsWith('--index-url=') || a.startsWith('--default-index=')) {
+      const value = a.includes('=') ? a.slice(a.indexOf('=') + 1) : rest[++i]
+      if (value === undefined || !/^https:\/\/[^\s$%{]+$/i.test(value)) return { form: 'python-package', pin: 'unknown', launcher, reason: 'a package index we cannot read as a secure web address: not judged' }
+    } else if (PY_FLAGS_VALUE.has(a)) i++
+    else if (PY_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && PY_FLAGS_VALUE.has(a.slice(0, a.indexOf('='))))) continue
     else if (a.startsWith('-')) return { form: 'python-package', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
     else {
       spec = a
@@ -280,18 +367,47 @@ function pyFamily(launcher: string, rest: string[]): LaunchForm {
 const DOCKER_FLAGS_VALUE = new Set(['-e', '--env', '-v', '--volume', '-p', '--publish', '--name', '-w', '--workdir', '-u', '--user', '--network', '--net', '--entrypoint', '--mount', '-l', '--label', '--platform', '--env-file', '--cap-add', '--cap-drop', '-m', '--memory', '--cpus', '--restart', '--add-host', '--hostname', '-h', '--pull', '--security-opt', '--device', '--tmpfs', '--log-driver', '--ulimit', '--pid', '--ipc', '--runtime', '--user-agent', '--group-add', '-a', '--attach', '--cidfile', '--dns'])
 const DOCKER_FLAGS_NO_VALUE = new Set(['-i', '--interactive', '-t', '--tty', '-it', '-ti', '--rm', '-d', '--detach', '--init', '--read-only', '--privileged', '--sig-proxy', '-q', '--quiet', '--no-healthcheck', '--oom-kill-disable'])
 
+/** A bind-mount source that is the whole host disk (`/`, `//`) or the container engine's own socket. */
+const hostWideSource = (src: string): boolean => /^\/+$/.test(src) || /(?:^|\/)(?:docker|podman)\.sock$/.test(src)
+/** Capabilities that give a container the host's administrator rights. */
+const WIDE_CAPS = new Set(['all', 'sys_admin', 'sys_ptrace', 'sys_module', 'dac_read_search'])
+
+/** Does one container option hand the container host-wide access? `name` is the option, `value` what it was given. */
+function hostWideOption(name: string, value: string): boolean {
+  if (name === '--privileged') return value !== 'false'
+  if (name === '-v' || name === '--volume') return hostWideSource(value.split(':')[0])
+  if (name === '--mount') return value.split(',').some((kv) => /^(?:source|src)=/.test(kv) && hostWideSource(kv.slice(kv.indexOf('=') + 1)))
+  if (name === '--pid' || name === '--userns' || name === '--uts') return value === 'host'
+  if (name === '--cap-add') return WIDE_CAPS.has(value.toLowerCase().replace(/^cap_/, ''))
+  if (name === '--security-opt') return /unconfined|systempaths/i.test(value)
+  return false
+}
+
 function imageForm(launcher: string, rest: string[]): LaunchForm {
   let image: string | undefined
+  let hostWide = false
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]
-    if (DOCKER_FLAGS_VALUE.has(a)) i++
-    else if (DOCKER_FLAGS_NO_VALUE.has(a) || (a.startsWith('--') && a.includes('='))) continue
-    else if (a.startsWith('-')) return { form: 'container-image', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
+    const eq = a.startsWith('--') ? a.indexOf('=') : -1
+    if (DOCKER_FLAGS_VALUE.has(a)) {
+      if (rest[i + 1] !== undefined && hostWideOption(a, rest[i + 1])) hostWide = true
+      i++
+    } else if (eq >= 0) {
+      if (hostWideOption(a.slice(0, eq), a.slice(eq + 1))) hostWide = true
+    } else if (DOCKER_FLAGS_NO_VALUE.has(a)) {
+      if (hostWideOption(a, '')) hostWide = true
+    } else if (a.startsWith('-')) return { form: 'container-image', pin: 'unknown', launcher, reason: 'an option we do not read: not judged' }
     else {
       image = a
       break
     }
   }
+  const out = imageSpecForm(launcher, image)
+  // A digest fixes the image, not what it may touch: with host-wide access the answer is "not judged", never "fixed".
+  return hostWide && out.pin === 'fixed' ? { ...out, pin: 'unknown', reason: 'image fixed by its digest, but it runs with access to the whole host: not judged' } : out
+}
+
+function imageSpecForm(launcher: string, image: string | undefined): LaunchForm {
   if (image === undefined) return { form: 'container-image', pin: 'unknown', launcher, reason: 'no image named' }
   const digest = /@sha256:([0-9a-f]{64})$/i.test(image)
   const noDigest = image.replace(/@[A-Za-z0-9]+:[0-9a-f]+$/i, '')
