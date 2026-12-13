@@ -12,7 +12,9 @@ import { homedir } from 'node:os'
 import { loadCredentials } from '../core/auth.js'
 import { DEFAULT_API_URL } from '../core/plan-client.js'
 import { fetchProRules, ProFetchError, type ProFetchErrorCode } from '../core/pro-scanner.js'
-import { isSafeMode } from '../core/telemetry-config.js'
+import { acctFromAccessToken, hasPaidPlan, readAccountCache, type PlanRead } from '../core/plan.js'
+import { getConfigDir, isSafeMode } from '../core/telemetry-config.js'
+import type { AccountView } from '../modules/report/index.js'
 import { evaluateServedRows, type LocalFacts } from '../modules/fact-rows/index.js'
 import { switchIsOn, withTokens } from '../modules/token.js'
 import type { PaidRowsView } from '../modules/agent-card/screen.js'
@@ -24,12 +26,22 @@ export const ROWS_TOKEN = 'sgmod-fact-rows'
 /** What the signed fetch hands back that this file reads: each rule's id and patterns. */
 export type FetchedRule = { id: string; matcher: { patterns: string[] } }
 
+/** What the default fetch saw beyond the rules: the signed plan document that came with the reply, or why the fetch failed. */
+export interface RowsSink {
+  plan?: PlanRead | null
+  errorCode?: ProFetchErrorCode
+}
+
 export interface RowsDeps {
   /** true when this person is signed in (a stored sign-in or an API key). Default: look at the machine. */
   signedIn?: () => boolean
   /** The signed rules fetch. Default: the Pro scan's own. Must throw on any verification failure. */
   fetchRules?: (frameworks: string[], apiUrl: string, scanId: string) => Promise<readonly FetchedRule[]>
   apiUrl?: string
+  /** Filled by the default fetch (the plan document of the reply, or the failure code). Read by `readAccountView`. */
+  sink?: RowsSink
+  /** Replaces the read of the cached plan document (tests). Default: the verified cache in the config folder. */
+  cachedPlan?: () => Promise<PlanRead | null>
 }
 
 const REASONS: Readonly<Partial<Record<ProFetchErrorCode, string>>> = {
@@ -60,8 +72,9 @@ function defaultSignedIn(homeDir: string | undefined): boolean {
   }
 }
 
-async function defaultFetch(frameworks: string[], apiUrl: string, scanId: string): Promise<readonly FetchedRule[]> {
+async function defaultFetch(frameworks: string[], apiUrl: string, scanId: string, sink?: RowsSink): Promise<readonly FetchedRule[]> {
   const r = await fetchProRules(frameworks, undefined, apiUrl, scanId)
+  if (sink) sink.plan = r.plan
   return r.rules
 }
 
@@ -72,7 +85,7 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
   if (!(deps.signedIn ?? (() => defaultSignedIn(homeDir)))()) return { state: 'off' }
   try {
     const frameworks = withTokens(['generic'], [ROWS_TOKEN]).frameworks
-    const rules = await (deps.fetchRules ?? defaultFetch)(frameworks, deps.apiUrl ?? DEFAULT_API_URL, randomUUID())
+    const rules = await (deps.fetchRules ?? ((f, u, s) => defaultFetch(f, u, s, deps.sink)))(frameworks, deps.apiUrl ?? DEFAULT_API_URL, randomUUID())
     // The module's own switch rule must be in the verified reply; without it the rows are not used at all.
     if (!switchIsOn(ROWS_TOKEN, rules)) {
       logger.warn('agents: the reply has no rows switch, no paid rows will be shown')
@@ -82,7 +95,47 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
     return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped }
   } catch (err) {
     const code = err instanceof ProFetchError ? err.code : null
+    if (deps.sink && code) deps.sink.errorCode = code
     logger.warn(`agents: paid rows were not loaded${code ? ` [${code}]` : ''}: ${(err as Error).message}`)
     return { state: 'not-loaded', reason: (code && REASONS[code]) || 'the reply could not be read' }
+  }
+}
+
+/** The verified cached plan document of the signed-in account, or null. Never throws, never asks the network. */
+async function defaultCachedPlan(): Promise<PlanRead | null> {
+  try {
+    const creds = loadCredentials()
+    const acct = creds ? acctFromAccessToken(creds.accessToken) : null
+    if (acct === null) return null
+    return await readAccountCache(getConfigDir(), { acct, now: Date.now() })
+  } catch (err) {
+    logger.debug(`agents: cached plan not read: ${(err as Error).message}`)
+    return null
+  }
+}
+
+/**
+ * Who is running this: signed out, signed in on Free, signed in on Pro, or signed in with a plan that is not known.
+ * The plan comes from the signed plan document (the reply of this run, else the verified cache) and never from a guess:
+ * rows that loaded mean Pro; otherwise the document's own account status decides; a refusal for no active plan means Free.
+ * The plan name and the usage sentence are the server's own words. Used/allowance numbers are passed only when the server
+ * sends them as numbers (it sends a percent and a sentence today, so they are left out). No email, id or key is read.
+ */
+export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, homeDir?: string): Promise<AccountView> {
+  if (!(deps.signedIn ?? (() => defaultSignedIn(homeDir)))()) return { signedIn: false, plan: null }
+  let read: PlanRead | null = deps.sink?.plan ?? null
+  if (read === null && !isSafeMode()) read = await (deps.cachedPlan ?? (deps.signedIn ? async () => null : defaultCachedPlan))()
+  const server = read?.block.server ?? null
+  const status = server?.account?.status
+  let plan: AccountView['plan'] = null
+  if (paid.state === 'loaded') plan = 'pro'
+  else if (status !== undefined && status !== 'unsupported') plan = hasPaidPlan(status) ? 'pro' : 'free'
+  else if (deps.sink?.errorCode === 'PLAN_INACTIVE') plan = 'free'
+  if (plan !== 'pro') return { signedIn: true, plan }
+  return {
+    signedIn: true,
+    plan,
+    ...(server?.label ? { planName: server.label } : {}),
+    ...(server?.usage?.text ? { usageText: server.usage.text } : {}),
   }
 }

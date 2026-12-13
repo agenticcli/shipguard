@@ -176,6 +176,10 @@ export interface ReportDimension {
   /** How many checks the signed descriptor says the area holds (Pro areas, when the rulebook is not loaded). */
   rulebookChecks?: number
   checks: ReportCheck[]
+  /** Listed high-severity best practices not followed in this area (screen only; not in the findings file). */
+  high: number
+  /** The rating this area would have if its high-severity ones were followed: floor(10 x (followed + high) / checked). null when not rated. Screen only. */
+  ifHighFixed: number | null
 }
 
 export interface ReportChanges {

@@ -470,6 +470,29 @@
         }
       }
     },
+    "account": {
+      "description": "Who ran the command: signed in or not, and the plan tier when it is known. The two scan numbers appear only when both are known; no email, account id or key is ever here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signedIn", "plan"],
+      "properties": {
+        "signedIn": { "type": "boolean" },
+        "plan": { "enum": ["free", "pro", null] },
+        "scansUsed": { "type": "integer", "minimum": 0 },
+        "scansAllowance": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "upgrade": {
+      "description": "Present when the plan is not Pro: what Pro would add on this same setup, in counts, and the command that starts it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["how"],
+      "properties": {
+        "areasAdded": { "type": "integer", "minimum": 0 },
+        "practicesAdded": { "type": "integer", "minimum": 0 },
+        "how": { "type": "string", "minLength": 1 }
+      }
+    },
     "report": {
       "description": "The findings file for the person's own coding agent: ratings per area, the findings, and what was not checked. One layer of a layered defense, not the single source of truth: the agent validates it.",
       "type": "object",

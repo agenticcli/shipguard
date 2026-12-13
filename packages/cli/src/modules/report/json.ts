@@ -22,7 +22,7 @@ export interface ReportJson {
 
 /** A check as written to disk may be reduced to its id and status (see `reportForDisk`). */
 export type ReportJsonCheck = Pick<ReportCheck, 'id' | 'status'> & Partial<Omit<ReportCheck, 'id' | 'status'>>
-export type ReportJsonDimension = Omit<ReportDimension, 'checks'> & { checks: ReportJsonCheck[] }
+export type ReportJsonDimension = Omit<ReportDimension, 'checks' | 'high' | 'ifHighFixed'> & { checks: ReportJsonCheck[] }
 
 const finding = (f: ReportFinding): ReportFinding => ({
   id: f.id, ids: [...f.ids], dimension: f.dimension, practice: f.practice, title: f.title, status: f.status, severity: f.severity,

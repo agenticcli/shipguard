@@ -1,0 +1,157 @@
+/**
+ * `shipguard agents` on a terminal: the Squares screen, the plain block on a narrow one, and the account block and
+ * `account` / `upgrade` objects in the three states. Runs the command code in this process. Every name here is made up.
+ */
+import { readFileSync } from 'node:fs'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { validateDefinition } from '../modules/agent-card/schema-check.js'
+import { makeSandbox, removeSandboxes, saveConsent } from './helpers/agents-harness.js'
+import { DEMO_ROWS, runInProcess, servedRows } from './helpers/agents-inproc.js'
+import type { RowsDeps } from '../../src/commands/agents-rows.js'
+import { ProFetchError } from '../../src/core/pro-scanner.js'
+import type { PlanRead } from '../../src/core/plan.js'
+
+vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
+vi.setConfig({ testTimeout: 60_000 })
+
+afterAll(() => removeSandboxes())
+afterEach(() => { delete process.env['SHIPGUARD_SAFE_MODE'] })
+
+const WIDE = { isTTY: true, columns: 100, rows: 30, color: false, unicode: true } as const
+const MEDIUM = { isTTY: true, columns: 80, rows: 24, color: false, unicode: true } as const
+const NARROW = { isTTY: true, columns: 60, rows: 24, color: false, unicode: true } as const
+
+const signedInFree = (): RowsDeps => ({ signedIn: () => true, fetchRules: async () => { throw new ProFetchError('PLAN_INACTIVE', 'no plan') } })
+const proPlan = (usageText?: string): PlanRead => ({
+  token: null, live: false,
+  block: {
+    status: 'cached', reason: null, command: 'shipguard status', link: null,
+    server: {
+      fetchedAt: '2026-12-14T09:00:00.000Z', validUntil: '2026-12-15T09:00:00.000Z', label: 'Pro', account: { status: 'active', text: null },
+      usage: usageText === undefined ? null : { percent: 1, state: 'ok', resetsAt: null, text: usageText, counted: true },
+      limit: null, capabilities: null, refreshAfter: null, updateNotice: null, proAdds: null, offer: null,
+    },
+  },
+})
+const accountLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith(' ') && /not signed in|Signed in|Pro plan|Pro checks|Try Pro/.test(l))
+
+describe('the Squares screen on a terminal', () => {
+  it('wide: one screen with the area rows, the sign-in line and the call to action, nothing wider than the terminal', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: WIDE })
+    const screen = lines.slice(lines.findIndex((l) => l.startsWith(' ShipGuard · agent setup report')))
+    expect(screen.length).toBeGreaterThan(10)
+    expect(screen.length).toBeLessThanOrEqual(30)
+    for (const l of screen) expect(Array.from(l).length).toBeLessThanOrEqual(100)
+    expect(screen.some((l) => /^ Permissions\s/.test(l))).toBe(true)
+    expect(screen.some((l) => /^ Found /.test(l))).toBe(true)
+    expect(accountLines(screen)).toEqual([
+      ' Free run, not signed in. To sign in: shipguard login',
+      expect.stringMatching(/^ Pro checks 5 more areas/),
+      ' Try Pro: shipguard upgrade',
+    ])
+    expect(screen.at(-1)).toBe(' Findings file  .shipguard/agents-report.json  →  give it to your coding agent to review and fix')
+  })
+
+  it('medium: 80x24 keeps the same sections inside the narrower frame', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: MEDIUM })
+    const screen = lines.slice(lines.findIndex((l) => l.startsWith(' ShipGuard · agent setup report')))
+    expect(screen.length).toBeLessThanOrEqual(24)
+    for (const l of screen) expect(Array.from(l).length).toBeLessThanOrEqual(80)
+    expect(accountLines(screen)[0]).toBe(' Free run, not signed in. To sign in: shipguard login')
+    expect(accountLines(screen).at(-1)).toBe(' Try Pro: shipguard upgrade')
+  })
+
+  it('narrow: the plain block, with one account line', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: NARROW })
+    expect(lines.some((l) => l.startsWith('AGENT SETUP REPORT'))).toBe(true)
+    expect(lines.join(' ').replace(/\s+/g, ' ')).toContain('Free run, not signed in. Sign in: shipguard login')
+  })
+
+  it('no terminal (an agent or a pipe): the plain block and no account line, the same as before', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb)
+    expect(lines.some((l) => l.startsWith('AGENT SETUP REPORT'))).toBe(true)
+    expect(lines.join('\n')).not.toMatch(/not signed in|Try Pro/)
+  })
+
+  it('signed in on Free: says so, then what Pro adds and how to try it', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows: signedInFree() })
+    expect(accountLines(lines)[0]).toBe(' Signed in (plan: Free).')
+    expect(accountLines(lines).at(-1)).toBe(' Try Pro: shipguard upgrade')
+    expect(lines.join('\n')).not.toContain('not signed in')
+  })
+
+  it('signed in on Pro: the plan line only, no upgrade line, no count when none is known', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows: servedRows(DEMO_ROWS).deps })
+    expect(accountLines(lines)).toEqual([' Pro plan'])
+    expect(lines.join('\n')).not.toMatch(/Try Pro|Pro checks/)
+  })
+
+  it('signed in on Pro with a usage sentence from the signed plan document: printed as sent', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlan('10 of 1000 scans used this month') }
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    expect(accountLines(lines)).toEqual([' Pro plan · 10 of 1000 scans used this month'])
+  })
+
+  it('signed in, rows not loaded, plan not known: one line, no call to action', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } }
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    expect(accountLines(lines)).toEqual([' Signed in.'])
+    expect(lines.join('\n')).toContain('rulebook not loaded')
+  })
+})
+
+describe('--json: account and upgrade', () => {
+  type Body = { account: Record<string, unknown>; upgrade?: Record<string, unknown> }
+  it('signed out', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const body = (await runInProcess(sb, { json: true })).json as Body
+    expect(body.account).toEqual({ signedIn: false, plan: null })
+    expect(body.upgrade).toEqual({ areasAdded: 5, how: 'shipguard upgrade' })
+    expect(validateDefinition('account', body.account)).toEqual([])
+    expect(validateDefinition('upgrade', body.upgrade)).toEqual([])
+  })
+
+  it('signed in on Free', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const body = (await runInProcess(sb, { json: true, rows: signedInFree() })).json as Body
+    expect(body.account).toEqual({ signedIn: true, plan: 'free' })
+    expect(body.upgrade?.['how']).toBe('shipguard upgrade')
+  })
+
+  it('signed in on Pro: an account object and no upgrade object; both numbers only when sent', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const body = (await runInProcess(sb, { json: true, rows: servedRows(DEMO_ROWS).deps })).json as Body
+    expect(body.account).toEqual({ signedIn: true, plan: 'pro' })
+    expect('upgrade' in body).toBe(false)
+    expect(validateDefinition('account', body.account)).toEqual([])
+  })
+
+  it('the findings file carries the same two objects and nothing that names the person', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const body = (await runInProcess(sb, { json: true })).json as Body
+    const disk = JSON.parse(readFileSync(`${sb.project}/.shipguard/agents-report.json`, 'utf8')) as Body
+    expect(disk.account).toEqual(body.account)
+    expect(Object.keys(disk.account).sort()).toEqual(['plan', 'signedIn'])
+    expect(JSON.stringify(disk)).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i)
+  })
+})
