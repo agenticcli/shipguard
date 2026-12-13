@@ -106,11 +106,11 @@ function serverFindings(name: string, o: Attrs | null, n: Attrs): Finding[] {
   return out
 }
 
-const commandWord = (rule: string): string => /^[A-Za-z]+\(\s*([^\s):*]+)/.exec(rule)?.[1] ?? rule
+// The lock keeps only a hash of each rule, so a line can say how many limited rules there are, not what they are.
 function describeTools(tools: string[]): string {
   if (tools.length === 0) return 'no tools'
   if (tools.some((t) => t.endsWith('|any'))) return 'any command'
-  return `${tools.map((t) => commandWord(t.split('|')[0] ?? t)).join(', ')} only`
+  return `${tools.length} limited ${tools.length === 1 ? 'rule' : 'rules'}`
 }
 
 function skillFindings(name: string, o: Attrs | null, n: Attrs): Finding[] {
@@ -209,8 +209,8 @@ function agentFindings(key: string, o: Attrs | null, n: Attrs | null): Finding[]
 }
 
 function findingsFor(now: LockEntry | null, was: LockEntry | null, key: string, kind: EntryKind): Finding[] {
-  // An allow rule is named by a hash in the key; the readable text exists only on the entry built from the setup now.
-  const name = kind === 'allow' ? (now?.label ?? null) : nameOf(key, kind)
+  // An allow or deny rule is named by a hash in the key; the readable text exists only on the entry built from the setup now.
+  const name = kind === 'allow' || kind === 'deny' ? (now?.label ?? null) : nameOf(key, kind)
   const o = was?.attrs ?? null
   const n = now?.attrs ?? null
   switch (kind) {
@@ -224,8 +224,9 @@ function findingsFor(now: LockEntry | null, was: LockEntry | null, key: string, 
       return []
     }
     case 'deny':
+      // Named by a hash, like an allow rule: the readable text exists only on the entry built from the setup now.
       return n === null
-        ? [{ cls: 'wider', text: `deny rule removed: ${name}`, old: name, new: null }]
+        ? [{ cls: 'wider', text: 'a deny rule was removed', old: 'rule', new: null }]
         : [{ cls: 'quiet-narrower', text: `new deny rule: ${name}`, old: null, new: name }]
     case 'server':
       return n === null ? [{ cls: 'quiet-narrower', text: `${name} server removed`, old: name, new: null }] : serverFindings(name ?? key, o, n)

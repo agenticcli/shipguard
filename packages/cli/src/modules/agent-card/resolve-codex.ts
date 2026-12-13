@@ -37,6 +37,7 @@ import type {
   ResolveContext, Source, TextRead, VersionInfo, VersionScope,
 } from './axes.js'
 import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
+import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
 import { atLeast, parseVersion } from './version.js'
 
@@ -172,7 +173,10 @@ function get(t: TomlTable, path: readonly string[]): unknown {
   return cur
 }
 
-const shown = (v: unknown): string | undefined => (typeof v === 'string' && v.length <= 80 ? v : typeof v === 'boolean' ? String(v) : undefined)
+/** Anything printed that came from a file passes `visibleEscapes`: hidden and control characters show as visible escapes. */
+const esc = visibleEscapes
+
+const shown = (v: unknown): string | undefined => (typeof v === 'string' && v.length <= 80 ? esc(v) : typeof v === 'boolean' ? String(v) : undefined)
 
 function dedupe(list: Source[]): Source[] {
   const seen = new Set<string>()
@@ -211,7 +215,7 @@ function trustOf(user: CodexLayer, projectRoot: string): CodexFacts['trust'] {
   for (;;) {
     const entry = has(projects, dir) ? projects[dir] : undefined
     const level = isTable(entry) ? entry['trust_level'] : undefined
-    if (level === 'trusted' || level === 'untrusted') return { state: level, path: dir }
+    if (level === 'trusted' || level === 'untrusted') return { state: level, path: esc(dir) }
     const up = posix.dirname(dir)
     if (up === dir) return { state: 'unset', path: null }
     dir = up
@@ -266,9 +270,10 @@ const asSource = (p: Picked, ignored = false): Source => src(p.layer, p.file, p.
 
 type SandboxKind = 'read-only' | 'workspace-write' | 'danger-full-access' | 'custom'
 const SANDBOX_MODES: readonly string[] = ['read-only', 'workspace-write', 'danger-full-access']
-const PROFILE_KIND: Record<string, SandboxKind> = {
-  ':read-only': 'read-only', ':workspace': 'workspace-write', ':danger-full-access': 'danger-full-access',
-}
+// A Map, not an object: a name such as `constructor` or `toString` must not be found as an inherited key.
+const PROFILE_KIND = new Map<string, SandboxKind>([
+  [':read-only', 'read-only'], [':workspace', 'workspace-write'], [':danger-full-access', 'danger-full-access'],
+])
 
 type ApprovalKind = 'ask' | 'never' | null
 
@@ -298,7 +303,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
   }
   add(layers.managed)
   if (spec.projectApplies) add(layers.project)
-  if (spec.profile) add({ ...layers.user, layer: 'profile' }, spec.profile.table, `profiles.${spec.profile.name}.`)
+  if (spec.profile) add({ ...layers.user, layer: 'profile' }, spec.profile.table, `profiles.${esc(spec.profile.name)}.`)
   add(layers.user)
   add(layers.system)
 
@@ -360,7 +365,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
   } else if (dpPick && !anySandboxKey) {
     sandboxSrc = asSource(dpPick)
     usesProfile = true
-    if (typeof dpPick.value === 'string') { kind = PROFILE_KIND[dpPick.value] ?? 'custom'; sandboxWord = dpPick.value }
+    if (typeof dpPick.value === 'string') { kind = PROFILE_KIND.get(dpPick.value) ?? 'custom'; sandboxWord = dpPick.value }
   } else {
     if (dpPick) sources.push(asSource(dpPick, true))
     sandboxSrc = src('built-in', null, 'sandbox_mode', spec.builtinSandbox ?? undefined)
@@ -375,7 +380,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
   if (spec.untrusted && !apPick) return done(null, [...modeSources, src('built-in', null, 'approval_policy', 'stricter, derived from an untrusted project')])
 
   const value = sandboxWord !== null && approvalWord !== null
-    ? `${sandboxWord} + ${approvalWord}${reviewer === 'auto_review' && approval === 'ask' ? ' + auto_review' : ''}`
+    ? `${esc(sandboxWord)} + ${esc(approvalWord)}${reviewer === 'auto_review' && approval === 'ask' ? ' + auto_review' : ''}`
     : null
   if (value === null || kind === null) return done(null, modeSources)
 
@@ -461,13 +466,13 @@ function buildCases(input: CodexInput, trust: CodexFacts['trust'], notes: string
   const name = u.state === 'ok' ? get(u.toml, ['profile']) : undefined
   const table = typeof name === 'string' ? get(u.toml, ['profiles', name]) : undefined
   if (typeof name === 'string' && !isTable(table)) {
-    notes.push(`profile "${name}" is selected but has no [profiles.${name}] table here; ignored`)
+    notes.push(`profile "${esc(name)}" is selected but has no [profiles.${esc(name)}] table here; ignored`)
   }
   if (typeof name !== 'string' || !isTable(table)) return trustCases.map((t) => ({ ...t, profile: null }))
   const applies = atLeast(input.version.value, PROFILES_REMOVED_IN)
   const options: { when: string; versionScope?: VersionScope; profile: CaseSpec['profile'] }[] = []
-  if (applies !== true) options.push({ when: `Codex is before ${PROFILES_REMOVED_IN}, so profile "${name}" applies`, versionScope: { from: null, before: PROFILES_REMOVED_IN }, profile: { name, table } })
-  if (applies !== false) options.push({ when: `Codex is ${PROFILES_REMOVED_IN} or later, so profile "${name}" is ignored`, versionScope: { from: PROFILES_REMOVED_IN, before: null }, profile: null })
+  if (applies !== true) options.push({ when: `Codex is before ${PROFILES_REMOVED_IN}, so profile "${esc(name)}" applies`, versionScope: { from: null, before: PROFILES_REMOVED_IN }, profile: { name, table } })
+  if (applies !== false) options.push({ when: `Codex is ${PROFILES_REMOVED_IN} or later, so profile "${esc(name)}" is ignored`, versionScope: { from: PROFILES_REMOVED_IN, before: null }, profile: null })
   const out: CaseSpec[] = []
   for (const t of trustCases) for (const o of options) {
     out.push({ ...t, when: options.length > 1 || trustCases.length > 1 ? `${t.when}; ${o.when}` : t.when, ...(o.versionScope && options.length > 1 ? { versionScope: o.versionScope } : {}), profile: o.profile })
@@ -499,7 +504,7 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
   const mcpServers: CodexFacts['mcpServers'] = []
   for (const l of [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]) {
     const t = l.state === 'ok' ? get(l.toml, ['mcp_servers']) : undefined
-    if (isTable(t)) for (const name of Object.keys(t)) mcpServers.push({ name, layer: l.layer, file: l.file })
+    if (isTable(t)) for (const name of Object.keys(t)) mcpServers.push({ name: esc(name), layer: l.layer, file: l.file })
   }
   const proxyPick = pick(
     [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]
@@ -526,7 +531,8 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
 
   const values = [...new Set(results.map((r) => r.value))]
   const single = values.length === 1 ? values[0]! : null
-  const modeSources = dedupe([...results.flatMap((r) => r.sources), ...ignoredProfileSources(input, results)])
+  const ignoredProfile = ignoredProfileSources(input, results)
+  const modeSources = dedupe([...results.flatMap((r) => r.sources), ...ignoredProfile])
   const alternatives: ModeAlternative[] = []
   if (single === null) {
     const seen = new Set<string>()
@@ -549,7 +555,8 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
   }
   // A single case keeps its own answer exactly.
   if (results.length === 1) for (const k of AXIS_KEYS as readonly AxisKey[]) axes[k] = results[0]!.axes[k]
-  for (const s of ignoredProfileSources(input, results)) for (const k of AXIS_KEYS) axes[k].sources.push(s)
+  // A new list per cell: the four cells of a not-judged case share one list, and the source must appear once.
+  for (const k of AXIS_KEYS) axes[k].sources = dedupe([...axes[k].sources, ...ignoredProfile])
 
   const alternativeAxes: AlternativeAxes[] = results.length > 1
     ? results.map((r) => ({ value: r.value, when: r.spec.when, ...(r.spec.versionScope ? { versionScope: r.spec.versionScope } : {}), axes: r.axes }))

@@ -50,6 +50,21 @@ describe('lock file', () => {
     expect(checkSetup(facts, { dir }).state).toBe('quiet')
   })
 
+  it('stores a hash of each deny rule and each skill allowed-tools rule, never the text', () => {
+    const facts = edit(baseFacts(), (c) => {
+      c.denyRules.push('Read(/home/someone/secret-project/**)')
+      const s = c.skills[0]
+      if (s) s.allowedTools.push({ rule: 'Bash(curl https://internal.example.test/*)', runsAnything: false })
+    })
+    approve(facts)
+    const text = readFileSync(lockPath(dir), 'utf8')
+    expect(text).not.toContain('secret-project')
+    expect(text).not.toContain('internal.example.test')
+    expect(text).not.toContain('Bash(git *)')
+    expect(text).not.toContain('Bash(rm')
+    expect(checkSetup(facts, { dir }).state).toBe('quiet')
+  })
+
   it('a removed always-allow rule is a quiet line that names no text', () => {
     approve(edit(baseFacts(), (c) => c.allowRules.push({ rule: 'Bash(ls)', runsAnything: false, scope: 'user' })))
     const r = report(baseFacts())
@@ -248,7 +263,8 @@ describe('other headline classes', () => {
   it('autonomy widened: auto-approve, deny rule removed, mode, sandbox network', () => {
     approve(baseFacts())
     expect(report(edit(baseFacts(), (c) => (c.servers = [server({ autoApprove: true })]))).headlines[0]?.class).toBe('wider')
-    expect(report(edit(baseFacts(), (c) => (c.denyRules = []))).headlines[0]).toMatchObject({ class: 'wider', new: null })
+    const noDeny = report(edit(baseFacts(), (c) => (c.denyRules = []))).headlines[0]
+    expect(noDeny).toMatchObject({ class: 'wider', new: null, text: 'a deny rule was removed' })
     expect(report(edit(baseFacts(), (c) => (c.mode = 'bypassPermissions'))).headlines[0]?.class).toBe('wider')
     const net = report(edit(baseFacts(), (_c, x) => (x.settings['sandbox_workspace_write.network_access'] = true)))
     expect(net.headlines[0]).toMatchObject({ class: 'new-network', old: 'false', new: 'true' })
@@ -261,7 +277,7 @@ describe('other headline classes', () => {
       const s = c.skills[0]
       if (s) s.allowedTools = [{ rule: 'Bash(*)', runsAnything: true }]
     }))
-    expect(r.headlines[0]?.text).toBe('skill deploy: git only, now any command')
+    expect(r.headlines[0]?.text).toBe('skill deploy: 1 limited rule, now any command')
   })
 
   it('the always-allow rule that now runs anything', () => {
@@ -284,6 +300,7 @@ describe('harmless edits roll into the quiet count', () => {
   const cases: [string, (c: ReturnType<typeof claude>, x: ReturnType<typeof codex>) => void, string][] = [
     ['a narrow allow rule', (c) => c.allowRules.push({ rule: 'Bash(ls)', runsAnything: false, scope: 'user' }), 'quiet-narrower'],
     ['a new deny rule', (c) => c.denyRules.push('Bash(curl *)'), 'quiet-narrower'],
+    ['a skill rule added that stays narrow', (c) => c.skills[0]?.allowedTools.push({ rule: 'Bash(ls)', runsAnything: false }), 'quiet-narrower'],
     ['a removed allow rule', (c) => (c.allowRules = []), 'quiet-narrower'],
     ['a removed server', (c) => (c.servers = []), 'quiet-narrower'],
     ['an instruction file edit', (c) => (c.instructionFiles = [{ path: 'CLAUDE.md', sha256: sha('0') }]), 'quiet-edit'],
@@ -347,7 +364,7 @@ describe('named changes print old and new', () => {
     for (const l of [
       'github server: version 1.2.0, now none',
       'new server docs: mcp-remote 0.1.15',
-      'skill deploy: git only, now any command',
+      'skill deploy: 1 limited rule, now any command',
       'plugin acme-tools 1.4 to 1.5: adds a hook',
       'new always-allow: Bash(node *)',
       'Codex sandbox: internet off, now on',
@@ -359,13 +376,22 @@ describe('named changes print old and new', () => {
 })
 
 describe('the rewrite line', () => {
+  const REWRITE = 'an agent here can run programs or write outside the project without asking, so it could rewrite this lock'
+  const cell = (value: 'none' | 'asks' | 'a model decides' | 'silent' | null, sandboxed = false) => ({ value, judged: value !== null, sandboxed })
   it('is said when an agent runs programs silently and unsandboxed', () => {
-    const f = edit(baseFacts(), (c) => (c.cells.runPrograms = { value: 'silent', judged: true, sandboxed: false }))
-    expect(lockRewriteLine(f)).toBe('an agent here can run any program, so it could rewrite this lock')
+    const f = edit(baseFacts(), (c) => (c.cells.runPrograms = cell('silent')))
+    expect(lockRewriteLine(f)).toBe(REWRITE)
   })
-  it('is not said when asked, sandboxed or not judged', () => {
+  it('is also said when "a model decides" runs programs, or writes outside the project are not asked', () => {
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = cell('a model decides'))))).toBe(REWRITE)
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('silent'))))).toBe(REWRITE)
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('a model decides'))))).toBe(REWRITE)
+  })
+  it('is not said when asked, none, sandboxed or not judged', () => {
     expect(lockRewriteLine(baseFacts())).toBeNull()
-    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = { value: 'silent', judged: true, sandboxed: true })))).toBeNull()
-    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = { value: null, judged: false, sandboxed: false })))).toBeNull()
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = cell('silent', true))))).toBeNull()
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('silent', true))))).toBeNull()
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = cell(null))))).toBeNull()
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('none'))))).toBeNull()
   })
 })

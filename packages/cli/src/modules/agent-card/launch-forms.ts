@@ -18,7 +18,7 @@ export type Pin =
   | 'opaque' // a shell line we cannot split into one launch
   | 'unknown' // a form we know but this spelling is not readable for sure
 
-export type Form = 'npm-package' | 'python-package' | 'container-image' | 'git-source' | 'installer' | 'local-path' | 'inner-shell' | 'global-install'
+export type Form = 'npm-package' | 'python-package' | 'container-image' | 'git-source' | 'installer' | 'local-path' | 'inner-shell' | 'global-install' | 'other-program'
 
 export interface LaunchForm {
   form: Form
@@ -228,7 +228,7 @@ function npmFamily(launcher: string, rest: string[]): LaunchForm {
 
 // ---- Python family ---------------------------------------------------------------------------------------------------
 
-const PY_FLAGS_VALUE = new Set(['--python', '-p', '--with', '--index-url', '--extra-index-url', '--index', '--env-file', '--directory', '--python-version', '--pip-args', '--suffix', '--with-requirements'])
+const PY_FLAGS_VALUE = new Set(['--python', '-p', '--index-url', '--extra-index-url', '--index', '--env-file', '--directory', '--python-version', '--pip-args', '--suffix', '--with-requirements'])
 const PY_FLAGS_NO_VALUE = new Set(['--isolated', '--no-cache', '-q', '--quiet', '--refresh', '--offline', '--no-progress', '--native-tls', '--no-config', '--system-site-packages', '--no-index', '--verbose', '-v'])
 
 function pySpecForm(launcher: string, spec: string): LaunchForm {
@@ -248,9 +248,14 @@ function pySpecForm(launcher: string, spec: string): LaunchForm {
 function pyFamily(launcher: string, rest: string[]): LaunchForm {
   let spec: string | undefined
   let from: string | undefined
+  const withs: string[] = []
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]
-    if (a === '--from' || a === '--spec') {
+    if (a === '--with') {
+      if (rest[i + 1] === undefined) return { form: 'python-package', pin: 'unknown', launcher, reason: 'package option without a value' }
+      withs.push(rest[++i])
+    } else if (a.startsWith('--with=')) withs.push(a.slice('--with='.length))
+    else if (a === '--from' || a === '--spec') {
       from = rest[++i]
       if (from === undefined) return { form: 'python-package', pin: 'unknown', launcher, reason: 'source option without a value' }
     } else if (a.startsWith('--from=')) from = a.slice('--from='.length)
@@ -265,7 +270,9 @@ function pyFamily(launcher: string, rest: string[]): LaunchForm {
   }
   const chosen = from ?? spec
   if (chosen === undefined) return { form: 'python-package', pin: 'unknown', launcher, reason: 'no package named' }
-  return pySpecForm(launcher, chosen)
+  // Extra `--with` packages float on their own: fixed only when every package named is fixed (same as npx `--package`).
+  const forms = [pySpecForm(launcher, chosen), ...withs.map((w) => pySpecForm(launcher, w))]
+  return forms.find((f) => f.pin !== 'fixed') ?? forms[0]
 }
 
 // ---- Container images ------------------------------------------------------------------------------------------------
@@ -377,8 +384,8 @@ function fromLine(line: string, depth: number, launcher: string): LaunchForm {
 }
 
 /**
- * Classify what a server (command + args) or a hook launches. null = not one of the launch forms (a plain program such as
- * `my-server`): nothing to say. A one-string command (`"npx -y pkg"`) is split first.
+ * Classify what a server (command + args) launches. A launch we do not recognize is `unknown`, never null: for a tool server
+ * silence would read as "nothing to say". Null only for an empty command. A one-string command (`"npx -y pkg"`) is split first.
  */
 export function classifyLaunch(command: string, args: readonly string[] = []): LaunchForm | null {
   const c = command.trim()
@@ -389,7 +396,7 @@ export function classifyLaunch(command: string, args: readonly string[] = []): L
   const all = [...words, ...args]
   // A shell program given the whole line as one `-c` argument, or a one-string command holding a pipe.
   if (args.length === 0 && /[|`]|\$\(|<\(|&&|;/.test(c)) return fromLine(c, 0, 'shell')
-  return fromWords(all, 0)
+  return fromWords(all, 0) ?? { form: 'other-program', pin: 'unknown', launcher: baseName(all[0] ?? c) || 'command', reason: 'a program we do not recognize as a package launch: not judged' }
 }
 
 /** A whole shell line (a hook command): the same rules, with fetch-and-run and compound lines handled. null = nothing to say. */
@@ -439,7 +446,30 @@ export interface RemoteTarget {
   host?: string
 }
 
-function ipv4Class(h: string): HostClass | null {
+/** Numeric host spellings an address parser accepts besides dotted decimal (`0177.0.0.1`, `0x7f.1`, `2130706433`): the dotted form. */
+function looseIpv4(h: string): string | null {
+  const parts = h.split('.')
+  if (parts.length > 4 || !parts.every((p) => /^(?:0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)$/i.test(p))) return null
+  const n = parts.map((p) => (/^0x/i.test(p) ? parseInt(p, 16) : /^0[0-7]+$/.test(p) ? parseInt(p, 8) : Number(p)))
+  const last = n[n.length - 1]
+  if (n.slice(0, -1).some((x) => x > 255) || last >= 256 ** (5 - n.length)) return null
+  const bytes = [...n.slice(0, -1)]
+  for (let k = 4 - bytes.length - 1; k >= 0; k--) bytes.push(Math.floor(last / 256 ** k) % 256)
+  return bytes.join('.')
+}
+
+/** `::ffff:a.b.c.d` or `::ffff:xxxx:xxxx` (an IPv4 address inside IPv6): the dotted IPv4 form. */
+function mappedIpv4(h: string): string | null {
+  const m = /^(?:0:0:0:0:0:|::)ffff:(.+)$/i.exec(h)
+  if (!m) return null
+  const g = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(m[1])
+  if (!g) return m[1]
+  const [x, y] = [parseInt(g[1], 16), parseInt(g[2], 16)]
+  return [x >> 8, x & 255, y >> 8, y & 255].join('.')
+}
+
+function ipv4Class(raw: string): HostClass | null {
+  const h = looseIpv4(raw) ?? raw
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
   if (!m) return null
   const [a, b] = [Number(m[1]), Number(m[2])]
@@ -464,7 +494,8 @@ export function classifyRemoteUrl(url: string): RemoteTarget {
   if (host === '') return { hostClass: 'unreadable', plaintext: false }
   let hostClass: HostClass
   if (host.includes(':')) {
-    hostClass = host === '::1' ? 'local' : /^f[cd]/.test(host) || /^fe[89ab]/.test(host) ? 'private-network' : 'raw-ip'
+    const mapped = mappedIpv4(host)
+    hostClass = mapped !== null ? ipv4Class(mapped) ?? 'raw-ip' : host === '::1' ? 'local' : /^f[cd]/.test(host) || /^fe[89ab]/.test(host) ? 'private-network' : 'raw-ip'
   } else {
     const v4 = ipv4Class(host)
     if (v4) hostClass = v4
