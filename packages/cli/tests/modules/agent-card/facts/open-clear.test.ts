@@ -1,0 +1,89 @@
+/**
+ * Open and clear acceptance test for the agent facts, through the same gather the scan uses, over real folders on disk.
+ *
+ * The open setup has every practice planted bad; the clear setup has each one fixed. For every key in the fact contract:
+ *   - the open setup gives the bad value,
+ *   - the clear setup gives a clear value (and not the bad one),
+ *   - neither setup leaves the key out (a missing key reads "skipped" in the report: that is what this test catches).
+ * A key that cannot be planted in a temp folder is named in CANNOT_PLANT with a plain reason. A contract key that is neither
+ * checked nor named there fails the test, so a new key can never be added without a check.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { FACT_CONTRACT } from '../../../../src/modules/agent-card/facts/contract.js'
+import { gatherReach } from '../../../../src/modules/agent-card/reach-input.js'
+import { HOME_PARTS } from './homes/index.js'
+import { EXTRA_EXPECT, LINK_EXPECT, plantSetup, type Expect, type Kind, type Setup, type Variant } from './open-clear-fixture.js'
+
+/** Keys that cannot be planted in a temp folder, each with the reason. "bug:" marks a key the shipped code does not give yet. */
+const CANNOT_PLANT: Record<string, string> = {
+  'instr.changed-since-approval': 'needs a setup approved by an earlier scan, which a temp folder does not have',
+  'hook.codex.trust-hash-stale': 'bug: no code gives this key yet',
+  'skill.origin-unrecorded': 'bug: no code gives this key yet',
+  'plugin.bin-shadows-path': 'bug: no code gives this key yet',
+  'plugin.installed-commit-stale': 'bug: no code gives this key yet',
+}
+
+/** Keys read from file modes: nothing is read on Windows. */
+const MODE_KEYS = new Set(['key.cc-credentials-mode-open', 'key.codex-auth-mode-open', 'key.session-store-mode-open', 'env.file-mode-open'])
+const windows = process.platform === 'win32'
+
+/** The value each checked key reads in the open and in the clear setup, written by hand, and the setup that plants it. */
+const CHECKS: { key: string; variant: Variant; want: Expect[string] }[] = []
+const add = (variant: Variant, e: Expect): void => { for (const [key, want] of Object.entries(e)) CHECKS.push({ key, variant, want }) }
+add('main', Object.assign({}, ...Object.values(HOME_PARTS).map((p) => p.expect)) as Expect)
+add('main', EXTRA_EXPECT)
+add('claude-link', LINK_EXPECT['claude-link'])
+add('skill-link', LINK_EXPECT['skill-link'])
+
+const setups: Setup[] = []
+const facts = new Map<string, Map<string, string[]>>()
+const slot = (kind: Kind, variant: Variant): string => `${kind}/${variant}`
+
+beforeAll(async () => {
+  for (const variant of ['main', 'claude-link', 'skill-link'] as Variant[]) {
+    if (variant !== 'main' && windows) continue
+    for (const kind of ['open', 'clear'] as Kind[]) {
+      const s = plantSetup(kind, variant)
+      setups.push(s)
+      const g = await gatherReach({ projectDir: s.project, homeDir: s.home, consent: async () => true })
+      const byKey = new Map<string, string[]>()
+      for (const f of g.report.localFacts.facts) if (f.kind === 'fact') byKey.set(f.key, [...(byKey.get(f.key) ?? []), f.value])
+      facts.set(slot(kind, variant), byKey)
+    }
+  }
+})
+afterAll(() => { for (const s of setups) s.cleanup() })
+
+describe('every contract key is checked or named as not plantable', () => {
+  it('no contract key is left out of both lists', () => {
+    const checked = new Set(CHECKS.map((c) => c.key))
+    expect(Object.keys(FACT_CONTRACT).filter((k) => !checked.has(k) && CANNOT_PLANT[k] === undefined)).toEqual([])
+  })
+  it('both lists name only contract keys, and no key is in both', () => {
+    for (const k of [...CHECKS.map((c) => c.key), ...Object.keys(CANNOT_PLANT)]) expect(FACT_CONTRACT[k], k).toBeDefined()
+    expect(CHECKS.filter((c) => CANNOT_PLANT[c.key] !== undefined).map((c) => c.key)).toEqual([])
+  })
+  it('every entry of the not-plantable list has a reason', () => {
+    for (const [k, why] of Object.entries(CANNOT_PLANT)) expect(why.length, k).toBeGreaterThan(8)
+  })
+  it('a key is checked in one setup only', () => {
+    const keys = CHECKS.map((c) => c.key)
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([])
+  })
+})
+
+describe('open setup gives the bad value, clear setup gives the clear value', () => {
+  for (const { key, variant, want } of CHECKS) {
+    if (CANNOT_PLANT[key] !== undefined) continue
+    const skip = windows && (variant !== 'main' || MODE_KEYS.has(key))
+    it.skipIf(skip)(`${key}: open reads "${want.bad}", clear reads "${want.clean}"`, () => {
+      const open = facts.get(slot('open', variant))?.get(key)
+      const clear = facts.get(slot('clear', variant))?.get(key)
+      expect(open, `${key} missing from the open setup (would read skipped)`).toBeDefined()
+      expect(clear, `${key} missing from the clear setup (would read skipped)`).toBeDefined()
+      expect(open).toContain(want.bad)
+      expect(clear).toContain(want.clean)
+      expect(clear).not.toContain(want.bad)
+    })
+  }
+})
