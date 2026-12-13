@@ -1,5 +1,12 @@
 # @agenticcli/shipguard
 
+## 0.15.4 - 2026-12-14
+
+- Fixed: the help text, the package page, the policy template and the docs now match what the scan does. They say that only a real key stops a push, that a committed env file stops it too, that `setup` needs `--yes` when no one is at a terminal, and that the verdict is in `verdict.value` in the JSON.
+- Fixed: the scan header shows the project name from `package.json`, or the folder name, when there is no `shipguard.policy.yml`, instead of a placeholder name.
+- Fixed: with `DO_NOT_TRACK` or `SHIPGUARD_TELEMETRY=0` the first-run notice still lists the files and folders written, but no longer has a usage-ping line, and no usage-ping files are written.
+- Fixed: `coverage.complete` in the scan JSON is false only for a gap that makes the scan incomplete. A file listed under Not scanned as a note (an unknown binary or a symlink inside the folder) no longer makes it false, so it no longer disagrees with `agentAction` `proceed`.
+
 ## 0.15.3 - 2026-12-13
 
 - Note: 0.15.3 includes the work that was prepared as 0.15.1 and 0.15.2. Those two versions were never published, so every change since 0.15.0 is listed here.
