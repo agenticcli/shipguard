@@ -220,6 +220,61 @@ describe('trust and the project file', () => {
   })
 })
 
+describe('the chain of project files, from the repository root down to the project folder', () => {
+  const ROOT_CFG = '/work/.codex/config.toml'
+  const repoAbove = { '/work/.git/HEAD': 'ref: x' }
+  const trustedAbove = `[projects."/work"]\ntrust_level = "trusted"\n`
+  const go = (files: Record<string, string>): AgentReachEntry => run(files).entry
+  it('a trusted config in a folder above the project, up to the repository root, counts', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"' })
+    expect(e.mode.value).toBe('danger-full-access + on-request')
+    expect(words(e)).toEqual(['silent', 'silent', 'silent'])
+    expect(e.mode.sources.some((s) => s.layer === 'project')).toBe(true)
+  })
+  it('the file closest to the project wins, key by key', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"\napproval_policy = "never"', [PROJ]: 'sandbox_mode = "read-only"' })
+    expect(e.mode.value).toBe('read-only + never')
+  })
+  it('folders above the repository root are not read', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, '/.codex/config.toml': 'sandbox_mode = "danger-full-access"' })
+    expect(e.mode.value).toBe('workspace-write + on-request')
+  })
+  it('with no repository, only the project folder file is read', () => {
+    const e = go({ [USER]: trustedAbove, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"' })
+    expect(e.mode.value).toBe('read-only + on-request')
+  })
+  it('an untrusted project reads none of the chain, and the ignored settings stay visible', () => {
+    const e = go({ ...repoAbove, [USER]: `[projects."/work"]\ntrust_level = "untrusted"\n`, [ROOT_CFG]: 'sandbox_mode = "danger-full-access"\napproval_policy = "never"' })
+    expect(String(e.mode.value)).not.toMatch(/danger-full-access/)
+    expect(e.mode.sources.some((s) => s.layer === 'project' && s.ignored === true)).toBe(true)
+  })
+  it('a config above the project that cannot be read makes the answer not judged', () => {
+    const e = go({ ...repoAbove, [USER]: trustedAbove, [ROOT_CFG]: '[[[' })
+    expect(e.mode.value).toBeNull()
+    expect(notJudged(e.axes.network)).toBe(true)
+  })
+})
+
+describe('managed defaults and project files', () => {
+  it('a managed default and a project file both set the same key: the order is not documented, so not judged', () => {
+    const e = run(trustedRepo('', { [MANAGED]: 'sandbox_mode = "read-only"', [PROJ]: 'sandbox_mode = "danger-full-access"' })).entry
+    expect(e.mode.value).toBeNull()
+    expect(notJudged(e.axes.runPrograms)).toBe(true)
+    expect(e.mode.sources.some((s) => s.layer === 'managed')).toBe(true)
+    expect(e.mode.sources.some((s) => s.layer === 'project')).toBe(true)
+  })
+  it('a managed default for a key the project file does not set still wins over the user file', () => {
+    const e = run(trustedRepo('sandbox_mode = "danger-full-access"', { [MANAGED]: 'sandbox_mode = "read-only"', [PROJ]: 'approval_policy = "never"' })).entry
+    expect(e.mode.value).toBe('read-only + never')
+  })
+  it('requirements are a limit on top of the files, never a source of the value', () => {
+    const e = run(trustedRepo('sandbox_mode = "workspace-write"', { [REQS]: 'allowed_sandbox_modes = ["read-only"]' })).entry
+    expect(e.mode.value).toBe('workspace-write + on-request')
+    expect(notJudged(e.axes.network)).toBe(true)
+    expect(e.mode.sources.every((s) => s.setting !== 'allowed_sandbox_modes' || s.file === REQS)).toBe(true)
+  })
+})
+
 describe('legacy profiles', () => {
   const profile = 'profile = "fast"\n[profiles.fast]\nsandbox_mode = "danger-full-access"\napproval_policy = "never"\n'
   it('before 0.134.0 the selected profile overrides the user file', () => {

@@ -16,7 +16,8 @@
  * Rules applied:
  *   - precedence, highest first: managed defaults file, project .codex/config.toml (trusted projects only),
  *     legacy selected profile (Codex before 0.134.0 only), user ~/.codex/config.toml, system /etc/codex/config.toml,
- *     built-in. The first file that sets a key wins. Launch flags and --profile files are not on disk.
+ *     built-in. The first file that sets a key wins. The project files are the chain from the repository root down to the
+ *     project folder (closest first). A managed default and a project file that set the same key: not judged. Launch flags and --profile files are not on disk.
  *   - approval_policy: on-request | never | granular (sandbox_approval decides). `untrusted` and `on-failure` are not
  *     supported any more and are not judged. approvals_reviewer = auto_review turns each "asks" into "a model decides".
  *   - sandbox_mode: read-only | workspace-write | danger-full-access; `[sandbox_workspace_write]` network_access and
@@ -64,7 +65,8 @@ export interface CodexLayers {
   requirements: CodexLayer
   system: CodexLayer
   user: CodexLayer
-  project: CodexLayer
+  /** `.codex/config.toml` of the project folder and of each folder above it up to the repository root; the closest folder first. */
+  project: CodexLayer[]
 }
 
 function readLayer(layer: Layer, file: string, read: TextRead): CodexLayer {
@@ -78,6 +80,30 @@ function readLayer(layer: Layer, file: string, read: TextRead): CodexLayer {
 
 const missing = (layer: Layer, file: string): CodexLayer => ({ layer, file, state: 'missing', toml: {} })
 
+/**
+ * The project config files: the project folder first, then each folder above it up to the first one that has a
+ * `.git` entry (the repository root). With no repository the chain is the project folder alone. File metadata
+ * only is used to find the root.
+ */
+function readProjectChain(reader: ReachReader, projectRoot: string): CodexLayer[] {
+  const dirs = [projectRoot]
+  if (reader.pathKind(`${projectRoot}/.git`) === 'missing') {
+    const above: string[] = []
+    for (let d = projectRoot; ;) {
+      const up = posix.dirname(d)
+      if (up === d) { above.length = 0; break } // no repository above: the project folder alone
+      above.push(up)
+      d = up
+      if (reader.pathKind(`${d}/.git`) !== 'missing') break
+    }
+    dirs.push(...above)
+  }
+  return dirs.map((d) => {
+    const file = d === projectRoot ? '.codex/config.toml' : `${posix.relative(projectRoot, d)}/.codex/config.toml`
+    return readLayer('project', file, reader.readText(`${d}/.codex/config.toml`))
+  })
+}
+
 export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { layers: CodexLayers; managedLayer: ManagedLayer } {
   const win = ctx.platform === 'win32'
   const managedAbs = win ? `${ctx.home}/.codex/managed_config.toml` : `${ETC}/managed_config.toml`
@@ -86,7 +112,7 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
     requirements: win ? missing('managed', 'requirements.toml') : readLayer('managed', `${ETC}/requirements.toml`, reader.readText(`${ETC}/requirements.toml`)),
     system: win ? missing('system', 'config.toml') : readLayer('system', `${ETC}/config.toml`, reader.readText(`${ETC}/config.toml`)),
     user: readLayer('user', '~/.codex/config.toml', reader.readText(`${ctx.home}/.codex/config.toml`)),
-    project: readLayer('project', '.codex/config.toml', reader.readText(`${ctx.projectRoot}/.codex/config.toml`)),
+    project: readProjectChain(reader, ctx.projectRoot),
   }
   // A server-delivered or device-management layer cannot be seen on disk, so absent files are "not visible", never "none".
   const read = layers.managed.state === 'ok' || layers.requirements.state === 'ok'
@@ -298,6 +324,12 @@ const PROFILE_KIND = new Map<string, SandboxKind>([
   [':read-only', 'read-only'], [':workspace', 'workspace-write'], [':danger-full-access', 'danger-full-access'],
 ])
 
+/** Keys that decide a cell, checked for a managed default that a project file also sets. */
+const CONTESTED_KEYS: readonly (readonly string[])[] = [
+  ['sandbox_mode'], ['approval_policy'], ['approvals_reviewer'], ['default_permissions'],
+  ['sandbox_workspace_write', 'writable_roots'], ['sandbox_workspace_write', 'network_access'], ['features', 'network_proxy'],
+]
+
 type ApprovalKind = 'ask' | 'never' | null
 
 function outsideRoots(value: unknown, home: string, projectRoot: string): string[] | null {
@@ -325,7 +357,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
     if (l.state === 'ok') caseLayers.push({ layer: l.layer, file: l.file, toml, prefix })
   }
   add(layers.managed)
-  if (spec.projectApplies) add(layers.project)
+  if (spec.projectApplies) for (const l of layers.project) add(l)
   if (spec.profile) add({ ...layers.user, layer: 'profile' }, spec.profile.table, `profiles.${esc(spec.profile.name)}.`)
   add(layers.user)
   add(layers.system)
@@ -333,20 +365,38 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
   const sources: Source[] = []
   // What the file says but this case does not apply stays visible, marked as ignored.
   const ignoredKeys = ['sandbox_mode', 'approval_policy', 'approvals_reviewer', 'default_permissions']
-  if (!spec.projectApplies && layers.project.state === 'ok') {
-    for (const k of ignoredKeys) {
-      const v = get(layers.project.toml, [k])
-      if (v !== undefined) sources.push(src('project', layers.project.file, k, v, true))
+  if (!spec.projectApplies) {
+    for (const l of layers.project) {
+      if (l.state !== 'ok') continue
+      for (const k of ignoredKeys) {
+        const v = get(l.toml, [k])
+        if (v !== undefined) sources.push(src('project', l.file, k, v, true))
+      }
     }
   }
 
   const blocked: Source[] = []
-  const applicable: CodexLayer[] = [layers.managed, layers.requirements, layers.system, layers.user, ...(spec.projectApplies ? [layers.project] : [])]
+  const applicable: CodexLayer[] = [layers.managed, layers.requirements, layers.system, layers.user, ...(spec.projectApplies ? layers.project : [])]
   for (const l of applicable) if (l.state === 'unreadable') blocked.push(src(l.layer, l.file, 'file', l.why ?? 'unreadable'))
   const done = (value: string | null, extra: Source[], axes?: Axes): CaseResult => ({
     spec, value, sources: dedupe([...sources, ...extra]), axes: axes ?? notJudgedAxes(dedupe([...sources, ...extra])),
   })
   if (blocked.length > 0) return done(null, blocked)
+
+  // A managed default and a project file that set the same key: the vendor pages give the order of managed defaults over
+  // the user file, not over a project file, so this is not judged.
+  if (spec.projectApplies && layers.managed.state === 'ok') {
+    const clash: Source[] = []
+    for (const path of CONTESTED_KEYS) {
+      const m = get(layers.managed.toml, path)
+      if (m === undefined) continue
+      for (const l of layers.project) {
+        const v = l.state === 'ok' ? get(l.toml, path) : undefined
+        if (v !== undefined) clash.push(src('managed', layers.managed.file, path.join('.'), m), src('project', l.file, path.join('.'), v))
+      }
+    }
+    if (clash.length > 0) return done(null, clash)
+  }
 
   // approval_policy and the reviewer
   const apPick = pick(caseLayers, ['approval_policy'])
@@ -371,7 +421,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
 
   // sandbox
   const smPick = pick(caseLayers, ['sandbox_mode'])
-  const anySandboxKey = [layers.managed, layers.system, layers.user, ...(spec.projectApplies ? [layers.project] : [])]
+  const anySandboxKey = [layers.managed, layers.system, layers.user, ...(spec.projectApplies ? layers.project : [])]
     .some((l) => l.state === 'ok' && has(l.toml, 'sandbox_mode')) || (spec.profile !== null && has(spec.profile.table, 'sandbox_mode'))
   const dpFrom: CaseLayer[] = layers.requirements.state === 'ok'
     ? [{ layer: 'managed', file: layers.requirements.file, toml: layers.requirements.toml, prefix: '' }, ...caseLayers]
@@ -521,16 +571,16 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
     'execution-policy rules are not read',
   ]
   const trust = trustOf(input.layers.user, input.projectRoot)
-  const unreadable = [input.layers.managed, input.layers.requirements, input.layers.system, input.layers.user, input.layers.project]
+  const unreadable = [input.layers.managed, input.layers.requirements, input.layers.system, input.layers.user, ...input.layers.project]
     .filter((l) => l.state === 'unreadable')
     .map((l) => ({ layer: l.layer, file: l.file, why: l.why ?? 'unreadable' }))
   const mcpServers: CodexFacts['mcpServers'] = []
-  for (const l of [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]) {
+  for (const l of [input.layers.managed, ...input.layers.project, input.layers.user, input.layers.system]) {
     const t = l.state === 'ok' ? get(l.toml, ['mcp_servers']) : undefined
     if (isTable(t)) for (const name of Object.keys(t)) mcpServers.push({ name: esc(name), layer: l.layer, file: l.file })
   }
   const proxyPick = pick(
-    [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]
+    [input.layers.managed, ...input.layers.project, input.layers.user, input.layers.system]
       .filter((l) => l.state === 'ok').map((l) => ({ layer: l.layer, file: l.file, toml: l.toml, prefix: '' })),
     ['features', 'network_proxy'],
   )
