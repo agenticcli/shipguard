@@ -176,6 +176,9 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (wide && changed.length > 0) notes.push(`${changed[0]}. ${APPROVE_HINT}`)
   if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
   if (refusal) notes.push(refusal)
+  // A project file that could not be read or understood is said once, never counted as none.
+  const projectUnread = (g.report.localFacts.found ?? []).filter((r) => r.project === null).map((r) => r.kind)
+  if (projectUnread.length > 0) notes.push(`The project's ${projectUnread.join(', ')} could not be read, so they are not counted.`)
   // A lock that cannot be trusted or read is said once; "no approved setup yet" and "all quiet" print nothing.
   if (UNTRUSTED_LOCK.includes(check.state)) notes.push(renderCheckLines(check, now).filter((l) => l !== APPROVE_HINT).join(' '))
   if (wide) {
