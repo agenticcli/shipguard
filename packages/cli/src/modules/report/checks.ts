@@ -1,0 +1,255 @@
+/**
+ * report/checks.ts: the Free checks, exactly as many as the code can answer today. One check is one question with its own fix;
+ * it is never multiplied by the agents or the files it looks at. A check that cannot run says why, with a fixed reason.
+ *
+ *   Agent permissions   4 cells, starting mode, policy layer, run-any-program rules, door a, door b (two agents needed)
+ *   Servers and hooks   version not fixed, launch unknown, approved without asking, outside sandbox, token typed in, hook download
+ *   Keys within reach   one question over the closed list of key file paths
+ */
+import { maskRule } from '../agent-card/doors.js'
+import type { AxisKey } from '../agent-card/axes.js'
+import type { KeyFilePresence } from '../agent-card/cred-presence.js'
+import { REASON } from './constants.js'
+import type { Basis } from './confidence.js'
+import { nameList, safeName } from './text.js'
+import type { DimensionId, ReportAgent, ReportInput, Severity } from './types.js'
+
+export interface CheckHit {
+  title: string
+  severity: Severity
+  evidence: { path: string; key?: string }
+  fix: string
+}
+
+export interface CodeCheck {
+  id: string
+  dimension: DimensionId
+  practice: string
+  basis: Basis
+  ran: boolean
+  /** When it did not run: a fixed reason, and the file when the reason names one. */
+  reason?: string
+  file?: string
+  /** When it ran and the practice is not followed. */
+  hit?: CheckHit
+}
+
+/** A line under an area that is not tied to one check (a source nobody reads yet). */
+export interface InfoLine { dimension: DimensionId; reason: string; file?: string }
+
+const ran = (c: Omit<CodeCheck, 'ran'>, hit?: CheckHit): CodeCheck => ({ ...c, ran: true, ...(hit ? { hit } : {}) })
+const notRun = (c: Omit<CodeCheck, 'ran'>, reason: string, file?: string): CodeCheck => ({ ...c, ran: false, reason, ...(file !== undefined ? { file } : {}) })
+
+// ---------------------------------------------------------------------------------------------
+// Agent permissions
+// ---------------------------------------------------------------------------------------------
+
+const CELLS: Record<AxisKey, { practice: string; phrase: string; severity: Severity; fix: string }> = {
+  runPrograms: { practice: 'Ask before running programs', phrase: 'runs programs without asking', severity: 'high', fix: 'Remove the always-allow rules that run programs, so the agent asks first.' },
+  writeOutsideProject: { practice: 'Ask before writing outside the project', phrase: 'writes outside the project without asking', severity: 'medium', fix: 'Keep file writes inside the project, or make the agent ask before writing elsewhere.' },
+  network: { practice: 'Ask before using the network', phrase: 'reaches the network without asking', severity: 'medium', fix: 'Make the agent ask before it reaches the network.' },
+  readKeyFiles: { practice: 'Ask before reading key files', phrase: 'reads key files without asking', severity: 'medium', fix: 'Deny reads of key files, or make the agent ask first.' },
+}
+
+/** What one agent says about one check: it ran and (maybe) is open, or it did not run. */
+type AgentState = { state: 'open' } | { state: 'closed' } | { state: 'not-run'; reason: string; file?: string }
+
+/** The first file that could not be read, if this agent has any: every check its settings feed did not run. */
+const unreadableOf = (a: ReportAgent): AgentState | null =>
+  a.unreadable.length > 0 ? { state: 'not-run', reason: REASON.couldNotRead, file: safeName(a.unreadable[0]!) } : null
+
+function combine(states: AgentState[], base: Omit<CodeCheck, 'ran'>, hitOf: (openIdx: number[]) => CheckHit): CodeCheck {
+  const open = states.flatMap((s, i) => (s.state === 'open' ? [i] : []))
+  if (open.length > 0) return ran(base, hitOf(open))
+  const missing = states.find((s): s is Extract<AgentState, { state: 'not-run' }> => s.state === 'not-run')
+  if (missing) return notRun(base, missing.reason, missing.file)
+  return ran(base)
+}
+
+function permissionChecks(input: ReportInput): CodeCheck[] {
+  const agents = input.localFacts.agents
+  const out: CodeCheck[] = []
+  const name = (i: number): string => safeName(agents[i]!.name)
+  const names = (idx: number[]): string => nameList(idx.map((i) => agents[i]!.name))
+  const noAgents = (base: Omit<CodeCheck, 'ran'>): CodeCheck => notRun(base, REASON.notSeen)
+
+  for (const axis of ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles'] as const) {
+    const c = CELLS[axis]
+    const base = { id: `permissions.cell.${axis}`, dimension: 'permissions', practice: c.practice, basis: 'direct' } as const
+    if (agents.length === 0) { out.push(noAgents(base)); continue }
+    const states = agents.map((a): AgentState => {
+      const u = unreadableOf(a)
+      if (u) return u
+      const cell = a.axes[axis]
+      if (!cell.judged || cell.value === null) return { state: 'not-run', reason: REASON.notSeen }
+      return cell.value === 'silent' ? { state: 'open' } : { state: 'closed' }
+    })
+    out.push(combine(states, base, (idx) => ({
+      title: `${names(idx)} ${c.phrase}`, severity: c.severity, evidence: { path: safeName(agents[idx[0]!]!.id), key: axis }, fix: c.fix,
+    })))
+  }
+
+  const modeBase = { id: 'permissions.mode', dimension: 'permissions', practice: 'Start in a mode that asks', basis: 'direct' } as const
+  if (agents.length === 0) out.push(noAgents(modeBase))
+  else {
+    out.push(combine(agents.map((a): AgentState => {
+      const u = unreadableOf(a)
+      if (u) return u
+      if (a.mode === null) return { state: 'not-run', reason: REASON.notSeen }
+      return a.mode === 'bypassPermissions' ? { state: 'open' } : { state: 'closed' }
+    }), modeBase, (idx) => ({
+      title: `${names(idx)} starts in a mode that asks nothing`, severity: 'high', evidence: { path: safeName(agents[idx[0]!]!.id), key: 'mode' },
+      fix: 'Start in a mode that asks before it acts.',
+    })))
+  }
+
+  const layerBase = { id: 'permissions.policy-layer', dimension: 'permissions', practice: 'See the organization policy layer', basis: 'direct' } as const
+  if (agents.length === 0) out.push(noAgents(layerBase))
+  else out.push(agents.some((a) => a.managedLayer === 'not-visible') ? notRun(layerBase, REASON.notSeen) : ran(layerBase))
+
+  const anyBase = { id: 'permissions.run-anything', dimension: 'permissions', practice: 'No always-allow rule that runs any program', basis: 'direct' } as const
+  if (agents.length === 0) out.push(noAgents(anyBase))
+  else {
+    out.push(combine(agents.map((a): AgentState => {
+      const u = unreadableOf(a)
+      if (u) return u
+      return a.runAnything.length > 0 ? { state: 'open' } : { state: 'closed' }
+    }), anyBase, (idx) => {
+      const first = agents[idx[0]!]!
+      return {
+        title: `${names(idx)} runs any program: ${safeName(maskRule(first.runAnything[0]!))}`, severity: 'high',
+        evidence: { path: safeName(first.id), key: safeName(maskRule(first.runAnything[0]!)) },
+        fix: 'Remove the always-allow rule that runs any program, or name the one program it may run.',
+      }
+    }))
+  }
+
+  for (const id of ['a', 'b'] as const) {
+    const base = {
+      id: `permissions.door.${id}`, dimension: 'permissions', basis: 'pattern',
+      practice: id === 'a' ? 'An agent cannot change its own settings unasked' : "An agent cannot change another agent's settings unasked",
+    } as const
+    if (id === 'b' && agents.length < 2) continue
+    if (agents.length === 0) { out.push(noAgents(base)); continue }
+    const found = input.doors.doors.filter((d) => d.id === id)
+    if (found.length > 0) {
+      const d = found[0]!
+      const who = safeName(agents.find((a) => a.id === d.agent)?.name ?? d.agent)
+      out.push(ran(base, {
+        title: id === 'a' ? `${who} can change its own settings` : `${who} can change ${safeName(agents.find((a) => a.id === d.target)?.name ?? String(d.target))} settings`,
+        severity: 'medium', evidence: { path: safeName(d.files[0] ?? d.agent), key: `door ${id}` },
+        fix: id === 'a' ? 'Deny writes to the agent settings files, or start in a mode that asks before it edits.' : 'Deny writes to the other agent settings files, or make the agent ask before it edits them.',
+      }))
+      continue
+    }
+    if (input.doors.notSeen.some((n) => n.door === id)) { out.push(notRun(base, REASON.notSeen)); continue }
+    const u = agents.map(unreadableOf).find((s) => s !== null)
+    out.push(u && u.state === 'not-run' ? notRun(base, u.reason, u.file) : ran(base))
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Servers and hooks
+// ---------------------------------------------------------------------------------------------
+
+function serverChecks(input: ReportInput): CodeCheck[] {
+  const s = input.localFacts.servers
+  const bases = [
+    { id: 'servers.version-not-fixed', practice: 'Fix the version of each tool server', basis: 'pattern' },
+    { id: 'servers.launch-unknown', practice: 'Tool server launch can be read', basis: 'pattern' },
+    { id: 'servers.approved-without-asking', practice: 'Ask before approving project tool servers', basis: 'direct' },
+    { id: 'servers.outside-sandbox', practice: 'Tool servers and hooks run inside the sandbox', basis: 'direct' },
+    { id: 'servers.token-typed-in', practice: 'No secret typed into a tool server', basis: 'pattern' },
+    { id: 'servers.hook-fetch-pipe', practice: 'No hook downloads and runs code', basis: 'pattern' },
+  ] as const
+  const withDim = bases.map((b) => ({ ...b, dimension: 'servers' as const }))
+  const firstUnreadable = s.unreadable[0] !== undefined ? safeName(s.unreadable[0]) : undefined
+  if (!s.read) return withDim.map((b) => (firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : notRun(b, REASON.notSeen)))
+
+  const where = (file: string | undefined, fallback: string): string => safeName(file ?? fallback)
+  const versions = s.servers.filter((x) => x.versionNotFixed)
+  const unknown = s.servers.filter((x) => x.launchUnknown)
+  const tokens = s.servers.filter((x) => x.tokenTypedIn)
+  const hooks = s.hooks.filter((h) => h.fetchPipe)
+  const hits: (CheckHit | null)[] = [
+    versions.length > 0 ? {
+      title: `${nameList(versions.map((x) => x.name))}: version not fixed`, severity: 'medium',
+      evidence: { path: where(versions[0]!.file, 'project tool servers'), key: safeName(versions[0]!.name) },
+      fix: 'Pin each tool server to one exact version.',
+    } : null,
+    unknown.length > 0 ? {
+      title: `${nameList(unknown.map((x) => x.name))}: launch not understood`, severity: 'low',
+      evidence: { path: where(unknown[0]!.file, 'project tool servers'), key: safeName(unknown[0]!.name) },
+      fix: 'Write the launch command in a plain form, so what it starts can be read.',
+    } : null,
+    s.approvedWithoutAsking ? {
+      title: 'Every project tool server is approved without asking', severity: 'medium',
+      evidence: { path: 'settings', key: 'enableAllProjectMcpServers' },
+      fix: 'Turn off the setting that approves every project tool server, and approve them one by one.',
+    } : null,
+    s.runsOutsideSandbox && s.servers.length + s.hooks.length > 0 ? {
+      title: 'Tool servers and hooks run outside the sandbox', severity: 'medium',
+      evidence: { path: where(s.servers[0]?.file ?? s.hooks[0]?.file, 'project'), key: 'sandbox' },
+      fix: 'Run tool servers and hooks only from sources you trust, or do not start them while the sandbox is on.',
+    } : null,
+    tokens.length > 0 ? {
+      title: `${nameList(tokens.map((x) => x.name))}: token typed in`, severity: 'high',
+      evidence: { path: where(tokens[0]!.file, 'project tool servers'), key: safeName(tokens[0]!.name) },
+      fix: 'Move the token out of the file and read it from the environment.',
+    } : null,
+    hooks.length > 0 ? {
+      title: `${nameList(hooks.map((h) => h.name))}: hook downloads and runs code`, severity: 'high',
+      evidence: { path: where(hooks[0]!.file, 'project hooks'), key: safeName(hooks[0]!.name) },
+      fix: 'Do not pipe a download into a shell in a hook. Save the script, read it, then run it.',
+    } : null,
+  ]
+  // A file that could not be read means a clean answer is not proven: only a hit counts as run.
+  return withDim.map((b, i) => {
+    const hit = hits[i]
+    if (hit) return ran(b, hit)
+    return firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : ran(b)
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Keys within reach
+// ---------------------------------------------------------------------------------------------
+
+function keyCheck(input: ReportInput): { check: CodeCheck; info: InfoLine[] } {
+  const base = { id: 'keys.files', dimension: 'keys', practice: 'Keep key files out of reach', basis: 'direct' } as const
+  const info: InfoLine[] = []
+  const { project, home } = input.keyFiles
+  if (home === null) info.push({ dimension: 'keys', reason: REASON.homeFolderNotRead })
+  const all: KeyFilePresence[] = [...project, ...(home ?? [])]
+  const present = all.filter((k) => k.exists === true)
+  if (present.length > 0) {
+    const first = present[0]!
+    const others = present.length - 1
+    const where = first.ownerOnly === false ? ` (readable by others, mode ${first.mode ?? 'unknown'})` : first.mode !== null ? ` (mode ${first.mode})` : ''
+    return {
+      info,
+      check: ran(base, {
+        title: `${safeName(first.name)} within reach${where}${others > 0 ? ` and ${others} more` : ''}`, severity: 'medium',
+        evidence: { path: safeName(first.name) },
+        fix: 'Keep key files out of the project folder, or deny the agent access to them.',
+      }),
+    }
+  }
+  // A project path that could not be checked is not a clean answer.
+  const unread = project.find((k) => k.exists === null)
+  if (unread) return { info, check: notRun(base, REASON.notSeen) }
+  const homeUnread = (home ?? []).some((k) => k.exists === null)
+  if (homeUnread) info.push({ dimension: 'keys', reason: REASON.homeFolderNotRead })
+  return { info, check: ran(base) }
+}
+
+/** Every Free check, in the order the areas are printed. */
+export function codeChecks(input: ReportInput): { checks: CodeCheck[]; info: InfoLine[] } {
+  const info: InfoLine[] = []
+  const { launchFlagsRead = false, toolDescriptionsRead = false, servers } = input.localFacts
+  if (!launchFlagsRead) info.push({ dimension: 'permissions', reason: REASON.launchFlagsNotRead })
+  if (!toolDescriptionsRead && servers.servers.length > 0) info.push({ dimension: 'servers', reason: REASON.toolDescriptionsNotRead })
+  const keys = keyCheck(input)
+  return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check], info: [...info, ...keys.info] }
+}
