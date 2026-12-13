@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { mkdtempSync, writeFileSync, symlinkSync, rmSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,8 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'reach-reader-'))
   writeFileSync(join(dir, 'a.json'), '{"x":1}')
   symlinkSync(join(dir, 'a.json'), join(dir, 'link.json'))
+  mkdirSync(join(dir, 'sub'))
+  symlinkSync(join(dir, 'sub'), join(dir, 'sublink'))
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -24,6 +26,18 @@ describe('fsReader', () => {
     expect(fsReader.readLink(join(dir, 'link.json'))).toBe(join(dir, 'a.json'))
     expect(fsReader.readLink(join(dir, 'a.json'))).toBeNull()
     expect(fsReader.readLink(join(dir, 'nope'))).toBeNull()
+  })
+})
+
+describe('fsReader.listDir', () => {
+  it('lists names with their kind, reports a missing folder, never follows a linked folder', () => {
+    const r = fsReader.listDir!(dir)
+    expect(r.state).toBe('ok')
+    const kinds = Object.fromEntries(r.state === 'ok' ? r.entries.map((e) => [e.name, e.kind]) : [])
+    expect(kinds).toMatchObject({ 'a.json': 'file', 'link.json': 'link', sub: 'dir', sublink: 'link' })
+    expect(fsReader.listDir!(join(dir, 'nope'))).toEqual({ state: 'missing' })
+    expect(fsReader.listDir!(join(dir, 'sublink')).state).toBe('unreadable')
+    expect(fsReader.listDir!(join(dir, 'a.json')).state).toBe('unreadable')
   })
 })
 

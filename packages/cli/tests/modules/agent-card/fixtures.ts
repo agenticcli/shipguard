@@ -2,7 +2,7 @@
  * Synthetic fixtures for the agent reach tests. Everything here is made up: fake paths under /home/user and
  * /work/app, no content copied from a real home folder.
  */
-import type { KeyFileRef, PathKind, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
+import type { DirList, KeyFileRef, PathKind, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
 
 export const HOME = '/home/user'
 export const PROJECT = '/work/app'
@@ -26,6 +26,19 @@ export function memoryReader(files: Record<string, string | { symlink: true } | 
       if (f !== undefined) return 'file'
       const below = `${p}/`
       return Object.keys(files).some((k) => k.startsWith(below)) || Object.keys(links).some((k) => k.startsWith(below)) ? 'dir' : 'missing'
+    },
+    listDir(p: string): DirList {
+      const below = `${p}/`
+      const names = new Map<string, PathKind>()
+      for (const k of [...Object.keys(files), ...Object.keys(links)]) {
+        if (!k.startsWith(below)) continue
+        const rest = k.slice(below.length)
+        const name = rest.split('/')[0]!
+        if (rest.includes('/')) names.set(name, 'dir')
+        else names.set(name, k in links ? 'link' : 'file')
+      }
+      if (names.size === 0) return { state: 'missing' }
+      return { state: 'ok', entries: [...names].map(([name, kind]) => ({ name, kind })).sort((a, b) => (a.name < b.name ? -1 : 1)) }
     },
   }
 }

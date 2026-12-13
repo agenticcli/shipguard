@@ -116,9 +116,19 @@ export interface ReachReader {
   readLink(absPath: string): string | null
   /** What is at this path, from file metadata only (nothing is opened or followed). "other" = anything else, or metadata that could not be read. */
   pathKind(absPath: string): PathKind
+  /**
+   * The names in a real folder (a link to a folder is refused, never followed). Optional: a reader without it cannot
+   * show skill, sub-agent or saved-rule files, and the resolvers then leave those out and say nothing more.
+   */
+  listDir?(absPath: string): DirList
 }
 
 export type PathKind = 'missing' | 'file' | 'dir' | 'link' | 'other'
+
+export type DirList =
+  | { state: 'ok'; entries: { name: string; kind: PathKind }[] }
+  | { state: 'missing' }
+  | { state: 'unreadable'; why: string }
 
 /** A file that usually holds keys, as found on this machine (names and place only; never contents). */
 export interface KeyFileRef {

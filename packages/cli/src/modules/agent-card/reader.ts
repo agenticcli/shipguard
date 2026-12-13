@@ -4,8 +4,8 @@
  */
 import { lstatSync, readlinkSync } from 'node:fs'
 import { logger } from '../../utils/logger.js'
-import { MAX_ITEM_BYTES, readRegularFile } from '../agent-inventory/read.js'
-import type { PathKind, ReachReader, TextRead } from './axes.js'
+import { MAX_ITEM_BYTES, listRealDir, readRegularFile } from '../agent-inventory/read.js'
+import type { DirList, PathKind, ReachReader, TextRead } from './axes.js'
 
 export const fsReader: ReachReader = {
   readText(absPath: string): TextRead {
@@ -40,6 +40,17 @@ export const fsReader: ReachReader = {
       if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
       logger.debug(`agent-card: cannot read file metadata (${code ?? 'error'})`)
       return 'other'
+    }
+  },
+  listDir(absPath: string): DirList {
+    const r = listRealDir(absPath)
+    switch (r.state) {
+      case 'ok':
+        return { state: 'ok', entries: r.entries.map((e) => ({ name: e.name, kind: e.isSymbolicLink() ? 'link' : e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'other' })) }
+      case 'missing': return { state: 'missing' }
+      case 'symlink': return { state: 'unreadable', why: 'symbolic link, not followed' }
+      case 'not-dir': return { state: 'unreadable', why: 'not a folder' }
+      default: return { state: 'unreadable', why: r.why }
     }
   },
 }

@@ -24,6 +24,7 @@ import { MANAGED } from '../agent-inventory/machine.js'
 import { RANK, asObject, claudeStartMode, dedupeSources, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
 import { classifyRule, parseRule, ruleReach, type RuleClass, type Unmodeled } from './run-anything.js'
 import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
+import { applyClaudeDepth, type ClaudeDepthFacts } from './depth-claude.js'
 
 // ---------------------------------------------------------------------------------------------
 // Reading the files
@@ -645,11 +646,12 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
 }
 
 /** The Claude Code resolver: reads the files and the install link, then resolves. */
-export const claudeResolver: Resolver<ClaudeFacts> = {
+export const claudeResolver: Resolver<ClaudeFacts & ClaudeDepthFacts> = {
   id: 'claude-code',
   resolve(reader, ctx) {
     const { layers, managedLayer } = readClaudeLayers(reader, ctx)
     const version = versionFromInstallLink(reader, ctx.home, ctx.platform)
-    return resolveClaude({ layers, version, home: ctx.home, projectRoot: ctx.projectRoot, ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}), ...(ctx.projectTrust ? { projectTrust: ctx.projectTrust } : {}), managedLayer })
+    const base = resolveClaude({ layers, version, home: ctx.home, projectRoot: ctx.projectRoot, ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}), ...(ctx.projectTrust ? { projectTrust: ctx.projectTrust } : {}), managedLayer })
+    return applyClaudeDepth(base, reader, ctx, layers)
   },
 }
