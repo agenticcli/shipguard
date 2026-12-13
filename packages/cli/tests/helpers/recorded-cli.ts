@@ -9,29 +9,26 @@
  * not depend on that env: every CLI run gets a NODE_OPTIONS preload that REPLACES global fetch with
  * a recorder, so an attempted send is written to a log and answered locally, never put on the wire.
  *
- * Builds: `buildVariant('dev' | 'published', tag)` compiles the CLI with tsup into
- * node_modules/.cache/sg-test-builds/<tag>-<kind> (inside the package so `re2js` etc. resolve).
- * `published` sets SHIPGUARD_PUBLISHED_BUILD=1, exactly like `pnpm build:publish`.
+ * Builds: `buildVariant('dev' | 'published', tag)` returns the path of the CLI compiled with tsup, built once per
+ * suite run (see tests/helpers/sg-builds.ts). `published` sets SHIPGUARD_PUBLISHED_BUILD=1, exactly like
+ * `pnpm build:publish`.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { inject } from 'vitest'
 import { spawnNode } from './spawn-cli.js'
+import { buildOnDemand, type BuildKind } from './sg-builds.js'
 
-const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+export type { BuildKind }
 
-export type BuildKind = 'dev' | 'published'
-
-export function buildVariant(kind: BuildKind, tag: string): string {
-  const out = join(pkgRoot, 'node_modules', '.cache', 'sg-test-builds', `${tag}-${kind}`)
-  execFileSync('npx', ['tsup', '--out-dir', out, '--onSuccess', ''], {
-    cwd: pkgRoot,
-    stdio: 'pipe',
-    env: { ...process.env, SHIPGUARD_PUBLISHED_BUILD: kind === 'published' ? '1' : '' },
-  })
-  return join(out, 'cli.js')
+/**
+ * Path of the built cli.js of one variant. The suite builds each variant once (tests/setup/global-builds.ts); a file
+ * run without that setup builds it on demand. `_tag` is kept so call sites read as before; builds are no longer per tag.
+ */
+export function buildVariant(kind: BuildKind, _tag: string): string {
+  return inject('sgBuilds')?.[kind] ?? buildOnDemand(kind)
 }
 
 export interface Attempt {
