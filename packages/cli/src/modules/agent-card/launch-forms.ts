@@ -65,7 +65,100 @@ export function splitWords(line: string): string[] | null {
 
 const FETCHERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod', 'fetch', 'nc', 'ncat'])
 const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'python', 'python2', 'python3', 'node', 'perl', 'ruby', 'php', 'iex', 'invoke-expression', 'pwsh', 'powershell', 'eval', 'source', '.'])
-const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'doas'])
+const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'doas', 'timeout', 'stdbuf'])
+
+interface PrefixOptions {
+  /** Short options that take a value (`-u root`, or attached `-uroot`). */
+  value: string
+  /** Short options that take none. */
+  plain: string
+  /** Long options without and with a value (`--opt`, `--opt=x`, `--opt x`). */
+  longPlain: readonly string[]
+  longValue: readonly string[]
+  /** Plain words that follow the options before the program (`timeout 10 cmd`). */
+  positional?: number
+  /** `-5` is an option (nice). */
+  numeric?: boolean
+}
+
+const PREFIX_OPTIONS: Record<string, PrefixOptions> = {
+  sudo: {
+    value: 'ugphpCDRTUrt',
+    plain: 'EHnSbkKvAPBis',
+    longPlain: ['--preserve-env', '--set-home', '--non-interactive', '--stdin', '--login', '--shell', '--background', '--reset-timestamp', '--remove-timestamp', '--askpass', '--preserve-groups'],
+    longValue: ['--user', '--group', '--host', '--prompt', '--chdir', '--chroot', '--role', '--type', '--close-from', '--other-user'],
+  },
+  doas: { value: 'uC', plain: 'ns', longPlain: [], longValue: [] },
+  env: { value: 'uC', plain: 'i0v', longPlain: ['--ignore-environment', '--null', '--debug'], longValue: ['--unset', '--chdir'] },
+  nice: { value: 'n', plain: '', longPlain: [], longValue: ['--adjustment'], numeric: true },
+  timeout: { value: 'ks', plain: 'v', longPlain: ['--foreground', '--preserve-status', '--verbose'], longValue: ['--kill-after', '--signal'], positional: 1 },
+  time: { value: 'fo', plain: 'pva', longPlain: ['--portability', '--verbose', '--append'], longValue: ['--format', '--output'] },
+  nohup: { value: '', plain: '', longPlain: [], longValue: [] },
+  command: { value: '', plain: 'p', longPlain: [], longValue: [] },
+  exec: { value: 'a', plain: 'cl', longPlain: [], longValue: [] },
+  stdbuf: { value: 'ioe', plain: '', longPlain: [], longValue: ['--input', '--output', '--error'] },
+}
+
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
+
+/**
+ * Where the program starts in a stage's words, after env assignments and wrappers and their options (`sudo -E -u root`,
+ * `nice -n 5`, `timeout 10`). `unknown`: a wrapper has an option we do not read, so what runs after it cannot be told, and the
+ * answer is "not judged", never "nothing runs".
+ */
+function skipPrefix(words: readonly string[]): { at: number; unknown: boolean; packageConfigInEnv: boolean } {
+  let i = 0
+  let packageConfigInEnv = false
+  while (i < words.length) {
+    const w = words[i]
+    if (w === '') {
+      i++
+      continue
+    }
+    if (ASSIGNMENT.test(w)) {
+      if (/^npm_config_/i.test(w)) packageConfigInEnv = true
+      i++
+      continue
+    }
+    const name = baseName(w.replace(/^["'(]+/, ''))
+    const spec = PREFIX_OPTIONS[name]
+    if (!PREFIX_WORDS.has(name) || spec === undefined) break
+    i++
+    while (i < words.length && words[i].startsWith('-') && words[i] !== '-') {
+      const o = words[i]
+      if (o === '--') {
+        i++
+        break
+      }
+      if (o.startsWith('--')) {
+        const eq = o.indexOf('=')
+        const base = eq < 0 ? o : o.slice(0, eq)
+        if (spec.longValue.includes(base)) i += eq < 0 ? 2 : 1
+        else if (spec.longPlain.includes(base)) i++
+        else return { at: i, unknown: true, packageConfigInEnv }
+        continue
+      }
+      if (spec.numeric && /^-\d+$/.test(o)) {
+        i++
+        continue
+      }
+      let consumed = 1
+      for (let k = 1; k < o.length; k++) {
+        const ch = o[k]
+        if (spec.value.includes(ch)) {
+          if (k === o.length - 1) consumed = 2 // the value is the next word; otherwise it is attached (`-uroot`)
+          break
+        }
+        if (!spec.plain.includes(ch)) return { at: i, unknown: true, packageConfigInEnv }
+      }
+      i += consumed
+    }
+    for (let k = 0; k < (spec.positional ?? 0) && i < words.length && !ASSIGNMENT.test(words[i]); k++) i++
+  }
+  return { at: Math.min(i, words.length), unknown: false, packageConfigInEnv }
+}
+
+const stageWordList = (stage: string): string[] => splitWords(stage.trim()) ?? stage.trim().split(/\s+/)
 
 /** Split a shell line at `&&`, `||`, `;`, newline (chunks), outside quotes. Each chunk is then split at a single `|` (stages). */
 function chunksOf(line: string): string[][] {
@@ -108,12 +201,9 @@ function chunksOf(line: string): string[][] {
 
 /** The program a shell stage runs: env assignments and wrappers such as `sudo` skipped, folder and `.exe` removed. */
 function stageProgram(stage: string): string {
-  const words = stage.trim().split(/\s+/)
-  for (const w of words) {
-    if (w === '' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || PREFIX_WORDS.has(w.toLowerCase()) || w.startsWith('-')) continue
-    return baseName(w.replace(/^["'(]+/, ''))
-  }
-  return ''
+  const words = stageWordList(stage)
+  const p = skipPrefix(words)
+  return p.unknown || p.at >= words.length ? '' : baseName(words[p.at].replace(/^["'(]+/, ''))
 }
 
 const SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:(?:sudo|env|command)\s+)*(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b/i
@@ -127,10 +217,10 @@ const SHELL_PROGRAMS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
 
 /** The words of a stage after the wrappers (`sudo`, `env A=b`, options of a wrapper): [program, ...arguments]. */
 function stageWords(stage: string): string[] {
-  const words = splitWords(stage.trim()) ?? stage.trim().split(/\s+/)
-  let i = 0
-  while (i < words.length && (words[i] === '' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || PREFIX_WORDS.has(words[i].toLowerCase()) || words[i].startsWith('-'))) i++
-  return words.slice(i).map((w, k) => (k === 0 ? baseName(w.replace(/^["'(]+/, '')) : w))
+  const words = stageWordList(stage)
+  const p = skipPrefix(words)
+  if (p.unknown) return []
+  return words.slice(p.at).map((w, k) => (k === 0 ? baseName(w.replace(/^["'(]+/, '')) : w))
 }
 
 /** Replace each fetch substitution (`$(curl ..)`, `<(curl ..)`, backticks) with a marker, so a word can be asked "is this the fetched text?". */
@@ -230,16 +320,74 @@ function executedInputs(words: string[]): string[] {
  * A structure test, not a phrase search: `echo "curl x | sh"`, `curl u -o file` and `curl u | bash ./local.sh` are not matches.
  */
 export function fetchesAndRuns(line: string): boolean {
-  for (const stages of chunksOf(line)) {
+  return fetchVerdict(line) === 'runs'
+}
+
+/** The file a fetcher stage writes: `-o f`, `--output f`, `-O f` (wget), `> f`. A name we cannot read as a plain word gives nothing. */
+function downloadedFiles(stage: string): string[] {
+  const w = stageWordList(stage)
+  const p = skipPrefix(w)
+  if (p.unknown || p.at >= w.length) return []
+  const prog = baseName(w[p.at])
+  if (!FETCHERS.has(prog)) return []
+  const out: string[] = []
+  const args = w.slice(p.at + 1)
+  const add = (v: string | undefined): void => {
+    if (v !== undefined && v !== '' && v !== '-' && !/[$`*?~]/.test(v)) out.push(v)
+  }
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (prog === 'curl' && (a === '-o' || a === '--output')) add(args[++i])
+    else if (prog === 'curl' && a.startsWith('--output=')) add(a.slice(9))
+    else if (prog === 'wget' && (a === '-O' || a === '--output-document')) add(args[++i])
+    else if (prog === 'wget' && a.startsWith('--output-document=')) add(a.slice(18))
+    else if (a === '>' || a === '>>') add(args[++i])
+    else if (/^>>?[^>&]/.test(a)) add(a.replace(/^>>?/, ''))
+  }
+  return out
+}
+
+const plainFile = (f: string): string => f.replace(/^(?:\.\/)+/, '')
+
+/** Does a stage run one of the named files, as the program itself or as the script of an interpreter? */
+function runsFile(stage: string, files: ReadonlySet<string>): boolean {
+  const w = stageWordList(stage)
+  const p = skipPrefix(w)
+  if (p.unknown || p.at >= w.length) return false
+  if (files.has(plainFile(w[p.at]))) return true
+  const words = stageWords(stage)
+  return INTERPRETERS.has(words[0] ?? '') && executedInputs(words).some((x) => files.has(plainFile(x)))
+}
+
+/**
+ * 'runs': a fetcher feeds an interpreter (pipe or substitution), or a file a fetcher wrote is run later in the same line.
+ * 'unknown': a wrapper after a fetcher has an option we do not read, so what it runs cannot be told.
+ */
+function fetchVerdict(line: string): 'runs' | 'unknown' | 'no' {
+  let unknown = false
+  const chunks = chunksOf(line)
+  for (let c = 0; c < chunks.length; c++) {
+    const stages = chunks[c]
     const progs = stages.map(stageProgram)
     const f = progs.findIndex((p) => FETCHERS.has(p))
-    if (f >= 0 && stages.slice(f + 1).some((st, k) => INTERPRETERS.has(progs[f + 1 + k]) && executedInputs(stageWords(st)).includes('stdin'))) return true
+    if (f >= 0) {
+      for (let k = f + 1; k < stages.length; k++) {
+        if (skipPrefix(stageWordList(stages[k])).unknown) unknown = true
+        else if (INTERPRETERS.has(progs[k]) && executedInputs(stageWords(stages[k])).includes('stdin')) return 'runs'
+      }
+    }
     for (const st of stages) {
       if (!INTERPRETERS.has(stageProgram(st)) || !SUBSTITUTED_FETCH.test(st)) continue
-      if (executedInputs(stageWords(markSubstitutions(st))).some((w) => w.includes(SUBST))) return true
+      if (executedInputs(stageWords(markSubstitutions(st))).some((w) => w.includes(SUBST))) return 'runs'
+    }
+    // Download to a file, run it later in the same line: the names have to be the same plain file name.
+    const files = new Set(stages.flatMap(downloadedFiles).map(plainFile))
+    if (files.size === 0) continue
+    for (let d = c; d < chunks.length; d++) {
+      if (chunks[d].some((st) => runsFile(st, files))) return 'runs'
     }
   }
-  return false
+  return unknown ? 'unknown' : 'no'
 }
 
 // ---- Version words ---------------------------------------------------------------------------------------------------
@@ -397,7 +545,7 @@ function pyFamily(launcher: string, rest: string[]): LaunchForm {
 
 // ---- Container images ------------------------------------------------------------------------------------------------
 
-const DOCKER_FLAGS_VALUE = new Set(['-e', '--env', '-v', '--volume', '-p', '--publish', '--name', '-w', '--workdir', '-u', '--user', '--network', '--net', '--entrypoint', '--mount', '-l', '--label', '--platform', '--env-file', '--cap-add', '--cap-drop', '-m', '--memory', '--cpus', '--restart', '--add-host', '--hostname', '-h', '--pull', '--security-opt', '--device', '--tmpfs', '--log-driver', '--ulimit', '--pid', '--ipc', '--runtime', '--user-agent', '--group-add', '-a', '--attach', '--cidfile', '--dns'])
+const DOCKER_FLAGS_VALUE = new Set(['-e', '--env', '-v', '--volume', '-p', '--publish', '--name', '-w', '--workdir', '-u', '--user', '--network', '--net', '--uts', '--userns', '--cgroupns', '--entrypoint', '--mount', '-l', '--label', '--platform', '--env-file', '--cap-add', '--cap-drop', '-m', '--memory', '--cpus', '--restart', '--add-host', '--hostname', '-h', '--pull', '--security-opt', '--device', '--tmpfs', '--log-driver', '--ulimit', '--pid', '--ipc', '--runtime', '--user-agent', '--group-add', '-a', '--attach', '--cidfile', '--dns'])
 const DOCKER_FLAGS_NO_VALUE = new Set(['-i', '--interactive', '-t', '--tty', '-it', '-ti', '--rm', '-d', '--detach', '--init', '--read-only', '--privileged', '--sig-proxy', '-q', '--quiet', '--no-healthcheck', '--oom-kill-disable'])
 
 /**
@@ -429,7 +577,7 @@ function hostWideOption(name: string, value: string): boolean {
   if (name === '-v' || name === '--volume') return hostWideSource(value.split(':')[0])
   if (name === '--mount') return value.split(',').some((kv) => /^(?:source|src)=/.test(kv) && hostWideSource(kv.slice(kv.indexOf('=') + 1)))
   if (name === '--device') return true // any raw device handed to the container
-  if (name === '--pid' || name === '--userns' || name === '--uts') return value === 'host'
+  if (name === '--pid' || name === '--userns' || name === '--uts' || name === '--ipc' || name === '--network' || name === '--net' || name === '--cgroupns') return value === 'host'
   if (name === '--cap-add') return WIDE_CAPS.has(value.toLowerCase().replace(/^cap_/, ''))
   if (name === '--security-opt') return /unconfined|systempaths/i.test(value)
   return false
@@ -512,12 +660,12 @@ function fromWords(words: string[], depth: number): LaunchForm | null {
     if (w.length === 0) return { form: 'inner-shell', pin: 'opaque', launcher: 'cmd', reason: 'a shell wrapper we cannot read' }
   }
   // Wrappers that do not change what runs: `env A=b npx x`, `sudo`, `exec`.
-  let packageConfigInEnv = false
-  while (w.length > 1 && (PREFIX_WORDS.has(baseName(w[0])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]))) {
-    // `npm_config_registry=...` changes where a package comes from, as the same option on the command line does.
-    if (/^npm_config_/i.test(w[0])) packageConfigInEnv = true
-    w = w.slice(1)
-  }
+  // `npm_config_registry=...` changes where a package comes from, as the same option on the command line does.
+  // A wrapper option we do not read (`sudo -Z`): what runs after it cannot be told, so not judged.
+  const prefix = skipPrefix(w)
+  if (prefix.unknown) return { form: 'other-program', pin: 'unknown', launcher: baseName(w[0]), reason: 'a wrapper with an option we do not read: not judged' }
+  const packageConfigInEnv = prefix.packageConfigInEnv
+  if (prefix.at > 0 && prefix.at < w.length) w = w.slice(prefix.at)
   const prog = baseName(w[0])
   const rest = w.slice(1)
 
@@ -550,7 +698,9 @@ function fromWords(words: string[], depth: number): LaunchForm | null {
 }
 
 function fromLine(line: string, depth: number, launcher: string): LaunchForm {
-  if (fetchesAndRuns(line)) return { form: 'installer', pin: 'runs-fetched', launcher, reason: 'downloads a script and runs whatever the address serves now' }
+  const verdict = fetchVerdict(line)
+  if (verdict === 'runs') return { form: 'installer', pin: 'runs-fetched', launcher, reason: 'downloads a script and runs whatever the address serves now' }
+  if (verdict === 'unknown') return { form: 'installer', pin: 'unknown', launcher, reason: 'downloads something and hands it to a wrapper with an option we do not read: not judged' }
   // Pipes, command substitution, `&&`, redirects: more than one thing runs, so it is not one launch.
   const compound = /[|;&<>`\n]|\$\(/.test(line)
   const words = compound ? null : splitWords(line)
