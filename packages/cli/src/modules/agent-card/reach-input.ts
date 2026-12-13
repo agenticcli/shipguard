@@ -9,12 +9,13 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
-import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, SecretFact, ServerFacts, SettingValue } from '../change-guard/types.js'
+import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, PluginFacts, SecretFact, ServerFacts, SettingValue, SkillFacts } from '../change-guard/types.js'
 import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
 import { collectKeyFilePresence, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
 import { findDoors, readProjectAdds, type DoorsResult, type ProjectAdds } from './doors.js'
 import { classifyEnvValue, classifyLaunch, fetchesAndRuns, type LaunchForm } from './launch-forms.js'
 import { claudeResolver, readClaudeLayers, type ClaudeFacts } from './resolve-claude.js'
+import type { ClaudeDepthFacts } from './depth-claude.js'
 import type { ClaudeLayers } from './mode.js'
 import { buildRowFacts } from './row-facts.js'
 import { codexResolver, type CodexFacts } from './resolve-codex.js'
@@ -86,6 +87,8 @@ export interface ProjectLockFacts {
   hooks: HookFacts[]
   /** Project instruction files an agent loads, by agent id: path and content hash (the text itself is dropped). */
   instructionFiles: Record<string, InstructionFileFacts[]>
+  /** Claude Code plugins the project settings switch on: the plain `name@marketplace` keys only. The plugin files are not read. */
+  plugins: PluginFacts[]
 }
 
 /** The real path of the project root: two ways of naming one folder give one lock entry. A path that cannot be resolved is kept as written, and said. */
@@ -198,17 +201,46 @@ export function projectLockFacts(reader: ReachReader, projectDir: string): Proje
     const t = reader.readText(`${projectDir}/${file}`)
     if (t.state === 'ok') instructionFiles[agent]!.push({ path: file, sha256: sha256(t.text) })
   }
-  return { servers, hooks, instructionFiles }
+  // The plugin files are not read, so a plugin has a name and a place and nothing else: a new one shows as new, a changed one does not show.
+  const plugins: PluginFacts[] = projectPlugins(reader, projectDir).names.map((name) => ({ name, scope: 'project', version: null, contentSha256: null, hookSha256s: [] }))
+  return { servers, hooks, instructionFiles, plugins }
 }
 
 /** The settings the resolver read that widen or narrow what Claude Code can do. null = not set or not a plain true/false. */
-function claudeSettings(c: ClaudeFacts): Record<string, SettingValue> {
-  return {
+function claudeSettings(c: ClaudeFacts & Partial<ClaudeDepthFacts>): Record<string, SettingValue> {
+  const out: Record<string, SettingValue> = {
     'sandbox.enabled': c.sandbox.enabled,
     'sandbox.allowUnsandboxedCommands': c.sandbox.allowUnsandboxedCommands,
     'sandbox.failIfUnavailable': c.sandbox.failIfUnavailable,
     enableAllProjectMcpServers: c.enableAllProjectMcpServers === null ? null : c.enableAllProjectMcpServers.value,
   }
+  // A sub-agent file that sets its own start mode. The lock has no kind for a sub-agent, so each one is a setting named by its
+  // file: a new one, or a changed mode, shows as a change since approval (never ranked as wider: the table has no such name).
+  for (const d of c.depth ?? []) {
+    if (d.id !== 'sub-agents') continue
+    for (const s of d.sources) if (s.setting === 'permissionMode' && s.file !== null && s.value !== undefined) out[`sub-agent ${s.file} permissionMode`] = s.value
+  }
+  return out
+}
+
+/**
+ * The skill and command files that pre-approve tools, from the depth facts the resolver already read (file, layer and tool
+ * names). A skill with no `allowed-tools` is not among them, and a tool name stands for every rule of that tool: the lock
+ * keeps names, so a skill that gains a tool shows as wider, and a new skill file shows as new.
+ */
+function skillFactsOf(c: ClaudeFacts & Partial<ClaudeDepthFacts>): SkillFacts[] {
+  const out = new Map<string, SkillFacts>()
+  for (const d of c.depth ?? []) {
+    if (d.id !== 'skill-tools') continue
+    for (const s of d.sources) {
+      if (s.setting !== 'allowed-tools' || s.file === null || s.value === undefined) continue
+      const parts = s.file.split('/')
+      const name = parts[parts.length - 1] === 'SKILL.md' && parts.length > 1 ? parts[parts.length - 2]! : s.file.replace(/^(~|\.)\/\.claude\//, '').replace(/\.md$/, '')
+      const scope = s.layer === 'user' || s.layer === 'managed' ? 'user' : 'project'
+      out.set(`${scope}|${s.file}`, { name, scope, scriptSha256: null, allowedTools: s.value.split(', ').filter((t) => t !== '').map((rule) => ({ rule, runsAnything: false })) })
+    }
+  }
+  return [...out.values()]
 }
 
 function setupFacts(claude: ClaudeFacts | null, entries: AgentReach['agents'], projectDir: string, adds: ProjectLockFacts): SetupFacts {
@@ -227,9 +259,8 @@ function setupFacts(claude: ClaudeFacts | null, entries: AgentReach['agents'], p
       settings: isClaude ? claudeSettings(claude) : {},
       servers: adds.servers[e.id] ?? [],
       hooks: e.id === 'claude-code' ? adds.hooks : [],
-      // Plugins and skills are not read yet: the lock keeps no entry for them rather than a guess.
-      plugins: [],
-      skills: [],
+      plugins: e.id === 'claude-code' ? adds.plugins : [],
+      skills: isClaude ? skillFactsOf(claude) : [],
       instructionFiles: adds.instructionFiles[e.id] ?? [],
     }
   })
