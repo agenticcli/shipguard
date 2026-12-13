@@ -62,9 +62,9 @@ export function packageFileVersion(reader: ReachReader, dir: string, packageName
 }
 
 /** Where an install link usually lives, relative to the home folder (native install, npm prefix in the home folder, older local install, bun). */
-const INSTALL_LINKS = ['.local/bin/claude', '.npm-global/bin/claude', '.claude/local/claude', '.bun/bin/claude']
+export const INSTALL_LINKS = ['.local/bin/claude', '.npm-global/bin/claude', '.claude/local/claude', '.bun/bin/claude']
 /** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
-const SYSTEM_LINKS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/home/linuxbrew/.linuxbrew/bin/claude', '/usr/bin/claude']
+export const SYSTEM_LINKS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/home/linuxbrew/.linuxbrew/bin/claude', '/usr/bin/claude']
 const PKG = '@anthropic-ai/claude-code'
 const PKG_MARK = `/node_modules/${PKG}`
 

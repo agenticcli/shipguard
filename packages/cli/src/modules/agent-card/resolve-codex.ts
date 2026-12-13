@@ -125,13 +125,13 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
 // The version
 // ---------------------------------------------------------------------------------------------
 
-const INSTALL_LINKS = ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex']
+export const CODEX_INSTALL_LINKS = ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex']
 /** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
-const SYSTEM_LINKS = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/home/linuxbrew/.linuxbrew/bin/codex', '/usr/bin/codex']
+export const CODEX_SYSTEM_LINKS = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/home/linuxbrew/.linuxbrew/bin/codex', '/usr/bin/codex']
 const PKG = '@openai/codex'
 const PKG_MARK = `/node_modules/${PKG}`
 /** The standalone install: `<home>/.codex/packages/standalone/current` links to `releases/<version>-<target>`. */
-const STANDALONE = '.codex/packages/standalone'
+export const STANDALONE ='.codex/packages/standalone'
 const RELEASE_FOLDER = /\/releases\/(\d+\.\d+\.\d+)(?:-[A-Za-z0-9_.-]+)?(?:\/|$)/
 
 /** The version from the install link: a release folder name, the Homebrew folder name, or the package file. Never runs `codex`. */
@@ -140,7 +140,7 @@ export function codexVersion(reader: ReachReader, home: string, platform: NodeJS
     const m = RELEASE_FOLDER.exec(abs)
     return m && parseVersion(m[1]!) ? { value: m[1]!, source: 'install-link' } : null
   }
-  for (const link of [...INSTALL_LINKS.map((rel) => `${home}/${rel}`), ...SYSTEM_LINKS]) {
+  for (const link of [...CODEX_INSTALL_LINKS.map((rel) => `${home}/${rel}`), ...CODEX_SYSTEM_LINKS]) {
     const target = reader.readLink(link)
     if (target === null) continue
     const abs = posix.resolve(posix.dirname(link), target)

@@ -71,7 +71,7 @@ function devcontainer(i: FactInputs): PlainFact[] {
 // ---- agent folders inside dependency folders --------------------------------------------------------------------------
 
 const AGENT_NAMES = new Set(['.claude', '.codex', 'AGENTS.md', 'CLAUDE.md'])
-const DEP_ROOTS = ['node_modules', 'vendor', 'third_party']
+export const DEP_ROOTS =['node_modules', 'vendor', 'third_party']
 const MAX_DIRS = 200
 const MAX_DEPTH = 3
 

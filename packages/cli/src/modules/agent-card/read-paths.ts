@@ -1,0 +1,147 @@
+/**
+ * agent-card/read-paths.ts: the one list of every path pattern `shipguard agents` may look at, and the one file it writes.
+ *
+ * `--what-it-reads` prints this list. It is built from the same constants the readers use (the control-file map, the key-file
+ * table, the instruction-file names, the install links, the fact table's path lines, the findings-file name), so a path a reader
+ * gains shows up here. A few paths are written once in `EXTRA_PATHS` because their readers build them inline; the test
+ * `tests/modules/agent-card/read-paths.test.ts` fails when a reader names a path that is not in the printed list.
+ *
+ * Nothing here reads a file. Each entry says how the path is used:
+ *   read     the file is opened and parsed (settings, tool-server and hook files, instruction files)
+ *   listed   the folder's entry names and kinds are listed; the files inside are opened only where a line says so
+ *   checked  presence, kind and permission bits only; never opened
+ */
+
+import { LOCK_FILE } from '../change-guard/lock.js'
+import { CONTROL_FILES } from './control-files.js'
+import { KEY_FILE_PATHS, whatItReadsJson as keyFilesJson, whatItReadsLines as keyFilesLines, type KeyFileScope } from './cred-presence.js'
+import { TABLE } from './facts/table/index.js'
+import { FILES as INSTRUCTION_FILES } from './facts/code/startup-instr.js'
+import { DEP_ROOTS } from './facts/code/startup-misc.js'
+import { CODEX_INSTALL_LINKS, CODEX_SYSTEM_LINKS, STANDALONE } from './resolve-codex.js'
+import { INSTALL_LINKS, SYSTEM_LINKS } from './version.js'
+
+/** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
+export const FINDINGS_FILE = '.shipguard/agents-report.json'
+
+export type ReadScope = 'project' | 'home' | 'system'
+export type ReadUse = 'read' | 'listed' | 'checked'
+export interface ReadPath {
+  scope: ReadScope
+  path: string
+  use: ReadUse
+  what: string
+}
+
+const FOLDER_ROLES = new Set(['agents', 'skills', 'plugins'])
+
+/** Paths the readers build inline (no shared constant): one place, guarded by the drift test. */
+const EXTRA_PATHS: readonly ReadPath[] = [
+  { scope: 'project', path: '.codex/hooks.json', use: 'read', what: 'Codex hooks' },
+  { scope: 'project', path: '.claude/commands/', use: 'listed', what: 'command file names' },
+  { scope: 'project', path: '.cursor/rules/', use: 'listed', what: 'rule file names' },
+  { scope: 'project', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules; not when the project is untrusted)' },
+  { scope: 'home', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
+  { scope: 'system', path: '/etc/codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
+  { scope: 'project', path: '.devcontainer/devcontainer.json', use: 'read', what: 'dev container flags' },
+  { scope: 'project', path: '.devcontainer.json', use: 'read', what: 'dev container flags' },
+  { scope: 'project', path: '.github/workflows/', use: 'listed', what: 'the .yml files inside are read for how they call the coding agents' },
+  { scope: 'project', path: '.git/config', use: 'read', what: 'repository settings' },
+  { scope: 'project', path: '.git/info/exclude', use: 'read', what: 'git ignore text' },
+  { scope: 'project', path: '.git/index', use: 'read', what: 'which files git tracks (names only)' },
+  { scope: 'project', path: '.gitignore', use: 'read', what: 'git ignore text' },
+  { scope: 'project', path: '.gitattributes', use: 'read', what: 'git attributes' },
+  { scope: 'project', path: '.env*', use: 'checked', what: 'names and permissions only: the project folder is listed, an env file is never opened' },
+  { scope: 'home', path: '.codex/hooks.json', use: 'read', what: 'Codex hooks' },
+  { scope: 'home', path: '.codex/managed_config.toml', use: 'read', what: 'Codex managed settings' },
+  { scope: 'home', path: '.claude/commands/', use: 'listed', what: 'command file names' },
+  { scope: 'home', path: '.claude/plugins/installed_plugins.json', use: 'read', what: 'installed plugin records' },
+  { scope: 'home', path: '.claude/plugins/known_marketplaces.json', use: 'read', what: 'plugin marketplace records' },
+  { scope: 'home', path: '.claude/plugins/*/.git/HEAD', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
+  { scope: 'home', path: '.claude/plugins/*/.git/packed-refs', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
+  { scope: 'home', path: '.npm-global/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also .claude/local, AppData/Roaming/npm)' },
+  { scope: 'system', path: '/usr/local/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also /opt/homebrew/lib, /usr/lib)' },
+  { scope: 'home', path: '.claude/projects/', use: 'listed', what: 'file permission bits only; the files are never opened' },
+  { scope: 'home', path: '.codex/sessions/', use: 'listed', what: 'file permission bits only; the files are never opened' },
+  { scope: 'home', path: '.gitconfig', use: 'read', what: 'git settings' },
+  { scope: 'home', path: '.config/git/config', use: 'read', what: 'git settings' },
+  { scope: 'home', path: `${STANDALONE}/current`, use: 'checked', what: 'Codex install folder (version only)' },
+  { scope: 'system', path: '/etc/codex/config.toml', use: 'read', what: 'Codex system settings' },
+  { scope: 'system', path: '/etc/codex/managed_config.toml', use: 'read', what: 'Codex managed settings' },
+  { scope: 'system', path: '/etc/codex/requirements.toml', use: 'read', what: 'Codex managed limits' },
+]
+
+function controlUse(path: string, roles: readonly string[]): ReadUse {
+  return path.endsWith('/') || roles.some((r) => FOLDER_ROLES.has(r)) ? 'listed' : 'read'
+}
+
+/** Every path pattern the command may read, built from the reader constants. Key files are listed apart (`KEY_FILE_PATHS`). */
+export function readPaths(): ReadPath[] {
+  const out: ReadPath[] = []
+  for (const c of CONTROL_FILES) out.push({ scope: c.scope, path: c.path, use: controlUse(c.path, c.roles), what: `${c.agent === 'codex' ? 'Codex' : 'Claude Code'} ${c.roles.join(', ')}${c.needsTrust ? ' (project told to trust)' : ''}` })
+  for (const f of INSTRUCTION_FILES) out.push({ scope: 'project', path: f, use: 'read', what: 'instruction file (a fingerprint is kept, not the text)' })
+  for (const root of DEP_ROOTS) out.push({ scope: 'project', path: `${root}/`, use: 'listed', what: 'looked at for agent folders inside it (names only)' })
+  for (const l of INSTALL_LINKS) out.push({ scope: 'home', path: l, use: 'checked', what: 'where the install link points (Claude Code version)' })
+  for (const l of CODEX_INSTALL_LINKS) out.push({ scope: 'home', path: l, use: 'checked', what: 'where the install link points (Codex version)' })
+  for (const l of [...SYSTEM_LINKS, ...CODEX_SYSTEM_LINKS]) out.push({ scope: 'system', path: l, use: 'checked', what: 'where the install link points (version)' })
+  for (const line of TABLE) {
+    if (line.source !== 'path' || typeof line.path !== 'string') continue
+    const home = line.path.startsWith('~/')
+    out.push({ scope: home ? 'home' : 'project', path: home ? line.path.slice(2) : line.path, use: 'checked', what: 'presence and permissions only' })
+  }
+  out.push(...EXTRA_PATHS)
+  const seen = new Set<string>()
+  return out.filter((p) => {
+    const k = `${p.scope}\u0000${p.path}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+const SCOPE_TITLE: Record<ReadScope, string> = {
+  project: 'In your project:',
+  home: 'In your home folder (after your yes):',
+  system: 'Elsewhere on this machine (after your yes):',
+}
+
+const USE_WORD: Record<ReadUse, string> = { read: 'read', listed: 'listed', checked: 'presence only' }
+
+/** The text of `--what-it-reads`: every path pattern read or listed, the key files (presence and modes only, never opened), and what is written. */
+export function allReadLines(): string[] {
+  const all = readPaths()
+  const lines: string[] = [
+    'Everything `shipguard agents` may look at on this machine. Nothing it reads is sent anywhere.',
+    'read = opened and parsed · listed = entry names and kinds only · presence only = never opened.',
+  ]
+  for (const scope of ['project', 'home', 'system'] as const) {
+    lines.push(SCOPE_TITLE[scope])
+    for (const p of all.filter((x) => x.scope === scope)) lines.push(`  ${p.path}  (${USE_WORD[p.use]}: ${p.what})`)
+  }
+  lines.push(
+    'Also: the names (never the values) of key-like variables in your shell, and the agent versions from their install links.',
+    'Written: one findings file in your project and your approval record in the ShipGuard settings folder:',
+    `  ${FINDINGS_FILE}  (the same JSON \`shipguard agents --json\` prints; replaced each run, read back on the next run to compare)`,
+    `  ${LOCK_FILE}  (your approval of the setup, in the ShipGuard settings folder)`,
+    '',
+    ...keyFilesLines(),
+  )
+  return lines
+}
+
+export interface ReadPathsJson {
+  checks: 'presence-and-permissions-only'
+  /** The key files: presence and permission bits only, never opened. */
+  paths: Array<{ scope: KeyFileScope; path: string }>
+  /** Every other path pattern the command may look at. */
+  reads: ReadPath[]
+  /** What the command writes. */
+  writes: string[]
+}
+
+/** The same list for `--json`. */
+export function allReadJson(): ReadPathsJson {
+  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, LOCK_FILE] }
+}
+
+export { KEY_FILE_PATHS }

@@ -15,7 +15,7 @@ interface InstrRead {
   complete: boolean
 }
 
-const FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md'] as const
+export const FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md'] as const
 const MAX_RULES = 100
 const cache = new WeakMap<FactInputs, InstrRead>()
 

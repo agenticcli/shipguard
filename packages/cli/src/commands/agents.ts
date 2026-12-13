@@ -9,7 +9,8 @@ import {
   accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type ReportInput,
 } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
-import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
+import { agentReachConsent, consentRefusedLine } from '../modules/agent-card/cred-presence.js'
+import { allReadJson, allReadLines, FINDINGS_FILE } from '../modules/agent-card/read-paths.js'
 import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import { fsReader } from '../modules/agent-card/reader.js'
@@ -21,9 +22,6 @@ import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
 
 declare const __SHIPGUARD_VERSION__: string | undefined
-
-/** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
-export const FINDINGS_FILE = '.shipguard/agents-report.json'
 
 /** Check states where the approved setup cannot be compared or trusted: said once on the screen. */
 const UNTRUSTED_LOCK: readonly string[] = ['lock-unreadable', 'lock-tampered', 'lock-older', 'lock-unknown', 'key-changed']
@@ -143,7 +141,7 @@ export interface AgentsDeps {
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
 export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promise<{ lines: string[]; json: unknown | null; gathered: Gathered | null }> {
   if (o.whatItReads) {
-    return o.json ? { lines: [], json: whatItReadsJson(), gathered: null } : { lines: whatItReadsLines(), json: null, gathered: null }
+    return o.json ? { lines: [], json: allReadJson(), gathered: null } : { lines: allReadLines(), json: null, gathered: null }
   }
   let refusal: string | null = null
   let refusalReason: string | null = null
