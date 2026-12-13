@@ -23,7 +23,7 @@ export function mostOpen(values: readonly CellValue[]): CellValue | null {
 }
 
 export type Layer =
-  | 'managed' | 'command-line' | 'project-local' | 'project' | 'profile' | 'user' | 'cloud-managed' | 'system' | 'built-in'
+  | 'managed' | 'command-line' | 'project-local' | 'project' | 'profile' | 'user' | 'system' | 'built-in'
 
 export interface Source {
   layer: Layer
