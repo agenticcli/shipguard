@@ -32,7 +32,9 @@ import {
   checkHomeKeyFiles,
   checkProjectKeyFiles,
   collectKeyFilePresence,
+  notFollowedFolders,
   whatItReadsLines,
+  type KeyFilePresence,
 } from '../../../src/modules/agent-card/cred-presence.js'
 
 let home: string
@@ -123,7 +125,21 @@ describe('mixed modes, symlinked folder, socket', () => {
     expect(projRows.every((r) => r.scope === 'project')).toBe(true)
     // every table entry gets exactly one row
     expect(homeRows.length + projRows.length).toBe(KEY_FILE_PATHS.length)
+    // the linked folder is named once, however many listed paths sit below it
+    expect(notFollowedFolders(homeRows)).toEqual(['~/.aws'])
+    expect(notFollowedFolders(projRows)).toEqual([])
     rmSync(real, { recursive: true, force: true })
+  })
+
+  it('a folder link is named once; a linked file that was found, or a path that is simply absent, is not named', () => {
+    const rows: KeyFilePresence[] = [
+      { id: 'a', name: '~/.aws/credentials', scope: 'home', exists: null, type: null, mode: null, ownerOnly: null, symlink: true, notFollowed: '~/.aws' },
+      { id: 'a', name: '~/.aws/config', scope: 'home', exists: null, type: null, mode: null, ownerOnly: null, symlink: true, notFollowed: '~/.aws' },
+      { id: 'n', name: '~/.npmrc', scope: 'home', exists: true, type: 'symlink', mode: null, ownerOnly: null, symlink: true },
+      { id: 'k', name: '~/.kube/config', scope: 'home', exists: false, type: null, mode: null, ownerOnly: null, symlink: false },
+      { id: 'g', name: '~/.config/gh/hosts.yml', scope: 'home', exists: null, type: null, mode: null, ownerOnly: null, symlink: true, notFollowed: '~/.config' },
+    ]
+    expect(notFollowedFolders(rows)).toEqual(['~/.aws', '~/.config'])
   })
 
   it('a symlink is reported as a symlink and not followed', () => {

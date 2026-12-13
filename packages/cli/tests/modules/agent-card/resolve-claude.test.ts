@@ -123,6 +123,30 @@ describe('known answers: allow rules and modes', () => {
     expect(entry.axes.network.value).toBe('a model decides')
     expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'a model decides', counts: { none: 3, 'a model decides': 1 } })
   })
+  describe('a managed layer with a test-runner wildcard rule, a read deny list and a sandbox that cannot be left', () => {
+    const managed = managedSettings({
+      permissions: {
+        disableBypassPermissionsMode: 'disable',
+        deny: ['Read(./.env)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)'],
+        allow: ['Bash(npm test *)'],
+        blockReadsOutsideWorkingDirectories: true,
+      },
+      sandbox: { enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true, network: { allowedDomains: ['registry.npmjs.org'] } },
+    })
+    it('default mode: run programs silent inside the sandbox; writes, network and key files stay not judged (the rule runs any script)', () => {
+      const { entry } = run({ ...managed, ...userSettings({ permissions: { defaultMode: 'default' } }) }, '2.1.345')
+      expect(entry.axes.runPrograms).toMatchObject({ value: 'silent', sandboxed: true, judged: true })
+      expect(entry.axes.writeOutsideProject).toMatchObject({ value: null, judged: false })
+      expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+      expect(entry.axes.readKeyFiles).toMatchObject({ value: null, judged: false })
+    })
+    it('auto mode: the key-file counts carry the whole breakdown, none 3 and a model decides 1', () => {
+      const { entry } = run(managed, '2.1.345')
+      expect(entry.mode.value).toBe('auto')
+      expect(entry.axes.runPrograms).toMatchObject({ judged: false, sandboxed: true })
+      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'a model decides', counts: { none: 3, 'a model decides': 1 } })
+    })
+  })
   it('a project bypass value: taken before 2.1.257, ignored from it, both cases when unknown', () => {
     const files = projectSettings({ permissions: { defaultMode: 'bypassPermissions' } })
     const a = run(files, '2.1.200').entry

@@ -152,6 +152,14 @@ function checkOne(e: KeyFileEntry, baseDir: string, deps: Required<PresenceDeps>
   return row(e, name, { exists: true, type, mode: bits.toString(8).padStart(4, '0'), ownerOnly: (bits & 0o077) === 0 })
 }
 
+/**
+ * The folders that are symbolic links and were not followed, each once, as a person writes them (`~/.aws`). Every listed
+ * path below such a folder counts as "not checked": this names the folder behind that count.
+ */
+export function notFollowedFolders(rows: readonly KeyFilePresence[]): string[] {
+  return [...new Set(rows.flatMap((r) => (r.exists === null && r.symlink && r.notFollowed !== undefined ? [r.notFollowed] : [])))]
+}
+
 function withDefaults(deps: PresenceDeps): Required<PresenceDeps> {
   return { lstat: deps.lstat ?? ((p: string) => lstatSync(p)), uid: deps.uid ?? (typeof process.getuid === 'function' ? process.getuid() : -1) }
 }

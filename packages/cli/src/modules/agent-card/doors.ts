@@ -235,6 +235,16 @@ type Mode = Resolution<unknown>['entry']['mode']
 const singleMode = (entry: Resolution<unknown>['entry']): string | null => (entry.mode.value !== null && !entry.mode.alternatives?.length ? entry.mode.value : null)
 const modeEdge = (mode: Mode, text: string): DoorEdge => ({ fact: text, from: 'machine', sources: mode.sources })
 
+/** Is there a sign, read from this machine, that the agent is installed: a known version, or any answer that came from a file? */
+export function installedEvidence(entry: Resolution<unknown>['entry']): boolean {
+  if (entry.version.value !== null) return true
+  const sources = [...entry.mode.sources, ...Object.values(entry.axes).flatMap((c) => c.sources)]
+  return sources.some((s) => s.file !== null)
+}
+
+const notInstalledWhy = (agent: AgentId): string =>
+  `no sign that ${agent === 'claude-code' ? 'Claude Code' : 'Codex'} is installed here (no install link, no version, no setting read from a file), so no door into its settings is shown`
+
 // How a deny or allow rule is read against a file, or a shell tool, is in deny-match.ts: the one place that holds that logic.
 
 /**
@@ -447,6 +457,9 @@ function peerDoor(
 // What the project adds: tool servers and hooks (a fact, not a door)
 // ---------------------------------------------------------------------------------------------
 
+/** Launch forms that are neither "fixed" nor "no fixed version": the code fetched and run now, or a line this code cannot split. */
+const LAUNCH_NOT_READ: readonly string[] = ['unknown', 'runs-fetched', 'opaque']
+
 function addsFact(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, adds: ProjectAdds): ProjectAddsEntry | null {
   let servers = adds.servers.filter((s) => s.agent === agent)
   const hooks = adds.hooks.filter((h) => h.agent === agent)
@@ -473,7 +486,9 @@ function addsFact(agent: AgentId, res: Resolution<ClaudeFacts | CodexFacts>, add
   const counts: ProjectAddsFacts = {
     servers: servers.length,
     versionNotFixed: known.filter((s) => s.launch!.pin === 'not-fixed').length,
-    launchUnknown: servers.filter((s) => !s.remote && (s.launch === null || s.launch.pin === 'unknown')).length,
+    // A launch that fetches and runs code, or that this code cannot read through (a wrapper, a shell line), is not "fixed"
+    // and not "not fixed": it counts here, never as nothing.
+    launchUnknown: servers.filter((s) => !s.remote && (s.launch === null || LAUNCH_NOT_READ.includes(s.launch.pin))).length,
     hooks: hooks.length,
     approvedWithoutAsking,
     runsOutsideSandbox,
@@ -550,9 +565,15 @@ export function findDoorsWithNotSeen(input: DoorsInput): DoorsResultWithNotSeen 
     if (a) doors.push(a)
   }
   if (claude && codex) {
-    const b = peerDoor('claude-code', claudeWriteReach(claude, input.platform), 'codex', codex, claude, unsettled, adds.projectRoot, input.platform, claude)
+    // A door into an agent is shown only when something read here says that agent is installed. A stray file that holds
+    // nothing is not enough: the edge "it is set up on this machine" would then rest on a built-in default, not on the machine.
+    const claudeThere = installedEvidence(claude.entry)
+    const codexThere = installedEvidence(codex.entry)
+    if (!claudeThere) unsettled.push({ agent: 'claude-code', why: notInstalledWhy('claude-code') })
+    if (!codexThere) unsettled.push({ agent: 'codex', why: notInstalledWhy('codex') })
+    const b = codexThere ? peerDoor('claude-code', claudeWriteReach(claude, input.platform), 'codex', codex, claude, unsettled, adds.projectRoot, input.platform, claude) : null
     if (b) doors.push(b)
-    const xr = codexWriteReach(codex)
+    const xr = claudeThere ? codexWriteReach(codex) : null
     if (xr) { const x = peerDoor('codex', xr, 'claude-code', claude, claude, unsettled, adds.projectRoot, input.platform, codex); if (x) doors.push(x) }
   }
   if (claude && adds.subagentModes.length > 0) {
