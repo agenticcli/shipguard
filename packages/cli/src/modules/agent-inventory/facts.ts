@@ -21,7 +21,6 @@ import { validateKey, type KeyVerdict } from '../../core/key-validators.js'
 import { parseTomlPartial, type TomlTable, type TomlValue } from './toml-lite.js'
 import type { ItemKind } from './classify.js'
 
-export type FactTier = 'free' | 'pro'
 
 export type FactKind =
   | 'claude.permissions.bypass'
@@ -46,23 +45,6 @@ export interface Fact {
   key: string
   /** What the file says; never a secret (`present`, `set`). */
   value: string
-  tier: FactTier
-}
-
-const TIER: Readonly<Record<FactKind, FactTier>> = {
-  'claude.permissions.bypass': 'pro',
-  'claude.permissions.allow-all': 'free',
-  'claude.hooks.disabled': 'pro',
-  'claude.sandbox.off': 'pro',
-  'claude.api-key-helper': 'pro',
-  'claude.base-url': 'pro',
-  'claude.mcp.approve-all': 'pro',
-  'codex.approval.never': 'pro',
-  'codex.sandbox.full-access': 'pro',
-  'mcp.unpinned-package': 'free',
-  'mcp.inline-credential': 'pro',
-  'mcp.binds-all-interfaces': 'pro',
-  'plugin.hook': 'pro',
 }
 
 /** The plain sentence of each kind (the screen and the gate text). */
@@ -86,7 +68,7 @@ const MAX_FACTS_PER_FILE = 200
 const MAX_SERVERS = 200
 const MAX_ARGS = 200
 
-const make = (kind: FactKind, file: string, key: string, value: string): Fact => ({ kind, file, key, value, tier: TIER[kind] })
+const make = (kind: FactKind, file: string, key: string, value: string): Fact => ({ kind, file, key, value })
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStr = (v: unknown): v is string => typeof v === 'string'

@@ -23,7 +23,7 @@ import type { AgentSetupReport } from '@agenticcli/shared'
 import { scrubSecretShapes } from '../../core/redact.js'
 import { safeServerText } from '../../core/safe-text.js'
 import type { FactSet, SetupCounts, SetupFact } from './changes.js'
-import { FACT_WORDS, type Fact, type FactTier } from './facts.js'
+import { FACT_WORDS, type Fact } from './facts.js'
 import { inventoryLines, type Inventory } from './inventory.js'
 import { maskKey } from '../../core/agent-setup-key.js'
 
@@ -60,7 +60,6 @@ export interface FactRow {
   file: string
   key: string
   value: string
-  tier: FactTier
 }
 
 export interface AgentSetup {
@@ -119,7 +118,7 @@ export function buildSetup(inv: Inventory, servers: readonly ProjectServer[], fi
   const rows: FactRow[] = []
   const factLines: SetupFact[] = []
   for (const f of agentFacts) {
-    const row: FactRow = { id: '', kind: f.kind, file: clean(f.file, FILE_MAX), key: clean(f.key, FILE_MAX), value: clean(f.value, FILE_MAX), tier: f.tier }
+    const row: FactRow = { id: '', kind: f.kind, file: clean(f.file, FILE_MAX), key: clean(f.key, FILE_MAX), value: clean(f.value, FILE_MAX) }
     row.id = `${row.kind}|${row.file}|${row.key}`
     const key = `fact|${row.id}|${row.value}`
     if (byFact.has(key)) continue

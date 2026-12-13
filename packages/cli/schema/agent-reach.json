@@ -145,7 +145,7 @@
     "row": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "agent", "modes", "versionScope", "status"],
+      "required": ["id", "agent", "modes", "versionScope"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "agent": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
@@ -157,7 +157,43 @@
         },
         "versionScope": { "$ref": "#/definitions/versionScope" },
         "axis": { "enum": ["runPrograms", "writeOutsideProject", "network", "readKeyFiles"] },
-        "status": { "enum": ["open", "clear"] },
+        "status": { "enum": ["open", "clear"], "description": "Output field: whether the row is open or clear on this machine. Never a match input. Optional: a served row omits it, and then the row describes an open door when its condition matches." },
+        "when": {
+          "description": "Axis rows: the local cell values that make the row fire. Default [\"silent\"]; \"a model decides\" fires only when listed.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/cellValue" }
+        },
+        "match": {
+          "description": "Non-axis rows: a plain fact read from the machine.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string", "minLength": 1 },
+            "key": { "type": "string", "minLength": 1 },
+            "equals": { "type": ["string", "number", "boolean"] }
+          }
+        },
+        "package": {
+          "description": "Advisory rows: an exact package name and the versions it holds for, as a semver range such as >=0.0.5 <0.1.16.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "versions"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "versions": { "type": "string", "minLength": 1 }
+          }
+        },
+        "advisory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "text"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "text": { "type": "string", "minLength": 1 }
+          }
+        },
         "severity": { "enum": ["high", "medium", "low"] },
         "fix": { "type": "string" },
         "vendorDoc": {

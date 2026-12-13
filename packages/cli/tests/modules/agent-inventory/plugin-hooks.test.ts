@@ -33,8 +33,8 @@ describe('plugin hook facts', () => {
     expect(classifyRepoPaths(['hooks/hooks.json'])).toEqual([])
     expect((await setupOf([file('hooks/hooks.json', hooks('x'))])).rows).toEqual([])
   })
-  it('Free tier is not touched: the fact is Pro only', () => {
-    expect(extractFacts('plugin-hooks', 'hooks/hooks.json', hooks('x')).map((f) => f.tier)).toEqual(['pro'])
+  it('the fact carries no plan field', () => {
+    expect(extractFacts('plugin-hooks', 'hooks/hooks.json', hooks('x')).map((f) => 'tier' in f)).toEqual([false])
   })
   it('a bad file gives no fact and never throws', () => {
     expect(extractFacts('plugin-hooks', 'hooks/hooks.json', '{ nope')).toEqual([])
