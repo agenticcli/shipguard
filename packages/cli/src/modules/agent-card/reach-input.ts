@@ -21,7 +21,10 @@ import { claudeResolver, readClaudeLayers, type ClaudeFacts } from './resolve-cl
 import type { ClaudeDepthFacts } from './depth-claude.js'
 import type { ClaudeLayers } from './mode.js'
 import { buildRowFacts } from './row-facts.js'
-import { codexResolver, type CodexFacts } from './resolve-codex.js'
+import { codexResolver, readCodexLayers, type CodexFacts } from './resolve-codex.js'
+import { buildFactInputs } from './facts/build-inputs.js'
+import { agentFacts } from './facts/index.js'
+import { agentPackages } from './facts/packages.js'
 import { fsReader } from './reader.js'
 import { cachedReader } from './read-cache.js'
 import { agentLabel, renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
@@ -382,6 +385,9 @@ interface RowFactsSource {
   codex: Resolution<CodexFacts> | null
   presence: KeyFilePresenceResult
   complete: boolean
+  /** The agent facts of this run (contract keys) and the packages they name. */
+  agentFacts: readonly PlainFact[]
+  agentPackages: ReadonlyArray<{ name: string; version: string | null }>
 }
 
 /**
@@ -399,7 +405,11 @@ function rowFactsOf(entries: AgentReach['agents'], adds: ProjectLockFacts, src: 
     changes,
   })
   const packages = servers.filter((s) => s.pkg !== null).map((s) => ({ name: s.pkg as string, version: s.versionText }))
-  return { agents: entries, facts, packages }
+  const seen = new Set(facts.map((f) => `${f.kind}\u0000${f.key}\u0000${f.value}`))
+  const more = src.agentFacts.filter((f) => !seen.has(`${f.kind}\u0000${f.key}\u0000${f.value}`))
+  const known = new Set(packages.map((p) => `${p.name}\u0000${p.version ?? ''}`))
+  const morePkgs = src.agentPackages.filter((p) => !known.has(`${p.name}\u0000${p.version ?? ''}`))
+  return { agents: entries, facts: [...facts, ...more], packages: [...packages, ...morePkgs] }
 }
 
 /** A plugin key is `name@marketplace`; only keys of that plain shape are ever printed. */
@@ -562,6 +572,18 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     home.unreadable.push(...cp.unreadable)
   }
   const adds = projectLockFacts(reader, opts.projectDir, home)
+  // The agent facts (servers, hooks, skills, startup files, plugins, keys): read once, through the same one-snapshot reader, with
+  // the part of `~/.claude.json` the home additions kept (that file is read once per run).
+  const claudeLayers = readClaudeLayers(reader, ctx).layers
+  const versionOf = (id: string): string | null => entries.find((e) => e.id === id)?.version.value ?? null
+  const factInputs = buildFactInputs({
+    reader, ctx, homeRead: homeOk, claudeLayers,
+    codexLayers: hasCodex ? readCodexLayers(reader, ctx).layers : null,
+    versions: { 'claude-code': versionOf('claude-code'), codex: versionOf('codex') },
+    claudeJson: home.claudeJson ?? { state: 'missing' },
+  })
+  const plainFacts = hasClaude || hasCodex ? agentFacts(factInputs) : []
+  const agentPkgs = hasClaude || hasCodex ? agentPackages(factInputs) : []
   let doors: DoorsResultWithNotSeen | null = null
   const projectAddsRead: ProjectAdds = readProjectAdds(reader, opts.projectDir)
   if (homeOk) {
@@ -577,20 +599,25 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     doors,
     adds,
     report: {
-      localFacts: withFound(reportLocalFacts(entries, claude as Resolution<ClaudeFacts>, codex as Resolution<CodexFacts>, projectAddsRead, adds, home), {
-        reader, projectRoot: opts.projectDir, homeDir: opts.homeDir, homeRead: homeOk, keyFiles: { project: presence.project, home: presence.home },
-      }),
+      localFacts: {
+        ...withFound(reportLocalFacts(entries, claude as Resolution<ClaudeFacts>, codex as Resolution<CodexFacts>, projectAddsRead, adds, home), {
+          reader, projectRoot: opts.projectDir, homeDir: opts.homeDir, homeRead: homeOk, keyFiles: { project: presence.project, home: presence.home },
+        }),
+        facts: plainFacts,
+      },
       keyFiles: { project: presence.project, home: presence.home },
       doors: doors ?? { doors: [], projectAdds: [], unsettled: [], notSeen: [] },
     },
     rowFacts: (changes) =>
       rowFactsOf(entries, adds, {
         claude: claude as Resolution<ClaudeFacts>,
-        claudeLayers: readClaudeLayers(reader, ctx).layers,
+        claudeLayers,
         codex: codex as Resolution<CodexFacts>,
         presence,
         // Complete only when no project file was left unread (an unreadable or not understood file is "not judged").
         complete: projectAdds(reader, opts.projectDir).notJudged.length === 0 && home.unreadable.length === 0,
+        agentFacts: plainFacts,
+        agentPackages: agentPkgs,
       }, changes),
   }
 }

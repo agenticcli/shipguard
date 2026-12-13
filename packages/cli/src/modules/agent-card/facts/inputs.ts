@@ -82,6 +82,8 @@ export interface FactInputs {
    */
   claudeJson: Record<string, unknown> | null
   claudeJsonRead: boolean
+  /** `~/.claude.json` shows the trust prompt accepted for the whole disk, the temp folder or the home folder. */
+  claudeBroadTrust?: boolean
   servers: ReadList<RawServer>
   hooks: ReadList<RawHook>
   /** Skill, sub-agent and command files of both scopes. */

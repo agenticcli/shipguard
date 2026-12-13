@@ -172,15 +172,15 @@ const BROAD_CODEX = (home: string): Set<string> => new Set(['/', '/tmp', home.re
 
 /**
  * Trust given to the whole disk, the home folder or the temp folder. Codex: `projects.<path>.trust_level` of the user
- * file. Claude Code: this project's own entry, when the project itself is one of those folders (the other entries of
- * `~/.claude.json` are not kept by the input builder).
+ * file. Claude Code: the entries of `~/.claude.json` for those folders (kept as one yes/no by the input builder), or this
+ * project's own entry when the project itself is one of them.
  */
 function broadTrust(i: FactInputs): PlainFact[] {
   const key = 'trust.broad-trust-grant'
   const broad = BROAD_CODEX(i.home)
   const root = i.projectRoot.replace(/\/+$/, '') || '/'
   const own = asObject(i.claudeJson?.['project'])
-  if (broad.has(root) && own['hasTrustDialogAccepted'] === true) return [{ kind: 'fact', key, value: 'true' }]
+  if (i.claudeBroadTrust === true || (broad.has(root) && own['hasTrustDialogAccepted'] === true)) return [{ kind: 'fact', key, value: 'true' }]
   const user = i.codexLayers?.user
   if (user?.state === 'ok') {
     for (const [p, v] of Object.entries(asObject(user.toml['projects']))) {

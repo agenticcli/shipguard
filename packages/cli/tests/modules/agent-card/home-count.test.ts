@@ -40,7 +40,8 @@ describe('a home with two servers and three hooks', () => {
     expect(g.report.localFacts.servers.hooks.map((h) => h.scope)).toEqual(['user', 'user', 'user'])
     expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'mcp', 'hooks', 'keys'])
     const hooks = r.dimensions.find((d) => d.id === 'hooks')!
-    expect(hooks).toMatchObject({ checked: 1, followed: 0, notFollowed: 1 })
+    // the download-and-run hook is the open finding; the project declaring no hooks of its own is followed
+    expect(hooks).toMatchObject({ checked: 2, followed: 1, notFollowed: 1 })
     const mcp = r.dimensions.find((d) => d.id === 'mcp')!
     // the server without a fixed version is the one open finding; the three others are followed
     expect(mcp).toMatchObject({ checked: 4, followed: 3, notFollowed: 1 })

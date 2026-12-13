@@ -8,7 +8,7 @@ const run = (facts: ReturnType<typeof f>) => FREE_HOOKS[0]!(facts)
 
 describe('servers.hook-repo-count', () => {
   it('is not run when the fact was not read', () => {
-    expect(run([])).toMatchObject({ id: 'servers.hook-repo-count', dimension: 'servers', ran: false, reason: REASON.factNotRead })
+    expect(run([])).toMatchObject({ id: 'servers.hook-repo-count', dimension: 'hooks', ran: false, reason: REASON.factNotRead })
   })
   it('hits when the project declares hooks', () => {
     const c = run(f('2'))

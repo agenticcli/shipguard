@@ -65,6 +65,26 @@ function rowEvidence(row: RowShape & { evidence?: string }): { path: string; key
 
 interface Group { dimension: DimensionId; ev: { path: string; key?: string }; rows: ReportOpenRow[]; hasOpen: boolean }
 
+/**
+ * How sure a row is: the confidence the row carries, else 100 for a direct read and the starting percent for a pattern.
+ * A direct row may carry a lower measured number; a pattern row never says 100 (that is not a measure).
+ */
+function rowConfidence(r: ReportOpenRow, threshold: number): ReturnType<typeof confidenceOf> {
+  const basis = rowBasis(r)
+  const c = r.confidence
+  if (basis === 'direct' && typeof c === 'number' && Number.isInteger(c) && c >= 1 && c < 100) {
+    return confidenceOf('pattern', { confidence: c, ...(r.sample !== undefined ? { sample: r.sample } : {}) }, { threshold })
+  }
+  return confidenceOf(basis, { confidence: c, sample: r.sample }, { threshold })
+}
+
+/** The key that makes rows one best practice: the practice the rows name, else the place their evidence sits. */
+function groupKey(d: DimensionId, row: RowShape & { evidence?: string }): string {
+  if (row.practice !== undefined) return `${d}\u0000practice\u0000${row.practice}`
+  const ev = rowEvidence(row)
+  return `${d}\u0000${ev.path}\u0000${ev.key ?? ''}`
+}
+
 const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /** One group of rows with the same evidence becomes one best practice: one check, and one finding when it is not followed. */
@@ -80,7 +100,7 @@ function groupEntry(g: Group, o: Resolved): Entry {
 
   // The best-measured row decides how sure the group is: the evidence is the same, so one trusted row is enough.
   // A direct row starts at 100 and a pattern row at the starting percent; a number the row carries replaces it.
-  const scored = rated.map((r) => ({ r, conf: confidenceOf(rowBasis(r), { confidence: r.confidence, sample: r.sample }, { threshold: o.threshold }) }))
+  const scored = rated.map((r) => ({ r, conf: rowConfidence(r, o.threshold) }))
   scored.sort((a, b) => Number(b.conf.shown) - Number(a.conf.shown) || b.conf.confidence - a.conf.confidence || byId(a.r, b.r))
   const best = scored[0]!.conf
   const practice = safeServed(rated[0]!.advisory?.text) ?? safeName(rated[0]!.evidence)
@@ -106,15 +126,13 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
   const notChecked = new Map<DimensionId, number>()
   let notApplicable = 0
   const groups = new Map<string, Group>()
-  const keyOf = (d: DimensionId, ev: { path: string; key?: string }): string => `${d}\u0000${ev.path}\u0000${ev.key ?? ''}`
 
-  // Rows with the same evidence are one best practice, whether they are open or clear.
+  // Rows that name the same practice, or else read the same evidence, are one best practice, whether they are open or clear.
   for (const r of [...rows.open, ...rows.clear]) {
     const d = dimensionOfRow(r)
     if (d === 'changes') continue
-    const ev = rowEvidence(r)
-    const k = keyOf(d, ev)
-    const g = groups.get(k) ?? { dimension: d, ev, rows: [], hasOpen: false }
+    const k = groupKey(d, r)
+    const g = groups.get(k) ?? { dimension: d, ev: rowEvidence(r), rows: [], hasOpen: false }
     g.rows.push(r)
     if (r.status === 'open') g.hasOpen = true
     groups.set(k, g)
@@ -124,7 +142,7 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
     const d = dimensionOfRow(r)
     if (d === 'changes') continue
     if ((NOT_APPLICABLE_REASONS as readonly string[]).includes(r.reason)) { notApplicable++; continue }
-    const k = keyOf(d, rowEvidence(r))
+    const k = groupKey(d, r)
     // A fact that another row did read is not "not read"; the same fact skipped twice is one practice not checked.
     if (groups.has(k) || skippedSeen.has(k)) continue
     skippedSeen.add(k)
@@ -179,7 +197,7 @@ export function buildReport(input: ReportInput): Report {
     const r = rowEntries(rows, o)
     entries.push(...r.entries)
     for (const [dim, n] of r.notChecked) addNotChecked(dim, REASON.factNotRead, undefined, n)
-    rowCounts = { open: rows.open.length, clear: rows.clear.length, skipped: rows.skipped.length, ignored: rows.ignored, notApplicable: r.notApplicable }
+    rowCounts = { open: rows.open.length, clear: rows.clear.length, skipped: rows.skipped.length, ignored: rows.ignored, notApplicable: r.notApplicable, ...(rows.overCap !== undefined && rows.overCap > 0 ? { overCap: rows.overCap } : {}) }
   }
 
   const defs = pro ? DIMENSIONS : DIMENSIONS.filter((d) => d.tier === 'free')

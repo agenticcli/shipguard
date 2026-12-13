@@ -10,11 +10,13 @@ import type { Basis } from '../confidence.js'
 import { REASON } from '../constants.js'
 import type { DimensionId } from '../types.js'
 
-/** One Free check over the agent facts. */
-export type FreeCheck = (facts: readonly PlainFact[]) => CodeCheck
+/** One Free check over the agent facts. `agent`: the one agent it is about (left out of the report when that agent is absent). */
+export type FreeCheck = ((facts: readonly PlainFact[]) => CodeCheck) & { readonly agent?: string }
 
 export interface FactCheckSpec {
   id: string
+  /** The one agent this check is about; absent = any agent. */
+  agent?: 'claude-code' | 'codex'
   dimension: DimensionId
   practice: string
   basis: Basis
@@ -28,10 +30,11 @@ export interface FactCheckSpec {
 
 /** A check over one fact key: open when any value is bad, followed when values were read and none is bad, else not run. */
 export function factCheck(spec: FactCheckSpec): FreeCheck {
-  const { key, kind = 'fact', bad, hit, ...base } = spec
-  return (facts) => {
+  const { key, kind = 'fact', bad, hit, agent, ...base } = spec
+  const check = (facts: readonly PlainFact[]): CodeCheck => {
     const values = facts.filter((f) => f.kind === kind && f.key === key).map((f) => f.value)
     if (values.length === 0) return { ...base, ran: false, reason: REASON.factNotRead }
     return values.some(bad) ? { ...base, ran: true, hit } : { ...base, ran: true }
   }
+  return agent === undefined ? check : Object.assign(check, { agent })
 }

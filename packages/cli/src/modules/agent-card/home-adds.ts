@@ -13,6 +13,7 @@
 import { resolve as resolvePath } from 'node:path'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
 import type { ReachReader } from './axes.js'
+import { claudeJsonSlice, type ClaudeJsonSlice } from './facts/claude-json.js'
 import type { AgentId } from './control-files.js'
 
 /** Where a tool server was declared: the project's own file, the person's user settings, or the person's setting for this one project. */
@@ -42,6 +43,8 @@ export interface HomeAdds {
   hooks: DeclaredHook[]
   /** Files that could not be read or understood. */
   unreadable: string[]
+  /** The small part of `~/.claude.json` the agent facts use (this is the run's one read of that file). Absent without a yes. */
+  claudeJson?: ClaudeJsonSlice
 }
 
 export const noHomeAdds = (): HomeAdds => ({ servers: [], hooks: [], unreadable: [] })
@@ -113,6 +116,7 @@ export function readHomeAdds(reader: ReachReader, homeDir: string, projectPaths:
 
   const claudeFile = '~/.claude.json'
   const cj = readParsed(reader, `${homeDir}/.claude.json`, 'json', true)
+  out.claudeJson = cj.state === 'ok' ? claudeJsonSlice(cj.value, projectPaths[0] ?? homeDir, homeDir) : { state: cj.state }
   if (cj.state === 'bad') out.unreadable.push(claudeFile)
   else if (cj.state === 'ok') {
     const top = cj.value['mcpServers']

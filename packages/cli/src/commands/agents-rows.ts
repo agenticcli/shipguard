@@ -92,7 +92,7 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
       return { state: 'not-loaded', reason: 'no rows are published right now' }
     }
     const result = evaluateServedRows(rules, local)
-    return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped }
+    return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped, ...(result.overCap !== undefined && { overCap: result.overCap }) }
   } catch (err) {
     const code = err instanceof ProFetchError ? err.code : null
     if (deps.sink && code) deps.sink.errorCode = code

@@ -3,7 +3,7 @@ import { factCheck, type FreeCheck } from './fact-check.js'
 
 export const FREE_KEYS: readonly FreeCheck[] = [
   factCheck({
-    id: 'keys.claude-env-not-scrubbed', dimension: 'keys', basis: 'direct',
+    id: 'keys.claude-env-not-scrubbed', agent: 'claude-code', dimension: 'keys', basis: 'direct',
     practice: 'Strip secrets from the programs Claude Code starts',
     key: 'key.subprocess-env-scrub', bad: (v) => v === 'off',
     hit: {
@@ -13,7 +13,7 @@ export const FREE_KEYS: readonly FreeCheck[] = [
     },
   }),
   factCheck({
-    id: 'keys.codex-env-inherit-all', dimension: 'keys', basis: 'direct',
+    id: 'keys.codex-env-inherit-all', agent: 'codex', dimension: 'keys', basis: 'direct',
     practice: 'Limit the environment Codex hands to the programs it starts',
     key: 'key.codex-env-inherit', bad: (v) => v === 'all',
     hit: {
@@ -23,7 +23,7 @@ export const FREE_KEYS: readonly FreeCheck[] = [
     },
   }),
   factCheck({
-    id: 'keys.server-env-inherit-all', dimension: 'keys', basis: 'direct',
+    id: 'keys.server-env-inherit-all', agent: 'codex', dimension: 'keys', basis: 'direct',
     practice: 'Hand tool servers only the variables they need',
     key: 'key.server-env-inherit-all', bad: (v) => v === 'true',
     hit: {
@@ -33,7 +33,7 @@ export const FREE_KEYS: readonly FreeCheck[] = [
     },
   }),
   factCheck({
-    id: 'keys.claude-login-file-open', dimension: 'keys', basis: 'direct',
+    id: 'keys.claude-login-file-open', agent: 'claude-code', dimension: 'keys', basis: 'direct',
     practice: 'Keep the Claude Code login file private to you',
     key: 'key.cc-credentials-mode-open', bad: (v) => v === 'true',
     hit: {
@@ -43,7 +43,7 @@ export const FREE_KEYS: readonly FreeCheck[] = [
     },
   }),
   factCheck({
-    id: 'keys.codex-login-file-open', dimension: 'keys', basis: 'direct',
+    id: 'keys.codex-login-file-open', agent: 'codex', dimension: 'keys', basis: 'direct',
     practice: 'Keep the Codex login file private to you',
     key: 'key.codex-auth-mode-open', bad: (v) => v === 'true',
     hit: {

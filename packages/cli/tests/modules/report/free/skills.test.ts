@@ -8,7 +8,7 @@ const run = (facts: ReturnType<typeof f>) => FREE_SKILLS[0]!(facts)
 
 describe('servers.skill-pipe-to-shell', () => {
   it('is not run when the fact was not read', () => {
-    expect(run([])).toMatchObject({ id: 'servers.skill-pipe-to-shell', dimension: 'servers', basis: 'pattern', ran: false, reason: REASON.factNotRead })
+    expect(run([])).toMatchObject({ id: 'servers.skill-pipe-to-shell', dimension: 'hooks', basis: 'pattern', ran: false, reason: REASON.factNotRead })
   })
   it('hits when a skill downloads and runs code', () => {
     const c = run(f('true'))

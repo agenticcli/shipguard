@@ -5,7 +5,7 @@ export const FREE_HOOKS: readonly FreeCheck[] = [
   // A cloned project that declares hooks runs its own programs on your agent's events.
   factCheck({
     id: 'servers.hook-repo-count',
-    dimension: 'servers',
+    dimension: 'hooks',
     practice: 'The project declares no hooks of its own',
     basis: 'direct',
     key: 'hook.repo.count',

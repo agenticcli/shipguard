@@ -4,7 +4,7 @@ import { factCheck, type FreeCheck } from './fact-check.js'
 export const FREE_SKILLS: readonly FreeCheck[] = [
   factCheck({
     id: 'servers.skill-pipe-to-shell',
-    dimension: 'servers',
+    dimension: 'hooks',
     practice: 'No skill downloads and runs code',
     basis: 'pattern',
     key: 'skill.pipe-to-shell',

@@ -4,8 +4,8 @@
  * Nothing here judges anything: entries are parsed and kept in memory for the producers, then dropped.
  */
 import { lstatSync } from 'node:fs'
-import { resolve as resolvePath } from 'node:path'
 import type { ReachReader, ResolveContext } from '../axes.js'
+import { claudeJsonSlice, type ClaudeJsonSlice } from './claude-json.js'
 import { asObject, type ClaudeLayer, type ClaudeLayers } from '../mode.js'
 import type { CodexLayer, CodexLayers } from '../resolve-codex.js'
 import { parseFrontmatter, walkFiles } from '../depth-common.js'
@@ -20,6 +20,8 @@ export interface BuildInputsOptions {
   versions?: { 'claude-code': string | null; codex: string | null }
   /** Test hook: file mode bits without touching the disk. */
   lstatMode?: (absPath: string) => number | null
+  /** What the run already kept of `~/.claude.json` (it is read once per run). Absent: read here. */
+  claudeJson?: ClaudeJsonSlice
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -53,16 +55,19 @@ function readJson(reader: ReachReader, path: string): Parsed {
   }
 }
 
-const isPlain = (v: unknown): boolean => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
-
-/** Only plain values and lists of plain values; nested objects are dropped. */
-function keepPlain(o: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(o)) if (isPlain(v) || (Array.isArray(v) && v.every(isPlain))) out[k] = v
-  return out
+/** `~/.claude.json` read here (a caller that did not read it already): the large read, then cut down and dropped. */
+function sliceOf(reader: ReachReader, ctx: ResolveContext): ClaudeJsonSlice {
+  const path = `${ctx.home}/.claude.json`
+  const r = reader.readLarge !== undefined ? reader.readLarge(path) : reader.readText(path)
+  if (r.state === 'missing') return { state: 'missing' }
+  if (r.state !== 'ok') return { state: 'bad' }
+  try {
+    const v: unknown = JSON.parse(r.text)
+    return isObject(v) ? claudeJsonSlice(v, ctx.projectRoot, ctx.home) : { state: 'bad' }
+  } catch {
+    return { state: 'bad' }
+  }
 }
-
-const trimSlash =(p: string): string => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p)
 
 function serversOf(table: unknown, agent: AgentId, scope: Scope, file: string, into: RawServer[]): boolean {
   if (table === undefined) return true
@@ -136,27 +141,17 @@ export function buildFactInputs(o: BuildInputsOptions): FactInputs {
   // Claude Code: project `.mcp.json`; `~/.claude.json` top level (user) and this project's entry (local).
   const mcp = readJson(reader, `${ctx.projectRoot}/.mcp.json`)
   if (mcp.state === 'bad' || (mcp.state === 'ok' && !serversOf(mcp.value['mcpServers'], 'claude-code', 'project', '.mcp.json', servers))) serversOk = false
-  // `~/.claude.json` can be large (history of every project): read once, keep only the small parts named in inputs.ts.
-  let cj: Parsed = readJson(reader, `${ctx.home}/.claude.json`)
+  // `~/.claude.json` can be large (history of every project): the run reads it once (the caller passes the slice it kept);
+  // read here only when no slice is given, and keep only the small parts named in inputs.ts.
+  const slice = o.claudeJson ?? sliceOf(reader, ctx)
   let claudeJson: Record<string, unknown> | null = null
-  const claudeJsonBad = cj.state === 'bad'
-  if (cj.state === 'bad') serversOk = false
-  else if (cj.state === 'ok') {
-    const top = cj.value
-    claudeJson = keepPlain(top)
-    if (!serversOf(top['mcpServers'], 'claude-code', 'user', '~/.claude.json', servers)) serversOk = false
-    const projects = top['projects']
-    if (isObject(projects)) {
-      const mine = trimSlash(resolvePath(ctx.projectRoot))
-      for (const [key, value] of Object.entries(projects)) {
-        if (trimSlash(resolvePath(key)) !== mine || !isObject(value)) continue
-        if (!serversOf(value['mcpServers'], 'claude-code', 'local', '~/.claude.json', servers)) serversOk = false
-        const { mcpServers: _servers, ...rest } = value
-        claudeJson['project'] = keepPlain(rest)
-      }
-    } else if (projects !== undefined) serversOk = false
+  const claudeJsonBad = slice.state === 'bad'
+  if (slice.state === 'bad') serversOk = false
+  else if (slice.state === 'ok') {
+    claudeJson = slice.plain
+    servers.push(...slice.servers)
+    if (!slice.serversOk) serversOk = false
   }
-  cj = { state: 'missing' } // drop the parsed tree
 
   // Claude Code hooks: every settings file.
   for (const l of o.claudeLayers) {
@@ -191,6 +186,7 @@ export function buildFactInputs(o: BuildInputsOptions): FactInputs {
     codexLayers: o.codexLayers,
     claudeJson,
     claudeJsonRead: !claudeJsonBad && o.homeRead,
+    claudeBroadTrust: slice.state === 'ok' && slice.broadTrust,
     servers: { items: servers, complete: serversOk },
     hooks: { items: hooks, complete: hooksOk },
     markdown: readMarkdown(reader, ctx),

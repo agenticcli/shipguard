@@ -16,5 +16,9 @@ export type { FactCheckSpec, FreeCheck } from './fact-check.js'
 
 export const FREE_AGENT_CHECKS: readonly FreeCheck[] = [...FREE_PERMISSIONS, ...FREE_MCP, ...FREE_HOOKS, ...FREE_SKILLS, ...FREE_KEYS]
 
-/** Every Free agent-fact check, in area order. */
-export const freeAgentChecks = (facts: readonly PlainFact[]): CodeCheck[] => FREE_AGENT_CHECKS.map((c) => c(facts))
+/**
+ * Every Free agent-fact check, in area order. With `agents` (the ids of the agents found), a check about one agent is left
+ * out when that agent is not on this machine: it is not a check this setup can have, so it never shows as "not run".
+ */
+export const freeAgentChecks = (facts: readonly PlainFact[], agents?: readonly string[]): CodeCheck[] =>
+  FREE_AGENT_CHECKS.filter((c) => agents === undefined || c.agent === undefined || agents.includes(c.agent)).map((c) => c(facts))

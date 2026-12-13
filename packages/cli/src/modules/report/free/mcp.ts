@@ -4,7 +4,7 @@ import { factCheck, type FreeCheck } from './fact-check.js'
 export const FREE_MCP: readonly FreeCheck[] = [
   factCheck({
     id: 'servers.wildcard-approval',
-    dimension: 'servers',
+    dimension: 'mcp',
     practice: 'Approve tool server calls one tool at a time',
     basis: 'direct',
     key: 'mcp.tools.wildcard-approval',
