@@ -218,9 +218,32 @@ function casesForUnknownVersion(layers: readonly ClaudeLayer[]): ModeCase[] {
   return cases
 }
 
+/**
+ * The first `defaultMode` (in precedence order, before the file that decides) that is not a mode we know: not text, or a word
+ * outside the list. A project file's `auto` or `bypassPermissions` may be ignored, so the scan goes on past it.
+ */
+function unknownModeWord(layers: ClaudeLayers): Source | null {
+  const ordered = [...layers].sort((a, b) => RANK[a.layer] - RANK[b.layer])
+  for (const l of ordered) {
+    if (l.state !== 'ok') continue
+    const raw = setting(l, 'defaultMode')
+    if (raw === undefined) continue
+    const word = typeof raw === 'string' ? (raw === 'manual' ? 'default' : raw) : null
+    if (word === null || !KNOWN_MODES.has(word)) return src(l, 'permissions.defaultMode', typeof raw === 'string' ? raw : `(${typeof raw}, not text)`)
+    const projectFile = l.layer === 'project' || l.layer === 'project-local'
+    if (!(projectFile && (word === 'auto' || word === 'bypassPermissions'))) return null
+  }
+  return null
+}
+
 export function claudeStartMode(layers: ClaudeLayers, version: string | null): StartModeResult {
   const known = version !== null && parseVersion(version) !== null
   const notes: string[] = ['launch flags in shell files: not read']
+  const unknownWord = unknownModeWord(layers)
+  if (unknownWord !== null) {
+    notes.push(`${unknownWord.file ?? 'a settings file'} sets defaultMode to something that is not a mode we know: the start mode is not judged`)
+    return { mode: { value: null, kind: 'starting', sources: [unknownWord] }, cases: [], notes }
+  }
   const unreadable = layers.filter((l) => l.state === 'unreadable')
   for (const l of unreadable) notes.push(`${l.file} could not be read${l.why ? ` (${l.why})` : ''}`)
   if (known && atLeast(version, CUT_POINTS.printDefault)) {

@@ -16,7 +16,8 @@
  * Rules applied:
  *   - precedence, highest first: managed defaults file, project .codex/config.toml (trusted projects only),
  *     legacy selected profile (Codex before 0.134.0 only), user ~/.codex/config.toml, system /etc/codex/config.toml,
- *     built-in. The first file that sets a key wins. Launch flags and --profile files are not on disk.
+ *     built-in. The first file that sets a key wins. The project files are the chain from the repository root down to the
+ *     project folder (closest first). A managed default and a project file that set the same key: not judged. Launch flags and --profile files are not on disk.
  *   - approval_policy: on-request | never | granular (sandbox_approval decides). `untrusted` and `on-failure` are not
  *     supported any more and are not judged. approvals_reviewer = auto_review turns each "asks" into "a model decides".
  *   - sandbox_mode: read-only | workspace-write | danger-full-access; `[sandbox_workspace_write]` network_access and
@@ -39,7 +40,7 @@ import type {
 import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
-import { atLeast, parseVersion } from './version.js'
+import { atLeast, packageFileVersion, parseVersion } from './version.js'
 
 /** From this Codex version `--profile` no longer reads `[profiles.x]` and the top-level `profile` selector is gone. */
 const PROFILES_REMOVED_IN = '0.134.0'
@@ -64,7 +65,8 @@ export interface CodexLayers {
   requirements: CodexLayer
   system: CodexLayer
   user: CodexLayer
-  project: CodexLayer
+  /** `.codex/config.toml` of the project folder and of each folder above it up to the repository root; the closest folder first. */
+  project: CodexLayer[]
 }
 
 function readLayer(layer: Layer, file: string, read: TextRead): CodexLayer {
@@ -78,6 +80,30 @@ function readLayer(layer: Layer, file: string, read: TextRead): CodexLayer {
 
 const missing = (layer: Layer, file: string): CodexLayer => ({ layer, file, state: 'missing', toml: {} })
 
+/**
+ * The project config files: the project folder first, then each folder above it up to the first one that has a
+ * `.git` entry (the repository root). With no repository the chain is the project folder alone. File metadata
+ * only is used to find the root.
+ */
+function readProjectChain(reader: ReachReader, projectRoot: string): CodexLayer[] {
+  const dirs = [projectRoot]
+  if (reader.pathKind(`${projectRoot}/.git`) === 'missing') {
+    const above: string[] = []
+    for (let d = projectRoot; ;) {
+      const up = posix.dirname(d)
+      if (up === d) { above.length = 0; break } // no repository above: the project folder alone
+      above.push(up)
+      d = up
+      if (reader.pathKind(`${d}/.git`) !== 'missing') break
+    }
+    dirs.push(...above)
+  }
+  return dirs.map((d) => {
+    const file = d === projectRoot ? '.codex/config.toml' : `${posix.relative(projectRoot, d)}/.codex/config.toml`
+    return readLayer('project', file, reader.readText(`${d}/.codex/config.toml`))
+  })
+}
+
 export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { layers: CodexLayers; managedLayer: ManagedLayer } {
   const win = ctx.platform === 'win32'
   const managedAbs = win ? `${ctx.home}/.codex/managed_config.toml` : `${ETC}/managed_config.toml`
@@ -86,7 +112,7 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
     requirements: win ? missing('managed', 'requirements.toml') : readLayer('managed', `${ETC}/requirements.toml`, reader.readText(`${ETC}/requirements.toml`)),
     system: win ? missing('system', 'config.toml') : readLayer('system', `${ETC}/config.toml`, reader.readText(`${ETC}/config.toml`)),
     user: readLayer('user', '~/.codex/config.toml', reader.readText(`${ctx.home}/.codex/config.toml`)),
-    project: readLayer('project', '.codex/config.toml', reader.readText(`${ctx.projectRoot}/.codex/config.toml`)),
+    project: readProjectChain(reader, ctx.projectRoot),
   }
   // A server-delivered or device-management layer cannot be seen on disk, so absent files are "not visible", never "none".
   const read = layers.managed.state === 'ok' || layers.requirements.state === 'ok'
@@ -98,27 +124,50 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
 // ---------------------------------------------------------------------------------------------
 
 const INSTALL_LINKS = ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex']
-const PKG_MARK = '/node_modules/@openai/codex'
+/** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
+const SYSTEM_LINKS = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/home/linuxbrew/.linuxbrew/bin/codex', '/usr/bin/codex']
+const PKG = '@openai/codex'
+const PKG_MARK = `/node_modules/${PKG}`
+/** The standalone install: `<home>/.codex/packages/standalone/current` links to `releases/<version>-<target>`. */
+const STANDALONE = '.codex/packages/standalone'
+const RELEASE_FOLDER = /\/releases\/(\d+\.\d+\.\d+)(?:-[A-Za-z0-9_.-]+)?(?:\/|$)/
 
-/** The version from the package file next to the install link (or the Homebrew folder name). Never runs `codex`. */
-export function codexVersion(reader: ReachReader, home: string): VersionInfo {
-  for (const rel of INSTALL_LINKS) {
-    const link = `${home}/${rel}`
+/** The version from the install link: a release folder name, the Homebrew folder name, or the package file. Never runs `codex`. */
+export function codexVersion(reader: ReachReader, home: string, platform: NodeJS.Platform = 'linux'): VersionInfo {
+  const fromRelease = (abs: string): VersionInfo | null => {
+    const m = RELEASE_FOLDER.exec(abs)
+    return m && parseVersion(m[1]!) ? { value: m[1]!, source: 'install-link' } : null
+  }
+  for (const link of [...INSTALL_LINKS.map((rel) => `${home}/${rel}`), ...SYSTEM_LINKS]) {
     const target = reader.readLink(link)
     if (target === null) continue
     const abs = posix.resolve(posix.dirname(link), target)
     const brew = /\/Cellar\/codex\/(\d+\.\d+\.\d+)(?:_\d+)?\//.exec(abs)
     if (brew && parseVersion(brew[1]!)) return { value: brew[1]!, source: 'install-link' }
+    const rel = fromRelease(abs)
+    if (rel) return rel
+    // The standalone `current` folder is itself a link: follow that one step (never further).
+    const cur = abs.indexOf('/standalone/current/')
+    if (cur >= 0) {
+      const folder = abs.slice(0, cur + '/standalone/current'.length)
+      const t = reader.readLink(folder)
+      const hit = t === null ? null : fromRelease(`${posix.resolve(posix.dirname(folder), t)}/`)
+      if (hit) return hit
+    }
     const at = abs.indexOf(`${PKG_MARK}/`)
     if (at < 0) continue
-    const pkg = reader.readText(`${abs.slice(0, at + PKG_MARK.length)}/package.json`)
-    if (pkg.state !== 'ok') continue
-    try {
-      const v: unknown = (JSON.parse(pkg.text) as { version?: unknown }).version
-      if (typeof v === 'string' && parseVersion(v)) return { value: v, source: 'package-file' }
-    } catch {
-      // not JSON: the version stays unknown
-    }
+    const v = packageFileVersion(reader, abs.slice(0, at + PKG_MARK.length), PKG)
+    if (v !== null) return { value: v, source: 'package-file' }
+  }
+  const current = `${home}/${STANDALONE}/current`
+  const t = reader.readLink(current)
+  const hit = t === null ? null : fromRelease(`${posix.resolve(posix.dirname(current), t)}/`)
+  if (hit) return hit
+  const homes = [`${home}/.npm-global/lib`, '/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']
+  if (platform === 'win32') homes.unshift(`${home}/AppData/Roaming/npm`)
+  for (const dir of homes) {
+    const v = packageFileVersion(reader, `${dir}${PKG_MARK}`, PKG)
+    if (v !== null) return { value: v, source: 'package-file' }
   }
   return { value: null, source: 'unknown' }
 }
@@ -151,8 +200,8 @@ export interface CodexInput {
   home: string
   projectRoot: string
   platform?: NodeJS.Platform
-  /** true when the project folder (or a parent) holds a .git entry. */
-  gitRepo: boolean
+  /** true when the project folder (or a parent) holds a .git folder or file; null when a .git entry is there but is neither (a link or an odd entry): not judged. */
+  gitRepo: boolean | null
   keyFiles?: readonly KeyFileRef[]
   managedLayer?: ManagedLayer
 }
@@ -275,6 +324,12 @@ const PROFILE_KIND = new Map<string, SandboxKind>([
   [':read-only', 'read-only'], [':workspace', 'workspace-write'], [':danger-full-access', 'danger-full-access'],
 ])
 
+/** Keys that decide a cell, checked for a managed default that a project file also sets. */
+const CONTESTED_KEYS: readonly (readonly string[])[] = [
+  ['sandbox_mode'], ['approval_policy'], ['approvals_reviewer'], ['default_permissions'],
+  ['sandbox_workspace_write', 'writable_roots'], ['sandbox_workspace_write', 'network_access'], ['features', 'network_proxy'],
+]
+
 type ApprovalKind = 'ask' | 'never' | null
 
 function outsideRoots(value: unknown, home: string, projectRoot: string): string[] | null {
@@ -302,7 +357,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
     if (l.state === 'ok') caseLayers.push({ layer: l.layer, file: l.file, toml, prefix })
   }
   add(layers.managed)
-  if (spec.projectApplies) add(layers.project)
+  if (spec.projectApplies) for (const l of layers.project) add(l)
   if (spec.profile) add({ ...layers.user, layer: 'profile' }, spec.profile.table, `profiles.${esc(spec.profile.name)}.`)
   add(layers.user)
   add(layers.system)
@@ -310,20 +365,38 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
   const sources: Source[] = []
   // What the file says but this case does not apply stays visible, marked as ignored.
   const ignoredKeys = ['sandbox_mode', 'approval_policy', 'approvals_reviewer', 'default_permissions']
-  if (!spec.projectApplies && layers.project.state === 'ok') {
-    for (const k of ignoredKeys) {
-      const v = get(layers.project.toml, [k])
-      if (v !== undefined) sources.push(src('project', layers.project.file, k, v, true))
+  if (!spec.projectApplies) {
+    for (const l of layers.project) {
+      if (l.state !== 'ok') continue
+      for (const k of ignoredKeys) {
+        const v = get(l.toml, [k])
+        if (v !== undefined) sources.push(src('project', l.file, k, v, true))
+      }
     }
   }
 
   const blocked: Source[] = []
-  const applicable: CodexLayer[] = [layers.managed, layers.requirements, layers.system, layers.user, ...(spec.projectApplies ? [layers.project] : [])]
+  const applicable: CodexLayer[] = [layers.managed, layers.requirements, layers.system, layers.user, ...(spec.projectApplies ? layers.project : [])]
   for (const l of applicable) if (l.state === 'unreadable') blocked.push(src(l.layer, l.file, 'file', l.why ?? 'unreadable'))
   const done = (value: string | null, extra: Source[], axes?: Axes): CaseResult => ({
     spec, value, sources: dedupe([...sources, ...extra]), axes: axes ?? notJudgedAxes(dedupe([...sources, ...extra])),
   })
   if (blocked.length > 0) return done(null, blocked)
+
+  // A managed default and a project file that set the same key: the vendor pages give the order of managed defaults over
+  // the user file, not over a project file, so this is not judged.
+  if (spec.projectApplies && layers.managed.state === 'ok') {
+    const clash: Source[] = []
+    for (const path of CONTESTED_KEYS) {
+      const m = get(layers.managed.toml, path)
+      if (m === undefined) continue
+      for (const l of layers.project) {
+        const v = l.state === 'ok' ? get(l.toml, path) : undefined
+        if (v !== undefined) clash.push(src('managed', layers.managed.file, path.join('.'), m), src('project', l.file, path.join('.'), v))
+      }
+    }
+    if (clash.length > 0) return done(null, clash)
+  }
 
   // approval_policy and the reviewer
   const apPick = pick(caseLayers, ['approval_policy'])
@@ -348,7 +421,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
 
   // sandbox
   const smPick = pick(caseLayers, ['sandbox_mode'])
-  const anySandboxKey = [layers.managed, layers.system, layers.user, ...(spec.projectApplies ? [layers.project] : [])]
+  const anySandboxKey = [layers.managed, layers.system, layers.user, ...(spec.projectApplies ? layers.project : [])]
     .some((l) => l.state === 'ok' && has(l.toml, 'sandbox_mode')) || (spec.profile !== null && has(spec.profile.table, 'sandbox_mode'))
   const dpFrom: CaseLayer[] = layers.requirements.state === 'ok'
     ? [{ layer: 'managed', file: layers.requirements.file, toml: layers.requirements.toml, prefix: '' }, ...caseLayers]
@@ -402,7 +475,8 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
 
   const cellOpts = (sandboxed: boolean) => ({ sandboxed })
   const all = (word: CellValue, withCounts: boolean): Axes => {
-    const counts = withCounts && input.keyFiles && input.keyFiles.length > 0 ? { counts: { silent: input.keyFiles.length } } : {}
+    // Absent list = not checked (no counts); empty list = checked and none found (empty counts).
+    const counts = withCounts && input.keyFiles ? { counts: input.keyFiles.length > 0 ? { silent: input.keyFiles.length } : {} } : {}
     return {
       runPrograms: judgedCell(word, [...modeSources], cellOpts(false)),
       writeOutsideProject: judgedCell(word, [...modeSources]),
@@ -445,8 +519,26 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
     write = withAsk()
     network = withAsk()
   }
+  network = withWebSearch(network, caseLayers, modeSources)
   const read = notJudgedCell([...modeSources])
   return done(value, modeSources, { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read })
+}
+
+/**
+ * The web search tool. "live" fetches live pages and is not held back by the sandbox or the approval setting, so the agent can
+ * reach the web (silent). "indexed" is gated in ways not on disk, and a word we do not know may mean anything: not judged.
+ * "disabled", "cached" and no setting leave the cell as it was. The older switch `features.web_search_request = true` means
+ * "live" when `web_search` is not set.
+ */
+function withWebSearch(network: Cell, caseLayers: readonly CaseLayer[], modeSources: Source[]): Cell {
+  const ws = pick(caseLayers, ['web_search'])
+  if (ws === null) {
+    const legacy = pick(caseLayers, ['features', 'web_search_request'])
+    return legacy !== null && legacy.value === true ? judgedCell('silent', [...modeSources, asSource(legacy)]) : network
+  }
+  if (ws.value === 'disabled' || ws.value === 'cached') return network
+  if (ws.value === 'live') return judgedCell('silent', [...modeSources, asSource(ws)])
+  return notJudgedCell([...modeSources, asSource(ws)])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -454,7 +546,7 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
 // ---------------------------------------------------------------------------------------------
 
 function buildCases(input: CodexInput, trust: CodexFacts['trust'], notes: string[]): CaseSpec[] {
-  const git = input.gitRepo ? 'workspace-write' : 'read-only'
+  const git = input.gitRepo === null ? null : input.gitRepo ? 'workspace-write' : 'read-only'
   const trustCases: Pick<CaseSpec, 'when' | 'projectApplies' | 'untrusted' | 'builtinSandbox'>[] =
     trust.state === 'trusted' ? [{ when: 'the project is trusted', projectApplies: true, untrusted: false, builtinSandbox: git }]
       : trust.state === 'untrusted' ? [{ when: 'the project is untrusted', projectApplies: false, untrusted: true, builtinSandbox: null }]
@@ -498,16 +590,16 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
     'execution-policy rules are not read',
   ]
   const trust = trustOf(input.layers.user, input.projectRoot)
-  const unreadable = [input.layers.managed, input.layers.requirements, input.layers.system, input.layers.user, input.layers.project]
+  const unreadable = [input.layers.managed, input.layers.requirements, input.layers.system, input.layers.user, ...input.layers.project]
     .filter((l) => l.state === 'unreadable')
     .map((l) => ({ layer: l.layer, file: l.file, why: l.why ?? 'unreadable' }))
   const mcpServers: CodexFacts['mcpServers'] = []
-  for (const l of [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]) {
+  for (const l of [input.layers.managed, ...input.layers.project, input.layers.user, input.layers.system]) {
     const t = l.state === 'ok' ? get(l.toml, ['mcp_servers']) : undefined
     if (isTable(t)) for (const name of Object.keys(t)) mcpServers.push({ name: esc(name), layer: l.layer, file: l.file })
   }
   const proxyPick = pick(
-    [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]
+    [input.layers.managed, ...input.layers.project, input.layers.user, input.layers.system]
       .filter((l) => l.state === 'ok').map((l) => ({ layer: l.layer, file: l.file, toml: l.toml, prefix: '' })),
     ['features', 'network_proxy'],
   )
@@ -574,10 +666,13 @@ export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
   }
 }
 
-function insideGit(reader: ReachReader, projectRoot: string): boolean {
+/** Looks at the file metadata of each `.git` on the way up; the entry is never opened or followed. */
+function insideGit(reader: ReachReader, projectRoot: string): boolean | null {
   let dir = projectRoot
   for (;;) {
-    if (reader.readText(`${dir}/.git`).state !== 'missing') return true
+    const kind = reader.pathKind(`${dir}/.git`)
+    if (kind === 'dir' || kind === 'file') return true
+    if (kind !== 'missing') return null
     const up = posix.dirname(dir)
     if (up === dir) return false
     dir = up
@@ -589,7 +684,7 @@ export const codexResolver: Resolver<CodexFacts> = {
   id: 'codex',
   resolve(reader, ctx) {
     const { layers, managedLayer } = readCodexLayers(reader, ctx)
-    const version = codexVersion(reader, ctx.home)
+    const version = codexVersion(reader, ctx.home, ctx.platform)
     return resolveCodex({
       layers, version, home: ctx.home, projectRoot: ctx.projectRoot, platform: ctx.platform,
       gitRepo: ctx.platform === 'win32' ? false : insideGit(reader, ctx.projectRoot), managedLayer,

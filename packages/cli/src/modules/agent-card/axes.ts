@@ -22,8 +22,8 @@ export function mostOpen(values: readonly CellValue[]): CellValue | null {
   return best
 }
 
-export type Layer =
-  | 'managed' | 'command-line' | 'project-local' | 'project' | 'profile' | 'user' | 'system' | 'built-in'
+export const LAYERS = ['managed', 'command-line', 'project-local', 'project', 'profile', 'user', 'org-managed', 'system', 'built-in'] as const
+export type Layer = (typeof LAYERS)[number]
 
 export interface Source {
   layer: Layer
@@ -114,7 +114,11 @@ export type TextRead =
 export interface ReachReader {
   readText(absPath: string): TextRead
   readLink(absPath: string): string | null
+  /** What is at this path, from file metadata only (nothing is opened or followed). "other" = anything else, or metadata that could not be read. */
+  pathKind(absPath: string): PathKind
 }
+
+export type PathKind = 'missing' | 'file' | 'dir' | 'link' | 'other'
 
 /** A file that usually holds keys, as found on this machine (names and place only; never contents). */
 export interface KeyFileRef {
@@ -129,8 +133,16 @@ export interface ResolveContext {
   /** Absolute project root (the working directory of the agent). */
   projectRoot: string
   platform: NodeJS.Platform
-  /** When given, readKeyFiles is computed per file and carries counts. */
+  /**
+   * Three states for the key-file check. Absent = not checked: no counts are printed. An empty list = checked and
+   * none found: the cell carries empty counts. A list = checked: the cell carries a count per value, for those files only.
+   */
   keyFiles?: readonly KeyFileRef[]
+  /**
+   * Whether the agent trusts the project folder. Absent or "unknown" = project allow rules are counted (the less safe
+   * answer); "untrusted" = they are not counted and stay visible as ignored.
+   */
+  projectTrust?: 'trusted' | 'untrusted' | 'unknown'
 }
 
 /**

@@ -2,7 +2,7 @@
  * Synthetic fixtures for the agent reach tests. Everything here is made up: fake paths under /home/user and
  * /work/app, no content copied from a real home folder.
  */
-import type { KeyFileRef, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
+import type { KeyFileRef, PathKind, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
 import type { DirList } from '../../../src/modules/agent-card/doors.js'
 
 export const HOME = '/home/user'
@@ -20,6 +20,13 @@ export function memoryReader(files: Record<string, string | { symlink: true } | 
     },
     readLink(p: string): string | null {
       return links[p] ?? null
+    },
+    pathKind(p: string): PathKind {
+      const f = files[p]
+      if (p in links || (f !== undefined && typeof f === 'object' && 'symlink' in f)) return 'link'
+      if (f !== undefined) return 'file'
+      const below = `${p}/`
+      return Object.keys(files).some((k) => k.startsWith(below)) || Object.keys(links).some((k) => k.startsWith(below)) ? 'dir' : 'missing'
     },
     listDir(dir: string): DirList {
       const f = files[dir]

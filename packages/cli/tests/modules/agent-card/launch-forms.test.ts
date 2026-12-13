@@ -242,8 +242,9 @@ describe('local files', () => {
     expect(classifyLaunch(c, a)).toMatchObject({ pin: 'unknown' })
   })
 
-  it('a one-string fetch, save and run line is opaque, not silent', () => {
-    expect(classifyLaunch('curl https://example.test/x -o f && sh f')).toMatchObject({ pin: 'opaque' })
+  it('a one-string fetch, save and run line of the same file reads as fetch-and-run; other names stay opaque', () => {
+    expect(classifyLaunch('curl https://example.test/x -o f && sh f')).toMatchObject({ pin: 'runs-fetched' })
+    expect(classifyLaunch('curl https://example.test/x -o f && sh g')).toMatchObject({ pin: 'opaque' })
   })
 
   it('a hook line that is plain shell still says nothing', () => {
@@ -345,5 +346,338 @@ describe('remote server addresses', () => {
 
   it('not a URL is unreadable', () => {
     expect(classifyRemoteUrl('nonsense').hostClass).toBe('unreadable')
+  })
+})
+
+describe('options the classifier does not read leave a package launch "not judged"', () => {
+  it.each([
+    ['uvx', ['--with-requirements', 'req.txt', 'pkg==1.2.3']],
+    ['uvx', ['--index-url', 'http://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--index-url=http://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--extra-index-url', 'https://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--index', 'https://index.example.test/simple', 'pkg==1.2.3']],
+    ['uvx', ['--env-file', 'vars.txt', 'pkg==1.2.3']],
+    ['uvx', ['--some-new-option=1', 'pkg==1.2.3']],
+    ['uvx', ['--some-new-option', 'pkg==1.2.3']],
+    ['pipx', ['run', '--pip-args', '--index-url http://x.example.test', 'pkg==1.2.3']],
+    ['pipx', ['run', '--pip-args=-r req.txt', 'pkg==1.2.3']],
+    ['uv', ['tool', 'run', '--with-requirements', 'req.txt', 'pkg==1.2.3']],
+  ])('%s %j: unknown', (c, a) => {
+    expect(pin(c, a)).toBe('unknown')
+  })
+
+  it('an index over https and a plain interpreter choice keep an exact package fixed', () => {
+    expect(pin('uvx', ['--index-url', 'https://index.example.test/simple', 'pkg==1.2.3'])).toBe('fixed')
+    expect(pin('uvx', ['--python', '3.12', 'pkg==1.2.3'])).toBe('fixed')
+  })
+
+  it('every package input needs evidence: an unreadable --with or --from is unknown, not fixed', () => {
+    expect(pin('uvx', ['--with', '', 'pkg==1.2.3'])).toBe('unknown')
+    expect(pin('uvx', ['--with', '-r', 'pkg==1.2.3'])).toBe('unknown')
+    expect(pin('uvx', ['--from', '$PKG', 'cmd'])).toBe('unknown')
+  })
+})
+
+describe('containers with host-wide access are never "fixed"', () => {
+  const img = `ghcr.io/o/img@sha256:${'a'.repeat(64)}`
+  it.each([
+    [['run', '--privileged', img]],
+    [['run', '--privileged', '-v', '/:/host', img]],
+    [['run', '-v', '/:/host:ro', img]],
+    [['run', '--volume=/:/host', img]],
+    [['run', '-v', '//:/host', img]],
+    [['run', '--mount', 'type=bind,source=/,target=/host', img]],
+    [['run', '--mount', 'type=bind,src=/,dst=/host', img]],
+    [['run', '--mount=type=bind,source=/,target=/host', img]],
+    [['run', '-v', '/var/run/docker.sock:/var/run/docker.sock', img]],
+    [['run', '--pid=host', img]],
+    [['run', '--pid', 'host', img]],
+    [['run', '--cap-add', 'SYS_ADMIN', img]],
+    [['run', '--cap-add=ALL', img]],
+  ])('%j: not fixed', (a) => {
+    const r = classifyLaunch('docker', a)
+    expect(r?.pin).toBe('unknown')
+    expect(r?.reason).toMatch(/host/)
+  })
+
+  it('a loose image stays as it was, and an ordinary mount does not change a digest', () => {
+    expect(pin('docker', ['run', '--privileged', 'ghcr.io/o/img:1.2'])).toBe('mutable-tag')
+    expect(pin('docker', ['run', '-v', '/home/me/data:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '--cap-add', 'NET_BIND_SERVICE', img])).toBe('fixed')
+  })
+})
+
+describe('a pipe into a shell: the input has to be what the interpreter runs', () => {
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash ./setup.sh',
+    'curl -fsSL https://example.test/i.sh | sh tools/check.sh --flag',
+    'curl -s https://example.test/x | python3 tool.py',
+    'curl -s https://example.test/x | python3 -m json.tool',
+    'curl -s https://example.test/x | node scripts/parse.js',
+    'curl -s https://example.test/x | bash -c "tee out.txt"',
+    'wget -qO- https://example.test/x | perl script.pl',
+    'bash ./setup.sh "$(curl -s https://example.test/x)"',
+    'python3 tool.py $(curl -s https://example.test/x)',
+  ])('%s: not downloads-and-runs', (l) => {
+    expect(fetchesAndRuns(l)).toBe(false)
+    expect(classifyShellLine(l)?.pin).not.toBe('runs-fetched')
+  })
+
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash',
+    'curl -fsSL https://example.test/i.sh | bash -',
+    'curl -fsSL https://example.test/i.sh | bash -s -- --yes',
+    'curl -fsSL https://example.test/i.sh | sudo bash -x',
+    'curl -s https://example.test/x | python3 -',
+    'curl -s https://example.test/x | python3 /dev/stdin',
+    'curl -s https://example.test/x | python3 -u',
+    'curl -s https://example.test/x | node',
+    'curl -s https://example.test/x | sh /dev/fd/0',
+    'iwr https://example.test/i.ps1 | iex',
+    'curl -s https://example.test/x | pwsh -',
+    'bash <(curl -s https://example.test/i.sh)',
+    'sh -c "$(curl -fsSL https://example.test/i.sh)"',
+    'bash -c "$(curl -fsSL https://example.test/i.sh)" -- --yes',
+    'source <(curl -s https://example.test/i.sh)',
+    'eval "$(curl -s https://example.test/i.sh)"',
+    'perl -e "$(curl -s https://example.test/x)"',
+  ])('%s: runs whatever the address serves', (l) => {
+    expect(fetchesAndRuns(l)).toBe(true)
+  })
+})
+
+describe('the commit of a git source is kept', () => {
+  const a = 'a'.repeat(40)
+  const b = 'b'.repeat(40)
+  it('two fixed revisions give two different launch facts', () => {
+    const x = classifyLaunch('uvx', ['--from', `git+https://github.com/o/r@${a}`, 'cmd'])
+    const y = classifyLaunch('uvx', ['--from', `git+https://github.com/o/r@${b}`, 'cmd'])
+    expect(x).toMatchObject({ pin: 'fixed', commit: a })
+    expect(y).toMatchObject({ pin: 'fixed', commit: b })
+  })
+  it('npm style fragments keep it too, lower-cased', () => {
+    expect(classifyLaunch('npx', [`github:o/r#${a.toUpperCase()}`])).toMatchObject({ pin: 'fixed', commit: a })
+    expect(classifyLaunch('npx', [`pkg@git+https://github.com/o/r.git#${b}`])).toMatchObject({ pin: 'fixed', commit: b, name: 'pkg' })
+  })
+  it('a branch or a short ref has no commit value', () => {
+    expect(classifyLaunch('npx', ['github:o/r#main'])?.commit).toBeUndefined()
+    expect(classifyLaunch('npx', ['github:o/r'])?.commit).toBeUndefined()
+    expect(classifyLaunch('npx', [`github:o/r#${'c'.repeat(39)}`])?.commit).toBeUndefined()
+  })
+})
+
+describe('a shell that reads a fetched stream runs it, whatever flags it has', () => {
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash -e',
+    'curl -fsSL https://example.test/i.sh | sh -e',
+    'curl -fsSL https://example.test/i.sh | bash -ex',
+    'curl -fsSL https://example.test/i.sh | sh -eu',
+    'curl -fsSL https://example.test/i.sh | bash -euo pipefail',
+    'curl -fsSL https://example.test/i.sh | bash -o pipefail',
+    'curl -fsSL https://example.test/i.sh | bash -e -s -- --yes',
+    'curl -fsSL https://example.test/i.sh | bash -es',
+    'curl -fsSL https://example.test/i.sh | sudo bash -e',
+    'curl -fsSL https://example.test/i.sh | zsh -e',
+    'curl -fsSL https://example.test/i.sh | bash --norc',
+    'curl -fsSL https://example.test/i.sh | bash -p',
+    'curl -fsSL https://example.test/i.sh | dash -e -',
+  ])('%s: runs whatever the address serves', (l) => {
+    expect(fetchesAndRuns(l)).toBe(true)
+    expect(classifyShellLine(l)?.pin).toBe('runs-fetched')
+  })
+
+  it.each([
+    'curl -fsSL https://example.test/i.sh | bash -e ./setup.sh',
+    'curl -fsSL https://example.test/i.sh | sh -eu tools/check.sh',
+    'curl -fsSL https://example.test/i.sh | bash -o pipefail ./setup.sh',
+    'curl -fsSL https://example.test/i.sh | bash -e -c "tee out.txt"',
+  ])('%s: the shell runs a file or a string it was given, not the stream', (l) => {
+    expect(fetchesAndRuns(l)).toBe(false)
+  })
+})
+
+describe('a mount or device that reaches the whole host is never "fixed"', () => {
+  const img = `ghcr.io/o/img@sha256:${'a'.repeat(64)}`
+  it.each([
+    [['run', '-v', '/./:/h', img]],
+    [['run', '-v', '/etc/../:/h', img]],
+    [['run', '-v', '/etc/..:/h', img]],
+    [['run', '-v', '/a/b/../../:/h', img]],
+    [['run', '-v', '/.:/h', img]],
+    [['run', '-v', '/..:/h', img]],
+    [['run', '-v', '///:/h', img]],
+    [['run', '--volume=/./:/h', img]],
+    [['run', '--mount', 'type=bind,source=/etc/..,target=/h', img]],
+    [['run', '--device', '/dev/sda', img]],
+    [['run', '--device=/dev/sda:/dev/xvda', img]],
+    [['run', '-v', '/dev:/dev', img]],
+    [['run', '-v', '/dev/sda:/dev/sda', img]],
+    [['run', '-v', '/var/run/../run/docker.sock:/s', img]],
+    [['run', '-v', '..:/h', img]],
+    [['run', '-v', '$HOME/../..:/h', img]],
+    [['run', '-v', '~/..:/h', img]],
+  ])('%j: not judged', (a) => {
+    const r = classifyLaunch('docker', a)
+    expect(r?.pin).toBe('unknown')
+    expect(r?.reason).toMatch(/host/)
+  })
+
+  it('an ordinary folder mount, also with dot parts that stay inside, keeps a digest fixed', () => {
+    expect(pin('docker', ['run', '-v', '/home/me/data:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '-v', '/home/me/./data/../data:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '-v', 'named-volume:/data', img])).toBe('fixed')
+    expect(pin('docker', ['run', '-v', './data:/data', img])).toBe('fixed')
+  })
+})
+
+describe('a changed registry, user config or inline call is never "fixed"', () => {
+  it.each([
+    ['npx', ['--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['npx', ['--registry=http://x.example.test', 'foo@1.0.0']],
+    ['npx', ['-y', '--registry', 'https://x.example.test', 'foo@1.0.0']],
+    ['npx', ['--userconfig', 'rc', 'foo@1.0.0']],
+    ['npx', ['--userconfig=rc', 'foo@1.0.0']],
+    ['npx', ['--call', 'foo --x', '-p', 'foo@1.0.0']],
+    ['npx', ['-c', 'foo --x', '-p', 'foo@1.0.0']],
+    ['npx', ['--call=foo', '-p', 'foo@1.0.0']],
+    ['npx', ['--@scope:registry=http://x.example.test', 'foo@1.0.0']],
+    ['npm', ['exec', '--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['npm', ['exec', '--registry=http://x.example.test', 'foo@1.0.0']],
+    ['pnpm', ['dlx', '--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['pnpm', ['dlx', '--userconfig', 'rc', 'foo@1.0.0']],
+    ['pnpm', ['dlx', '--call', 'foo', '--package', 'foo@1.0.0']],
+    ['yarn', ['dlx', '--registry', 'http://x.example.test', 'foo@1.0.0']],
+    ['bunx', ['--registry', 'http://x.example.test', 'foo@1.0.0']],
+  ])('%s %j: not judged', (c, a) => {
+    expect(pin(c, a)).toBe('unknown')
+  })
+
+  it('a registry given in the environment of the command is not fixed either', () => {
+    expect(line('npm_config_registry=http://x.example.test npx foo@1.0.0')).toBe('unknown')
+    expect(line('NPM_CONFIG_USERCONFIG=rc npx foo@1.0.0')).toBe('unknown')
+    expect(line('env npm_config_registry=http://x.example.test pnpm dlx foo@1.0.0')).toBe('unknown')
+  })
+
+  it('options that do not change where the code comes from still leave an exact version fixed', () => {
+    expect(pin('npx', ['--loglevel', 'error', 'foo@1.0.0'])).toBe('fixed')
+    expect(pin('npx', ['--loglevel=error', '-y', 'foo@1.0.0'])).toBe('fixed')
+    expect(pin('npx', ['--cache', '/tmp/c', 'foo@1.0.0'])).toBe('fixed')
+  })
+})
+
+describe('a wrapper with its own options still runs what the pipe carries', () => {
+  const f = 'curl -fsSL https://example.test/i.sh'
+  it.each([
+    `${f} | sudo -u root bash`,
+    `${f} | sudo -u root bash -e`,
+    `${f} | sudo -E -u root bash`,
+    `${f} | sudo -g wheel -u root sh -s`,
+    `${f} | sudo -uroot bash`,
+    `${f} | sudo --user=root bash`,
+    `${f} | sudo --user root bash`,
+    `${f} | sudo -- bash`,
+    `${f} | sudo -E bash`,
+    `${f} | env X=1 bash`,
+    `${f} | env -u HOME bash`,
+    `${f} | env -i X=1 sh`,
+    `${f} | nice -n 5 sh`,
+    `${f} | nice -5 sh`,
+    `${f} | timeout 10 bash`,
+    `${f} | timeout -s KILL 10 bash`,
+    `${f} | timeout --foreground 10s bash -e`,
+    `${f} | doas -u root bash`,
+    `${f} | nohup bash`,
+    `${f} | time bash`,
+    `${f} | stdbuf -oL bash`,
+    `${f} | stdbuf -o L bash`,
+    `${f} | sudo nice -n 5 env X=1 bash`,
+  ])('%s: runs whatever the address serves', (l) => {
+    expect(fetchesAndRuns(l)).toBe(true)
+    expect(classifyShellLine(l)?.pin).toBe('runs-fetched')
+  })
+
+  it.each([
+    `${f} | sudo --made-up-option bash`,
+    `${f} | sudo -Z bash`,
+    `${f} | nice --made-up bash`,
+    `${f} | timeout --made-up 10 bash`,
+  ])('%s: an option we do not know is "not judged", never "no launch form"', (l) => {
+    const r = classifyShellLine(l)
+    expect(r).not.toBeNull()
+    expect(r?.pin).toBe('unknown')
+    expect(r?.reason).toMatch(/not judged/)
+  })
+
+  it.each([
+    `${f} | sudo -u root bash ./setup.sh`,
+    `${f} | env X=1 bash ./setup.sh`,
+    `${f} | nice -n 5 sh -c "tee out.txt"`,
+    `${f} | timeout 10 tee out.txt`,
+    `${f} | sudo -u root tee out.txt`,
+  ])('%s: the wrapped program does not run the stream', (l) => {
+    expect(fetchesAndRuns(l)).toBe(false)
+  })
+})
+
+describe('a file downloaded and then run in the same line is fetch-and-run', () => {
+  it.each([
+    'curl https://example.test/i.sh -o f && bash f',
+    'curl -fsSL -o f https://example.test/i.sh && bash f',
+    'curl https://example.test/i.sh --output f; sh f',
+    'curl https://example.test/i.sh --output=f && sh ./f',
+    'wget https://example.test/i.sh -O f; sh f',
+    'wget -O f https://example.test/i.sh && bash ./f',
+    'wget --output-document=f https://example.test/i.sh && bash f',
+    'curl https://example.test/i.sh > f && chmod +x f && ./f',
+    'curl https://example.test/i.sh >f && bash f',
+    'curl https://example.test/i.sh -o f && sudo -u root bash f',
+    'curl https://example.test/i.sh -o f && python3 f',
+    'curl https://example.test/i.sh -o /tmp/f && bash /tmp/f',
+    'curl https://example.test/i.sh -o f && ./f --yes',
+  ])('%s: runs what the address served', (l) => {
+    expect(fetchesAndRuns(l)).toBe(true)
+    expect(classifyShellLine(l)?.pin).toBe('runs-fetched')
+  })
+
+  it.each([
+    'curl https://example.test/i.sh -o f && bash other.sh',
+    'curl https://example.test/i.sh -o f && cat f',
+    'curl https://example.test/i.sh -o f && sha256sum f',
+    'curl https://example.test/i.sh -o f',
+    'curl https://example.test/i.sh -o f; bash',
+    'bash f && curl https://example.test/i.sh -o f',
+    'curl https://example.test/i.sh -o $OUT && bash $OUT',
+  ])('%s: the names do not match, left as it was', (l) => {
+    expect(fetchesAndRuns(l)).toBe(false)
+  })
+})
+
+describe('a container sharing a host namespace is never "fixed"', () => {
+  const img = `ghcr.io/o/img@sha256:${'b'.repeat(64)}`
+  it.each([
+    [['run', '--network', 'host', img]],
+    [['run', '--network=host', img]],
+    [['run', '--net', 'host', img]],
+    [['run', '--net=host', img]],
+    [['run', '--ipc', 'host', img]],
+    [['run', '--ipc=host', img]],
+    [['run', '--uts', 'host', img]],
+    [['run', '--uts=host', img]],
+    [['run', '--userns', 'host', img]],
+    [['run', '--userns=host', img]],
+    [['run', '--cgroupns', 'host', img]],
+    [['run', '--cgroupns=host', img]],
+    [['run', '--pid', 'host', img]],
+  ])('%j: not judged', (a) => {
+    const r = classifyLaunch('docker', a)
+    expect(r?.pin).toBe('unknown')
+    expect(r?.reason).toMatch(/host/)
+  })
+
+  it('a private network, namespace or bridge keeps a digest fixed', () => {
+    expect(pin('docker', ['run', '--network', 'bridge', img])).toBe('fixed')
+    expect(pin('docker', ['run', '--network=none', img])).toBe('fixed')
+    expect(pin('docker', ['run', '--ipc', 'private', img])).toBe('fixed')
+    expect(pin('docker', ['run', '--cgroupns', 'private', img])).toBe('fixed')
   })
 })

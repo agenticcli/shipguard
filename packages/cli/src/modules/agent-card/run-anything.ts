@@ -13,12 +13,16 @@
  * `droppedInAuto`: true = the vendor drops this rule in auto mode; false = it stays; null = not documented
  * (no label is printed, no cell is claimed from it).
  */
+import type { AxisKey } from './axes.js'
 
 export interface ParsedRule {
   tool: string
   /** The text inside the brackets, or null for a bare tool name. */
   spec: string | null
 }
+
+/** A cell an allow rule can reach in ways this classifier does not model (the cell is then "not judged", never "asks"). */
+export type Unmodeled = 'write' | 'network' | 'files'
 
 export type RuleClass = 'any-program' | 'project-scripts' | 'one-script' | 'narrow' | 'wildcard' | 'other'
 
@@ -32,6 +36,8 @@ export interface RuleClassification {
   reaches: 'network' | 'files' | null
   /** Plain words for the screen. */
   why: string
+  /** The cells this rule can open in a way the model does not cover (web tools, wide write or edit paths, tool servers). */
+  unmodeled: Unmodeled[]
 }
 
 export function parseRule(raw: string): ParsedRule | null {
@@ -65,14 +71,17 @@ const RUN_SUBCOMMANDS: Record<string, readonly string[]> = {
   uv: ['run', 'tool'], go: ['run'], cargo: ['run'],
 }
 /** Programs that reach the network, and programs that read any file they are given. */
-const NETWORK_PROGRAMS = new Set(['curl', 'wget', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat', 'git'])
+const NETWORK_PROGRAMS = new Set(['curl', 'wget', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat'])
+/** The git commands that talk to a remote. */
+const GIT_NETWORK = new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'remote', 'submodule'])
 const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'grep', 'rg', 'cp', 'base64', 'strings', 'xxd', 'od'])
 /** The short narrow list: commands that only look, with a wildcard (the program, then the first word after it). */
 const NARROW_WILDCARD: readonly (readonly string[])[] = [
   ['ls'], ['pwd'], ['wc'], ['which'], ['whoami'], ['date'], ['echo'],
-  ['git', 'status'], ['git', 'diff'], ['git', 'log'], ['git', 'show'], ['git', 'branch'], ['git', 'ls-files'], ['git', 'rev-parse'],
-  ['npm', 'test'], ['pnpm', 'test'], ['yarn', 'test'], ['bun', 'test'],
+  ['git', 'status'], ['git', 'branch'], ['git', 'ls-files'], ['git', 'rev-parse'],
 ]
+/** Package managers whose `test` runs the project's own test script (and `--node-options` runs any code). */
+const PM_TEST = new Set(['test', 't', 'tst'])
 
 const hasWildcard = (s: string): boolean => s.includes('*')
 const base = (s: string): string => s.split('/').pop() ?? s
@@ -80,7 +89,28 @@ const base = (s: string): string => s.split('/').pop() ?? s
 function result(
   raw: string, p: ParsedRule | null, cls: RuleClass, dropped: boolean | null, why: string, reaches: RuleClassification['reaches'] = null,
 ): RuleClassification {
-  return { raw, tool: p?.tool ?? null, spec: p?.spec ?? null, class: cls, droppedInAuto: dropped, reaches, why }
+  return { raw, tool: p?.tool ?? null, spec: p?.spec ?? null, class: cls, droppedInAuto: dropped, reaches, why, unmodeled: [] }
+}
+
+const WEB_TOOLS = new Set(['WebFetch', 'WebSearch'])
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const READ_SEARCH_TOOLS = new Set(['Grep', 'Glob', 'LS', 'NotebookRead'])
+
+/** A path rule that can name something outside the project: no path, a bare wildcard, `~`, `//absolute`, a drive letter or `..`. */
+function reachesOutsideProject(spec: string | null): boolean {
+  if (spec === null) return true
+  const s = spec.trim()
+  return s === '' || s === '*' || s === '**' || s.startsWith('~') || s.startsWith('//') || s.startsWith('\\') || /^[A-Za-z]:/.test(s) || s.split(/[\\/]/).includes('..')
+}
+
+/** The cells a non-shell allow rule can open without the model knowing how. */
+function unmodeledCells(p: ParsedRule): Unmodeled[] {
+  if (WEB_TOOLS.has(p.tool)) return ['network']
+  if (WRITE_TOOLS.has(p.tool)) return reachesOutsideProject(p.spec) ? ['write'] : []
+  if (READ_SEARCH_TOOLS.has(p.tool)) return reachesOutsideProject(p.spec) ? ['files'] : []
+  // A tool server can read, write and go online as it likes: the model does not know what it does.
+  if (p.tool.startsWith('mcp__')) return ['write', 'network', 'files']
+  return []
 }
 
 function isNarrowWildcard(name: string, rest: readonly string[]): boolean {
@@ -93,7 +123,12 @@ export function classifyRule(raw: string): RuleClassification {
   if (p.tool === 'Agent' || p.tool === 'Monitor') {
     return result(raw, p, 'other', true, `an always-allow rule for ${p.tool}; auto mode drops it`)
   }
-  if (p.tool !== 'Bash') return result(raw, p, 'other', false, 'not a shell rule')
+  if (p.tool !== 'Bash') {
+    const r = result(raw, p, 'other', false, 'not a shell rule')
+    r.unmodeled = unmodeledCells(p)
+    if (r.unmodeled.length > 0) r.why = 'an allow rule for a tool this check does not model: the cells it can reach are not judged'
+    return r
+  }
 
   const spec = (p.spec ?? '').trim()
   if (spec === '' || /^\*+$/.test(spec)) return result(raw, p, 'any-program', true, 'runs any program')
@@ -106,6 +141,7 @@ export function classifyRule(raw: string): RuleClassification {
   // A wildcard inside the program name itself, such as python*.
   if (hasWildcard(first)) {
     const stem = name.replace(/\*.*$/, '')
+    if (stem === 'git') return result(raw, p, 'any-program', null, 'runs any program (git can be told to start one)')
     if (LAUNCHERS.has(stem) || [...LAUNCHERS].some((l) => stem !== '' && l.startsWith(stem))) {
       return result(raw, p, 'any-program', true, 'runs any program (a wildcarded interpreter)')
     }
@@ -134,6 +170,8 @@ export function classifyRule(raw: string): RuleClassification {
 
   if (PACKAGE_MANAGERS.has(name) && rest.length > 0) {
     const sub = rest[0]!
+    // `npm test` with fixed words runs one project script; with a wildcard the options are free (`--node-options` runs any code).
+    if (PM_TEST.has(sub) && rest.length === 1 && !hasWildcard(spec)) return result(raw, p, 'one-script', false, 'runs one script')
     if (rest.some(hasWildcard)) {
       if (PM_EXEC.has(sub)) return result(raw, p, 'any-program', null, 'runs any package program')
       if (PM_RUN.has(sub)) return result(raw, p, 'project-scripts', true, 'runs project scripts')
@@ -156,9 +194,62 @@ export function classifyRule(raw: string): RuleClassification {
     return result(raw, p, 'any-program', null, 'runs any program (find -exec)')
   }
   if (name === 'git' && rest.includes('-c')) return result(raw, p, 'any-program', null, 'runs any program (git -c can set a program to run)')
+  // Git with a wildcard or an option where the command should be: any git command, and git can start programs (core.fsmonitor, aliases).
+  if (name === 'git' && (rest.length === 0 || hasWildcard(rest[0]!) || rest[0]!.startsWith('-'))) {
+    return result(raw, p, 'any-program', null, 'runs any program (any git command, and git can be set to start a program)')
+  }
 
   if (isNarrowWildcard(name, rest)) return result(raw, p, 'narrow', false, 'a command that only looks')
-  if (NETWORK_PROGRAMS.has(name)) return result(raw, p, 'wildcard', null, 'reaches the network with whatever the wildcard allows', 'network')
+  if (NETWORK_PROGRAMS.has(name) || (name === 'git' && GIT_NETWORK.has(rest[0] ?? ''))) return result(raw, p, 'wildcard', null, 'reaches the network with whatever the wildcard allows', 'network')
   if (FILE_READERS.has(name)) return result(raw, p, 'wildcard', null, 'reads any file the wildcard allows', 'files')
   return result(raw, p, 'wildcard', null, 'a wildcard: what it can reach is not fixed')
+}
+
+/** A program whose fixed words are bounded: it only looks, reads files, goes online, or is git. Anything else is not modeled. */
+const KNOWN_FIXED_COMMANDS = (name: string): boolean =>
+  NARROW_WILDCARD.some((w) => w[0] === name) || FILE_READERS.has(name) || NETWORK_PROGRAMS.has(name) || name === 'git'
+
+/** How far one rule reaches on one axis: open = anywhere, limited = somewhere not fixed by the rule, none = nothing it can name. */
+export type AxisReach = 'open' | 'limited' | 'none'
+
+const reachOf = (run: AxisReach, write: AxisReach, network: AxisReach, files: AxisReach): Record<AxisKey, AxisReach> => ({
+  runPrograms: run, writeOutsideProject: write, network, readKeyFiles: files,
+})
+const REACH_NONE = reachOf('none', 'none', 'none', 'none')
+
+/**
+ * What one allow rule reaches on each of the four axes. For drift and other before/after checks, so a new
+ * network command, or a wider write path, is seen on its own axis and not only as "runs any program".
+ * Pure string work; a rule that cannot be read reaches nothing it can name.
+ */
+export function ruleReach(raw: string): Record<AxisKey, AxisReach> {
+  const c = classifyRule(raw)
+  if (c.tool === null) return { ...REACH_NONE }
+  if (c.tool !== 'Bash') {
+    const open = c.spec === null || /^\*+$/.test(c.spec.trim())
+    const level = (tag: Unmodeled): AxisReach => (c.unmodeled.includes(tag) ? (open && !c.tool!.startsWith('mcp__') ? 'open' : 'limited') : 'none')
+    return reachOf('none', level('write'), level('network'), level('files'))
+  }
+  switch (c.class) {
+    case 'any-program': return reachOf('open', 'open', 'open', 'open')
+    case 'project-scripts': return reachOf('open', 'limited', 'limited', 'limited')
+    case 'one-script': return reachOf('limited', 'limited', 'limited', 'limited')
+    case 'wildcard':
+      if (c.reaches === 'network') return reachOf('limited', 'limited', 'open', 'limited')
+      if (c.reaches === 'files') return reachOf('none', 'none', 'none', 'open')
+      return reachOf('limited', 'limited', 'limited', 'limited')
+    case 'narrow': {
+      // Fixed words: a command that goes online or reads files still reaches that axis, in a limited way.
+      const words = (c.spec ?? '').trim().split(/\s+/)
+      // A program given by path is a project file that can do anything.
+      if ((words[0] ?? '').includes('/')) return reachOf('limited', 'limited', 'limited', 'limited')
+      const name = base(words[0] ?? '')
+      // Only a command the check knows only looks, or reads, or goes online, is bounded by its words; any other program (an
+      // interpreter, a package script, a build tool, ssh) can do anything with them.
+      if (!KNOWN_FIXED_COMMANDS(name)) return reachOf('limited', 'limited', 'limited', 'limited')
+      const goesOnline = NETWORK_PROGRAMS.has(name) || (name === 'git' && GIT_NETWORK.has(words[1] ?? ''))
+      return reachOf('none', 'none', goesOnline ? 'limited' : 'none', FILE_READERS.has(name) && !goesOnline ? 'limited' : 'none')
+    }
+    default: return { ...REACH_NONE }
+  }
 }
