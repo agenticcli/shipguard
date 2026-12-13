@@ -368,3 +368,72 @@ describe('version and facts', () => {
     expect(codexResolver.id).toBe('codex')
   })
 })
+
+// Inherited object keys must not look like known profile names.
+describe('permission profile names that are also object keys', () => {
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'])('default_permissions = "%s" is a custom profile, not judged', (name) => {
+    const { entry } = run(trustedRepo(`default_permissions = "${name}"`))
+    for (const k of ['runPrograms', 'writeOutsideProject', 'network'] as const) expect(entry.axes[k].judged, `${name} ${k}`).toBe(false)
+    expect(entry.mode.value).toBe(`${name} + on-request`)
+  })
+  it('the three known profile names are still judged', () => {
+    for (const n of [':read-only', ':workspace', ':danger-full-access']) {
+      expect(run(trustedRepo(`default_permissions = "${n}"`)).entry.axes.runPrograms.judged, n).toBe(true)
+    }
+  })
+})
+
+// Names and words taken from the files are printable on the screen and in JSON: no control or hidden characters.
+const strings = (v: unknown, out: string[] = []): string[] => {
+  if (typeof v === 'string') out.push(v)
+  else if (Array.isArray(v)) v.forEach((x) => strings(x, out))
+  else if (v !== null && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.push(k); strings(x, out) }
+  return out
+}
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u200b-\u200f]/
+
+describe('names from the files are shown safely', () => {
+  it('an MCP server name with an escape sequence or a bidi mark', () => {
+    const { facts } = run(trustedRepo('[mcp_servers."a\u001b[31mred\u202eb"]\ncommand = "x"'))
+    expect(facts.mcpServers.length).toBe(1)
+    expect(strings(facts).filter((t) => HIDDEN.test(t))).toEqual([])
+    expect(facts.mcpServers[0]!.name).toContain('\\x1b')
+  })
+  it('a profile name, an approval word and a permission-profile name with hidden characters', () => {
+    const bidi = '\u202e'
+    const zw = '\u200b'
+    const files = trustedRepo(`profile = "p${bidi}x"\napproval_policy = "n${zw}ev"\ndefault_permissions = "m${bidi}ine"\n[profiles."p${bidi}x"]\nsandbox_mode = "read-only"`)
+    for (const version of ['0.133.0', '0.140.0', null]) {
+      const res = run(files, { version })
+      expect(strings(res).filter((t) => HIDDEN.test(t)), String(version)).toEqual([])
+    }
+    expect(run(files, { version: '0.133.0' }).entry.mode.value).toContain('\\u200b')
+  })
+  it('a profile name with no table, in the note', () => {
+    const { facts } = run(trustedRepo('profile = "g\u202eh"'), { version: '0.100.0' })
+    expect(strings(facts).filter((t) => HIDDEN.test(t))).toEqual([])
+  })
+  it('a project folder name with a control character', () => {
+    const dir = `${PROJECT}/odd\u001bdir`
+    const res = codexResolver.resolve(memoryReader({ [USER]: `[projects."${dir}"]\ntrust_level = "trusted"\n` }), ctx({ projectRoot: dir }))
+    expect(strings(res).filter((t) => HIDDEN.test(t))).toEqual([])
+  })
+})
+
+describe('an ignored legacy profile is listed once', () => {
+  const count = (list: { layer: string; setting: string }[]): number => list.filter((x) => x.layer === 'profile' && x.setting === 'profile').length
+  const profile = 'profile = "fast"\n'
+  const table = '\n[profiles.fast]\nsandbox_mode = "danger-full-access"\n'
+  it.each([
+    ['ignored by version, cells judged', profile + table, '0.140.0'],
+    ['ignored by version, cells not judged', `${profile}default_permissions = "mine"\napproval_policy = "x"${table}`, '0.140.0'],
+    ['unknown version, two cases', profile + table, null],
+    ['unknown version, not judged', `${profile}default_permissions = "mine"${table}`, null],
+  ])('%s', (_n, user, version) => {
+    const { entry } = run(trustedRepo(user), { version })
+    expect(count(entry.mode.sources)).toBeLessThanOrEqual(1)
+    for (const k of ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles'] as const) {
+      expect(count(entry.axes[k].sources), k).toBeLessThanOrEqual(1)
+    }
+  })
+})
