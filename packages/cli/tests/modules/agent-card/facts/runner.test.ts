@@ -9,26 +9,35 @@ import { agentFacts } from '../../../../src/modules/agent-card/facts/index.js'
 import { agentPackages } from '../../../../src/modules/agent-card/facts/packages.js'
 import { HOME, J, PROJECT } from '../fixtures.js'
 import { inputsFrom, sampleInputs } from './helpers.js'
+import type { SamplePair } from './table-samples.js'
 
 const vals = (key: string, line: TableLine, i: ReturnType<typeof inputsFrom>): string[] => runTable([line], i).filter((f) => f.key === key).map((f) => f.value)
 
-const valueLine: TableLine = { fact: 'zz.value', source: 'claude', path: ['zz', 'flag'], op: 'value', unset: 'false', bad: { settings: { zz: { flag: true } } }, good: { settings: { zz: { flag: false } } } }
+const valueLine: TableLine = { fact: 'zz.value', source: 'claude', path: ['zz', 'flag'], op: 'value', unset: 'false' }
 const serverLine: TableLine = {
   fact: 'zz.server-any', source: 'servers', path: ['command'], op: 'anyItem', test: (v) => (typeof v === 'string' ? v === 'zz-run' : null),
-  bad: { servers: { a: { command: 'zz-run' } } }, good: { servers: { a: { command: 'node' } } },
 }
-const codexLine: TableLine = { fact: 'zz.codex-keys', source: 'codex', path: ['zz_table'], op: 'keys', expect: 'alpha', bad: { toml: { zz_table: { alpha: 1 } } }, good: { toml: { other: 1 } } }
-const statLine: TableLine = { fact: 'zz.mode-open', source: 'path', path: '~/.zz/file', op: 'stat', test: 'mode-open', bad: { file: 0o644 }, good: { file: 0o600 } }
+const codexLine: TableLine = { fact: 'zz.codex-keys', source: 'codex', path: ['zz_table'], op: 'keys', expect: 'alpha' }
+const statLine: TableLine = { fact: 'zz.mode-open', source: 'path', path: '~/.zz/file', op: 'stat', test: 'mode-open' }
 const mdLine: TableLine = {
   fact: 'zz.md-any', source: 'markdown', mdKind: 'skill', path: ['allowed-tools'], op: 'anyItem', test: (v) => v !== undefined,
-  bad: { markdown: '---\nname: s\nallowed-tools: Bash\n---\nbody\n' }, good: { markdown: '---\nname: s\n---\nbody\n' },
+}
+
+/** The sample inputs of the made-up lines, by fact. */
+const SAMPLES: Record<string, SamplePair> = {
+  'zz.value': { bad: { settings: { zz: { flag: true } } }, good: { settings: { zz: { flag: false } } } },
+  'zz.server-any': { bad: { servers: { a: { command: 'zz-run' } } }, good: { servers: { a: { command: 'node' } } } },
+  'zz.codex-keys': { bad: { toml: { zz_table: { alpha: 1 } } }, good: { toml: { other: 1 } } },
+  'zz.mode-open': { bad: { file: 0o644 }, good: { file: 0o600 } },
+  'zz.md-any': { bad: { markdown: '---\nname: s\nallowed-tools: Bash\n---\nbody\n' }, good: { markdown: '---\nname: s\n---\nbody\n' } },
 }
 
 describe('table runner on made-up lines', () => {
   for (const line of [valueLine, serverLine, codexLine, statLine, mdLine]) {
     it(`${line.fact}: bad gives ${line.expect ?? 'true'}, good is read and differs`, () => {
-      expect(vals(line.fact, line, sampleInputs(line, line.bad))).toContain(line.expect ?? 'true')
-      const good = vals(line.fact, line, sampleInputs(line, line.good))
+      const s = SAMPLES[line.fact]!
+      expect(vals(line.fact, line, sampleInputs(line, s.bad))).toContain(line.expect ?? 'true')
+      const good = vals(line.fact, line, sampleInputs(line, s.good))
       expect(good.length).toBeGreaterThan(0)
       expect(good).not.toContain(line.expect ?? 'true')
     })
@@ -42,7 +51,7 @@ describe('table runner on made-up lines', () => {
   })
 
   it('with no settings file of an agent at all, a default or an empty list gives no answer, except for project-only lines', () => {
-    const anyAllow: TableLine = { fact: 'zz.allow-any', source: 'claude', path: ['permissions', 'allow'], op: 'anyItem', test: (v) => v === 'zz', bad: { settings: {} }, good: { settings: {} } }
+    const anyAllow: TableLine = { fact: 'zz.allow-any', source: 'claude', path: ['permissions', 'allow'], op: 'anyItem', test: (v) => v === 'zz' }
     const projectOnly: TableLine = { ...anyAllow, fact: 'zz.project-any', layers: ['project', 'project-local'] }
     expect(vals('zz.value', valueLine, inputsFrom({}))).toEqual([])
     expect(vals('zz.allow-any', anyAllow, inputsFrom({}))).toEqual([])

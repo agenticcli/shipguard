@@ -10,6 +10,7 @@ import { FACT_CONTRACT } from '../../../../src/modules/agent-card/facts/contract
 import type { TableLine } from '../../../../src/modules/agent-card/facts/table.js'
 import { HOME } from '../fixtures.js'
 import { sampleFiles, sampleInputs, inputsFrom } from './helpers.js'
+import { TABLE_SAMPLES, sampleKey } from './table-samples.js'
 
 const values = (line: TableLine, facts: { kind: string; key: string; value: string }[]): string[] =>
   facts.filter((f) => f.kind === (line.kind ?? 'fact') && f.key === line.fact).map((f) => f.value)
@@ -19,29 +20,38 @@ describe('fact table', () => {
     for (const line of TABLE) expect(FACT_CONTRACT[line.fact], line.fact).toBeDefined()
   })
 
+  it('every line has a sample and every sample names a line', () => {
+    const keys = TABLE.map(sampleKey)
+    expect(new Set(keys).size, 'sample keys must be unique').toBe(keys.length)
+    expect(keys.filter((k) => TABLE_SAMPLES[k] === undefined), 'lines without a sample').toEqual([])
+    expect(Object.keys(TABLE_SAMPLES).filter((k) => !keys.includes(k)), 'samples without a line').toEqual([])
+  })
+
   for (const [n, line] of TABLE.entries()) {
+    const samples = TABLE_SAMPLES[sampleKey(line)]
+    if (samples === undefined) continue
     const name = `${line.fact} (#${n})`
     describe(name, () => {
       it('the bad sample gives the expected value', () => {
-        expect(values(line, runTable([line], sampleInputs(line, line.bad)))).toContain(line.expect ?? 'true')
+        expect(values(line, runTable([line], sampleInputs(line, samples.bad)))).toContain(line.expect ?? 'true')
       })
 
       it('the good sample is read and gives another value', () => {
-        const got = values(line, runTable([line], sampleInputs(line, line.good)))
+        const got = values(line, runTable([line], sampleInputs(line, samples.good)))
         expect(got.length, 'a good setup must read as followed, not as unknown').toBeGreaterThan(0)
         expect(got).not.toContain(line.expect ?? 'true')
       })
 
       // A stat line reads metadata only, so an unreadable file still exists; every other line must give no answer.
       it.skipIf(line.op === 'stat')('files that could not be read give no answer', () => {
-        const { files } = sampleFiles(line, line.bad)
+        const { files } = sampleFiles(line, samples.bad)
         const broken = Object.fromEntries(Object.keys(files).map((k) => [k, { unreadable: 'permission denied' }]))
         expect(values(line, runTable([line], inputsFrom(broken)))).toEqual([])
       })
 
-      if (Object.keys(sampleFiles(line, line.bad).files).some((k) => k.startsWith(`${HOME}/`))) {
+      if (Object.keys(sampleFiles(line, samples.bad).files).some((k) => k.startsWith(`${HOME}/`))) {
         it('without a yes for the home folder there is no answer from it', () => {
-          const { files } = sampleFiles(line, line.bad)
+          const { files } = sampleFiles(line, samples.bad)
           expect(values(line, runTable([line], inputsFrom(files, { homeRead: false })))).toEqual([])
         })
       }

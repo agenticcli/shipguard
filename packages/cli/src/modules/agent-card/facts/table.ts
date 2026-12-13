@@ -8,12 +8,11 @@
  *   stat     a file exists ('exists') or is readable by group or others ('mode-open'); from metadata only
  *
  * A line holds no judgment: no severity, no fix wording, no paid threshold. Which value is bad lives in the served rows.
- * `bad` and `good` are small sample inputs for the generic table test: the bad one gives `expect` (default "true"), the
- * good one does not.
+ * Sample inputs for the generic table test live with the tests, not here: the bad one gives `expect` (default "true"),
+ * the good one does not.
  *
  * Lines live in one file per area under ./table/ so area work never edits the same file.
  */
-import type { ClaudeLayerName } from '../mode.js'
 import type { AgentId } from './inputs.js'
 
 /**
@@ -43,16 +42,6 @@ export interface ItemContext {
 /** A test on one value: true = passes, false = does not, null = cannot be judged (makes the list incomplete). */
 export type ItemTest = (v: unknown, ctx: ItemContext) => boolean | null
 
-/** Sample inputs for the generic test, by source. */
-export type Sample =
-  | { settings: Record<string, unknown>; layer?: ClaudeLayerName }
-  | { toml: Record<string, unknown>; layer?: 'user' | 'project' }
-  | { servers: Record<string, Record<string, unknown>>; agent?: AgentId }
-  | { hooks: Record<string, unknown>; agent?: AgentId }
-  | { markdown: string; mdKind?: 'skill' | 'agent' | 'command' }
-  | { claudeJson: Record<string, unknown> }
-  | { file: 'missing' | number }
-
 export interface TableLine {
   /** The fact key (dotted, area prefix first: mcp. hook. trust. instr. perm. net. sandbox. sub. plugin. skill. key.). */
   fact: string
@@ -76,8 +65,6 @@ export interface TableLine {
   unset?: string
   /** value: change the read value before it is emitted (for example lower case). Must return a plain word or null. */
   map?: (v: unknown) => string | null
-  bad: Sample
-  good: Sample
-  /** The value the bad sample gives. Default "true". */
+  /** The value the bad sample (in the tests) gives. Default "true". */
   expect?: string
 }

@@ -6,7 +6,8 @@ import { readClaudeLayers } from '../../../../src/modules/agent-card/resolve-cla
 import { readCodexLayers } from '../../../../src/modules/agent-card/resolve-codex.js'
 import { buildFactInputs } from '../../../../src/modules/agent-card/facts/build-inputs.js'
 import type { FactInputs } from '../../../../src/modules/agent-card/facts/inputs.js'
-import type { Sample, TableLine } from '../../../../src/modules/agent-card/facts/table.js'
+import type { TableLine } from '../../../../src/modules/agent-card/facts/table.js'
+import type { Sample } from './table-samples.js'
 import { ctx, HOME, J, MANAGED_LINUX, memoryReader, PROJECT } from '../fixtures.js'
 
 export type Files = Record<string, string | { symlink: true } | { unreadable: string }>

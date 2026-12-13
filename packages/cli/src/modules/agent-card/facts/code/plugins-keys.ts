@@ -169,12 +169,10 @@ function pluginParts(i: FactInputs): PlainFact[] {
 
 const STORE_LINES: readonly TableLine[] = [
   {
-    fact: 'mcp_oauth_credentials_store', kind: 'setting', source: 'codex', path: ['mcp_oauth_credentials_store'], op: 'value', unset: 'auto',
-    bad: { toml: { mcp_oauth_credentials_store: 'file' } }, good: { toml: { mcp_oauth_credentials_store: 'keyring' } }, expect: 'file',
+    fact: 'mcp_oauth_credentials_store', kind: 'setting', source: 'codex', path: ['mcp_oauth_credentials_store'], op: 'value', unset: 'auto', expect: 'file',
   },
   {
-    fact: 'cli_auth_credentials_store', kind: 'setting', source: 'codex', path: ['cli_auth_credentials_store'], op: 'value', unset: 'file',
-    bad: { toml: { cli_auth_credentials_store: 'file' } }, good: { toml: { cli_auth_credentials_store: 'keyring' } }, expect: 'file',
+    fact: 'cli_auth_credentials_store', kind: 'setting', source: 'codex', path: ['cli_auth_credentials_store'], op: 'value', unset: 'file', expect: 'file',
   },
 ]
 

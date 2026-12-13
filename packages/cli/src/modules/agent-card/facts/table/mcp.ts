@@ -76,42 +76,26 @@ export const MCP_LINES: readonly TableLine[] = [
   {
     fact: 'mcp.tools.wildcard-approval', source: 'claude', path: ['permissions', 'allow'], op: 'anyItem',
     test: (v) => typeof v === 'string' && v.trim() === 'mcp__*',
-    bad: { settings: { permissions: { allow: ['mcp__*'] } } },
-    good: { settings: { permissions: { allow: ['mcp__github__get_issue'] } } },
   },
   {
     fact: 'mcp.tools.wildcard-approval', source: 'servers', agent: 'codex', path: [], op: 'anyItem', test: codexApprovesAll,
-    bad: { servers: { zz: { command: 'zz', default_tools_approval_mode: 'approve' } }, agent: 'codex' },
-    good: { servers: { zz: { command: 'zz', default_tools_approval_mode: 'prompt' } }, agent: 'codex' },
   },
   {
     fact: 'mcp.remote.plain-http', source: 'servers', path: ['url'], op: 'anyItem', test: plainHttpValue,
-    bad: { servers: { zz: { type: 'http', url: 'http://mcp.example.com/mcp' } } },
-    good: { servers: { zz: { type: 'http', url: 'http://127.0.0.1:8080/mcp' } } },
   },
   {
     fact: 'mcp.remote.auth-config-absent', source: 'servers', path: [], op: 'anyItem', test: remoteWithoutAuth,
-    bad: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp' } } },
-    good: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer ${ZZ_TOKEN}' } } } },
   },
   {
     fact: 'mcp.launch.arg-url-plain-http', source: 'servers', path: ['args'], op: 'anyItem', test: argPlainHttp,
-    bad: { servers: { zz: { command: 'npx', args: ['zz-bridge@1.0.0', 'http://api.example.com/mcp'] } } },
-    good: { servers: { zz: { command: 'npx', args: ['zz-bridge@1.0.0', 'https://api.example.com/mcp'] } } },
   },
   {
     fact: 'mcp.remote.oauth-scopes-unset', source: 'servers', path: [], op: 'anyItem', test: oauthWithoutScopes,
-    bad: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', oauth: { clientId: 'zz' } } } },
-    good: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', oauth: { clientId: 'zz', scopes: 'read' } } } },
   },
   {
     fact: 'mcp.remote.oauth-endpoint-plain-http', source: 'servers', path: [], op: 'anyItem', test: oauthPlainHttp,
-    bad: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', oauth: { authServerMetadataUrl: 'http://auth.example.com/meta' } } } },
-    good: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', oauth: { authServerMetadataUrl: 'https://auth.example.com/meta' } } } },
   },
   {
     fact: 'mcp.remote.static-authorization-header', source: 'servers', path: [], op: 'anyItem', test: staticAuthHeader,
-    bad: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer zz' } } } },
-    good: { servers: { zz: { type: 'http', url: 'https://mcp.example.com/mcp', oauth: { scopes: 'read' } } } },
   },
 ]
