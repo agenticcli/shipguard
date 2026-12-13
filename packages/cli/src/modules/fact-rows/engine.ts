@@ -91,6 +91,16 @@ const base = (row: FactRow, status: 'open' | 'clear', evidence: string): RowMatc
   ...(row.advisory !== undefined && { advisory: row.advisory }),
 })
 
+type Side = { state: 'yes' | 'no' | 'unknown'; evidence: string }
+
+/** A plain-fact condition against the facts read: yes on a hit; no only when the exact kind and key were read and hold another value. */
+function matchSide(m: NonNullable<FactRow['match']>, facts: readonly PlainFact[]): Side {
+  const hit = facts.find((f) => f.kind === m.kind && (m.key === undefined || f.key === m.key) && (m.equals === undefined || f.value === String(m.equals)))
+  if (hit) return { state: 'yes', evidence: `${hit.kind}: ${hit.key}` }
+  if (m.key !== undefined && m.equals !== undefined && facts.some((f) => f.kind === m.kind && f.key === m.key)) return { state: 'no', evidence: `${m.kind}: ${m.key}` }
+  return { state: 'unknown', evidence: '' }
+}
+
 export function evaluateRows(rows: readonly FactRow[], local: LocalFacts): RowResult {
   const out: RowResult = { open: [], clear: [] }
   for (const row of rows) {
@@ -106,27 +116,29 @@ export function evaluateRows(rows: readonly FactRow[], local: LocalFacts): RowRe
       }
       continue
     }
-    if (row.match) {
-      const m = row.match
-      const hit = local.facts.find((f) => f.kind === m.kind && (m.key === undefined || f.key === m.key) && (m.equals === undefined || f.value === String(m.equals)))
-      if (hit) out.open.push(base(row, 'open', `${hit.kind}: ${hit.key}`))
-      // Clear only when the exact kind and key were read and hold another value. A fact that was not read proves nothing.
-      else if (m.key !== undefined && m.equals !== undefined && local.facts.some((f) => f.kind === m.kind && f.key === m.key)) {
-        out.clear.push(base(row, 'clear', `${m.kind}: ${m.key}`))
-      }
-      continue
+    // A plain-fact row, an axis row, or both together (both must hold). Each side is yes, no or unknown. "No" is a proof only
+    // when the tool read the thing: an unread cell or an unread fact is unknown and never makes a row clear.
+    const factSide = row.match ? matchSide(row.match, local.facts) : null
+    let cellSide: Side | null = null
+    if (row.axis !== undefined) {
+      const agent = local.agents.find((a) => a.id === row.agent)
+      if (!agent) continue
+      const mode = agent.mode.value
+      if (!row.modes.includes('any') && (mode === null || !row.modes.includes(mode))) continue
+      if (!inScope(agent.version.value, row.versionScope)) continue
+      const cell = agent.axes[row.axis]
+      cellSide = !cell.judged || cell.value === null
+        ? { state: 'unknown', evidence: '' }
+        : { state: (row.when ?? ['silent']).includes(cell.value) ? 'yes' : 'no', evidence: `${row.agent} ${row.axis}: ${cell.value}` }
     }
-    const agent = local.agents.find((a) => a.id === row.agent)
-    if (!agent || row.axis === undefined) continue
-    const mode = agent.mode.value
-    if (!row.modes.includes('any') && (mode === null || !row.modes.includes(mode))) continue
-    if (!inScope(agent.version.value, row.versionScope)) continue
-    const cell = agent.axes[row.axis]
-    if (!cell.judged || cell.value === null) continue
-    const fires = (row.when ?? ['silent']).includes(cell.value)
-    const hit = base(row, fires ? 'open' : 'clear', `${row.agent} ${row.axis}: ${cell.value}`)
-    if (fires) out.open.push(hit)
-    else out.clear.push(hit)
+    const sides = [cellSide, factSide].filter((x): x is Side => x !== null)
+    if (sides.length === 0) continue
+    if (sides.every((x) => x.state === 'yes')) out.open.push(base(row, 'open', sides.map((x) => x.evidence).join('; ')))
+    else {
+      // The combined condition is provably false when any one side is provably false, even if the other is unread.
+      const no = sides.find((x) => x.state === 'no')
+      if (no) out.clear.push(base(row, 'clear', no.evidence))
+    }
   }
   return out
 }
