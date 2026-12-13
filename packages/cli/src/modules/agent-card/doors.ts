@@ -24,7 +24,8 @@ import type { CodexFacts } from './resolve-codex.js'
 import { classifyLaunch, type LaunchForm } from './launch-forms.js'
 import { allowCoversWrite, denyCoversShell, denyCoversWrite } from './deny-match.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
-import { cleanPath } from '../../core/safe-text.js'
+import { cleanPath, visibleEscapes } from '../../core/safe-text.js'
+import { createHash } from 'node:crypto'
 
 export type DoorId = 'a' | 'b'
 
@@ -79,6 +80,23 @@ export interface DoorsResult {
   projectAdds: ProjectAddsEntry[]
   /** Agents whose start mode has more than one answer: their doors a and b are not judged. */
   unsettled: { agent: AgentId; why: string }[]
+}
+
+/** What `findDoorsWithNotSeen` returns: the doors result plus the doors the code could not settle. */
+export interface DoorsResultWithNotSeen extends DoorsResult {
+  /**
+   * Doors the code could not settle, one entry per door and per cause. Never "no door": a door that is not seen is not a door
+   * that is shut. `rule` is the allow rule behind it, masked (tool name and a short hash only), or null when the cause is the
+   * starting mode.
+   */
+  notSeen: NotSeen[]
+}
+
+export interface NotSeen {
+  door: DoorId
+  agent: AgentId
+  rule: string | null
+  why: string
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -486,13 +504,39 @@ export interface DoorsInput {
   platform?: NodeJS.Platform
 }
 
+/** A permission rule such as `Bash(cp *)` leaves only as the tool name and a short hash of the rule, with control characters made visible. */
+function maskRule(rule: string): string {
+  const open = rule.indexOf('(')
+  const masked = open <= 0 || !rule.endsWith(')') ? rule : `${rule.slice(0, open)}(rule ${createHash('sha256').update(rule).digest('hex').slice(0, 8)})`
+  return cleanPath(visibleEscapes(masked))
+}
+
+/** Rule classes whose write reach is not fixed by the rule: a program or script that may or may not change files. */
+const WRITE_UNSETTLED: readonly string[] = ['wildcard', 'project-scripts']
+
+/** Claude Code allow rules that count here and whose write reach the code cannot settle. */
+function unsettledWriteRules(c: Resolution<ClaudeFacts>): RuleFact[] {
+  return c.facts.rules.filter((r) => r.effective && !r.ignoredInMode && !r.cancelledBy && (WRITE_UNSETTLED.includes(r.class) || r.unmodeled.includes('write')))
+}
+
+/** The doors, in the published shape. Same answer as `findDoorsWithNotSeen` without its `notSeen` list. */
 export function findDoors(input: DoorsInput): DoorsResult {
+  const { doors, projectAdds, unsettled } = findDoorsWithNotSeen(input)
+  return { doors, projectAdds, unsettled }
+}
+
+export function findDoorsWithNotSeen(input: DoorsInput): DoorsResultWithNotSeen {
   const { claude, codex, adds } = input
   const doors: Door[] = []
   const projectAdds: ProjectAddsEntry[] = []
   const unsettled: DoorsResult['unsettled'] = []
+  const notSeen: NotSeen[] = []
   const note = (agent: AgentId, entry: Resolution<unknown>['entry']): void => {
-    if (singleMode(entry) === null) unsettled.push({ agent, why: 'the starting mode has more than one answer, so doors a and b are not judged' })
+    if (singleMode(entry) !== null) return
+    const why = 'the starting mode has more than one answer, so doors a and b are not judged'
+    unsettled.push({ agent, why })
+    notSeen.push({ door: 'a', agent, rule: null, why })
+    if (claude && codex) notSeen.push({ door: 'b', agent, rule: null, why })
   }
 
   if (claude) {
@@ -517,7 +561,23 @@ export function findDoors(input: DoorsInput): DoorsResult {
   if (claude && adds.subagentUnreadable) {
     unsettled.push({ agent: 'claude-code', why: 'the subagent folder could not be fully listed, so subagent permission modes are not judged' })
   }
+  if (claude && singleMode(claude.entry) !== null) {
+    // An allow rule that may write files, and no door seen for that route: not seen is not shut. Named once per rule and door.
+    const why = 'an always-allow rule may change files, and what it can write is not fixed by the rule, so this door is not judged'
+    const seen = new Set<string>()
+    for (const r of unsettledWriteRules(claude)) {
+      const rule = maskRule(r.rule)
+      if (!doors.some((d) => d.id === 'a' && d.agent === 'claude-code') && !seen.has(`a ${rule}`)) {
+        seen.add(`a ${rule}`)
+        notSeen.push({ door: 'a', agent: 'claude-code', rule, why })
+      }
+      if (codex && !doors.some((d) => d.id === 'b' && d.agent === 'claude-code') && !seen.has(`b ${rule}`)) {
+        seen.add(`b ${rule}`)
+        notSeen.push({ door: 'b', agent: 'claude-code', rule, why })
+      }
+    }
+  }
   if (claude) { const d = addsFact('claude-code', claude, adds); if (d) projectAdds.push(d) }
   if (codex) { const d = addsFact('codex', codex, adds); if (d) projectAdds.push(d) }
-  return { doors, projectAdds, unsettled }
+  return { doors, projectAdds, unsettled, notSeen }
 }

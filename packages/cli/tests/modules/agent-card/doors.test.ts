@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { claudeResolver } from '../../../src/modules/agent-card/resolve-claude.js'
 import { codexResolver } from '../../../src/modules/agent-card/resolve-codex.js'
-import { findDoors, readProjectAdds, MAX_DIR_ENTRIES, type Door } from '../../../src/modules/agent-card/doors.js'
+import { findDoors, findDoorsWithNotSeen, readProjectAdds, MAX_DIR_ENTRIES, type Door } from '../../../src/modules/agent-card/doors.js'
 import { HOME, PROJECT, ctx, memoryReader, userSettings, projectSettings, managedSettings, J } from './fixtures.js'
 
 const CC_LINK = `${HOME}/.local/bin/claude`
@@ -16,6 +16,12 @@ const MCP = `${PROJECT}/.mcp.json`
 interface Setup { platform?: NodeJS.Platform; files?: Record<string, string | { symlink: true }>; links?: Record<string, string>; root?: string; claude?: string | null; codex?: string | null; claudeOn?: boolean; codexOn?: boolean }
 
 function doors(s: Setup) {
+  return build(s, findDoors)
+}
+function doorsSeen(s: Setup) {
+  return build(s, findDoorsWithNotSeen)
+}
+function build<R>(s: Setup, run: (i: Parameters<typeof findDoors>[0]) => R): R {
   const files: Record<string, string | { symlink: true }> = { [GIT]: 'gitdir: /x', ...(s.files ?? {}) }
   const links: Record<string, string> = { ...(s.links ?? {}) }
   const cc = s.claude === undefined ? '2.1.300' : s.claude
@@ -29,7 +35,7 @@ function doors(s: Setup) {
   const claude = s.claudeOn === false ? null : claudeResolver.resolve(reader, ctx())
   const codex = s.codexOn === false ? null : codexResolver.resolve(reader, ctx())
   const adds = readProjectAdds(reader, PROJECT)
-  return findDoors({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root }, platform: 'platform' in s ? s.platform : 'linux' })
+  return run({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root }, platform: 'platform' in s ? s.platform : 'linux' })
 }
 const adds = (r: ReturnType<typeof doors>, agent?: string) => r.projectAdds.find((a) => agent === undefined || a.agent === agent)
 const find = (r: ReturnType<typeof doors>, id: string, agent?: string, target?: string | null): Door | undefined =>
@@ -643,5 +649,57 @@ describe('result shape', () => {
       expect(d.edges.length).toBeGreaterThan(1)
       for (const e of d.edges) expect(['machine', 'vendor']).toContain(e.from)
     }
+  })
+})
+
+describe('notSeen: a door that cannot be settled is named, never reported as no door', () => {
+  const rules = (mode: string | undefined, ...allow: string[]) => ({
+    ...projectSettings({ permissions: { ...(mode ? { defaultMode: mode } : {}), allow } }),
+    [CX_USER]: trusted,
+  })
+  it('a copy rule with a wildcard is named for door a and door b, masked', () => {
+    const r = doorsSeen({ files: rules('default', 'Bash(cp *)') })
+    const seen = r.notSeen.filter((n) => n.rule !== null)
+    expect(seen.map((n) => n.door).sort()).toEqual(['a', 'b'])
+    for (const n of seen) {
+      expect(n.agent).toBe('claude-code')
+      expect(n.rule).toMatch(/^Bash\(rule [0-9a-f]{8}\)$/)
+      expect(n.why).toContain('not judged')
+    }
+    expect(JSON.stringify(r.notSeen)).not.toContain('cp *')
+  })
+  it('an unknown starting mode is named for door a and door b, with no rule', () => {
+    const r = doorsSeen({ files: codexWs(), claude: '2.1.250' })
+    expect(r.unsettled.map((u) => u.agent)).toContain('claude-code')
+    expect(r.notSeen.filter((n) => n.agent === 'claude-code')).toEqual([
+      { door: 'a', agent: 'claude-code', rule: null, why: expect.stringContaining('more than one answer') },
+      { door: 'b', agent: 'claude-code', rule: null, why: expect.stringContaining('more than one answer') },
+    ])
+  })
+  it('findDoors keeps its published shape and gives the same doors', () => {
+    const files = rules('default', 'Bash(cp *)')
+    const plain = doors({ files })
+    expect(Object.keys(plain).sort()).toEqual(['doors', 'projectAdds', 'unsettled'])
+    const { notSeen, ...rest } = doorsSeen({ files })
+    expect(notSeen.length).toBeGreaterThan(0)
+    expect(rest).toEqual(plain)
+  })
+  it('twin: a known mode with no risky rule names nothing', () => {
+    expect(doorsSeen({ files: codexWs() }).notSeen).toEqual([])
+  })
+  it('twin: a narrow rule and a rule that only looks name nothing', () => {
+    expect(doorsSeen({ files: rules('default', 'Bash(ls *)', 'Bash(npm test)') }).notSeen).toEqual([])
+  })
+  it('twin: a rule that is cancelled by a deny rule names nothing', () => {
+    const files = { ...projectSettings({ permissions: { defaultMode: 'default', allow: ['Bash(cp *)'], deny: ['Bash(cp *)'] } }), [CX_USER]: trusted }
+    expect(doorsSeen({ files }).notSeen).toEqual([])
+  })
+  it('the same rule twice is named once per door', () => {
+    const r = doorsSeen({ files: rules('default', 'Bash(cp *)', 'Bash(cp *)') })
+    expect(r.notSeen.filter((n) => n.rule !== null)).toHaveLength(2)
+  })
+  it('a hostile rule text is masked and carries no control characters', () => {
+    const r = doorsSeen({ files: rules('default', 'Bash(cp \u001b[31m‮*)') })
+    for (const n of r.notSeen) expect(`${n.rule}${n.why}`).not.toMatch(/[\u0000-\u001f‮]/)
   })
 })
