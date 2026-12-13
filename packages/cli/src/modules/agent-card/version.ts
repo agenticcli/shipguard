@@ -81,24 +81,35 @@ function packageHomes(home: string, platform: NodeJS.Platform): string[] {
   return dirs
 }
 
+/**
+ * The version of the install on disk. Every install place is checked: when two installs say different versions, which one a
+ * session starts is not on disk, so the version is unknown and the resolvers print both cases. Installs that agree count once.
+ */
 export function versionFromInstallLink(reader: ReachReader, home: string, platform: NodeJS.Platform = 'linux'): VersionInfo {
+  const found: VersionInfo[] = []
   for (const link of [...INSTALL_LINKS.map((rel) => `${home}/${rel}`), ...SYSTEM_LINKS]) {
     const target = reader.readLink(link)
     if (target === null) continue
     const abs = posix.resolve(posix.dirname(link), target)
+    let linked: VersionInfo | null = null
     for (const re of VERSION_IN_TARGET) {
       const m = re.exec(target) ?? re.exec(abs)
-      if (m && parseVersion(m[1]!)) return { value: m[1]!, source: 'install-link' }
+      if (m && parseVersion(m[1]!)) {
+        linked = { value: m[1]!, source: 'install-link' }
+        break
+      }
     }
     const at = abs.indexOf(`${PKG_MARK}/`)
-    if (at >= 0) {
+    if (linked === null && at >= 0) {
       const v = packageFileVersion(reader, abs.slice(0, at + PKG_MARK.length), PKG)
-      if (v !== null) return { value: v, source: 'package-file' }
+      if (v !== null) linked = { value: v, source: 'package-file' }
     }
+    if (linked !== null) found.push(linked)
   }
   for (const dir of packageHomes(home, platform)) {
     const v = packageFileVersion(reader, `${dir}/node_modules/${PKG}`, PKG)
-    if (v !== null) return { value: v, source: 'package-file' }
+    if (v !== null) found.push({ value: v, source: 'package-file' })
   }
-  return { value: null, source: 'unknown' }
+  if (found.length === 0 || found.some((f) => f.value !== found[0]!.value)) return { value: null, source: 'unknown' }
+  return found[0]!
 }

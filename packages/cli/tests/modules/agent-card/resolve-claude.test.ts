@@ -614,3 +614,43 @@ describe('key files: not checked, checked and none found, found', () => {
     expect(resolve(KEY_FILES.slice(2)).counts).toEqual({ silent: 1, asks: 1 })
   })
 })
+
+describe('settings we cannot read as written are never dropped quietly', () => {
+  const states = (e: AgentReachEntry) => [e.axes.runPrograms, e.axes.writeOutsideProject, e.axes.network, e.axes.readKeyFiles].map((c) => c.value)
+  it('an allow list written as one text leaves every cell not judged and names the setting', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', allow: 'Bash(*)' } }), '2.1.300')
+    expect(states(entry)).toEqual([null, null, null, null])
+    expect(entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'permissions.allow' }))
+  })
+  it('a deny or ask list that is not a list does the same', () => {
+    for (const key of ['deny', 'ask']) {
+      const { entry } = run(userSettings({ permissions: { defaultMode: 'default', [key]: 'Bash(*)' } }), '2.1.300')
+      expect(states(entry), key).toEqual([null, null, null, null])
+    }
+  })
+  it('an allow list with an entry that is not text is not judged either', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(git status)', 5] } }), '2.1.300')
+    expect(states(entry)).toEqual([null, null, null, null])
+  })
+  it('well-formed lists are unchanged', () => {
+    expect(words(run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(git status)'] } }), '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('an unknown defaultMode word leaves the mode and every cell not judged', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'bogus' } }), '2.1.300')
+    expect(entry.mode.value).toBeNull()
+    expect(entry.mode.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'permissions.defaultMode', value: 'bogus' }))
+    expect(states(entry)).toEqual([null, null, null, null])
+  })
+  it('a defaultMode that is not text is not judged', () => {
+    expect(run(userSettings({ permissions: { defaultMode: 3 } }), '2.1.300').entry.mode.value).toBeNull()
+  })
+  it('manual still means default, and a known word is read as before', () => {
+    expect(run(userSettings({ permissions: { defaultMode: 'manual' } }), '2.1.300').entry.mode.value).toBe('default')
+    expect(run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.300').entry.mode.value).toBe('plan')
+  })
+  it('two installs that differ leave the version unknown: both cases show', () => {
+    const reader = memoryReader({}, { [LINK]: `${HOME}/.local/share/claude/versions/2.1.300`, [`${HOME}/.bun/bin/claude`]: `${HOME}/.bun/install/claude/versions/2.1.200` })
+    const res = claudeResolver.resolve(reader, ctx({ keyFiles: KEY_FILES }))
+    expect(res.entry.version).toEqual({ value: null, source: 'unknown' })
+  })
+})

@@ -85,3 +85,24 @@ describe('versionFromInstallLink: other install places', () => {
     expect(versionFromInstallLink(memoryReader({ [PKG('/usr/local/lib')]: 'not json' }), HOME).value).toBeNull()
   })
 })
+
+describe('versionFromInstallLink: several installs', () => {
+  const PKG = (dir: string): string => `${dir}/node_modules/@anthropic-ai/claude-code/package.json`
+  const pkg = (v: string): string => JSON.stringify({ name: '@anthropic-ai/claude-code', version: v })
+
+  it('two installs with different versions: the version is unknown, never the first one found', () => {
+    const r = memoryReader({}, {
+      [LINK]: `${HOME}/.local/share/claude/versions/2.1.339`,
+      [`${HOME}/.bun/bin/claude`]: `${HOME}/.bun/install/claude/versions/2.1.200`,
+    })
+    expect(versionFromInstallLink(r, HOME)).toEqual({ value: null, source: 'unknown' })
+  })
+  it('a link and a package folder that disagree: unknown', () => {
+    const r = memoryReader({ [PKG('/usr/local/lib')]: pkg('2.1.200') }, { [LINK]: `${HOME}/.local/share/claude/versions/2.1.339` })
+    expect(versionFromInstallLink(r, HOME)).toEqual({ value: null, source: 'unknown' })
+  })
+  it('two installs with the same version: that version', () => {
+    const r = memoryReader({ [PKG('/usr/local/lib')]: pkg('2.1.339') }, { [LINK]: `${HOME}/.local/share/claude/versions/2.1.339` })
+    expect(versionFromInstallLink(r, HOME)).toEqual({ value: '2.1.339', source: 'install-link' })
+  })
+})

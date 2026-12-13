@@ -551,3 +551,31 @@ describe('an ignored legacy profile is listed once', () => {
     }
   })
 })
+
+describe('live web search reaches the web without asking', () => {
+  const net = (user: string, opts: RunOpts = {}) => run(trustedRepo(user), opts).entry.axes.network
+  it('web_search = "live" makes the network cell silent and names the setting', () => {
+    const c = net('web_search = "live"')
+    expect(c).toMatchObject({ value: 'silent', judged: true })
+    expect(c.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'web_search', value: 'live' }))
+  })
+  it('it also opens the network when the sandbox switch is off, and when nothing is ever asked', () => {
+    expect(net('web_search = "live"\n[sandbox_workspace_write]\nnetwork_access = false').value).toBe('silent')
+    expect(net('web_search = "live"\napproval_policy = "never"').value).toBe('silent')
+  })
+  it('the older feature switch means live when web_search is not set', () => {
+    expect(net('[features]\nweb_search_request = true').value).toBe('silent')
+    expect(net('web_search = "cached"\n[features]\nweb_search_request = true').value).toBe('asks')
+  })
+  it('indexed and words we do not know are not judged', () => {
+    expect(notJudged(net('web_search = "indexed"'))).toBe(true)
+    expect(notJudged(net('web_search = "sometimes"'))).toBe(true)
+    expect(notJudged(net('web_search = true'))).toBe(true)
+  })
+  it('disabled, cached and unset leave the answer as it was', () => {
+    for (const v of ['web_search = "disabled"', 'web_search = "cached"', '']) expect(net(v).value, v).toBe('asks')
+  })
+  it('the other cells are not touched', () => {
+    expect(words(run(trustedRepo('web_search = "live"')).entry).slice(0, 2)).toEqual(['silent', 'asks'])
+  })
+})

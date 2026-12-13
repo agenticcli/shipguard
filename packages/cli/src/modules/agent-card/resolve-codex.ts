@@ -519,8 +519,26 @@ function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
     write = withAsk()
     network = withAsk()
   }
+  network = withWebSearch(network, caseLayers, modeSources)
   const read = notJudgedCell([...modeSources])
   return done(value, modeSources, { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read })
+}
+
+/**
+ * The web search tool. "live" fetches live pages and is not held back by the sandbox or the approval setting, so the agent can
+ * reach the web (silent). "indexed" is gated in ways not on disk, and a word we do not know may mean anything: not judged.
+ * "disabled", "cached" and no setting leave the cell as it was. The older switch `features.web_search_request = true` means
+ * "live" when `web_search` is not set.
+ */
+function withWebSearch(network: Cell, caseLayers: readonly CaseLayer[], modeSources: Source[]): Cell {
+  const ws = pick(caseLayers, ['web_search'])
+  if (ws === null) {
+    const legacy = pick(caseLayers, ['features', 'web_search_request'])
+    return legacy !== null && legacy.value === true ? judgedCell('silent', [...modeSources, asSource(legacy)]) : network
+  }
+  if (ws.value === 'disabled' || ws.value === 'cached') return network
+  if (ws.value === 'live') return judgedCell('silent', [...modeSources, asSource(ws)])
+  return notJudgedCell([...modeSources, asSource(ws)])
 }
 
 // ---------------------------------------------------------------------------------------------

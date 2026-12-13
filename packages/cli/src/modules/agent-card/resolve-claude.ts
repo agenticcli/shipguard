@@ -555,6 +555,23 @@ function notJudgedAxes(sources: Source[]): Axes {
   return a
 }
 
+/**
+ * Rule lists that are not a list of text (one text, a number, an entry that is not text). The documented shape is an array of
+ * rule strings; anything else may be read differently by the agent, so it is never dropped quietly: the cells are not judged.
+ */
+function malformedLists(layers: ClaudeLayers): Source[] {
+  const out: Source[] = []
+  for (const l of ordered(layers)) {
+    const perm = obj(l.settings['permissions'])
+    for (const key of ['allow', 'ask', 'deny', 'additionalDirectories']) {
+      const v = perm[key]
+      if (v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'string'))) continue
+      out.push({ layer: l.layer, file: l.file, setting: `permissions.${key}`, value: Array.isArray(v) ? 'a list with an entry that is not text' : `${typeof v}, not a list` })
+    }
+  }
+  return out
+}
+
 const cellKey = (c: Cell): string => JSON.stringify([c.value, c.judged, c.sandboxed, c.counts ?? null])
 
 export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
@@ -597,6 +614,13 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
         }
       }
     }
+  }
+
+  const malformed = malformedLists(input.layers)
+  if (malformed.length > 0) {
+    axes = notJudgedAxes(dedupeSources([...mode.sources.filter((x) => !x.ignored), ...malformed]))
+    alternativeAxes.length = 0
+    notes.push('A rule list in the settings is not a list of rule texts: every cell is not judged.')
   }
 
   const mcp = pick(input.layers, [['enableAllProjectMcpServers']], isBool)
