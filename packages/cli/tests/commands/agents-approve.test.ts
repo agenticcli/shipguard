@@ -85,7 +85,7 @@ describe('agents approve: in a terminal', () => {
     expect(quiet.lines.join('\n')).not.toContain('could rewrite this lock')
     const silent = () => edit(baseFacts(), (c) => (c.cells.runPrograms = { value: 'silent', judged: true, sandboxed: false }))
     const out = await runApprove(silent, {}, base())
-    expect(out.lines.join('\n')).toContain('an agent here can run any program, so it could rewrite this lock')
+    expect(out.lines.join('\n')).toContain('an agent here can run programs or write outside the project without asking, so it could rewrite this lock')
   })
 
   it('shows the changes against the old lock before asking, and says when the old lock cannot be trusted', async () => {

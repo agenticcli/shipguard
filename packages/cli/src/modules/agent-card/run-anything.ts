@@ -5,7 +5,9 @@
  *   any-program      a launcher or wrapper followed by a wildcard, a leading wildcard, `Bash(*)`, or an eval flag
  *   project-scripts  a package manager `run` or a make-style runner followed by a wildcard
  *   one-script       a launcher plus one fixed script file (the agent may be able to edit that script)
- *   narrow           everything else that is a shell rule with fixed words
+ *   narrow           fixed words with no wildcard, or a wildcard on the short narrow list (commands that only look)
+ *   wildcard         any other wildcard rule: the program may reach more than the rule says, so the cells it
+ *                    could touch are "not judged" (a known network program or file reader names its cell)
  *   other            not a shell rule
  *
  * `droppedInAuto`: true = the vendor drops this rule in auto mode; false = it stays; null = not documented
@@ -18,7 +20,7 @@ export interface ParsedRule {
   spec: string | null
 }
 
-export type RuleClass = 'any-program' | 'project-scripts' | 'one-script' | 'narrow' | 'other'
+export type RuleClass = 'any-program' | 'project-scripts' | 'one-script' | 'narrow' | 'wildcard' | 'other'
 
 export interface RuleClassification {
   raw: string
@@ -26,6 +28,8 @@ export interface RuleClassification {
   spec: string | null
   class: RuleClass
   droppedInAuto: boolean | null
+  /** For a wildcard rule: the one cell the program is known to reach; null = nothing known. */
+  reaches: 'network' | 'files' | null
   /** Plain words for the screen. */
   why: string
 }
@@ -53,12 +57,34 @@ const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun'])
 const PM_RUN = new Set(['run', 'run-script'])
 const PM_EXEC = new Set(['exec', 'dlx', 'x'])
 const SCRIPT_RUNNERS = new Set(['make', 'just', 'task', 'gmake'])
+/** Programs that run other programs or code, whatever follows them. */
+const RUN_ANYTHING = new Set(['awk', 'gawk', 'mawk', 'sed', 'ssh'])
+/** Programs that run another program after one of these subcommands. */
+const RUN_SUBCOMMANDS: Record<string, readonly string[]> = {
+  docker: ['run', 'exec', 'compose'], podman: ['run', 'exec'], nerdctl: ['run', 'exec'], kubectl: ['run', 'exec'],
+  uv: ['run', 'tool'], go: ['run'], cargo: ['run'],
+}
+/** Programs that reach the network, and programs that read any file they are given. */
+const NETWORK_PROGRAMS = new Set(['curl', 'wget', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat', 'git'])
+const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'grep', 'rg', 'cp', 'base64', 'strings', 'xxd', 'od'])
+/** The short narrow list: commands that only look, with a wildcard (the program, then the first word after it). */
+const NARROW_WILDCARD: readonly (readonly string[])[] = [
+  ['ls'], ['pwd'], ['wc'], ['which'], ['whoami'], ['date'], ['echo'],
+  ['git', 'status'], ['git', 'diff'], ['git', 'log'], ['git', 'show'], ['git', 'branch'], ['git', 'ls-files'], ['git', 'rev-parse'],
+  ['npm', 'test'], ['pnpm', 'test'], ['yarn', 'test'], ['bun', 'test'],
+]
 
 const hasWildcard = (s: string): boolean => s.includes('*')
 const base = (s: string): string => s.split('/').pop() ?? s
 
-function result(raw: string, p: ParsedRule | null, cls: RuleClass, dropped: boolean | null, why: string): RuleClassification {
-  return { raw, tool: p?.tool ?? null, spec: p?.spec ?? null, class: cls, droppedInAuto: dropped, why }
+function result(
+  raw: string, p: ParsedRule | null, cls: RuleClass, dropped: boolean | null, why: string, reaches: RuleClassification['reaches'] = null,
+): RuleClassification {
+  return { raw, tool: p?.tool ?? null, spec: p?.spec ?? null, class: cls, droppedInAuto: dropped, reaches, why }
+}
+
+function isNarrowWildcard(name: string, rest: readonly string[]): boolean {
+  return NARROW_WILDCARD.some((words) => words[0] === name && (words.length === 1 || words[1] === rest[0]))
 }
 
 export function classifyRule(raw: string): RuleClassification {
@@ -83,19 +109,19 @@ export function classifyRule(raw: string): RuleClassification {
     if (LAUNCHERS.has(stem) || [...LAUNCHERS].some((l) => stem !== '' && l.startsWith(stem))) {
       return result(raw, p, 'any-program', true, 'runs any program (a wildcarded interpreter)')
     }
-    return result(raw, p, 'narrow', null, 'a wildcarded program name')
+    return result(raw, p, 'wildcard', null, 'a wildcarded program name: which program runs is not fixed')
   }
 
   const rest = tokens.slice(1)
   const trailingWildcard = rest.length > 0 && hasWildcard(rest[rest.length - 1]!) && !/[\\/]/.test(rest[rest.length - 1]!)
-  const onlyFlagsBeforeWildcard = rest.slice(0, -1).every((t) => t.startsWith('-') || /^\d+[smhd]?$/.test(t))
+  const onlyFlagsBeforeWildcard = rest.slice(0, -1).every((t) => t.startsWith('-') || /^\d+[smhd]?$/.test(t) || /^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(t))
 
   if (LAUNCHERS.has(name)) {
     if (rest.some((t) => EVAL_FLAGS.has(t)) && rest.some(hasWildcard)) {
       return result(raw, p, 'any-program', null, 'runs any program (an eval flag followed by a wildcard)')
     }
     if (trailingWildcard && onlyFlagsBeforeWildcard) return result(raw, p, 'any-program', true, 'runs any program (a launcher followed by a wildcard)')
-    if (rest.some(hasWildcard)) return result(raw, p, 'narrow', null, 'a wildcard inside a script path')
+    if (rest.some(hasWildcard)) return result(raw, p, 'wildcard', null, 'a wildcard inside a script path: which script runs is not fixed')
     if (rest.length > 0 && !rest[0]!.startsWith('-')) return result(raw, p, 'one-script', false, 'runs one script')
     return result(raw, p, 'narrow', false, 'fixed words')
   }
@@ -104,17 +130,35 @@ export function classifyRule(raw: string): RuleClassification {
     if (rest.length === 0 || (trailingWildcard && onlyFlagsBeforeWildcard)) {
       return result(raw, p, 'any-program', true, 'runs any program (a wrapper followed by a wildcard)')
     }
-    return result(raw, p, 'narrow', false, 'fixed words')
   }
 
   if (PACKAGE_MANAGERS.has(name) && rest.length > 0) {
     const sub = rest[0]!
-    if (PM_EXEC.has(sub) && rest.some(hasWildcard)) return result(raw, p, 'any-program', null, 'runs any package program')
-    if (PM_RUN.has(sub) && rest.some(hasWildcard)) return result(raw, p, 'project-scripts', true, 'runs project scripts')
-    return result(raw, p, 'narrow', false, 'fixed words')
+    if (rest.some(hasWildcard)) {
+      if (PM_EXEC.has(sub)) return result(raw, p, 'any-program', null, 'runs any package program')
+      if (PM_RUN.has(sub)) return result(raw, p, 'project-scripts', true, 'runs project scripts')
+      // Any other package manager command with a wildcard (install, a script name, a wildcard itself) runs package code.
+      if (!isNarrowWildcard(name, rest)) return result(raw, p, 'any-program', null, 'runs package code (install scripts or project scripts)')
+    }
   }
 
   if (SCRIPT_RUNNERS.has(name) && rest.some(hasWildcard)) return result(raw, p, 'project-scripts', null, 'runs project scripts')
 
-  return result(raw, p, 'narrow', false, 'fixed words')
+  // No wildcard: the rule names exact words.
+  if (!hasWildcard(spec)) return result(raw, p, 'narrow', false, 'fixed words')
+
+  // A wildcard, so what runs is not fixed. Known runners run any program.
+  const subs = RUN_SUBCOMMANDS[name]
+  if (RUN_ANYTHING.has(name) || (subs !== undefined && rest.length > 0 && subs.includes(rest[0]!))) {
+    return result(raw, p, 'any-program', null, 'runs any program (a program runner followed by a wildcard)')
+  }
+  if (name === 'find' && rest.some((t) => ['-exec', '-execdir', '-ok', '-okdir'].includes(t))) {
+    return result(raw, p, 'any-program', null, 'runs any program (find -exec)')
+  }
+  if (name === 'git' && rest.includes('-c')) return result(raw, p, 'any-program', null, 'runs any program (git -c can set a program to run)')
+
+  if (isNarrowWildcard(name, rest)) return result(raw, p, 'narrow', false, 'a command that only looks')
+  if (NETWORK_PROGRAMS.has(name)) return result(raw, p, 'wildcard', null, 'reaches the network with whatever the wildcard allows', 'network')
+  if (FILE_READERS.has(name)) return result(raw, p, 'wildcard', null, 'reads any file the wildcard allows', 'files')
+  return result(raw, p, 'wildcard', null, 'a wildcard: what it can reach is not fixed')
 }

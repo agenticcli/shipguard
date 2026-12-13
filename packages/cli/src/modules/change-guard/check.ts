@@ -6,7 +6,7 @@
  */
 import { detectChanges } from './diff.js'
 import { readLock } from './lock.js'
-import type { ChangeReport, SetupFacts } from './types.js'
+import type { CellFacts, ChangeReport, SetupFacts } from './types.js'
 
 export type CheckResult =
   | { state: 'lock-missing' }
@@ -25,14 +25,12 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
   return { state: 'changes', report }
 }
 
-/** The honest limit of the lock: a program that can run anything as you can also rewrite it. Only said when that is true here. */
-export const REWRITE_LINE = 'an agent here can run any program, so it could rewrite this lock'
+/** The honest limit of the lock: a program that can run code as you, or write outside the project, can also rewrite it. Only said when that is true here. */
+export const REWRITE_LINE = 'an agent here can run programs or write outside the project without asking, so it could rewrite this lock'
 
 export function lockRewriteLine(facts: SetupFacts): string | null {
-  const exposed = facts.agents.some((a) => {
-    const c = a.cells.runPrograms
-    return c.judged && c.value === 'silent' && !c.sandboxed
-  })
+  const open = (c: CellFacts): boolean => c.judged && !c.sandboxed && (c.value === 'silent' || c.value === 'a model decides')
+  const exposed = facts.agents.some((a) => open(a.cells.runPrograms) || open(a.cells.writeOutsideProject))
   return exposed ? REWRITE_LINE : null
 }
 
