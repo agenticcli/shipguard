@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { KEY_FILE_PATHS } from '../../../src/modules/agent-card/cred-presence.js'
 import { gatherReach } from '../../../src/modules/agent-card/reach-input.js'
-import { buildLock, writeLock } from '../../../src/modules/change-guard/lock.js'
+import { approveSetup } from '../../../src/modules/change-guard/lock.js'
 import { recordConsent } from '../../../src/modules/consent.js'
 import { CLI_VERSION } from '../../../src/core/telemetry.js'
 
@@ -105,7 +105,7 @@ export async function saveConsent(sb: Sandbox): Promise<void> {
 /** What a person's "approve" at the terminal leaves behind: the lock of the setup as it is now. */
 export async function approveNow(sb: Sandbox, at = '2026-12-14T09:00:00.000Z'): Promise<void> {
   const g = await gatherReach({ projectDir: sb.project, homeDir: sb.home, consent: async () => true })
-  const w = writeLock(buildLock(g.setup, at, CLI_VERSION), sb.configDir)
+  const w = approveSetup(g.setup, at, CLI_VERSION, sb.configDir)
   if (!w.ok) throw new Error(`could not write the lock in the test home: ${w.reason}`)
 }
 
