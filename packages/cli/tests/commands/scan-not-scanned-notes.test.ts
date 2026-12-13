@@ -46,7 +46,7 @@ describe.each(modes)('%s scan of a clean starter', (mode, args) => {
     const entry = r.json!.coverage.notScanned.find((e: { code: string }) => e.code === 'UNSCANNED_UNKNOWN_BINARY')
     expect(entry).toMatchObject({ file: 'public/data.bin', class: 'note', counts: false })
     expect(r.json!.verdict.complete).toBe(true)
-    expect(r.json!.agentAction).toBe('proceed')
+    expect(r.json!.agentAction).toBe('ask_human')
     expect(r.code).toBe(0)
   })
 

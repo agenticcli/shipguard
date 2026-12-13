@@ -17,6 +17,7 @@ import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { goLink } from './links.js'
 import { isSafeMode } from './telemetry-config.js'
+import { shouldSendTelemetry } from './telemetry.js'
 import type { Finding, ScanResult, Recommendation } from '@agenticcli/shared'
 import { effectiveRecommendation, VERDICT_WORDS } from './verdict.js'
 import { fixGuidance, firstSentence, orderFindings, realStacks, stackDisplayName } from './fix-guidance.js'
@@ -548,6 +549,8 @@ export const WRITE_NOTICE = 'wrote .shipguard/ (reports, history; ignored by git
 export function welcomeBanner(configDir?: string): string {
   // Safe mode writes nothing under ~/.config: no marker, and no banner either.
   if (isSafeMode()) return ''
+  // Usage pings are off (DO_NOT_TRACK, SHIPGUARD_TELEMETRY=0): nothing about a usage ping is printed or written.
+  if (!shouldSendTelemetry()) return ''
   const dir = configDir ?? getShipguardConfigDir()
   const marker = join(dir, '.welcomed')
 

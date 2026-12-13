@@ -1,5 +1,5 @@
 import { Command, Option } from 'commander'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
@@ -508,6 +508,21 @@ function checkScanPath(absPath: string): { code: 'PATH_NOT_FOUND' | 'PATH_NOT_A_
   return isDir ? null : { code: 'PATH_NOT_A_DIRECTORY', message: `Scan path is not a directory: ${absPath}` }
 }
 
+/**
+ * The name in the scan header. A name written in shipguard.policy.yml wins; with no policy file the default
+ * policy's placeholder name is never shown: use the package name, else the folder name.
+ */
+function headerName(cwd: string, policyName: string): string {
+  if (existsSync(join(cwd, 'shipguard.policy.yml'))) return policyName
+  try {
+    const name = (JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf-8')) as { name?: unknown }).name
+    if (typeof name === 'string' && name.trim() !== '') return name.trim()
+  } catch (err) {
+    logger.debug(`header name: no readable package.json name (${err instanceof Error ? err.message : String(err)})`)
+  }
+  return basename(cwd) || policyName
+}
+
 async function runScan(ctx: {
   cwd: string
   /** The folder the command was run from (before any chdir): the re-run command is relative to it. */
@@ -621,7 +636,7 @@ async function runScan(ctx: {
   // Print header (skip in machine-output and --quiet modes)
   if (!machineOutput && !quiet) {
     logger.divider()
-    logger.info(`ShipGuard — scanning ${policy.project.name}`)
+    logger.info(`ShipGuard — scanning ${headerName(cwd, policy.project.name)}`)
     logger.info(`Scan path: ${cwd}`)
     if (scanOptions.changedOnly && inGitRepo) {
       logger.info('Mode: changed files only')
@@ -1031,7 +1046,7 @@ async function runScan(ctx: {
     install: { agent: nextAgent, gateInstalled: gate.state !== 'none', hookStale: gate.state === 'stale' || healthWarnings.some((w) => w.code === 'HOOK_STALE') },
     reportMarkdown: scanOptions.reportPath,
   })
-  const agentAction = decideAgentAction({ value: verdictValue, blockingCount, degraded: result.degraded === true, steps, sinceLastRun })
+  const agentAction = decideAgentAction({ value: verdictValue, blockingCount, degraded: result.degraded === true, coverageIncomplete: reasons.length > 0, steps, sinceLastRun })
   const marks = { pitch: false, usage: false, receipt: false }
 
   // The schema-7 result object: the SAME object goes to stdout (--json) and to the run's JSON record.

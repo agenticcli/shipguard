@@ -93,9 +93,17 @@ describe('fresh HOME: every writer creates its parent dir', () => {
 
   it('first-run welcome marker (welcomeBanner)', () => {
     const dir = path.join(home, '.config', 'shipguard')
-    expect(welcomeBanner(dir)).not.toBe('')
-    expect(fs.existsSync(path.join(dir, '.welcomed'))).toBe(true)
-    expect(welcomeBanner(dir)).toBe('') // marker persisted: banner is once-only
+    const optOut = [process.env.SHIPGUARD_TELEMETRY, process.env.DO_NOT_TRACK] // the test setup turns usage pings off; the notice is for pings that are on
+    delete process.env.SHIPGUARD_TELEMETRY
+    delete process.env.DO_NOT_TRACK
+    try {
+      expect(welcomeBanner(dir)).not.toBe('')
+      expect(fs.existsSync(path.join(dir, '.welcomed'))).toBe(true)
+      expect(welcomeBanner(dir)).toBe('') // marker persisted: banner is once-only
+    } finally {
+      if (optOut[0] !== undefined) process.env.SHIPGUARD_TELEMETRY = optOut[0]
+      if (optOut[1] !== undefined) process.env.DO_NOT_TRACK = optOut[1]
+    }
     if (posix) expect(mode(dir)).toBe(0o700)
   })
 })

@@ -588,12 +588,15 @@ export function decideAgentAction(i: {
   value: Recommendation
   blockingCount: number
   degraded: boolean
+  /** Some file was not scanned for a note-class reason: `coverage.complete` is false, so the action is never proceed. */
+  coverageIncomplete?: boolean
   steps: NextStep[]
   sinceLastRun: SinceLastRun | null
 }): AgentAction {
   if (maxRepeatRuns(i.sinceLastRun) >= 2 && i.blockingCount > 0) return 'ask_human'
   if (i.degraded) return i.steps.some((s) => s.kind === 'coverage' && s.askUser === true) ? 'ask_human' : 'fix_and_rerun'
   if (i.value === 'DO_NOT_SHIP') return 'fix_and_rerun'
+  if (i.coverageIncomplete) return 'ask_human'
   return 'proceed'
 }
 

@@ -1,0 +1,94 @@
+/**
+ * Paper cuts in the scan output.
+ *
+ * FAIL-BEFORE: (1) the header said "scanning my-app" for any folder without a policy file;
+ * (2) with DO_NOT_TRACK=1 the first run still printed the "usage-ping id" write line;
+ * (3) JSON said coverage.complete:false together with agentAction:proceed.
+ * PASS-AFTER: (1) the header names the package or the folder; (2) nothing about a usage ping is printed or
+ * written; (3) incomplete coverage never says proceed.
+ */
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanupTrees, mkTree, runCli } from '../helpers/cli-fixture.js'
+
+vi.setConfig({ testTimeout: 30_000 })
+
+const homes: string[] = []
+function freshHome(): string {
+  const h = mkdtempSync(join(tmpdir(), 'sg-home-'))
+  homes.push(h)
+  return h
+}
+afterEach(() => {
+  cleanupTrees()
+  for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true })
+})
+
+// eslint-disable-next-line no-control-regex
+const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '')
+
+describe('scan header names the project', () => {
+  it('uses the package name when there is no policy file', async () => {
+    const dir = mkTree({ 'package.json': '{"name":"plain-app"}', 'ok.js': 'const ok = 1\n' })
+    const r = await runCli(['scan', dir], { env: { HOME: freshHome() } })
+    expect(stripAnsi(r.stdout + r.stderr)).toContain('scanning plain-app')
+    expect(stripAnsi(r.stdout + r.stderr)).not.toContain('scanning my-app')
+  })
+
+  it('uses the folder name when there is no package name', async () => {
+    const dir = mkTree({ 'pyproject.toml': '[project]\nname = "x"\n', 'ok.py': 'ok = 1\n' })
+    const r = await runCli(['scan', dir], { env: { HOME: freshHome() } })
+    const folder = dir.split('/').pop() as string
+    expect(stripAnsi(r.stdout + r.stderr)).toContain(`scanning ${folder}`)
+  })
+
+  it('keeps the name written in a policy file', async () => {
+    const dir = mkTree({
+      'package.json': '{"name":"plain-app"}',
+      'shipguard.policy.yml': 'version: 1\nproject:\n  name: named-in-policy\n  framework: auto\n  risk_profile: standard\n',
+      'ok.js': 'const ok = 1\n',
+    })
+    const r = await runCli(['scan', dir], { env: { HOME: freshHome() } })
+    expect(stripAnsi(r.stdout + r.stderr)).toContain('scanning named-in-policy')
+  })
+})
+
+describe('DO_NOT_TRACK prints and writes nothing about a usage ping', () => {
+  const CLEAN = { 'package.json': '{"name":"fixture"}', 'ok.js': 'const ok = 1\n' }
+
+  it('first run with DO_NOT_TRACK=1: no usage-ping text, no marker file', async () => {
+    const home = freshHome()
+    const r = await runCli(['scan', mkTree(CLEAN)], { env: { HOME: home, DO_NOT_TRACK: '1', SHIPGUARD_TELEMETRY: '' } })
+    expect(stripAnsi(r.stdout + r.stderr).toLowerCase()).not.toContain('usage-ping')
+    expect(stripAnsi(r.stdout + r.stderr).toLowerCase()).not.toContain('usage ping')
+    expect(existsSync(join(home, '.config', 'shipguard', '.welcomed'))).toBe(false)
+  })
+
+  it('first run without it still prints the write line (unchanged)', async () => {
+    const r = await runCli(['scan', mkTree(CLEAN)], { env: { HOME: freshHome(), DO_NOT_TRACK: '', SHIPGUARD_TELEMETRY: '' } })
+    expect(stripAnsi(r.stdout + r.stderr)).toContain('usage-ping id')
+  })
+})
+
+describe('incomplete coverage never says proceed', () => {
+  it('a file of unknown type that was not scanned: coverage.complete false means agentAction is not proceed', async () => {
+    const dir = mkTree({
+      'package.json': '{"name":"fixture"}',
+      'ok.js': 'const ok = 1\n',
+      'blob.dat': Buffer.from([0, 1, 2, 3, 0, 255, 254, 0, 9, 8, 7, 0, 1, 2, 3, 0]),
+    })
+    const r = await runCli(['scan', dir, '--json'], { env: { HOME: freshHome() } })
+    expect(r.json).toBeDefined()
+    expect(r.json?.coverage.complete).toBe(false)
+    expect(r.json?.agentAction).not.toBe('proceed')
+  })
+
+  it('complete coverage on a clean folder still says proceed', async () => {
+    const dir = mkTree({ 'package.json': '{"name":"fixture"}', 'ok.js': 'const ok = 1\n' })
+    const r = await runCli(['scan', dir, '--json'], { env: { HOME: freshHome() } })
+    expect(r.json?.coverage.complete).toBe(true)
+    expect(r.json?.agentAction).toBe('proceed')
+  })
+})
