@@ -117,8 +117,8 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
  * visible escapes (so an escape sequence cannot repaint the screen and a direction mark cannot reorder a line), a long
  * token-like run is hidden, and any run longer than MAX_VALUE characters is cut with a visible marker.
  */
-export function printable(text: string): string {
-  const shown = visibleEscapes(text, { keepLayout: true })
+export function printable(text: string, keepLayout = true): string {
+  const shown = visibleEscapes(text, { keepLayout })
   return shown
     .replace(/[A-Za-z0-9_\-+/=]{24,}/g, (w) => (/[0-9]/.test(w) && /[A-Za-z]/.test(w) ? '<hidden>' : w))
     .replace(/\S{121,}/gu, (w) => `${Array.from(w).slice(0, MAX_VALUE).join('')}${CUT_MARK}`)
@@ -133,9 +133,17 @@ export function clip(text: string, max: number = MAX_VALUE): string {
   return chars.length <= max ? text : `${chars.slice(0, max).join('')}${CUT_MARK}`
 }
 
-/** Wrap words to the width; continuation lines get `rest` spaces of indent. A word longer than the width stays whole. */
+/** The words that open ShipGuard's own prefixed lines (the gate line, the CI prefix). Text from a file never starts a wrapped line with one. */
+const OWN_LINE_START = /^shipguard(-gate)?:/i
+
+/**
+ * Wrap words to the width; continuation lines get `rest` spaces of indent. A word longer than the width stays whole, and a word
+ * that opens one of ShipGuard's own prefixed lines stays on the line before it (a name from a person's file must not turn into one).
+ */
 export function wrap(raw: string, width: number = SCREEN_WIDTH, first = 0, rest = 2): string[] {
-  const text = printable(raw)
+  // Layout is not kept here: the text is split on whitespace below, so a raw newline from a person's file would become a space
+  // and the word after it could be wrapped to the start of a line, where it reads as a line of ShipGuard's own. It shows as `\n`.
+  const text = printable(raw, false)
   const out: string[] = []
   let cur = ' '.repeat(first)
   let empty = true
@@ -143,7 +151,7 @@ export function wrap(raw: string, width: number = SCREEN_WIDTH, first = 0, rest 
     if (empty) {
       cur += word
       empty = false
-    } else if (cur.length + 1 + word.length <= width) cur += ` ${word}`
+    } else if (cur.length + 1 + word.length <= width || OWN_LINE_START.test(word)) cur += ` ${word}`
     else {
       out.push(cur)
       cur = ' '.repeat(rest) + word
