@@ -136,7 +136,9 @@ function runKeys(line: TableLine, i: FactInputs): string[] {
     if (v === undefined) return
     if (v === null || typeof v !== 'object' || Array.isArray(v)) { complete = false; return }
     for (const k of Object.keys(v)) {
-      const p = nameValue(line.map !== undefined ? line.map(k) : k)
+      const name = line.map !== undefined ? line.map(k) : k
+      if (name === null) continue // the line's map leaves this key out
+      const p = nameValue(name)
       if (p !== null) out.add(p)
       else complete = false
     }
