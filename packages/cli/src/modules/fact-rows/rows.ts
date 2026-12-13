@@ -9,16 +9,15 @@
  * for the run; this module never touches the file system.
  */
 import { safeServerText } from '../../core/safe-text.js'
+import { AXIS_KEYS, CELL_VALUES, type AxisKey, type CellValue } from '../agent-card/axes.js'
 
 export const ROW_RULE_PREFIX = 'sgmod-fact-rows.rows.'
 export const MAX_ROWS = 200
 const MAX_ENTRY_CHARS = 8192
 const TEXT_MAX = 600
 
-export const AXES = ['runPrograms', 'writeOutsideProject', 'network', 'readKeyFiles'] as const
-export type Axis = (typeof AXES)[number]
-export const CELL_VALUES = ['none', 'asks', 'a model decides', 'silent'] as const
-export type CellValue = (typeof CELL_VALUES)[number]
+export type { CellValue }
+export type Axis = AxisKey
 
 export interface VersionScope { from: string | null; before: string | null }
 export interface FactRow {
@@ -70,7 +69,7 @@ export function validateRow(v: unknown): FactRow | null {
   if (!vs) return null
   if (v.status !== 'open' && v.status !== 'clear') return null
   const row: FactRow = { id: v.id, agent: v.agent, modes: v.modes as string[], versionScope: vs, status: v.status }
-  if (v.axis !== undefined) { if (!inList(AXES, v.axis)) return null; row.axis = v.axis }
+  if (v.axis !== undefined) { if (!inList(AXIS_KEYS, v.axis)) return null; row.axis = v.axis }
   if (v.severity !== undefined) { if (!inList(['high', 'medium', 'low'] as const, v.severity)) return null; row.severity = v.severity }
   if (v.fix !== undefined) { const t = text(v.fix); if (t === null) return null; row.fix = t }
   if (v.vendorDoc !== undefined) {
