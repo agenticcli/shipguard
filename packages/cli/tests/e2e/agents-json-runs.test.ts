@@ -33,8 +33,10 @@ describe.each(HOMES)('home %s', (name) => {
         expect(r.code).toBe(0)
         expect(r.stderr).toBe('')
       }
-      expect(runs[1]!.stdout).toBe(runs[0]!.stdout)
-      expect(runs[2]!.stdout).toBe(runs[0]!.stdout)
+      // The first run has no earlier run to compare; the next ones carry it (same setup, same report).
+      expect(runs[2]!.stdout).toBe(runs[1]!.stdout)
+      expect(jsonOf(runs[0]!).report['lastRun']).toBeNull()
+      expect(jsonOf(runs[1]!).report['lastRun']).toMatchObject({ fixed: [] })
       const body = jsonOf(runs[0]!)
       expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade'])
       expect(body.homeFolder).toMatchObject({ read: stored })
@@ -46,8 +48,8 @@ describe.each(HOMES)('home %s', (name) => {
       const sb = await setup()
       const runs = [await runAgents(sb, []), await runAgents(sb, []), await runAgents(sb, [])]
       expect(runs.map((r) => r.code)).toEqual([0, 0, 0])
-      expect(runs[1]!.stdout).toBe(runs[0]!.stdout)
-      expect(runs[2]!.stdout).toBe(runs[0]!.stdout)
+      expect(runs[2]!.stdout).toBe(runs[1]!.stdout)
+      expect(runs[0]!.stdout).not.toContain('Since your last run')
     })
 
     it('serves no rows and leaves the disk as it was', async () => {

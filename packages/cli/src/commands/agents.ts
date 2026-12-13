@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
@@ -12,6 +12,7 @@ import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
+import { fsReader } from '../modules/agent-card/reader.js'
 import {
   agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderChanges, renderCheckLines, paidRowsDiskJson, SCREEN_WIDTH, servedRowIds, wrap,
 } from '../modules/agent-card/screen.js'
@@ -46,6 +47,41 @@ function writeFindingsFile(projectDir: string, json: unknown): string | null {
     logger.debug(`agents: findings file not written: ${(err as Error).message}`)
     const code = (err as NodeJS.ErrnoException).code ?? ''
     return `Findings file not written: ${WRITE_FAILURES[code] ?? 'the folder could not be written'}.`
+  }
+}
+
+const MAX_EARLIER_FINDINGS = 1000
+const MAX_ID_CHARS = 200
+
+/**
+ * The finding ids of the last run, from the findings file it wrote (ids only: no text from the file is shown). A missing file is
+ * a first run. A file that cannot be read, is not this report's shape or is from the other plan is "unusable": no comparison.
+ */
+function earlierRun(reader: ReachReader, projectRoot: string, tier: 'free' | 'pro'): { lastRun: NonNullable<ReportInput['lastRun']> | null; unusable: boolean } {
+  const none = { lastRun: null, unusable: false }
+  if (pathEscapeReason(projectRoot, FINDINGS_FILE) !== null) return none
+  const file = join(projectRoot, FINDINGS_FILE)
+  const r = reader.readText(file)
+  if (r.state === 'missing') return none
+  const unusable = { lastRun: null, unusable: true }
+  if (r.state !== 'ok') return unusable
+  try {
+    const rep = (JSON.parse(r.text) as { report?: { version?: unknown; tier?: unknown; findings?: unknown } }).report
+    if (rep === undefined || rep === null || rep.version !== 1 || rep.tier !== tier || !Array.isArray(rep.findings) || rep.findings.length > MAX_EARLIER_FINDINGS) return unusable
+    const ids = new Set<string>()
+    for (const f of rep.findings as Array<{ id?: unknown; ids?: unknown }>) {
+      if (typeof f !== 'object' || f === null || typeof f.id !== 'string') return unusable
+      for (const id of [f.id, ...(Array.isArray(f.ids) ? f.ids : [])]) {
+        if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_CHARS) return unusable
+        ids.add(id)
+      }
+    }
+    let at = ''
+    try { at = statSync(file).mtime.toISOString().slice(0, 10) } catch (err) { logger.debug(`agents: earlier findings file time not read: ${(err as Error).message}`) }
+    return { lastRun: { at, findingIds: [...ids] }, unusable: false }
+  } catch (err) {
+    logger.debug(`agents: earlier findings file not understood: ${(err as Error).message}`)
+    return unusable
   }
 }
 
@@ -142,8 +178,12 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const reportRows: ReportInput['rows'] =
     tier === 'free' ? null
       : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored, ...(paid.overCap !== undefined && { overCap: paid.overCap }) } : 'not-loaded'
+  // The last run's findings, so each finding is new or still open and the fixed ones are counted. Paid rows that did not load
+  // leave nothing to compare (they would all read as fixed).
+  const earlier = tier === 'pro' && reportRows === 'not-loaded' ? { lastRun: null, unusable: false } : earlierRun(deps.reader ?? fsReader, g.projectRoot, tier)
   const report = buildReport({
     tier,
+    ...(earlier.lastRun !== null ? { lastRun: earlier.lastRun } : {}),
     localFacts: g.report.localFacts,
     doors: g.report.doors,
     keyFiles: g.report.keyFiles,
@@ -176,6 +216,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (wide && changed.length > 0) notes.push(`${changed[0]}. ${APPROVE_HINT}`)
   if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
   if (refusal) notes.push(refusal)
+  if (earlier.unusable) notes.push('No earlier run to compare: the last findings file could not be used.')
   // A project file that could not be read or understood is said once, never counted as none.
   const projectUnread = (g.report.localFacts.found ?? []).filter((r) => r.project === null).map((r) => r.kind)
   if (projectUnread.length > 0) notes.push(`The project's ${projectUnread.join(', ')} could not be read, so they are not counted.`)

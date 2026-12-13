@@ -71,6 +71,15 @@ function changesLine(r: Report): string | null {
   return `Changes since approve: ${parts.join(', ')}`
 }
 
+/** "Since your last run: 1 new, 2 fixed, 3 still open" when an earlier run was compared; null on a first run. Ids and counts only. */
+export function movementText(r: Report): string | null {
+  if (r.lastRun === null) return null
+  const open = r.findings.filter((f) => f.status === 'not-followed')
+  const added = open.filter((f) => f.state === 'new').length
+  const still = open.length - added
+  return `Since your last run: ${added} new, ${r.lastRun.fixed.length} fixed, ${still} still open`
+}
+
 export function renderReport(report: Report, opts: { columns?: number; account?: AccountView } = {}): string[] {
   const width = opts.columns ?? COLUMNS
   const out: string[] = []
@@ -86,6 +95,8 @@ export function renderReport(report: Report, opts: { columns?: number; account?:
   out.push('')
   const ch = changesLine(report)
   if (ch !== null) out.push(...wrapText(ch, width, 0, 2))
+  const move = movementText(report)
+  if (move !== null) out.push(...wrapText(move, width, 0, 2))
   if (report.upgrade !== null) {
     out.push(...wrapText(`With Pro: ${report.upgrade.areas} more areas${report.upgrade.checks !== undefined ? `, ${report.upgrade.checks} more checks` : ''}`, width, 0, 2))
   }

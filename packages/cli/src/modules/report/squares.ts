@@ -14,7 +14,7 @@ import type { FoundRow } from '../agent-card/found.js'
 import { accountLines, type AccountView } from './account.js'
 import { COLUMNS, RATING_MAX, STATUS_WORDS } from './constants.js'
 import { DIMENSIONS } from './dimensions.js'
-import { renderReport, wrapText } from './render.js'
+import { movementText, renderReport, wrapText } from './render.js'
 import { safeName } from './text.js'
 import type { DimensionId, Report, ReportDimension, ReportFinding, Tier } from './types.js'
 
@@ -466,6 +466,9 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   // Findings: the most serious first. They get the rows that are left.
   const listed = report.findings.filter((f) => f.shown && f.status === 'not-followed').sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
   const blank: Line = []
+  // One line when this run was compared with an earlier one (none on a first run).
+  const moveText = movementText(report)
+  const movement: Line | null = moveText === null ? null : [sp(1), seg('dim', moveText)]
 
   // Assemble with the optional lines in the order they are given up when the rows run out.
   const optional = { blanks: true, model: true }
@@ -481,6 +484,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     }
     out.push(...gap())
     out.push(...ifHigh, totals)
+    if (movement !== null) out.push(movement)
     out.push(...notCheckedLines)
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
     out.push(...noteLines)

@@ -65,8 +65,10 @@ describe('the report block, Free, built command', () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const runs = [await runAgents(sb, []), await runAgents(sb, []), await runAgents(sb, [])]
-    expect(runs[1]!.stdout).toBe(runs[0]!.stdout)
-    expect(runs[2]!.stdout).toBe(runs[0]!.stdout)
+    // The first run has no earlier run to compare; the next ones are the same text, with the movement line.
+    expect(runs[2]!.stdout).toBe(runs[1]!.stdout)
+    expect(runs[0]!.stdout).not.toContain('Since your last run')
+    expect(runs[1]!.stdout).toContain('Since your last run: 0 new, 0 fixed')
     const first = readFileSync(`${sb.project}/${FILE}`, 'utf8')
     await runAgents(sb, [])
     expect(readFileSync(`${sb.project}/${FILE}`, 'utf8')).toBe(first)
@@ -305,7 +307,9 @@ describe('the report block, Pro, in this process', () => {
     await saveConsent(sb)
     const runs = [] as string[]
     for (let i = 0; i < 3; i += 1) runs.push(JSON.stringify((await runInProcess(sb, { rows: servedRows(DEMO_ROWS).deps })).lines))
-    expect(runs[1]).toBe(runs[0])
-    expect(runs[2]).toBe(runs[0])
+    // From the second run on there is an earlier run: the same screen, with the movement line.
+    expect(runs[2]).toBe(runs[1])
+    expect(runs[0]).not.toContain('Since your last run')
+    expect(runs[1]).toContain('Since your last run')
   })
 })

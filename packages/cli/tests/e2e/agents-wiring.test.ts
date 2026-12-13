@@ -204,8 +204,10 @@ describe('--json and repeatability', () => {
     const a = (await runAgents(sb, [])).stdout
     const b = (await runAgents(sb, [])).stdout
     const c = (await runAgents(sb, [])).stdout
-    expect(b).toBe(a)
-    expect(c).toBe(a)
+    // The first run has no earlier run to compare; the next two are the same screen, with the movement line.
+    expect(c).toBe(b)
+    expect(b).toContain('Since your last run: 0 new, 0 fixed')
+    expect(a).not.toContain('Since your last run')
   })
 
   it('exits 0 when the check completed, even with changes pending', async () => {

@@ -120,6 +120,8 @@ describe('the Squares screen on a terminal', () => {
   it('signed in on Free: the same Free report as a signed-out run, plus the one signed-in line', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
+    await runInProcess(sb, { screen: WIDE })
+    // Both of these have an earlier run, so both carry the movement line.
     const out = await runInProcess(sb, { screen: WIDE })
     const free = await runInProcess(sb, { screen: WIDE, rows: signedInFree() })
     const strip = (ls: string[]): string[] => ls.filter((l) => !/not signed in|Signed in/.test(l))

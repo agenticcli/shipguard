@@ -33,6 +33,8 @@ describe('run from a sub-folder', () => {
     expect(stateOf(again)).toBe('quiet')
     expect(stateOf(fromRoot)).toBe('quiet')
     expect(jsonOf(again).report).toEqual(jsonOf(fromRoot).report)
+    // The file written at the root is the one compared against, wherever the command ran.
+    expect(jsonOf(again).report['lastRun']).not.toBeNull()
   })
 })
 
