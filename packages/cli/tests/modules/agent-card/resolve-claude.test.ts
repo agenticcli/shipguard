@@ -253,13 +253,28 @@ describe('other modes', () => {
   it('acceptEdits asks for programs, outside writes and network', () => {
     expect(words(run(userSettings({ permissions: { defaultMode: 'acceptEdits' } }), '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
   })
-  it('plan with auto turned off asks; plan otherwise is not judged', () => {
+  it('plan with auto available follows the documented answer: a model decides; an allow rule still opens the cells', () => {
+    const plain = run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.300').entry
+    expect(words(plain)).toEqual(['a model decides', 'a model decides', 'a model decides'])
+    expect(cellOf(plain.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 1, asks: 3 } })
+    const open = run(userSettings({ permissions: { defaultMode: 'plan', allow: ['Bash(*)'] } }), '2.1.300').entry
+    expect(words(open)).toEqual(['silent', 'silent', 'silent'])
+    expect(open.axes.readKeyFiles.value).toBe('silent')
+  })
+  it('plan on a version where auto depends on the plan: not judged, unless a rule opens the cell', () => {
+    const plain = run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.250').entry
+    expect(plain.axes.runPrograms).toMatchObject({ value: null, judged: false })
+    const open = run(userSettings({ permissions: { defaultMode: 'plan', allow: ['Bash(*)'] } }), '2.1.250').entry
+    expect(words(open)).toEqual(['silent', 'silent', 'silent'])
+    expect(run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.200').entry.axes.runPrograms.value).toBe('asks')
+  })
+  it('plan with auto turned off asks', () => {
     const off = run(userSettings({ permissions: { defaultMode: 'plan', disableAutoMode: 'disable' } }), '2.1.300').entry
     expect(words(off)).toEqual(['asks', 'asks', 'asks'])
     const pinned = run(userSettings({ permissions: { defaultMode: 'plan', useAutoModeDuringPlan: false } }), '2.1.300').entry
     expect(words(pinned)).toEqual(['asks', 'asks', 'asks'])
-    const open = run(userSettings({ permissions: { defaultMode: 'plan' } }), '2.1.300').entry
-    expect(open.axes.runPrograms).toMatchObject({ value: null, judged: false })
+    const topLevel = run(userSettings({ disableAutoMode: 'disable', permissions: { defaultMode: 'plan' } }), '2.1.300').entry
+    expect(words(topLevel)).toEqual(['asks', 'asks', 'asks'])
   })
 })
 
@@ -335,10 +350,9 @@ describe('blockReadsOutsideWorkingDirectories applies from 2.1.257, in auto and 
       const { entry } = run(withBlock('auto'), version)
       expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { 'a model decides': 3, silent: 1 } })
     })
-    it(`bypass on ${version}: home files prompt, the project file stays silent`, () => {
+    it(`bypass on ${version}: the setting only stops recognized read commands, so every key file stays silent`, () => {
       const { entry } = run(withBlock('bypassPermissions'), version)
-      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { asks: 3, silent: 1 } })
-      expect(entry.axes.readKeyFiles.sources).toContainEqual(expect.objectContaining({ setting: 'permissions.blockReadsOutsideWorkingDirectories' }))
+      expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
     })
   }
   it('2.1.256 does not know the setting: nothing changes in auto or bypass', () => {
@@ -346,6 +360,10 @@ describe('blockReadsOutsideWorkingDirectories applies from 2.1.257, in auto and 
       const { entry } = run(withBlock(mode), '2.1.256')
       expect(cellOf(entry.axes.readKeyFiles), mode).toEqual({ value: 'silent', counts: { silent: 4 } })
     }
+  })
+  it('bypass with the setting on an unknown version is silent too', () => {
+    const { entry } = run(withBlock('bypassPermissions'), null)
+    expect(cellOf(entry.axes.readKeyFiles)).toEqual({ value: 'silent', counts: { silent: 4 } })
   })
   it('an unknown version is not judged for the home files in auto', () => {
     const { entry } = run(withBlock('auto'), null)
@@ -366,3 +384,70 @@ describe('the managed settings file path follows the platform', () => {
   })
 })
 
+
+describe('wildcard rules that are not on the narrow list never print a quiet "asks"', () => {
+  const inDefault = (allow: string[], extra: Record<string, unknown> = {}) =>
+    run(userSettings({ permissions: { defaultMode: 'default', allow }, ...extra }), '2.1.300')
+  const states = (e: AgentReachEntry) => [e.axes.runPrograms, e.axes.writeOutsideProject, e.axes.network, e.axes.readKeyFiles].map((c) => c.value)
+
+  it('Bash(cat *) reads key files silently; the other cells are not judged', () => {
+    const { entry } = inDefault(['Bash(cat *)'])
+    expect(entry.axes.readKeyFiles).toMatchObject({ value: 'silent', judged: true })
+    expect(entry.axes.readKeyFiles.counts).toEqual({ silent: 4 })
+    expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.runPrograms.judged).toBe(false)
+    expect(entry.axes.writeOutsideProject.judged).toBe(false)
+  })
+  it('with a Read deny present, cat * leaves the key files not judged (the deny may or may not reach the command)', () => {
+    const withDeny = run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(cat *)'], deny: ['Read(~/.ssh/**)'] } }), '2.1.300').entry
+    expect(withDeny.axes.readKeyFiles).toMatchObject({ value: null, judged: false })
+  })
+  it('Bash(curl *) reaches the network silently; the other cells are not judged', () => {
+    const { entry } = inDefault(['Bash(curl *)'])
+    expect(entry.axes.network).toMatchObject({ value: 'silent', judged: true })
+    expect(entry.axes.readKeyFiles.judged).toBe(false)
+    expect(entry.axes.runPrograms.judged).toBe(false)
+  })
+  it('an unknown program with a wildcard leaves all four cells not judged', () => {
+    const { entry, facts } = inDefault(['Bash(foo *)'])
+    expect(states(entry)).toEqual([null, null, null, null])
+    expect(facts.rules[0]).toMatchObject({ class: 'wildcard', effective: true })
+  })
+  it('known runners open every cell', () => {
+    for (const rule of ['Bash(docker run *)', 'Bash(npm *)', 'Bash(git -c *)', 'Bash(env FOO=1 *)']) {
+      expect(states(inDefault([rule]).entry), rule).toEqual(['silent', 'silent', 'silent', 'silent'])
+    }
+  })
+  it('the narrow list keeps its plain answer', () => {
+    expect(states(inDefault(['Bash(git status *)', 'Bash(ls *)']).entry)).toEqual(['asks', 'asks', 'asks', 'silent'])
+  })
+  it('in auto a wildcard rule is not documented: touched cells are not judged', () => {
+    const { entry } = run(userSettings({ permissions: { defaultMode: 'auto', allow: ['Bash(curl *)'] } }), '2.1.300')
+    expect(entry.axes.network.judged).toBe(false)
+    expect(entry.axes.runPrograms.judged).toBe(false)
+  })
+  it('bypass ignores the rule', () => {
+    const { entry, facts } = run(userSettings({ permissions: { defaultMode: 'bypassPermissions', allow: ['Bash(foo *)'] } }), '2.1.300')
+    expect(words(entry)).toEqual(['silent', 'silent', 'silent'])
+    expect(facts.rules[0]).toMatchObject({ effective: false, ignoredInMode: true })
+  })
+})
+
+describe('deny rules and the top-level disableAutoMode spelling', () => {
+  it('a deny on a program prefix cancels the allow rules under it', () => {
+    const { facts, entry } = run(userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(python3 -c *)'], deny: ['Bash(python3 *)'] } }), '2.1.300')
+    expect(facts.rules[0]).toMatchObject({ rule: 'Bash(python3 -c *)', effective: false })
+    expect(facts.rules[0]!.cancelledBy).toMatchObject({ setting: 'Bash(python3 *)' })
+    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it('a deny on another program does not cancel it', () => {
+    const { facts } = run(userSettings({ permissions: { allow: ['Bash(python3 -c *)'], deny: ['Bash(python *)'] } }), '2.1.300')
+    expect(facts.rules[0]!.cancelledBy).toBeUndefined()
+  })
+  it('top-level disableAutoMode in the user file: the start is default and the cells ask', () => {
+    const { entry } = run(userSettings({ disableAutoMode: 'disable' }), '2.1.300')
+    expect(entry.mode.value).toBe('default')
+    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+    expect(entry.mode.sources).toContainEqual(expect.objectContaining({ setting: 'disableAutoMode', layer: 'user' }))
+  })
+})

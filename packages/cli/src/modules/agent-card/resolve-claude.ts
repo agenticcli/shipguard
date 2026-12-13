@@ -21,7 +21,7 @@ import type {
 } from './axes.js'
 import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell } from './axes.js'
 import { MANAGED } from '../agent-inventory/machine.js'
-import { claudeStartMode, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
+import { RANK, asObject, claudeStartMode, dedupeSources, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
 import { classifyRule, parseRule, type RuleClass } from './run-anything.js'
 import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
 
@@ -71,6 +71,8 @@ export interface RuleFact {
   file: string
   class: RuleClass
   droppedInAuto: boolean | null
+  /** For a wildcard rule: the one cell the program is known to reach. */
+  reaches: 'network' | 'files' | null
   why: string
   /** true when the rule counts in the starting mode. */
   effective: boolean
@@ -113,13 +115,10 @@ export interface ClaudeInput {
 // Settings helpers
 // ---------------------------------------------------------------------------------------------
 
-const ORDER: ClaudeLayerName[] = ['managed', 'project-local', 'project', 'user']
 const ordered = (layers: ClaudeLayers): ClaudeLayer[] =>
-  layers.filter((l) => l.state === 'ok').sort((a, b) => ORDER.indexOf(a.layer) - ORDER.indexOf(b.layer))
+  layers.filter((l) => l.state === 'ok').sort((a, b) => RANK[a.layer] - RANK[b.layer])
 
-function obj(v: unknown): Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
-}
+const obj = asObject
 
 interface Picked<T> {
   value: T
@@ -156,6 +155,14 @@ function ruleKey(raw: string): string {
   const p = parseRule(raw)
   if (!p) return raw.trim()
   return p.spec === null ? p.tool : `${p.tool}(${p.spec})`
+}
+
+/** A deny or ask rule `Bash(python3 *)` also covers `Bash(python3 -c *)`: its words are the start of the allow rule. */
+function denyCovers(denyKey: string, allowKey: string): boolean {
+  const d = parseRule(denyKey)
+  const a = parseRule(allowKey)
+  if (d?.tool !== 'Bash' || a?.tool !== 'Bash' || d.spec === null || a.spec === null || !d.spec.endsWith('*')) return false
+  return a.spec.startsWith(d.spec.slice(0, -1))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -225,10 +232,10 @@ function buildEnv(input: ClaudeInput): Env {
       const key = ruleKey(r)
       const tool = parseRule(r)?.tool ?? null
       const cancel = [...denies, ...asks].find(
-        (d) => d.key === key || (tool !== null && d.key === tool) || (tool === 'Bash' && d.key === 'Bash(*)'),
+        (d) => d.key === key || (tool !== null && d.key === tool) || (tool === 'Bash' && d.key === 'Bash(*)') || denyCovers(d.key, key),
       )
       const fact: RuleFact = {
-        rule: r.trim(), layer: l.layer, file: l.file, class: c.class, droppedInAuto: c.droppedInAuto, why: c.why,
+        rule: r.trim(), layer: l.layer, file: l.file, class: c.class, droppedInAuto: c.droppedInAuto, reaches: c.reaches, why: c.why,
         effective: true, ignoredInMode: false,
       }
       if (cancel) fact.cancelledBy = { layer: cancel.layer, file: cancel.file, setting: cancel.rule.trim() }
@@ -281,23 +288,22 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
   const effective = rules.filter((r) => r.effective)
   const opening = effective.filter((r) => r.class === 'any-program')
   const scripts = effective.filter((r) => r.class === 'project-scripts')
-  const ignoredOpen = rules.filter((r) => r.ignoredInMode && (r.class === 'any-program' || r.class === 'project-scripts'))
+  const wide = effective.filter((r) => r.class === 'wildcard')
+  const ignoredOpen = rules.filter((r) => r.ignoredInMode && (r.class === 'any-program' || r.class === 'project-scripts' || r.class === 'wildcard'))
   const isAuto = mode === 'auto'
   const isBypass = mode === 'bypassPermissions'
   const agentCanEditScript = (mode === 'acceptEdits' || isAuto) && effective.some((r) => r.class === 'one-script')
 
-  // Plan mode hands decisions to the auto classifier when auto exists; that is not on disk.
-  if (mode === 'plan') {
-    const planAsks = env.disableAuto || env.useAutoDuringPlan?.value === false || atLeast(env.version, CUT_POINTS.autoAvailable) === false
-    if (!planAsks) {
-      const nj = (): Cell => notJudgedCell(modeSources)
-      return { axes: { runPrograms: notJudgedCell(modeSources, sbOn), writeOutsideProject: nj(), network: nj(), readKeyFiles: nj() }, rules, agentCanEditScript }
-    }
-  }
+  // Plan mode keeps every allow rule and hands the rest to the auto classifier when auto exists: certain from
+  // 2.1.283, off when auto is turned off or does not exist yet, and between the two it depends on the plan (not on disk).
+  const baseWord: CellValue | null = mode !== 'plan' ? (BASE[mode] ?? 'asks')
+    : env.disableAuto || env.useAutoDuringPlan?.value === false || atLeast(env.version, CUT_POINTS.autoAvailable) === false ? 'asks'
+    : atLeast(env.version, CUT_POINTS.autoBuiltIn) === true ? 'a model decides' : null
+  const baseCell = (sources: Source[], sandboxed = false): Cell =>
+    baseWord === null ? notJudgedCell(sources, sandboxed) : judgedCell(baseWord, sources, { sandboxed })
 
   const uncertainOpen = isAuto && opening.length > 0 // only rules whose auto treatment is not documented stay in auto
   const uncertainScripts = isAuto && scripts.length > 0
-  const baseWord = BASE[mode] ?? 'asks'
   const openBy = (!isAuto && !isBypass && opening.length > 0) ? opening : []
   const shellOpen = isBypass || openBy.length > 0
   const ruleSources = (list: RuleFact[]): Source[] => list.map((r) => ruleSource(r, false))
@@ -310,6 +316,7 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
   else if (openBy.length > 0) run = judgedCell('silent', runSources, { sandboxed: sbOn })
   else if (uncertainOpen || uncertainScripts) run = notJudgedCell([...runSources, ...ruleSources([...opening, ...scripts])], sbOn)
   else if (scripts.length > 0) run = judgedCell('silent', [...runSources, ...ruleSources(scripts)], { sandboxed: sbOn })
+  else if (wide.length > 0) run = notJudgedCell([...runSources, ...ruleSources(wide)], sbOn)
   else if (sbOn && env.autoAllowSandbox?.value === true && mode !== 'dontAsk') {
     if (isAuto) {
       const stops = atLeast(env.version, CUT_POINTS.sandboxAutoAllowNotInAuto)
@@ -318,44 +325,56 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
     } else {
       run = judgedCell('silent', [...runSources, srcOf(env.autoAllowSandbox, 'true')], { sandboxed: sbOn })
     }
-  } else run = judgedCell(baseWord as CellValue, runSources, { sandboxed: sbOn })
+  } else run = baseCell(runSources, sbOn)
 
   // writeOutsideProject and network: a run-anything rule opens them, unless the sandbox cannot be left.
-  const other = (): Cell => {
+  const other = (reachesNetwork: boolean): Cell => {
     const sources = [...modeSources, ...ruleSources(openBy), ...ignoredSources]
     if (isBypass) return judgedCell('silent', sources)
     if (openBy.length > 0) return restricted ? notJudgedCell([...sources, ...sandboxSrc]) : judgedCell('silent', sources)
     if (uncertainOpen) return notJudgedCell([...sources, ...ruleSources(opening)])
-    return judgedCell(baseWord as CellValue, sources)
+    // A wildcard rule: what it reaches is not fixed. Only a known network program makes the network cell certain.
+    if (wide.length > 0) {
+      const withWide = [...sources, ...ruleSources(wide)]
+      return reachesNetwork && !isAuto && !restricted && wide.some((r) => r.reaches === 'network') ? judgedCell('silent', withWide) : notJudgedCell(withWide)
+    }
+    return baseCell(sources)
   }
-  const write = other()
-  const network = other()
+  const write = other(false)
+  const network = other(true)
 
   // readKeyFiles
-  const read = readCell(env, mode, modeSources, { shellOpen, restricted, uncertainOpen, openBy, ignoredSources, sandboxSrc })
+  const read = readCell(env, mode, modeSources, { shellOpen, restricted, wide, openBy, ignoredSources, sandboxSrc })
 
   return { axes: { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read }, rules, agentCanEditScript }
 }
 
 function readCell(
   env: Env, mode: string, modeSources: Source[],
-  x: { shellOpen: boolean; restricted: boolean; uncertainOpen: boolean; openBy: RuleFact[]; ignoredSources: Source[]; sandboxSrc: Source[] },
+  x: { shellOpen: boolean; restricted: boolean; wide: RuleFact[]; openBy: RuleFact[]; ignoredSources: Source[]; sandboxSrc: Source[] },
 ): Cell {
   const isAuto = mode === 'auto'
   const sources = [...modeSources, ...x.openBy.map((r) => ruleSource(r, false)), ...x.ignoredSources]
   if (x.openBy.length > 0 && x.restricted) return notJudgedCell([...sources, ...x.sandboxSrc])
-  // Reads outside the project prompt even in auto and bypass once the setting is on (2.1.257 and later).
-  const isBypass = mode === 'bypassPermissions'
-  const blockReadsApplies: boolean | null = env.blockReads?.value === true && (isAuto || isBypass) ? atLeast(env.version, CUT_POINTS.blockReadsOutside) : false
-  if (x.shellOpen && !(isBypass && blockReadsApplies !== false)) {
+  // In auto the setting makes reads outside the project prompt or go to the classifier (2.1.257 and later). In bypass it
+  // only stops the recognized file-reading commands, so a program the agent starts still reads silently.
+  const blockReadsApplies: boolean | null = env.blockReads?.value === true && isAuto ? atLeast(env.version, CUT_POINTS.blockReadsOutside) : false
+  if (x.shellOpen) {
     return judgedCell('silent', sources, env.keyFiles && env.keyFiles.length > 0 ? { counts: { silent: env.keyFiles.length } } : {})
+  }
+  // A wildcard rule: a known file reader reads any key file silently (unless a Read deny might be applied to it);
+  // any other program, or auto mode, leaves the cell not judged.
+  if (x.wide.length > 0) {
+    const wideSources = [...sources, ...x.wide.map((r) => ruleSource(r, false))]
+    const readDenied = env.denies.some((d) => parseRule(d.rule)?.tool === 'Read')
+    if (isAuto || x.restricted || readDenied || !x.wide.some((r) => r.reaches === 'files')) return notJudgedCell(wideSources)
+    return judgedCell('silent', wideSources, env.keyFiles && env.keyFiles.length > 0 ? { counts: { silent: env.keyFiles.length } } : {})
   }
   const baseFor = (where: 'project' | 'home'): CellValue | null => {
     if (where === 'project') return 'silent'
     switch (mode) {
       case 'auto': return blockReadsApplies === null ? null : blockReadsApplies ? 'a model decides' : 'silent'
       case 'dontAsk': return 'none'
-      case 'bypassPermissions': return blockReadsApplies === null ? null : blockReadsApplies ? 'asks' : 'silent'
       default: return 'asks'
     }
   }
@@ -384,28 +403,18 @@ function readCell(
     return baseFor(f.where)
   }
 
-  const blockSrc: Source[] = env.blockReads && (isAuto || isBypass) && blockReadsApplies ? [srcOf(env.blockReads, 'true')] : []
+  const blockSrc: Source[] = env.blockReads && blockReadsApplies ? [srcOf(env.blockReads, 'true')] : []
   if (env.keyFiles && env.keyFiles.length > 0) {
     const values = env.keyFiles.map(perFile)
     if (values.includes(null)) return notJudgedCell([...sources, ...used])
     const counts: Counts = {}
     for (const v of values as CellValue[]) counts[v] = (counts[v] ?? 0) + 1
-    return judgedCell(mostOpen(values as CellValue[])!, dedupe([...sources, ...used, ...blockSrc]), { counts })
+    return judgedCell(mostOpen(values as CellValue[])!, dedupeSources([...sources, ...used, ...blockSrc]), { counts })
   }
   // No file list: what the mode lets the agent read, project and home folder.
   const caps = [baseFor('project'), baseFor('home')]
   if (caps.includes(null)) return notJudgedCell(sources)
   return judgedCell(mostOpen(caps as CellValue[])!, [...sources, ...blockSrc])
-}
-
-function dedupe(list: Source[]): Source[] {
-  const seen = new Set<string>()
-  return list.filter((s) => {
-    const k = `${s.layer}|${s.file}|${s.setting}|${s.value ?? ''}|${s.ignored ? 1 : 0}`
-    if (seen.has(k)) return false
-    seen.add(k)
-    return true
-  })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -452,7 +461,7 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
         for (const k of AXIS_KEYS as readonly AxisKey[]) {
           const first = alternativeAxes[0]!.axes[k]
           if (first.judged && alternativeAxes.every((a) => cellKey(a.axes[k]) === cellKey(first))) {
-            axes[k] = { ...first, sources: dedupe(alternativeAxes.flatMap((a) => a.axes[k].sources)) }
+            axes[k] = { ...first, sources: dedupeSources(alternativeAxes.flatMap((a) => a.axes[k].sources)) }
           }
         }
       }
