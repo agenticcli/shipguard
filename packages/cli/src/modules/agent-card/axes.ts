@@ -22,8 +22,8 @@ export function mostOpen(values: readonly CellValue[]): CellValue | null {
   return best
 }
 
-export type Layer =
-  | 'managed' | 'command-line' | 'project-local' | 'project' | 'profile' | 'user' | 'system' | 'built-in'
+export const LAYERS = ['managed', 'command-line', 'project-local', 'project', 'profile', 'user', 'cloud-managed', 'system', 'built-in'] as const
+export type Layer = (typeof LAYERS)[number]
 
 export interface Source {
   layer: Layer
