@@ -1,3 +1,8 @@
+/**
+ * Planted setups for the Codex depth facts: saved command rules ("always allow"), hooks that answer approval requests,
+ * and unattended runs. Each test plants fake files in memory and checks the plain line and that any answer the fact
+ * could make look safer than the truth is "not judged". A rules or hook file this reader cannot understand is not judged.
+ */
 import { describe, it, expect } from 'vitest'
 import { codexResolver } from '../../../src/modules/agent-card/resolve-codex.js'
 import { parseRules } from '../../../src/modules/agent-card/depth-codex.js'

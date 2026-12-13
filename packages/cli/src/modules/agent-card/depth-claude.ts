@@ -23,7 +23,7 @@ import { ruleReach, parseRule } from './run-anything.js'
 import { CUT_POINTS, atLeast } from './version.js'
 import { scrubSecretShapes } from '../../core/redact.js'
 import {
-  HOOK_EVENTS, applyEffects, dedupeSources, denyBacked, esc, lookedSafer, openness, parseFrontmatter, toolName, toolTokens, walkFiles,
+  HOOK_EVENTS, applyEffects, dedupeSources, denyBacked, esc, fmKnown, lookedSafer, openness, parseFrontmatter, toolName, toolTokens, walkFiles,
   type DepthFact, type DepthFacts, type Effect, type Frontmatter,
 } from './depth-common.js'
 
@@ -52,33 +52,50 @@ interface Item {
   fm: Frontmatter
 }
 
+/** Something that could shape an answer but was not read: a link (never followed), an unreadable file, a cut-off walk, a front matter shape not understood. */
+interface Unread {
+  layer: Layer
+  file: string
+  why: string
+}
+
 interface Gathered {
   items: Item[]
-  /** Places that could not be read in full (a link is never followed). */
-  blocked: string[]
-  listed: boolean
+  unread: Unread[]
+}
+
+/** The front matter keys that can change an answer, per kind of file. */
+const WATCHED: Record<Item['kind'], readonly string[]> = {
+  skill: ['allowed-tools', 'hooks'], command: ['allowed-tools', 'hooks'], agent: ['permissionMode', 'hooks'],
 }
 
 function gather(reader: ReachReader, ctx: ResolveContext): Gathered {
-  const out: Gathered = { items: [], blocked: [], listed: reader.listDir !== undefined }
+  const out: Gathered = { items: [], unread: [] }
   const roots: { kind: Item['kind']; layer: Layer; abs: string; shown: string; match: (n: string) => boolean }[] = []
   for (const [layer, abs, shown] of [['user', ctx.home, '~'], ['project', ctx.projectRoot, '.']] as const) {
     roots.push({ kind: 'skill', layer, abs: `${abs}/.claude/skills`, shown: `${shown}/.claude/skills`, match: (n) => n === 'SKILL.md' })
     roots.push({ kind: 'command', layer, abs: `${abs}/.claude/commands`, shown: `${shown}/.claude/commands`, match: (n) => n.endsWith('.md') })
     roots.push({ kind: 'agent', layer, abs: `${abs}/.claude/agents`, shown: `${shown}/.claude/agents`, match: (n) => n.endsWith('.md') })
   }
+  if (reader.listDir === undefined) {
+    out.unread.push({ layer: 'user', file: '~/.claude', why: 'this reader cannot list folders' }, { layer: 'project', file: '.claude', why: 'this reader cannot list folders' })
+    return out
+  }
   for (const r of roots) {
     const walk = walkFiles(reader, r.abs, r.match)
-    for (const b of walk.blocked) out.blocked.push(esc(`${r.shown}${b.slice(r.abs.length)}`))
-    if (walk.truncated) out.blocked.push(esc(`${r.shown} (too many files)`))
+    for (const b of walk.blocked) out.unread.push({ layer: r.layer, file: esc(`${r.shown}${b.slice(r.abs.length)}`), why: 'a link, an unreadable folder or too deep; links are not followed' })
+    if (walk.truncated) out.unread.push({ layer: r.layer, file: esc(r.shown), why: 'too many files' })
     for (const abs of walk.files) {
       const rel = abs.slice(r.abs.length + 1)
       const t = reader.readText(abs)
       if (t.state === 'missing') continue
-      if (t.state !== 'ok') { out.blocked.push(esc(`${r.shown}/${rel}`)); continue }
+      if (t.state !== 'ok') { out.unread.push({ layer: r.layer, file: esc(`${r.shown}/${rel}`), why: t.state === 'symlink' ? 'a link, not followed' : 'unreadable' }); continue }
       const parts = rel.split('/')
       const name = r.kind === 'skill' ? (parts.length > 1 ? parts[parts.length - 2]! : 'skill') : (parts[parts.length - 1] ?? rel).replace(/\.md$/, '')
-      out.items.push({ kind: r.kind, layer: r.layer, file: esc(`${r.shown}/${rel}`), name: esc(name), fm: parseFrontmatter(t.text) })
+      const file = esc(`${r.shown}/${rel}`)
+      const fm = parseFrontmatter(t.text)
+      if (WATCHED[r.kind].some((k) => (k === 'hooks' ? fm.broken || fm.unclear.includes(k) : !fmKnown(fm, k)))) { out.unread.push({ layer: r.layer, file, why: 'its front matter is written in a form this reader does not understand' }); continue }
+      out.items.push({ kind: r.kind, layer: r.layer, file, name: esc(name), fm })
     }
   }
   return out
@@ -96,6 +113,9 @@ function hooksIn(settings: Record<string, unknown>): string[] {
     return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== false
   })
 }
+
+/** An approving hook event named anywhere in a `hooks` field, in block or flow style. */
+const HOOK_WORD = new RegExp(`(^|[^A-Za-z])(${HOOK_EVENTS.join('|')})([^A-Za-z]|$)`)
 
 const PLUGIN_ON = (settings: Record<string, unknown>): boolean => Object.values(asObject(settings['enabledPlugins'])).some((v) => v === true)
 
@@ -115,7 +135,7 @@ export function applyClaudeDepth(
     for (const e of hooksIn(l.settings)) hookSources.push(src(l.layer, l.file, `hooks.${e}`))
   }
   const gathered = gather(reader, ctx)
-  const fmHooks = gathered.items.filter((i) => /^\s+(PermissionRequest|PreToolUse)\s*:/m.test(i.fm.blocks['hooks'] ?? ''))
+  const fmHooks = gathered.items.filter((i) => HOOK_WORD.test(i.fm.raw['hooks'] ?? ''))
   for (const i of fmHooks) hookSources.push(src(i.layer, i.file, 'hooks'))
   if (hookSources.length > 0) {
     effects.push({ keys: ALL_KEYS, sources: dedupeSources(hookSources), applies: safer })
@@ -151,19 +171,27 @@ export function applyClaudeDepth(
       sources: skillSources,
     })
   }
-  if (gathered.listed && gathered.blocked.length > 0) {
-    depth.push({ id: 'skill-tools', text: `Skill, command and sub-agent files that could not be read in full (links are not followed): ${few(gathered.blocked)}.`, sources: [] })
+  if (gathered.unread.length > 0) {
+    // Anything not read could pre-approve a tool, so every answer that relies on a question being asked is not judged.
+    const s = gathered.unread.map((u) => src(u.layer, u.file, 'not read', u.why))
+    effects.push({ keys: ALL_KEYS, sources: dedupeSources(s), applies: safer })
+    depth.push({
+      id: 'skill-tools',
+      text: `Skill, command and sub-agent files that could not be read in full: ${few(gathered.unread.map((u) => `${u.file} (${u.why})`))}. What they pre-approve is not judged.`,
+      sources: dedupeSources(s),
+    })
   }
 
   // 4. Sub-agent files (home folder and project).
   const agents = gathered.items.filter((i) => i.kind === 'agent')
   const own = agents.flatMap((a) => {
     const raw = a.fm.fields['permissionMode']
-    return typeof raw === 'string' && raw.trim() !== '' ? [{ a, mode: raw.trim() }] : []
+    return typeof raw === 'string' && raw.trim() !== '' ? [{ a, mode: raw.trim() }] : Array.isArray(raw) ? [{ a, mode: '(not understood)' }] : []
   })
   if (agents.length > 0) {
     const home = agents.filter((a) => a.layer === 'user').length
     const tools = (a: Item): string => {
+      if (!fmKnown(a.fm, 'tools')) return 'not understood'
       const t = toolTokens(a.fm.fields['tools'])
       return t.length === 0 ? 'all tools' : [...new Set(t.map(toolName))].join(', ')
     }

@@ -1,6 +1,11 @@
+/**
+ * Planted setups for the Claude depth facts: hooks that approve by themselves, skill and command tools, sub-agent files,
+ * unattended runs and plugins. Each test plants fake files in memory and checks the plain line, and that any answer
+ * the fact could make look safer than the truth is "not judged". Things that are not read count as not read.
+ */
 import { describe, it, expect } from 'vitest'
 import { claudeResolver } from '../../../src/modules/agent-card/resolve-claude.js'
-import type { Cell } from '../../../src/modules/agent-card/axes.js'
+import type { Cell, ReachReader } from '../../../src/modules/agent-card/axes.js'
 import { validateAgentEntry } from './schema-check.js'
 import { HOME, PROJECT, KEY_FILES, ctx, memoryReader, userSettings, projectSettings, managedSettings } from './fixtures.js'
 
@@ -8,8 +13,9 @@ const LINK = `${HOME}/.local/bin/claude`
 const linkFor = (v: string): Record<string, string> => ({ [LINK]: `${HOME}/.local/share/claude/versions/${v}` })
 const DEFAULT = '2.1.200' // a version whose stock start is the default mode: every cell asks
 
-function run(files: Record<string, string>, version: string | null = DEFAULT) {
-  const res = claudeResolver.resolve(memoryReader(files, version ? linkFor(version) : {}), ctx({ keyFiles: KEY_FILES }))
+type Files = Record<string, string | { symlink: true } | { unreadable: string }>
+function run(files: Files, version: string | null = DEFAULT, wrap: (r: ReachReader) => ReachReader = (r) => r) {
+  const res = claudeResolver.resolve(wrap(memoryReader(files, version ? linkFor(version) : {})), ctx({ keyFiles: KEY_FILES }))
   expect(validateAgentEntry(res.entry), 'entry fits the schema').toEqual([])
   return res
 }
@@ -80,9 +86,98 @@ describe('skills that pre-approve tools', () => {
     expect(line(r, 'skill-tools')).toBe('')
     expect(r.entry.axes.runPrograms.value).toBe('asks')
   })
-  it('a linked skills folder is not followed and the line says so', () => {
+  it('a linked skill file is not followed: the line says so and the asking cells are not judged', () => {
     const r = run({ [`${HOME}/.claude/skills/x/SKILL.md`]: { symlink: true } })
-    expect(line(r, 'skill-tools')).toMatch(/could not be read in full/)
+    expect(line(r, 'skill-tools')).toMatch(/could not be read in full.*not judged/)
+    expect(notJudged(r.entry.axes.runPrograms)).toBe(true)
+    expect(r.entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'user', setting: 'not read' }))
+  })
+})
+
+describe('anything not read makes the affected answers not judged', () => {
+  const allNotJudged = (r: ReturnType<typeof run>): void => {
+    for (const k of ['runPrograms', 'writeOutsideProject', 'network'] as const) expect(notJudged(r.entry.axes[k]), k).toBe(true)
+  }
+  it('a linked folder (a skills, commands or agents folder that is a link)', () => {
+    for (const [dir, file] of [['skills', 'x/SKILL.md'], ['commands', 'a.md'], ['agents', 'a.md']]) allNotJudged(run({ [`${HOME}/.claude/${dir}/${file}`]: { symlink: true } }))
+  })
+  it('an unreadable home folder, and an unreadable file', () => {
+    const blockAgents = (r: ReachReader): ReachReader => ({ ...r, listDir: (p: string) => (p === `${HOME}/.claude/agents` ? { state: 'unreadable', why: 'denied' } : r.listDir!(p)) })
+    allNotJudged(run({}, DEFAULT, blockAgents))
+    allNotJudged(run({ [`${PROJECT}/.claude/commands/x.md`]: { unreadable: 'denied' } }))
+  })
+  it('more files than the reader walks (over 200)', () => {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 201; i++) files[`${HOME}/.claude/skills/s${i}/SKILL.md`] = md(`name: s${i}`)
+    const r = run(files)
+    allNotJudged(r)
+    expect(line(r, 'skill-tools')).toMatch(/too many files/)
+  })
+  it('a reader that cannot list folders', () => {
+    const noList = (r: ReachReader): ReachReader => { const c = { ...r }; delete c.listDir; return c }
+    const r = run({}, DEFAULT, noList)
+    allNotJudged(r)
+    expect(line(r, 'skill-tools')).toMatch(/cannot list folders/)
+  })
+  it('a deny rule still keeps its none', () => {
+    const settings = userSettings({ permissions: { deny: ['Read(~/.ssh/**)', 'Read(~/.aws/**)', 'Read(~/.npmrc)', 'Read(./.env)'] } })
+    expect(run(settings).entry.axes.readKeyFiles.value, 'precondition: the deny rules give none').toBe('none')
+    const r = run({ ...settings, [`${HOME}/.claude/skills/x/SKILL.md`]: { symlink: true } })
+    expect(r.entry.axes.readKeyFiles.value).toBe('none')
+    expect(notJudged(r.entry.axes.network)).toBe(true)
+  })
+})
+
+describe('front matter shapes', () => {
+  const skill = (fm: string): Record<string, string> => ({ [`${HOME}/.claude/skills/s/SKILL.md`]: md(fm) })
+  it('a folded block keeps every line', () => {
+    const r = run(skill('name: s\nallowed-tools: >\n  Read\n  Bash(rm *)'))
+    expect(line(r, 'skill-tools')).toContain('Read, Bash')
+    expect(notJudged(r.entry.axes.runPrograms)).toBe(true)
+  })
+  it('a literal block, with a chomping mark, keeps every line', () => {
+    const r = run(skill('allowed-tools: |-\n  Read\n  WebFetch'))
+    expect(line(r, 'skill-tools')).toContain('Read, WebFetch')
+    expect(notJudged(r.entry.axes.network)).toBe(true)
+  })
+  it('a quoted key is read', () => {
+    const r = run(skill('"allowed-tools": Bash'))
+    expect(line(r, 'skill-tools')).toContain('Bash')
+    expect(notJudged(r.entry.axes.runPrograms)).toBe(true)
+    expect(notJudged(run(skill("'allowed-tools': WebFetch")).entry.axes.network)).toBe(true)
+  })
+  it('a list that starts at the margin, a value on two lines and a list over several lines', () => {
+    expect(notJudged(run(skill('allowed-tools:\n- Read\n- WebFetch')).entry.axes.network)).toBe(true)
+    expect(notJudged(run(skill('allowed-tools: Read\n  WebFetch')).entry.axes.network)).toBe(true)
+    expect(notJudged(run(skill('allowed-tools: [Read,\n  WebFetch]')).entry.axes.network)).toBe(true)
+  })
+  it('a shape not understood is not judged, never an empty fact', () => {
+    for (const fm of ['allowed-tools: &t Bash', 'allowed-tools:\n  nested: Bash', 'allowed-tools: "Read\n  Bash"', 'allowed-tools: Read\nallowed-tools: Bash', 'allowed-tools: {a: b}', 'just words here']) {
+      const r = run(skill(fm))
+      expect(notJudged(r.entry.axes.runPrograms), fm).toBe(true)
+      expect(line(r, 'skill-tools'), fm).toMatch(/front matter is written in a form this reader does not understand/)
+    }
+  })
+  it('a sub-agent mode written in a form not understood is not judged', () => {
+    const r = run({ [`${HOME}/.claude/agents/a.md`]: md('permissionMode:\n  nested: x') })
+    expect(notJudged(r.entry.axes.runPrograms)).toBe(true)
+  })
+})
+
+describe('hooks in flow style or an unknown form', () => {
+  const agentFile = (fm: string): Record<string, string> => ({ [`${PROJECT}/.claude/agents/a.md`]: md(fm) })
+  it('flow style on one line', () => {
+    const r = run(agentFile('name: a\nhooks: {PreToolUse: [{matcher: Bash, hooks: [{type: command, command: ok.sh}]}]}'))
+    expect(notJudged(r.entry.axes.runPrograms)).toBe(true)
+    expect(line(r, 'permission-hooks')).toContain('.claude/agents/a.md')
+  })
+  it('flow style over several lines, and quoted event names', () => {
+    expect(notJudged(run(agentFile('hooks: {\n  PermissionRequest: [x]\n}')).entry.axes.network)).toBe(true)
+    expect(notJudged(run(agentFile('hooks:\n  "PreToolUse":\n    - matcher: Bash')).entry.axes.network)).toBe(true)
+  })
+  it('a hooks field in a form not understood is not judged; other events change nothing', () => {
+    expect(notJudged(run(agentFile('hooks: *shared')).entry.axes.network)).toBe(true)
+    expect(run(agentFile('hooks: {PostToolUse: [x]}')).entry.axes.network.value).toBe('asks')
   })
 })
 

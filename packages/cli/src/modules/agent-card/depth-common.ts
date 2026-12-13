@@ -132,9 +132,18 @@ export type FmValue = string | string[]
 
 export interface Frontmatter {
   fields: Record<string, FmValue>
-  /** The raw indented lines under each top-level key. */
-  blocks: Record<string, string>
+  /** Everything written for each top-level key: on its own line and below it. */
+  raw: Record<string, string>
+  /** Keys written in a form this reader does not fully understand (anchors, tags, unclosed quotes, repeats). */
+  unclear: string[]
+  /** Keys that hold a nested mapping: `fields` is empty for them, `raw` has the text. */
+  maps: string[]
+  /** true when a line of the front matter could not be read at all: nothing in it is trusted. */
+  broken: boolean
 }
+
+/** true when a key is absent or written in a form this reader fully understands. */
+export const fmKnown = (fm: Frontmatter, key: string): boolean => !fm.broken && !fm.unclear.includes(key) && !fm.maps.includes(key)
 
 const unquote = (s: string): string => {
   const t = s.trim()
@@ -161,39 +170,73 @@ function splitTop(s: string, spaces: boolean): string[] {
   return out
 }
 
+const KEY_LINE = /^(?:"([^"]*)"|'([^']*)'|([A-Za-z_][\w.-]*))[ \t]*:(?:[ \t]+(.*))?$/
+const BLOCK_SCALAR = /^[|>][+-]?[0-9]?[+-]?$/
+
+/** A trailing ` # comment` is dropped when the text has no quotes. */
+const noComment = (t: string): string => (/["']/.test(t) ? t : t.replace(/(^|\s)#.*$/, '').trim())
+
 /**
  * The front matter of a skill or sub-agent file. Claude Code reads it only when the first line is `---`; a file with no
  * front matter, or one that does not close, has no fields (the whole file is content). A small reader: top-level
- * `key: value`, flow lists `[a, b]` and `- item` lists. Anything deeper is kept raw in `blocks`.
+ * `key: value` (the key may be quoted), plain and quoted values (continued lines joined), folded and literal blocks,
+ * flow lists `[a, b]` and `- item` lists. A nested mapping is kept as text in `raw`. Any other shape is listed in
+ * `unclear`, and a line that is no key at all sets `broken`.
  */
 export function parseFrontmatter(text: string): Frontmatter {
   const lines = text.replace(/^﻿/, '').split(/\r?\n/)
-  const empty: Frontmatter = { fields: {}, blocks: {} }
-  if (lines[0]?.trim() !== '---') return empty
+  const out: Frontmatter = { fields: {}, raw: {}, unclear: [], maps: [], broken: false }
+  if (lines[0]?.trim() !== '---') return out
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---')
-  if (end < 0) return empty
-  const fields: Record<string, FmValue> = {}
-  const blocks: Record<string, string> = {}
-  let key: string | null = null
+  if (end < 0) return out
+  interface Entry { key: string; inline: string; rest: string[] }
+  const entries: Entry[] = []
+  let cur: Entry | null = null
   for (const line of lines.slice(1, end)) {
-    if (line.trim() === '' || line.trimStart().startsWith('#')) continue
-    const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
-    if (m && !/^\s/.test(line)) {
-      key = m[1]!
-      const v = m[2]!.trim()
-      blocks[key] = ''
-      if (v.startsWith('[') && v.endsWith(']')) fields[key] = splitTop(v.slice(1, -1), false).map(unquote)
-      else if (v === '' || v === '|' || v === '>' || v === '|-' || v === '>-') fields[key] = ''
-      else fields[key] = unquote(v)
-    } else if (key !== null) {
-      blocks[key] += `${line}\n`
-      const item = /^\s*-\s+(.*)$/.exec(line)
-      const cur = fields[key]
-      if (item && (cur === '' || Array.isArray(cur))) fields[key] = [...(Array.isArray(cur) ? cur : []), unquote(item[1]!)]
-      else if (!item && cur === '') fields[key] = line.trim()
-    }
+    const top = !/^\s/.test(line) && !/^-(\s|$)/.test(line)
+    if (line.trim() === '' || (top && line.startsWith('#'))) { cur?.rest.push(line); continue }
+    if (top) {
+      const m = KEY_LINE.exec(line)
+      if (!m) { out.broken = true; cur = null; continue }
+      cur = { key: m[1] ?? m[2] ?? m[3]!, inline: m[4] ?? '', rest: [] }
+      entries.push(cur)
+    } else if (cur) cur.rest.push(line)
+    else out.broken = true
   }
-  return { fields, blocks }
+  for (const e of entries) {
+    const key = e.key
+    if (key in out.fields) out.unclear.push(key)
+    out.raw[key] = [e.inline, ...e.rest].join('\n')
+    out.fields[key] = ''
+    const inline = noComment(e.inline.trim())
+    const content = e.rest.filter((l) => l.trim() !== '' && !l.trimStart().startsWith('#')).map((l) => l.trim())
+    const unclear = (): void => { if (!out.unclear.includes(key)) out.unclear.push(key) }
+    if (/^[&*!]/.test(inline) || key === '<<') { unclear(); continue }
+    if (BLOCK_SCALAR.test(inline)) { out.fields[key] = e.rest.map((l) => l.trim()).filter((l) => l !== '').join(' '); continue }
+    if (inline.startsWith('[')) {
+      const joined = [inline, ...content].join(' ')
+      if (joined.endsWith(']')) out.fields[key] = splitTop(joined.slice(1, -1), false).map(unquote)
+      else unclear()
+      continue
+    }
+    if (inline.startsWith('{')) { out.maps.push(key); continue }
+    if (inline !== '') {
+      const q = /^["']/.test(inline) ? inline[0]! : ''
+      if (q !== '' && (inline.length < 2 || !inline.endsWith(q))) { unclear(); continue }
+      if (content.some((l) => /^-(\s|$)/.test(l)) || (q !== '' && content.length > 0)) { unclear(); continue }
+      out.fields[key] = q !== '' ? unquote(inline) : [inline, ...content].join(' ')
+      continue
+    }
+    if (content.length === 0) continue
+    if (content.every((l) => /^-(\s|$)/.test(l))) {
+      const items = content.map((l) => noComment(l.replace(/^-\s*/, '').trim()))
+      if (items.some((i) => /^[&*!{[]/.test(i) || /^[\w-]+:(\s|$)/.test(i))) { unclear(); continue }
+      out.fields[key] = items.map(unquote).filter((i) => i !== '')
+      continue
+    }
+    out.maps.push(key)
+  }
+  return out
 }
 
 /** A tool list as written: a comma or space separated string, or a list. Entries such as `Bash(git *)` stay whole. */
