@@ -233,6 +233,40 @@ describe('the report block, Pro, in this process', () => {
     expect(JSON.stringify(j)).toContain('Made-up fix text.')
   })
 
+  it('a Pro run whose rulebook loaded with no row for an area says "no checks loaded" for that area, not "rulebook not loaded"', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead() }
+    const j = (await runInProcess(sb, { json: true, rows })).json as { report: ReportJson }
+    const empty = j.report.dimensions.filter((d) => d.tier === 'pro' && d.total === 0)
+    expect(empty.length).toBeGreaterThan(0)
+    for (const d of empty) {
+      expect(d.rating).toBeNull()
+      expect(d.notRatedReason).toBe('no checks loaded')
+    }
+    const text = reportBlock((await runInProcess(sb, { rows })).lines).join('\n')
+    expect(text).toContain('no checks loaded')
+    expect(text).not.toContain('rulebook not loaded')
+  })
+
+  it('invented rows for every area: all nine areas are rated, none says "no checks loaded"', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const areas = ['permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'startup']
+    const rows = areas.map((a) => ({
+      id: `zz-area-${a}`, agent: 'claude-code', modes: ['any'], versionScope: { from: null, before: null }, axis: 'runPrograms', status: 'open', severity: 'medium',
+      area: a, practice: `zz-practice-${a}`, fix: `Made-up fix for ${a}.`,
+    }))
+    const deps: RowsDeps = { ...servedRows(rows).deps, cachedPlan: async () => proPlanRead() }
+    const j = (await runInProcess(sb, { json: true, rows: deps })).json as { report: ReportJson }
+    expect(j.report.dimensions).toHaveLength(9)
+    for (const d of j.report.dimensions) {
+      expect(d.rating, `${d.id} is rated`).not.toBeNull()
+      expect(d.notRatedReason, d.id).toBeUndefined()
+    }
+    expect(reportBlock((await runInProcess(sb, { rows: deps })).lines).join('\n')).not.toContain('no checks loaded')
+  })
+
   it.each([
     ['the fetch failed', (): RowsDeps => ({ signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } })],
     ['the reply was for another request', (): RowsDeps => servedRows(DEMO_ROWS, [], true).deps],

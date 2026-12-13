@@ -32,6 +32,7 @@ export const CHECK_START_CONFIDENCE: Readonly<Record<string, number>> = {
 export const REASON = {
   notSeen: 'not seen',
   rulebookNotLoaded: 'rulebook not loaded',
+  noChecksLoaded: 'no checks loaded',
   homeFolderNotRead: 'home folder not read',
   launchFlagsNotRead: 'launch flags not read',
   toolDescriptionsNotRead: 'tool descriptions not read',

@@ -124,7 +124,7 @@ describe('golden: a Pro report', () => {
       '7 Sub-agents                         not rated',
       '  0 of 0 best practices followed · 0 not',
       '    followed · 0 uncovered · 0 not checked',
-      '  not rated: no checks here',
+      '  not rated: no checks loaded',
       '8 Plugins and skills                 not rated',
       '  0 of 0 best practices followed · 0 not',
       '    followed · 1 uncovered · 0 not checked',

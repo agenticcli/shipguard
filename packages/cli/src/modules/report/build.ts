@@ -155,8 +155,8 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
 
 const count = (list: ReportCheck[], s: CheckStatus, notes = false): number => list.filter((c) => c.status === s && (c.note === true) === notes).length
 
-function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, o: Resolved, capped: boolean): { rating: number | null; reason?: string } {
-  if (d.total === 0) return { rating: null, reason: 'no checks here' }
+function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, o: Resolved, capped: boolean, noChecks = 'no checks here'): { rating: number | null; reason?: string } {
+  if (d.total === 0) return { rating: null, reason: noChecks }
   const lowConfidence = `${d.uncovered} of ${d.total} checks under the confidence threshold`
   if (d.checked === 0) return { rating: null, reason: d.uncovered > 0 && d.uncovered >= d.notRun ? lowConfidence : 'no check ran' }
   if (d.checked / d.total < o.minCoverage) return { rating: null, reason: `fewer than ${Math.round(o.minCoverage * 100)}% of the checks ran` }
@@ -219,7 +219,8 @@ export function buildReport(input: ReportInput): Report {
     const checked = followed + notFollowed
     const total = checked + uncovered + notRun
     const capped = mine.some((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed')
-    const r = rate({ followed, checked, uncovered, notRun, total }, o, capped)
+    // A Pro area with no row and no check here: the rulebook did load (a run without it is "rulebook not loaded" below) and has nothing for this area.
+    const r = rate({ followed, checked, uncovered, notRun, total }, o, capped, def.tier === 'pro' ? REASON.noChecksLoaded : undefined)
     // What the rating would be with every listed high-severity practice followed: the same rule, no cap, a pure derivation.
     const high = mine.filter((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed').length
     const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }, o, false).rating
