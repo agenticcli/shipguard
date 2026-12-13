@@ -455,8 +455,12 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const arrow = o.unicode ? '→' : '->'
   const file = o.findingsFile ?? '.shipguard/agents-report.json'
   // (the file name is cleaned and cut below)
+  // True for Free and Pro: the fix text of a paid check is never stored in the file, it is printed by `agents --json`.
+  const fixesPointer = 'paid fixes: shipguard agents --json'
   const jsonLine: Line | null = o.findingsFile === null ? null : pick([
-    [sp(1), seg('dim', 'Findings file  '), seg('ac', clean(file, 60)), seg('dim', `  ${arrow}  give it to your coding agent to review and fix`)],
+    [sp(1), seg('dim', 'Findings file  '), seg('ac', clean(file, 60)), seg('dim', `  ${arrow}  your coding agent reviews it; fixes for paid checks: shipguard agents --json`)],
+    [sp(1), seg('dim', 'Findings file  '), seg('ac', clean(file, 60)), seg('dim', `  ${arrow}  ${fixesPointer}`)],
+    [sp(1), seg('dim', 'Findings  '), seg('ac', clean(file, 60)), seg('dim', `  ${arrow}  ${fixesPointer}`)],
     [sp(1), seg('dim', 'Findings file  '), seg('ac', clean(file, 60))],
   ], cols)
 

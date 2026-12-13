@@ -80,7 +80,7 @@ describe('golden frames: Free', () => {
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
-        " Findings file  .shipguard/agents-report.json  →  give it to your coding agent to review and fix",
+        " Findings file  .shipguard/agents-report.json  →  paid fixes: shipguard agents --json",
       ]
     `)
   })
@@ -116,7 +116,7 @@ describe('golden frames: Free', () => {
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
-        " Findings file  .shipguard/agents-report.json  ->  give it to your coding agent to review and fix",
+        " Findings file  .shipguard/agents-report.json  ->  paid fixes: shipguard agents --json",
       ]
     `)
   })
@@ -146,7 +146,7 @@ describe('golden frames: Free', () => {
         " Try Pro: shipguard upgrade",
         " One layer of a layered defense, not the single source of truth: have your",
         " coding agent validate the findings.",
-        " Findings file  .shipguard/agents-report.json",
+        " Findings  .shipguard/agents-report.json  →  paid fixes: shipguard agents --json",
       ]
     `)
   })
@@ -228,7 +228,7 @@ describe('golden frames: Pro', () => {
         " Pro plan · 10/1000 rulebook scans used this month",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
-        " Findings file  .shipguard/agents-report.json  →  give it to your coding agent to review and fix",
+        " Findings file  .shipguard/agents-report.json  →  paid fixes: shipguard agents --json",
       ]
     `)
   })
