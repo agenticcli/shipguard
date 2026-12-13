@@ -20,6 +20,7 @@
  * Pure string logic: nothing is read.
  */
 import { parseRule, type ParsedRule } from './run-anything.js'
+import { trimTrailingSlashes } from '../../utils/trim-slashes.js'
 
 /** Settings layers whose single-slash path starts at the project folder. */
 const PROJECT_LAYERS: readonly string[] = ['project', 'project-local']
@@ -71,7 +72,7 @@ export interface WriteTarget {
   home?: string | null
 }
 
-const strip = (v: string): string => v.replace(/\/+$/, '')
+const strip = trimTrailingSlashes
 
 /** A path rule whose place is fully known: a plain path or a `folder/**` form. */
 function coversAbsolute(base: string, abs: string): Covers {
@@ -131,7 +132,7 @@ function ruleCoversInside(p: ParsedRule, path: string, projectRoot: string, laye
   const fold = kind === 'allow'
   const norm = (v: string): string => (fold ? v.toLowerCase() : v)
   const target = norm(path)
-  const root = norm(projectRoot.replace(/\/+$/, ''))
+  const root = norm(trimTrailingSlashes(projectRoot))
   let spec = norm(p.spec!.trim())
   const dotSlash = spec.startsWith('./')
   if (dotSlash) spec = spec.slice(2)

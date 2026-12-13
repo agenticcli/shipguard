@@ -1,6 +1,7 @@
 /**
  * A scan folder removed AFTER the scan's "folder still there" check, right before the report folder is created, must end the
- * scan, never hang, and must say that the folder is gone. Fail-before: the relative recursive mkdir of the report folder never ended.
+ * scan with exit 3 (runtime error), say on stderr that the folder is gone, and print no result that reads as a pass.
+ * Fail-before: the relative recursive mkdir of the report folder never ended (the run hit its kill timeout).
  */
 import { describe, it, expect, afterEach, beforeAll } from 'vitest'
 import { execSync } from 'node:child_process'
@@ -23,22 +24,36 @@ beforeAll(() => {
   if (!existsSync(distCli)) execSync('npx tsup', { cwd: pkgRoot, stdio: 'inherit' })
 }, 180_000)
 
+async function scanThatLosesItsFolder(args: string[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'sg-vanish-late-'))
+  dirs.push(dir)
+  mkdirSync(join(dir, 'src'), { recursive: true })
+  writeFileSync(join(dir, 'package.json'), '{"name":"x"}')
+  writeFileSync(join(dir, 'src', 'a.js'), 'const a = 1\n')
+  return spawnNode(distCli, ['scan', ...args], {
+    cwd: dir,
+    timeoutMs: 20_000, // kills the child process group if the bug is back
+    env: { PATH: process.env.PATH, NODE_OPTIONS: `--require=${preload}`, SG_VANISH_DIR: dir },
+  })
+}
+
 describe('scan folder removed just before the report folder is created', () => {
-  it('ends (no hang) and reports that the folder no longer exists', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'sg-vanish-late-'))
-    dirs.push(dir)
-    mkdirSync(join(dir, 'src'), { recursive: true })
-    writeFileSync(join(dir, 'package.json'), '{"name":"x"}')
-    writeFileSync(join(dir, 'src', 'a.js'), 'const a = 1\n')
-    const res = await spawnNode(distCli, ['scan', '--json'], {
-      cwd: dir,
-      timeoutMs: 20_000, // kills the child process group if the bug is back
-      env: { PATH: process.env.PATH, NODE_OPTIONS: `--require=${preload}`, SG_VANISH_DIR: dir },
-    })
+  it('ends with exit 3, says the folder is gone and prints no pass', async () => {
+    const res = await scanThatLosesItsFolder([])
     expect(res.timedOut, 'scan hung after its folder was removed late').toBe(false)
-    // The scan itself finished before the folder went away, and a failed report write never changes its result (scan.ts);
-    // what must hold is that it ends, and says out loud that the folder is gone.
-    expect([0, 3]).toContain(res.code)
+    expect(res.code).toBe(3)
     expect(res.stderr).toContain('no longer exists')
+    expect(res.stdout + res.stderr).not.toMatch(/SAFE_TO_SHIP|SAFE/)
+  }, 30_000)
+
+  it('--json: exit 3 and an error object, no result that reads as a pass', async () => {
+    const res = await scanThatLosesItsFolder(['--json'])
+    expect(res.timedOut, 'scan hung after its folder was removed late').toBe(false)
+    expect(res.code).toBe(3)
+    expect(res.stderr).toContain('no longer exists')
+    expect(res.stdout).not.toMatch(/SAFE_TO_SHIP|"recommendation"|"verdict"/)
+    const out = JSON.parse(res.stdout) as { ok?: boolean; error?: { code?: string } }
+    expect(out.ok).toBe(false)
+    expect(out.error?.code).toBe('INTERNAL_ERROR')
   }, 30_000)
 })

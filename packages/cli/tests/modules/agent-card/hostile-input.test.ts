@@ -6,7 +6,8 @@ import { parseFrontmatter, toolName } from '../../../src/modules/agent-card/dept
 import { parseRules } from '../../../src/modules/agent-card/depth-codex.js'
 import { decodeRow, validateRow } from '../../../src/modules/fact-rows/rows.js'
 import { inRange } from '../../../src/modules/fact-rows/engine.js'
-import { closesLockWrite } from '../../../src/modules/change-guard/check.js'
+import { denyCoversFile, denyCoversWrite } from '../../../src/modules/agent-card/deny-match.js'
+import { trimTrailingSlashes } from '../../../src/utils/trim-slashes.js'
 import { printable } from '../../../src/modules/change-guard/printable.js'
 
 // Text taken from a person's files or from served data is not trusted: no pattern may take long on 50,000 hostile characters.
@@ -65,16 +66,30 @@ const FUNCTIONS: Record<string, (s: string) => unknown> = {
   validateRow: (s) => validateRow({ id: s, agent: s, vendorDoc: [{ url: s, readOn: s }] }),
   inRange: (s) => inRange('1.2.3', s),
   printable: (s) => printable(s),
+  denyCoversFileRule: (s) => denyCoversFile([{ rule: `Edit(${s})`, layer: 'user' }, { rule: `Write(${s})`, layer: 'project' }], { abs: '/work/app/.claude/settings.json', rel: '.claude/settings.json', projectRoot: '/work/app', home: '/home/u' }, 'linux'),
+  denyCoversFileTarget: (s) => denyCoversFile([{ rule: 'Edit(**/*.json)', layer: 'user' }, { rule: 'Edit(/work/app/.claude/*)', layer: 'project' }], { abs: `/work/app/${s}`, projectRoot: '/work/app', home: '/home/u' }, 'linux'),
 }
 
-// closesLockWrite (change-guard/check.ts) takes seconds on a rule of 50,000 slashes (a trailing-slash trim that backtracks);
-// that file is not changed here, so it is checked on a smaller input and the long case is left as a known gap.
-describe('closesLockWrite on a long run of slashes', () => {
-  it.todo('finishes 50,000 slashes in under a second (needs a linear trailing-slash trim in change-guard/check.ts)')
-  it('finishes 2,000 slashes in under a second', () => {
+// A folder name or a rule made of 50,000 slashes: the trailing-slash trim and the deny matcher stay fast (the trim was a regex
+// that took seconds on such a run).
+describe('trailing slashes', () => {
+  const run = (f: () => unknown): number => {
     const t0 = performance.now()
-    closesLockWrite(`Write(${'/'.repeat(2000)}x)`, '/home/user/.config/shipguard')
-    expect(performance.now() - t0).toBeLessThan(1000)
+    f()
+    return performance.now() - t0
+  }
+  it('trimTrailingSlashes handles 50,000 slashes at once and keeps the rest', () => {
+    expect(run(() => trimTrailingSlashes('/'.repeat(N)))).toBeLessThan(100)
+    expect(trimTrailingSlashes('/'.repeat(N))).toBe('')
+    expect(trimTrailingSlashes('/a/b///')).toBe('/a/b')
+    expect(trimTrailingSlashes('/a/b')).toBe('/a/b')
+    expect(trimTrailingSlashes(`${'/'.repeat(N)}x`)).toBe(`${'/'.repeat(N)}x`)
+  })
+  it('the deny matcher finishes with 50,000 slashes in the project folder, the path and the rule', () => {
+    const slashes = '/'.repeat(N)
+    const rules = [{ rule: `Edit(${slashes}x)`, layer: 'user' }, { rule: `Edit(${slashes})`, layer: 'project' }]
+    expect(run(() => denyCoversWrite(rules, `${slashes}x`, `/work/app${slashes}`, 'linux'))).toBeLessThan(1000)
+    expect(run(() => denyCoversFile(rules, { abs: `/home/u/.config/shipguard${slashes}/lock`, projectRoot: `/work/app${slashes}`, home: '/home/u' }, 'linux'))).toBeLessThan(1000)
   })
 })
 

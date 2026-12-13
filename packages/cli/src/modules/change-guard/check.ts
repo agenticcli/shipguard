@@ -6,6 +6,7 @@
  */
 import { homedir } from 'node:os'
 import { getConfigDir } from '../../core/telemetry-config.js'
+import { trimTrailingSlashes } from '../../utils/trim-slashes.js'
 import { denyCoversFile } from '../agent-card/deny-match.js'
 import { detectChanges } from './diff.js'
 import { KEY_FILE, LOCK_FILE, keyCheckOf, loadSalt, projectIdOf, readLock } from './lock.js'
@@ -51,7 +52,7 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
  * route open here, so the warning stays.
  */
 function writeRouteClosed(a: AgentFacts, project: string | undefined, lockDir: string): boolean {
-  const dir = lockDir.replace(/\/+$/, '')
+  const dir = trimTrailingSlashes(lockDir)
   const rules = a.denyRules.map((rule, i) => ({ rule, layer: a.denyLayers?.[i] ?? 'unplaced' }))
   return [LOCK_FILE, KEY_FILE].every((name) => {
     const where = { abs: `${dir}/${name}`, projectRoot: project ?? null, home: homedir() }
