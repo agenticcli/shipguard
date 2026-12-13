@@ -19,12 +19,10 @@ const CANNOT_PLANT: Record<string, string> = {
   'instr.changed-since-approval': 'needs a setup approved by an earlier scan, which a temp folder does not have',
   'hook.codex.trust-hash-stale': 'bug: no code gives this key yet',
   'skill.origin-unrecorded': 'bug: no code gives this key yet',
-  'plugin.bin-shadows-path': 'bug: no code gives this key yet',
-  'plugin.installed-commit-stale': 'bug: no code gives this key yet',
 }
 
 /** Keys read from file modes: nothing is read on Windows. */
-const MODE_KEYS = new Set(['key.cc-credentials-mode-open', 'key.codex-auth-mode-open', 'key.session-store-mode-open', 'env.file-mode-open'])
+const MODE_KEYS = new Set(['key.cc-credentials-mode-open', 'key.codex-auth-mode-open', 'key.session-store-mode-open', 'env.file-mode-open', 'plugin.bin-shadows-path'])
 const windows = process.platform === 'win32'
 
 /** The value each checked key reads in the open and in the clear setup, written by hand, and the setup that plants it. */
@@ -45,7 +43,16 @@ beforeAll(async () => {
     for (const kind of ['open', 'clear'] as Kind[]) {
       const s = plantSetup(kind, variant)
       setups.push(s)
-      const g = await gatherReach({ projectDir: s.project, homeDir: s.home, consent: async () => true })
+      // The scan reads PATH from the environment: show it only the planted folder, then put the machine's own PATH back.
+      const realPath = process.env['PATH']
+      process.env['PATH'] = s.pathEnv
+      let g: Awaited<ReturnType<typeof gatherReach>>
+      try {
+        g = await gatherReach({ projectDir: s.project, homeDir: s.home, consent: async () => true })
+      } finally {
+        if (realPath === undefined) delete process.env['PATH']
+        else process.env['PATH'] = realPath
+      }
       const byKey = new Map<string, string[]>()
       for (const f of g.report.localFacts.facts) if (f.kind === 'fact') byKey.set(f.key, [...(byKey.get(f.key) ?? []), f.value])
       facts.set(slot(kind, variant), byKey)

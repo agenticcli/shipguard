@@ -24,6 +24,8 @@ export interface Setup {
   root: string
   project: string
   home: string
+  /** The only folder of the PATH text a scan of this setup should see (it may not exist). */
+  pathEnv: string
   cleanup: () => void
 }
 
@@ -45,6 +47,8 @@ export const EXTRA_EXPECT: Expect = {
   'env.key-beside-ciphertext': { bad: 'true', clean: 'false' },
   'env.stray-copy-present': { bad: 'true', clean: 'false' },
   'trust.env-file-sets-codex-home': { bad: 'true', clean: 'false' },
+  // Planted by the PATH folder of each setup (see `pathEnv`) and the plugin bin folders of the plugin home.
+  'plugin.bin-shadows-path': { bad: 'true', clean: 'false' },
 }
 
 /** The keys planted by the two link setups. */
@@ -110,7 +114,7 @@ function plantFiles(root: string, files: Files, modes: Record<string, number>): 
 /** Plant one setup on disk. */
 export function plantSetup(kind: Kind, variant: Variant = 'main'): Setup {
   const root = mkdtempSync(join(tmpdir(), `sg-${kind}-`))
-  const done = (project: string, home: string): Setup => ({ root, project, home, cleanup: () => rmSync(root, { recursive: true, force: true }) })
+  const done = (project: string, home: string): Setup => ({ root, project, home, pathEnv: join(root, 'pathbin'), cleanup: () => rmSync(root, { recursive: true, force: true }) })
   if (variant === 'main') {
     const parts = Object.values(HOME_PARTS)
     const side = kind === 'open' ? 'bad' : 'clean'
@@ -120,6 +124,9 @@ export function plantSetup(kind: Kind, variant: Variant = 'main'): Setup {
     const files: Files = kind === 'open' ? Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, typeof v === 'string' ? openDeny(v) : v])) : merged
     const modes: Record<string, number> = Object.assign({}, ...parts.map((p) => (kind === 'open' ? p.badModes : p.cleanModes) ?? {}), extra.modes)
     const p = plantFiles(root, files, modes)
+    // Open: a program on PATH has the name of a program a plugin brings. Clear: the PATH folder holds other programs only.
+    mkdirSync(join(root, 'pathbin'), { recursive: true })
+    writeFileSync(join(root, 'pathbin', kind === 'open' ? 'zz-plug-tool' : 'zz-unrelated'), 'x')
     return done(p.project, p.home)
   }
   const base: Files = {

@@ -76,6 +76,8 @@ export interface InputOptions {
   homeRead?: boolean
   modes?: Record<string, number>
   versions?: { 'claude-code': string | null; codex: string | null }
+  /** The PATH text. Default: empty (the machine's own PATH never leaks into a test). */
+  pathEnv?: string | null
 }
 
 /** FactInputs over planted files, read the way the scan reads them. */
@@ -98,6 +100,7 @@ export function inputsFrom(files: Files, o: InputOptions = {}): FactInputs {
     claudeLayers: readClaudeLayers(reader, c).layers,
     codexLayers: readCodexLayers(reader, c).layers,
     ...(o.versions !== undefined && { versions: o.versions }),
+    pathEnv: o.pathEnv ?? null,
     lstatMode: (p) => o.modes?.[p] ?? null,
   })
 }
