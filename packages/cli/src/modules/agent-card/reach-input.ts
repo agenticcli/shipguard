@@ -13,6 +13,7 @@ import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, Instru
 import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
 import { collectKeyFilePresence, notFollowedFolders, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
 import { findDoorsWithNotSeen, launchOf, readProjectAdds, type DoorsResultWithNotSeen, type ProjectAdds } from './doors.js'
+import { collectFound, type FoundInput } from './found.js'
 import { isObject, noHomeAdds, readCodexProjectHooks, readHomeAdds, readParsed, type DeclaredHook, type HomeAdds } from './home-adds.js'
 import type { ReportAgent, ReportHook, ReportLocalFacts, ReportScope, ReportServer } from '../report/types.js'
 import { classifyEnvValue, classifyLaunch, fetchesAndRuns, type LaunchForm } from './launch-forms.js'
@@ -120,6 +121,11 @@ function reportLocalFacts(
       runsOutsideSandbox: claude.facts.sandbox.enabled === true,
     },
   }
+}
+
+/** The local facts with the "found" counts added (from what the facts already hold, plus folder listings). */
+function withFound(f: ReportLocalFacts, src: Omit<FoundInput, 'servers' | 'hooks'>): ReportLocalFacts {
+  return { ...f, found: collectFound({ ...src, servers: f.servers.servers, hooks: f.servers.hooks }) }
 }
 
 const inside = (root: string, p: string): boolean => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
@@ -542,7 +548,9 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
     doors,
     adds,
     report: {
-      localFacts: reportLocalFacts(entries, claude as Resolution<ClaudeFacts>, codex as Resolution<CodexFacts>, projectAddsRead, adds, home),
+      localFacts: withFound(reportLocalFacts(entries, claude as Resolution<ClaudeFacts>, codex as Resolution<CodexFacts>, projectAddsRead, adds, home), {
+        reader, projectRoot: opts.projectDir, homeDir: opts.homeDir, homeRead: homeOk, keyFiles: { project: presence.project, home: presence.home },
+      }),
       keyFiles: { project: presence.project, home: presence.home },
       doors: doors ?? { doors: [], projectAdds: [], unsettled: [], notSeen: [] },
     },

@@ -254,6 +254,8 @@ export function codeChecks(input: ReportInput): { checks: CodeCheck[]; info: Inf
   const { launchFlagsRead = false, toolDescriptionsRead = false, servers } = input.localFacts
   if (!launchFlagsRead) info.push({ dimension: 'permissions', reason: REASON.launchFlagsNotRead })
   if (!toolDescriptionsRead && servers.servers.length > 0) info.push({ dimension: 'servers', reason: REASON.toolDescriptionsNotRead })
+  // Always said: nothing reads plugin-provided servers or hooks, or the Codex hook trust state, so the area is never silent about them.
+  info.push({ dimension: 'servers', reason: REASON.pluginPartsNotRead })
   const keys = keyCheck(input)
   return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check], info: [...info, ...keys.info] }
 }

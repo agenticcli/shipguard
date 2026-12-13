@@ -241,7 +241,8 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
     expect(area(r, 'servers').notChecked).toContainEqual({ reason: 'tool descriptions not read', checks: 0 })
     const read = buildReport(base({ localFacts: facts({ servers: s, launchFlagsRead: true, toolDescriptionsRead: true }) }))
     expect(area(read, 'permissions').notChecked).toEqual([])
-    expect(area(read, 'servers').notChecked).toEqual([])
+    // The one fixed line for what nothing reads yet stays, whatever else was read.
+    expect(area(read, 'servers').notChecked).toEqual([{ reason: REASON.pluginPartsNotRead, checks: 0 }])
   })
 })
 

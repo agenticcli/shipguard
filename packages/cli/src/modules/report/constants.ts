@@ -36,6 +36,8 @@ export const REASON = {
   launchFlagsNotRead: 'launch flags not read',
   toolDescriptionsNotRead: 'tool descriptions not read',
   factNotRead: 'skipped: fact not read',
+  /** The one fixed line for what no producer reads yet: servers and hooks that plugins bring, and Codex hook trust. */
+  pluginPartsNotRead: 'plugin servers and hooks, Codex hook trust: not read',
   /** Followed by the file name. */
   couldNotRead: 'could not read',
 } as const
