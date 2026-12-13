@@ -157,6 +157,9 @@ describe('ruleReach: what a rule reaches on each of the four axes', () => {
     expect(r('Bash(git status)')).toEqual(all('none'))
     expect(r('Bash(ls *)')).toEqual(all('none'))
   })
+  it('fixed words of a program the check does not know are limited on every axis', () => {
+    for (const rule of ['Bash(ssh host)', 'Bash(make build)', 'Bash(python3 -m pytest)', 'Bash(npm install)', 'Bash(docker run img)']) expect(r(rule), rule).toEqual(all('limited'))
+  })
   it('a wildcard the check does not know is limited on every axis', () => {
     expect(r('Bash(mytool *)')).toEqual(all('limited'))
   })

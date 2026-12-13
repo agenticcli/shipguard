@@ -205,6 +205,10 @@ export function classifyRule(raw: string): RuleClassification {
   return result(raw, p, 'wildcard', null, 'a wildcard: what it can reach is not fixed')
 }
 
+/** A program whose fixed words are bounded: it only looks, reads files, goes online, or is git. Anything else is not modeled. */
+const KNOWN_FIXED_COMMANDS = (name: string): boolean =>
+  NARROW_WILDCARD.some((w) => w[0] === name) || FILE_READERS.has(name) || NETWORK_PROGRAMS.has(name) || name === 'git'
+
 /** How far one rule reaches on one axis: open = anywhere, limited = somewhere not fixed by the rule, none = nothing it can name. */
 export type AxisReach = 'open' | 'limited' | 'none'
 
@@ -240,6 +244,9 @@ export function ruleReach(raw: string): Record<AxisKey, AxisReach> {
       // A program given by path is a project file that can do anything.
       if ((words[0] ?? '').includes('/')) return reachOf('limited', 'limited', 'limited', 'limited')
       const name = base(words[0] ?? '')
+      // Only a command the check knows only looks, or reads, or goes online, is bounded by its words; any other program (an
+      // interpreter, a package script, a build tool, ssh) can do anything with them.
+      if (!KNOWN_FIXED_COMMANDS(name)) return reachOf('limited', 'limited', 'limited', 'limited')
       const goesOnline = NETWORK_PROGRAMS.has(name) || (name === 'git' && GIT_NETWORK.has(words[1] ?? ''))
       return reachOf('none', 'none', goesOnline ? 'limited' : 'none', FILE_READERS.has(name) && !goesOnline ? 'limited' : 'none')
     }

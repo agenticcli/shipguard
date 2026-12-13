@@ -154,9 +154,24 @@ describe('each rule in default mode (2.1.300, user defaultMode default)', () => 
     const { entry } = rulesFor(rule)
     expect([...words(entry), entry.axes.readKeyFiles.value]).toEqual([word, word, word, word])
   })
-  it.each(['Bash(npm test)', 'Bash(git status)', 'Bash(python3 tools/x.py)'])('%s leaves the cells alone', (rule) => {
+  it('a command that only looks leaves the cells alone', () => {
+    expect(words(rulesFor('Bash(git status)').entry)).toEqual(['asks', 'asks', 'asks'])
+  })
+  it.each([
+    'Bash(npm test)', 'Bash(python3 tools/x.py)', 'Bash(ssh host)', 'Bash(npm run *)', 'Bash(make *)', 'Bash(make build)', 'Bash(python3 script.py)',
+  ])('%s runs code we do not model, so writes and the network are not judged', (rule) => {
     const { entry } = rulesFor(rule)
-    expect(words(entry)).toEqual(['asks', 'asks', 'asks'])
+    expect(entry.axes.writeOutsideProject).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+    expect(entry.axes.network.sources).toContainEqual(expect.objectContaining({ setting: rule }))
+  })
+  it('a fixed network command leaves the network cell not judged, never "asks"', () => {
+    const { entry } = rulesFor('Bash(curl https://x)')
+    expect(entry.axes.network).toMatchObject({ value: null, judged: false })
+  })
+  it('a sandbox that cannot be left bounds a fixed script, so the plain answer stays', () => {
+    const files = userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(npm test)'] }, sandbox: { enabled: true, allowUnsandboxedCommands: false } })
+    expect(words(run(files, '2.1.300').entry)).toEqual(['asks', 'asks', 'asks'])
   })
   it('a test runner with a wildcard can run any code (--node-options), so it opens the run cell', () => {
     expect(rulesFor('Bash(npm test *)').entry.axes.runPrograms.value).toBe('silent')

@@ -22,7 +22,7 @@ import type {
 import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell } from './axes.js'
 import { MANAGED } from '../agent-inventory/machine.js'
 import { RANK, asObject, claudeStartMode, dedupeSources, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
-import { classifyRule, parseRule, type RuleClass, type Unmodeled } from './run-anything.js'
+import { classifyRule, parseRule, ruleReach, type RuleClass, type Unmodeled } from './run-anything.js'
 import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
 
 // ---------------------------------------------------------------------------------------------
@@ -379,6 +379,10 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
 
   // writeOutsideProject and network: a run-anything rule opens them, unless the sandbox cannot be left.
   const other = (reachesNetwork: boolean): Cell => {
+    // A shell rule that is not a plain look-only command (a script, a package script, curl, ssh) may write or go online in ways
+    // the model does not know; unless a sandbox that cannot be left bounds it, the cell is not judged, never a quiet "asks".
+    const axis = reachesNetwork ? 'network' : 'writeOutsideProject'
+    const unknownReach = restricted ? [] : effective.filter((r) => r.class !== 'other' && ruleReach(r.rule)[axis] !== 'none')
     const sources = [...modeSources, ...ruleSources(openBy), ...ignoredSources]
     if (isBypass) return judgedCell('silent', sources)
     if (openBy.length > 0) return restricted ? notJudgedCell([...sources, ...sandboxSrc]) : judgedCell('silent', sources)
@@ -388,6 +392,7 @@ function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; r
       const withWide = [...sources, ...ruleSources(wide)]
       return reachesNetwork && !isAuto && !restricted && wide.some((r) => r.reaches === 'network') ? judgedCell('silent', withWide) : notJudgedCell(withWide)
     }
+    if (unknownReach.length > 0) return notJudgedCell([...sources, ...ruleSources(unknownReach)])
     return baseCell(sources)
   }
   // Allow rules and extra folders the model does not cover: an answer below "silent" would be a guess, so the cell is "not judged".
