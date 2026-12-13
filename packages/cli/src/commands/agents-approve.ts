@@ -3,6 +3,7 @@ import { EXIT_CODES } from '@agenticcli/shared'
 import { detectCi, CLI_VERSION } from '../core/telemetry.js'
 import { getConfigDir } from '../core/telemetry-config.js'
 import { logger } from '../utils/logger.js'
+import { printable } from '../modules/agent-card/screen.js'
 import { askOnTerminal } from '../modules/consent.js'
 import { APPROVE_HINT, checkSetup, lockRewriteLine, renderLines } from '../modules/change-guard/check.js'
 import { buildLock, lockPath, writeLock } from '../modules/change-guard/lock.js'
@@ -63,8 +64,11 @@ export async function runApprove(
 ): Promise<ApproveOutcome> {
   const lines: string[] = []
   const print = (l: string): void => {
-    lines.push(l)
-    if (!opts.json) (deps.print ?? ((x: string) => void process.stdout.write(`${x}\n`)))(l)
+    const shown = printable(l)
+    lines.push(shown)
+    // With --json the review goes to stderr so stdout stays one JSON body; the question still follows the review.
+    if (opts.json) process.stderr.write(`${shown}\n`)
+    else (deps.print ?? ((x: string) => void process.stdout.write(`${x}\n`)))(shown)
   }
   const refuse = (reason: keyof typeof REFUSALS): ApproveOutcome => {
     print(REFUSALS[reason])

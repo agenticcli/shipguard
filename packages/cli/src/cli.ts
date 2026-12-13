@@ -12,6 +12,7 @@ import { upgradeCommand } from './commands/upgrade.js'
 import { historyCommand } from './commands/history.js'
 import { hookCommand } from './commands/hook.js'
 import { setupCommand } from './commands/setup.js'
+import { agentsCommand } from './commands/agents.js'
 import { uninstallCommand } from './commands/uninstall.js'
 import { schemaCommand } from './commands/schema.js'
 import { feedbackCommand, rateCommand } from './commands/feedback.js'
@@ -153,6 +154,7 @@ addSubcommand(ignoreCommand())
 addSubcommand(historyCommand())
 addSubcommand(hookCommand())
 addSubcommand(setupCommand())
+addSubcommand(agentsCommand())
 addSubcommand(uninstallCommand())
 addSubcommand(schemaCommand())
 addSubcommand(feedbackCommand())
@@ -207,7 +209,7 @@ function levenshtein(a: string, b: string): number {
 // The commands of 0.13. The six in NEW_COMMAND_NAMES (core/command-names.ts, one list for every command) are
 // registered by their own modules; a name here without a registered command answers UNKNOWN_COMMAND until then.
 const ALL_COMMAND_NAMES: readonly string[] = [
-  'scan', 'init', 'login', 'logout', 'history', 'hook', 'schema', 'feedback', 'rate', 'telemetry', 'help',
+  'scan', 'init', 'login', 'logout', 'history', 'hook', 'schema', 'feedback', 'rate', 'telemetry', 'help', 'agents',
   ...NEW_COMMAND_NAMES,
   ...MODULE_COMMAND_NAMES,
 ]
