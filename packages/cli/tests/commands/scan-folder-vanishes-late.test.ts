@@ -30,10 +30,13 @@ async function scanThatLosesItsFolder(args: string[]) {
   mkdirSync(join(dir, 'src'), { recursive: true })
   writeFileSync(join(dir, 'package.json'), '{"name":"x"}')
   writeFileSync(join(dir, 'src', 'a.js'), 'const a = 1\n')
+  // Its own empty home: the run never reads this machine's real home (a signed-in login would make it wait on a token refresh).
+  const home = mkdtempSync(join(tmpdir(), 'sg-vanish-late-home-'))
+  dirs.push(home)
   return spawnNode(distCli, ['scan', ...args], {
     cwd: dir,
     timeoutMs: 20_000, // kills the child process group if the bug is back
-    env: { PATH: process.env.PATH, NODE_OPTIONS: `--require=${preload}`, SG_VANISH_DIR: dir },
+    env: { PATH: process.env.PATH, HOME: home, NODE_OPTIONS: `--require=${preload}`, SG_VANISH_DIR: dir },
   })
 }
 
