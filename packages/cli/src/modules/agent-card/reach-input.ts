@@ -519,7 +519,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     projectDir: opts.projectDir,
     homeDir: opts.homeDir,
     consent: opts.consent,
-    ...(opts.presence ? { deps: opts.presence } : {}),
+    deps: { ...(opts.presence ?? {}), platform: opts.presence?.platform ?? platform },
   })
   const homeStatus = presence.homeStatus
   const base = opts.reader ?? fsReader

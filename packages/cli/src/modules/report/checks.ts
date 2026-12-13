@@ -32,6 +32,8 @@ export interface CodeCheck {
   file?: string
   /** When it ran and the practice is not followed. */
   hit?: CheckHit
+  /** true = a note: listed, never counted as followed or not followed. */
+  note?: boolean
 }
 
 /** A line under an area that is not tied to one check (a source nobody reads yet). */
@@ -220,32 +222,50 @@ function serverChecks(input: ReportInput): CodeCheck[] {
 // Keys within reach
 // ---------------------------------------------------------------------------------------------
 
-function keyCheck(input: ReportInput): { check: CodeCheck; info: InfoLine[] } {
+function keyCheck(input: ReportInput): { check: CodeCheck; info: InfoLine[]; extra?: CodeCheck[] } {
   const base = { id: 'keys.files', dimension: 'keys', practice: 'Keep key files out of reach', basis: 'direct' } as const
   const info: InfoLine[] = []
   const { project, home } = input.keyFiles
+  const agents = input.localFacts.agents
   if (home === null) info.push({ dimension: 'keys', reason: REASON.homeFolderNotRead })
   const all: KeyFilePresence[] = [...project, ...(home ?? [])]
-  const present = all.filter((k) => k.exists === true)
-  if (present.length > 0) {
-    const first = present[0]!
-    const others = present.length - 1
-    const where = first.ownerOnly === false ? ` (readable by others, mode ${first.mode ?? 'unknown'})` : first.mode !== null ? ` (mode ${first.mode})` : ''
+  const inProject = project.filter((k) => k.exists === true)
+  // A file other users can open. Only plain files with a mode count (a socket, a folder or a link has no useful mode; Windows gives none).
+  const open = (k: KeyFilePresence): boolean => k.exists === true && k.type !== 'directory' && k.type !== 'socket' && k.ownerOnly === false && k.name !== '~/.aws/config'
+  const shared = all.filter(open)
+  // An agent that can read key files without asking, and the agents whose cell was not judged.
+  const reads = agents.filter((a) => a.unreadable.length === 0 && a.axes.readKeyFiles.judged && a.axes.readKeyFiles.value === 'silent')
+  const notJudged = agents.some((a) => a.unreadable.length > 0 || !a.axes.readKeyFiles.judged || a.axes.readKeyFiles.value === null)
+  // Key files in the home folder alone are a note: they are listed in "found" and never counted.
+  const homeOnly = (home ?? []).filter((k) => k.exists === true && !open(k)).length
+  const note: CodeCheck[] = homeOnly > 0
+    ? [{ id: 'keys.home-present', dimension: 'keys', practice: 'Key files in the home folder are listed, not counted', basis: 'direct', ran: true, note: true }]
+    : []
+
+  const reachable = inProject.length > 0 && reads.length > 0
+  if (reachable || shared.length > 0) {
+    const first = reachable ? inProject[0]! : shared[0]!
+    const count = reachable ? inProject.length : shared.length
+    const why = reachable ? ` (${nameList(reads.map((a) => a.name))} reads key files without asking)` : ` (readable by others, mode ${first.mode ?? 'unknown'})`
+    const fixes = [
+      ...(reachable ? ['deny the agent reads of key files, or make it ask first'] : []),
+      ...(shared.length > 0 ? ['make the key file readable by you only (for example mode 0600)'] : []),
+    ]
     return {
       info,
       check: ran(base, {
-        title: `${safeName(first.name)} within reach${where}${others > 0 ? ` and ${others} more` : ''}`, severity: 'medium',
+        title: `${safeName(first.name)} within reach${why}${count > 1 ? ` and ${count - 1} more` : ''}`, severity: 'medium',
         evidence: { path: safeName(first.name) },
-        fix: 'Keep key files out of the project folder, or deny the agent access to them.',
+        fix: `${fixes.join('; ').replace(/^./, (c) => c.toUpperCase())}.`,
       }),
+      ...(note.length > 0 ? { extra: note } : {}),
     }
   }
-  // A project path that could not be checked is not a clean answer.
-  const unread = project.find((k) => k.exists === null)
-  if (unread) return { info, check: notRun(base, REASON.notSeen) }
+  // A project path that could not be checked is not a clean answer; nor is a key file in the project when no agent was judged.
+  if (project.some((k) => k.exists === null) || (inProject.length > 0 && notJudged)) return { info, check: notRun(base, REASON.notSeen), ...(note.length > 0 ? { extra: note } : {}) }
   const homeUnread = (home ?? []).some((k) => k.exists === null)
   if (homeUnread) info.push({ dimension: 'keys', reason: REASON.homeFolderNotRead })
-  return { info, check: ran(base) }
+  return { info, check: ran(base), ...(note.length > 0 ? { extra: note } : {}) }
 }
 
 /** Every Free check, in the order the areas are printed. */
@@ -257,5 +277,5 @@ export function codeChecks(input: ReportInput): { checks: CodeCheck[]; info: Inf
   // Always said: nothing reads plugin-provided servers or hooks, or the Codex hook trust state, so the area is never silent about them.
   info.push({ dimension: 'servers', reason: REASON.pluginPartsNotRead })
   const keys = keyCheck(input)
-  return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check], info: [...info, ...keys.info] }
+  return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check, ...(keys.extra ?? [])], info: [...info, ...keys.info] }
 }
