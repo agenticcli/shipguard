@@ -73,4 +73,22 @@ describe('scan header: package.json is read through the guarded reader', () => {
     expect(line).toBeDefined()
     expect(line).not.toContain('secret-mar')
   })
+
+  it('shows line breaks and a tab in the package name as visible escapes, on one line', async () => {
+    const name = 'first\nFAKE SECOND LINE\r\tend'
+    const dir = mkTree({ 'package.json': JSON.stringify({ name }), 'ok.js': 'const ok = 1\n' })
+    const out = await header(dir)
+    const line = out.split('\n').find((l) => l.includes('scanning '))
+    expect(line).toContain('first\\nFAKE SECOND LINE\\r\\tend')
+    expect(out.split('\n').some((l) => l.trim() === 'FAKE SECOND LINE\r\tend' || l.startsWith('FAKE SECOND LINE'))).toBe(false)
+  })
+
+  it('cuts a very long package name to 80 characters with a cut marker', async () => {
+    const dir = mkTree({ 'package.json': JSON.stringify({ name: 'n'.repeat(400_000) }), 'ok.js': 'const ok = 1\n' })
+    const out = await header(dir)
+    const line = out.split('\n').find((l) => l.includes('scanning ')) as string
+    const shown = line.slice(line.indexOf('scanning ') + 'scanning '.length)
+    expect(shown).toBe(`${'n'.repeat(79)}…`)
+    expect(out.length).toBeLessThan(20_000)
+  })
 })
