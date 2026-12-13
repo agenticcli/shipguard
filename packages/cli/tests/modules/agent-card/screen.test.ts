@@ -54,8 +54,9 @@ describe('panel 1: Free, first run', () => {
     const lines = renderReachScreen(reach([claude(), codex()]), { keyFiles: { names: KEY_NAMES }, lines: DOORS })
     expect(lines).toEqual([
       'Claude Code starts in manual mode',
+      'Codex starts in workspace-write + on-request',
       '               Claude Code  Codex',
-      'run code       silent       sandboxed',
+      'run code       silent       sandbox: silent',
       'write outside  silent       asks',
       'go online      silent       asks',
       'read key files silent: 7    not judged',
@@ -67,7 +68,8 @@ describe('panel 1: Free, first run', () => {
       'Claude can rewrite its own settings',
       'github server: token typed in plain text',
     ])
-    expect(lines.length + 1).toBeLessThanOrEqual(14)
+    // The Codex start-mode line costs one line, so the budget with three doors is 15 (it was 14).
+    expect(lines.length + 1).toBeLessThanOrEqual(15)
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
   })
 
@@ -77,8 +79,8 @@ describe('panel 1: Free, first run', () => {
     const lines = renderReachScreen(reach([c, codex()]), { keyFiles: { names: KEY_NAMES } })
     expect(lines[0]).toBe('Claude Code starts in auto mode: a model')
     expect(lines[1]).toBe('  decides each action')
-    expect(lines).toContain('run code       a model decides  sandboxed')
-    expect(lines).toContain('read key files silent: 7        not judged')
+    expect(lines).toContain('run code       a model decides sandbox: silent')
+    expect(lines).toContain('read key files silent: 7       not judged')
     expect(lines).toContain('why: Bash(python3 *) is ignored in this mode')
     expect(lines).toContain('  (vendor)')
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
@@ -120,7 +122,7 @@ describe('panel 1: Free, first run', () => {
   it('says every contract word as written, and "none" is not rewritten', () => {
     const cell = (v: 'none' | 'asks' | 'a model decides' | 'silent'): Cell => judgedCell(v, [])
     expect(['none', 'asks', 'a model decides', 'silent'].map((v) => cellText(cell(v as 'none')))).toEqual(['none', 'asks', 'a model decides', 'silent'])
-    expect(cellText(judgedCell('silent', [], { sandboxed: true }))).toBe('sandboxed')
+    expect(cellText(judgedCell('silent', [], { sandboxed: true }))).toBe('sandbox: silent')
     expect(cellText(notJudgedCell([]))).toBe('not judged')
     expect(cellText({ value: null, judged: true, sandboxed: false, sources: [] })).toBe('not judged')
   })
@@ -134,6 +136,15 @@ describe('panel 1: Free, first run', () => {
   it('says when an organization layer is not on disk', () => {
     const c = { ...claude(), managedLayer: 'not-visible' as const }
     expect(renderReachScreen(reach([c])).join(' ').replace(/\s+/g, ' ')).toContain('an organization layer may exist that is not on disk')
+  })
+
+  it('says the organization layer once for all agents, in two lines at most', () => {
+    const lines = renderReachScreen(reach([{ ...claude(), managedLayer: 'not-visible' as const }, { ...codex(), managedLayer: 'not-visible' as const }]))
+    const at = lines.findIndex((l) => l.startsWith('Both: an organization layer'))
+    expect(at).toBeGreaterThan(-1)
+    expect(lines.filter((l) => /organization layer/.test(l))).toHaveLength(1)
+    expect(lines.slice(at).length).toBeLessThanOrEqual(2)
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
   })
 
   it('renders with no rows, no key files and no extra facts, and has no rule counts', () => {
@@ -180,7 +191,7 @@ describe('panel 2: Pro, first run (rows arrive as data)', () => {
     expect(renderAfterFixes(after)).toEqual([
       'After the fixes, rerun:',
       '               Claude Code  Codex',
-      'run code       asks         sandboxed',
+      'run code       asks         sandbox: silent',
       'write, online  asks         asks',
       'read key files asks         not judged',
     ])

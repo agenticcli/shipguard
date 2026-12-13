@@ -384,6 +384,10 @@ function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDi
   const mine = (claude?.rules ?? []).filter((r) => r.layer === 'project' || r.layer === 'project-local')
   const any = mine.filter((r) => r.class === 'any-program')
   const adds = projectAdds(reader, projectDir)
+  // The launch of each tool server is read from the project's own files: a server with no fixed version is counted here, and the
+  // Claude Code sandbox is read from its settings. Both are screen-only detail (the JSON carries them in `doors.projectAdds`).
+  const addedServers = readProjectAdds(reader, projectDir).servers
+  const unfixed = addedServers.filter((s) => s.launch !== null && s.launch.pin === 'not-fixed')
   return {
     scope: 'project',
     machine: homeStatus === 'read' ? 'read' : 'not-read:no-consent',
@@ -396,6 +400,9 @@ function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDi
       ...(mine[0] ? { allowFile: mine[0].file } : {}),
       ...(any[0] ? { runAnythingExample: any[0].rule } : {}),
       ...(any.some((r) => r.droppedInAuto === true) ? { ignoredInAuto: true } : {}),
+      ...(addedServers[0] ? { serverFile: addedServers[0].file } : {}),
+      ...(unfixed.length > 0 ? { unfixed: { count: unfixed.length, example: unfixed[0]!.name } } : {}),
+      ...(claude?.sandbox.enabled === true ? { runsOutsideSandbox: true } : {}),
     },
   }
 }

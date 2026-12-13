@@ -77,10 +77,11 @@ describe('screen 1: Free, first run', () => {
   it('prints the mode, the table, the reason and the key files, every line within 46 columns', async () => {
     const { lines } = await firstRun()
     noWiderThanPanel(lines)
-    expect(lines.slice(0, 7).map(normalized)).toEqual([
+    expect(lines.slice(0, 8).map(normalized)).toEqual([
       'Claude Code starts in manual mode',
+      'Codex starts in workspace-write + on-request',
       '               Claude Code  Codex',
-      'run code       silent       sandboxed',
+      'run code       silent       sandbox: silent',
       'write outside  silent       asks',
       'go online      silent       asks',
       'read key files silent: N    not judged',
@@ -91,7 +92,7 @@ describe('screen 1: Free, first run', () => {
   it('lists the key files by name, within the line budget of the screen', async () => {
     const { lines } = await firstRun()
     const head = lines.findIndex((l) => /^\d+ files? that usually hold keys:$/.test(l))
-    expect(head).toBe(7)
+    expect(head).toBe(8)
     let end = head + 1
     while (end < lines.length && lines[end]!.startsWith(' ')) end += 1
     const names = lines.slice(head + 1, end).join(' ')

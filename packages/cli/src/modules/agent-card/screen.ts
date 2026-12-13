@@ -79,6 +79,8 @@ export interface ProjectSetup {
     ignoredInAuto?: boolean
     serverFile?: string
     unfixed?: { count: number; example?: string }
+    /** The Claude Code sandbox is on: what this project adds runs outside it, as the person. */
+    runsOutsideSandbox?: boolean
   }
 }
 
@@ -162,7 +164,7 @@ function topCount(counts: Counts | undefined, value: string): number | null {
 /** The words of one cell. A cell that was not judged (or has no value) is "not judged": never a guess. */
 export function cellText(cell: Cell): string {
   if (!cell.judged || cell.value === null || (cell.value as string) === 'unknown' || (cell.value as string) === 'other-program') return 'not judged'
-  if (cell.sandboxed && cell.value === 'silent') return 'sandboxed'
+  if (cell.sandboxed && cell.value === 'silent') return 'sandbox: silent' // 15 columns: fits beside "a model decides" at 46
   const n = topCount(cell.counts, cell.value)
   return n === null ? cell.value : `${cell.value}: ${n}`
 }
@@ -224,6 +226,8 @@ export function modeLine(a: AgentReachEntry): string | null {
     }
     return `${name}: starting mode unknown`
   }
+  // Codex words its start as `<sandbox> + <approvals>` (the resolver's value); it is said as it is, with no mode vocabulary of ours.
+  if (a.id === 'codex') return `${name} starts in ${m.value}`
   if (a.id !== 'claude-code') return null
   return `${name} starts in ${CLAUDE_MODES[m.value] ?? `${m.value} mode`}`
 }
@@ -261,11 +265,10 @@ export function renderReachScreen(reach: AgentReach, facts: ReachFacts = {}, wid
   }
   if (kf && kf.names.length === 0 && (kf.notChecked ?? 0) === 0 && kf.looked) out.push(...wrap(`no key files found (${kf.looked} checked)`, width, 0, 2))
   if (kf && (kf.notChecked ?? 0) > 0) out.push(`${kf.notChecked} not checked`)
-  for (const a of agents) {
-    if (a.managedLayer === 'not-visible') {
-      out.push(...wrap(`${agentLabel(a.id)}: an organization layer may exist that is not on disk, so answers may be stricter`, width, 0, 2))
-    }
-  }
+  // One line for every agent that has it, not one per agent.
+  const hidden = agents.filter((a) => a.managedLayer === 'not-visible').map((a) => agentLabel(a.id))
+  const who = hidden.length === 1 ? hidden[0]! : hidden.length === agents.length ? (agents.length === 2 ? 'Both' : 'All') : hidden.join(', ')
+  if (hidden.length > 0) out.push(...wrap(`${who}: an organization layer may exist that is not on disk, so answers may be stricter`, width, 0, 2))
   for (const l of facts.lines ?? []) out.push(...wrap(l, width, 0, 2))
   return out
 }
@@ -437,6 +440,7 @@ export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREE
     const servers = `${plural(add.servers, 'tool server', 'tool servers')}${inner ? ` (${inner})` : ''}`
     out.push(...wrap(`This project adds ${servers} and ${plural(add.hooks, 'hook', 'hooks')}`, width, 2, 5))
     if (add.servers > 0) out.push(...wrap(TOOL_DESCRIPTIONS_LINE, width, 5, 5))
+    if (d.runsOutsideSandbox) out.push(...wrap('These run outside the Claude Code sandbox, as you', width, 5, 5))
   }
   if (setup.notJudged.length > 0) out.push(...wrap(`Not judged, because a file could not be read or is not understood: ${setup.notJudged.join(', ')}`, width, 2, 5))
   if (plugins.state === 'not-read') out.push(...wrap('A project settings file could not be read, so the plugins it switches on are not known', width, 2, 5))
