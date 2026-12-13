@@ -128,7 +128,11 @@ export interface RunOptions {
   /** Extra env; `null` removes a name. */
   env?: Record<string, string | null>
   timeoutMs?: number
+  /** Run on a pseudo terminal (through `script`) and type this text at it: the command sees a person at a terminal. */
+  pty?: { input: string }
 }
+
+const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
 export const DEAD_URL = 'http://127.0.0.1:9/cli-telemetry'
 
@@ -152,11 +156,18 @@ function childEnv(sb: Sandbox, extra: Record<string, string | null> = {}): NodeJ
 /** Run `shipguard agents <args>` (the built binary) in the sandbox. */
 export function runAgents(sb: Sandbox, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   const traceFile = join(sb.root, `trace-${Math.random().toString(36).slice(2)}.txt`)
-  const argv = opts.trace
-    ? ['strace', '-f', '-y', '-qq', '-s', '512', '-o', traceFile, '-e', `trace=${opts.trace.join(',')}`, process.execPath, DIST_CLI, 'agents', ...args]
-    : [process.execPath, DIST_CLI, 'agents', ...args]
+  const plain = [process.execPath, DIST_CLI, 'agents', ...args]
+  const argv = opts.pty
+    ? ['script', '-qefc', plain.map(shellQuote).join(' '), '/dev/null']
+    : opts.trace
+      ? ['strace', '-f', '-y', '-qq', '-s', '512', '-o', traceFile, '-e', `trace=${opts.trace.join(',')}`, ...plain]
+      : plain
   return new Promise((done) => {
-    const child = spawn(argv[0]!, argv.slice(1), { cwd: sb.project, env: childEnv(sb, opts.env), stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawn(argv[0]!, argv.slice(1), { cwd: sb.project, env: childEnv(sb, opts.env), stdio: [opts.pty ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: true })
+    if (opts.pty) {
+      child.stdin!.on('error', () => undefined) // the terminal may close before the text is read
+      child.stdin!.write(opts.pty.input)
+    }
     let stdout = ''
     let stderr = ''
     let timedOut = false
