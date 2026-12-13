@@ -47,12 +47,6 @@ const URLS = new RegExp([...URL_PARTS, BARE_DOMAIN].join('|'), 'gi')
 // Same, without the bare-domain rule: for a text whose digest matched the signed release, where `setup.sh` is a file name.
 const URLS_KEEP_FILE_NAMES = new RegExp(URL_PARTS.join('|'), 'gi')
 
-// C0, DEL, C1, bidi controls, zero-width and tag characters.
-const UNSAFE_CHARS = new RegExp(
-  '[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060\\u2066-\\u2069\\ufeff\\u{e0000}-\\u{e007f}]',
-  'gu',
-)
-
 /**
  * Returns the cleaned string, or null when the value is not a string or nothing printable is left.
  * `keepFileNames` skips only the bare-domain rule (links with a scheme, mail addresses and www names are still removed).
@@ -82,7 +76,9 @@ const HIDDEN_CHARS = new RegExp(
   '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\u3164\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]',
   'gu',
 )
-const NAMED_ESCAPES: Record<number, string> = { 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }
+// The text cleaner removes exactly the set the escape step shows: one list, so the two can never drift apart.
+const UNSAFE_CHARS = new RegExp(HIDDEN_CHARS.source, 'gu')
+const NAMED_ESCAPES: Record<number, string> ={ 0x0a: '\\n', 0x0d: '\\r', 0x09: '\\t' }
 
 /**
  * Text taken from the scanned repo (a file name, the matched evidence), with every hidden character shown as a visible escape

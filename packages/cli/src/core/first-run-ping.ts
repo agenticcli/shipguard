@@ -25,6 +25,8 @@ export function installFirstRunPing(program: Command, opts: SendOptions = {}): v
     await send()
   })
   program.hook('postAction', async (_thisCommand, actionCommand) => {
-    if (isHeld(actionCommand)) await send()
+    // A run that ended with a failure code (the command catches its own errors and sets it) sends nothing.
+    const code = process.exitCode === undefined ? 0 : Number(process.exitCode)
+    if (isHeld(actionCommand) && code === 0) await send()
   })
 }

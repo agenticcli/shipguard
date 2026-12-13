@@ -90,6 +90,18 @@ describe('agents: nothing is sent before the run ends', () => {
     await expect(program.parseAsync(['node', 'sg', 'agents'])).rejects.toThrow('boom')
     expect(hits).toEqual([])
   })
+  it('nothing is sent when the action catches its error and sets a failure exit code', async () => {
+    const before = process.exitCode
+    const program = build(async () => {
+      process.exitCode = 3
+    })
+    try {
+      await program.parseAsync(['node', 'sg', 'agents'])
+      expect(hits).toEqual([])
+    } finally {
+      process.exitCode = before
+    }
+  })
   it.each([
     ['DO_NOT_TRACK=1', { DO_NOT_TRACK: '1' }],
     ['SHIPGUARD_TELEMETRY=0', { SHIPGUARD_TELEMETRY: '0' }],
