@@ -13,6 +13,7 @@ import { switchRuleId } from '../../../src/modules/token.js'
 import { fetchProRules } from '../../../src/core/pro-scanner.js'
 import { ROW_RULE_PREFIX } from '../../../src/modules/fact-rows/rows.js'
 import { signedGuidanceRelease, type FakeRule } from '../../helpers/signed-release.js'
+import type { PlanRead } from '../../../src/core/plan.js'
 import type { Sandbox } from './agents-harness.js'
 
 export const entryOf = (row: Record<string, unknown>): string => Buffer.from(JSON.stringify(row)).toString('base64url')
@@ -88,3 +89,16 @@ export async function runInProcess(sb: Sandbox, o: InProcOptions = {}): Promise<
   const out = await runAgents({ ...(o.json ? { json: true } : {}) }, deps)
   return { lines: out.lines, json: out.json }
 }
+
+/** A cached signed plan document for a Pro account (the real shape: a percent and a sentence), for rows that failed to load. */
+export const proPlanRead = (usageText?: string): PlanRead => ({
+  token: null, live: false,
+  block: {
+    status: 'cached', reason: null, command: 'shipguard status', link: null,
+    server: {
+      fetchedAt: '2026-12-14T09:00:00.000Z', validUntil: '2026-12-15T09:00:00.000Z', label: 'Pro', account: { status: 'active', text: null },
+      usage: usageText === undefined ? null : { percent: 1, state: 'ok', resetsAt: null, text: usageText, counted: true },
+      limit: null, capabilities: null, refreshAfter: null, updateNotice: null, proAdds: null, offer: null,
+    },
+  },
+})

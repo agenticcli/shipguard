@@ -2,14 +2,13 @@
  * `shipguard agents` on a terminal: the Squares screen, the plain block on a narrow one, and the account block and
  * `account` / `upgrade` objects in the three states. Runs the command code in this process. Every name here is made up.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { validateDefinition } from '../modules/agent-card/schema-check.js'
-import { makeSandbox, removeSandboxes, saveConsent } from './helpers/agents-harness.js'
-import { DEMO_ROWS, runInProcess, servedRows } from './helpers/agents-inproc.js'
+import { approveNow, makeSandbox, removeSandboxes, saveConsent } from './helpers/agents-harness.js'
+import { DEMO_ROWS, proPlanRead, runInProcess, servedRows } from './helpers/agents-inproc.js'
 import type { RowsDeps } from '../../src/commands/agents-rows.js'
 import { ProFetchError } from '../../src/core/pro-scanner.js'
-import type { PlanRead } from '../../src/core/plan.js'
 
 vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
 vi.setConfig({ testTimeout: 60_000 })
@@ -22,17 +21,6 @@ const MEDIUM = { isTTY: true, columns: 80, rows: 24, color: false, unicode: true
 const NARROW = { isTTY: true, columns: 60, rows: 24, color: false, unicode: true } as const
 
 const signedInFree = (): RowsDeps => ({ signedIn: () => true, fetchRules: async () => { throw new ProFetchError('PLAN_INACTIVE', 'no plan') } })
-const proPlan = (usageText?: string): PlanRead => ({
-  token: null, live: false,
-  block: {
-    status: 'cached', reason: null, command: 'shipguard status', link: null,
-    server: {
-      fetchedAt: '2026-12-14T09:00:00.000Z', validUntil: '2026-12-15T09:00:00.000Z', label: 'Pro', account: { status: 'active', text: null },
-      usage: usageText === undefined ? null : { percent: 1, state: 'ok', resetsAt: null, text: usageText, counted: true },
-      limit: null, capabilities: null, refreshAfter: null, updateNotice: null, proAdds: null, offer: null,
-    },
-  },
-})
 const accountLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith(' ') && /not signed in|Signed in|Pro plan|Pro checks|Try Pro/.test(l))
 
 describe('the Squares screen on a terminal', () => {
@@ -101,18 +89,74 @@ describe('the Squares screen on a terminal', () => {
   it('signed in on Pro with a usage sentence from the signed plan document: printed as sent', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlan('10 of 1000 scans used this month') }
+    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month') }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
     expect(accountLines(lines)).toEqual([' Pro plan · 10 of 1000 scans used this month'])
   })
 
-  it('signed in, rows not loaded, plan not known: one line, no call to action', async () => {
+  it('signed in, rows not loaded, plan not known: treated as Free: the Free report and one "Signed in." line', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    // The plan is not known, so the account block makes no claim about it: one line, no call to action.
     expect(accountLines(lines)).toEqual([' Signed in.'])
-    expect(lines.join('\n')).toContain('rulebook not loaded')
+    expect(lines.join('\n')).toContain(' ShipGuard · agent setup report · Free')
+    expect(lines.join('\n')).not.toContain('rulebook not loaded')
+  })
+
+  it('signed in on Pro, rows not loaded: the Pro report, "rulebook not loaded", no upgrade line', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') }, cachedPlan: async () => proPlanRead() }
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    const text = lines.join('\n')
+    expect(text).toContain(' ShipGuard · agent setup report · Pro')
+    expect(text).toMatch(/rulebook not loaded/i)
+    expect(text).not.toMatch(/Try Pro|Pro checks/)
+    expect(accountLines(lines)).toEqual([' Pro plan'])
+  })
+
+  it('signed in on Free: the same Free report as a signed-out run, plus the one signed-in line', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const out = await runInProcess(sb, { screen: WIDE })
+    const free = await runInProcess(sb, { screen: WIDE, rows: signedInFree() })
+    const strip = (ls: string[]): string[] => ls.filter((l) => !/not signed in|Signed in/.test(l))
+    expect(strip(free.lines)).toEqual(strip(out.lines))
+  })
+})
+
+describe('one screen on a wide terminal', () => {
+  const AREAS = ['Permissions', 'Tool servers and hooks', 'Keys and secrets', 'Sandbox', 'Network', 'Sub-agents', 'Plugins and skills', 'Known flaws']
+
+  it('prints at most 30 lines for the demo project, each area once, and none of the older blocks', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const { lines } = await runInProcess(sb, { screen: WIDE })
+    expect(lines.length).toBeLessThanOrEqual(30)
+    for (const area of AREAS) expect(lines.filter((l) => new RegExp(`^ ${area}\\s`).test(l)), area).toHaveLength(1)
+    const text = lines.join('\n')
+    expect(text).not.toMatch(/AGENT SETUP REPORT|AGENT SETUP IN THIS PROJECT|key files? that usually hold keys|starts in manual mode/)
+    // The findings file line appears once.
+    expect(lines.filter((l) => l.includes('.shipguard/agents-report.json'))).toHaveLength(1)
+  })
+
+  it('carries the changes since approval as one line inside the screen', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    await approveNow(sb, new Date().toISOString())
+    writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(python3 *)', 'Bash(node *)'] } }))
+    const { lines } = await runInProcess(sb, { screen: WIDE })
+    expect(lines.length).toBeLessThanOrEqual(30)
+    expect(lines.filter((l) => /since you approved/.test(l))).toHaveLength(1)
+  })
+
+  it('says the home folder was not read once, when it was not', async () => {
+    const sb = makeSandbox('demo')
+    const { lines } = await runInProcess(sb, { screen: WIDE, consent: async () => false })
+    expect(lines.length).toBeLessThanOrEqual(30)
+    expect(lines.filter((l) => /Home folder not read/.test(l))).toHaveLength(1)
   })
 })
 

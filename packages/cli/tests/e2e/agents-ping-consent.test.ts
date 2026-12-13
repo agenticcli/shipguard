@@ -148,7 +148,7 @@ describe('no terminal: the home folder is never read without a stored yes', () =
     const r = await runAgents(sb, [])
     expect(r.code).toBe(0)
     expect(r.stdout).not.toContain(REFUSAL)
-    expect(r.stdout).toContain('~/.ssh/id_ed25519')
+    expect(r.stdout).toContain('Codex')
     expect(['consent.json', 'consent.key'].map((f) => readFileSync(join(sb.configDir, f), 'utf-8'))).toEqual(before)
     expect(jsonOf(await runAgents(sb, ['--json'])).agentReach.scope).toBe('machine')
   })

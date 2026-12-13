@@ -7,7 +7,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileS
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { validateDefinition } from '../modules/agent-card/schema-check.js'
 import { ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent } from './helpers/agents-harness.js'
-import { DEMO_ROWS, runInProcess, servedRows } from './helpers/agents-inproc.js'
+import { DEMO_ROWS, proPlanRead, runInProcess, servedRows } from './helpers/agents-inproc.js'
 import type { RowsDeps } from '../../src/commands/agents-rows.js'
 import { ProFetchError } from '../../src/core/pro-scanner.js'
 import { reportForDisk, type ReportJson } from '../../src/modules/report/index.js'
@@ -194,7 +194,9 @@ describe('the report block, Pro, in this process', () => {
   ])('signed in but the paid rows did not load (%s): a Pro report that says the rulebook was not loaded, with no upgrade line', async (_n, rows) => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const j = (await runInProcess(sb, { json: true, rows: rows() })).json as { report: ReportJson; paidRows: { state: string } }
+    // A Pro plan (from the signed plan document) whose rows did not load; with an unknown plan the run is a Free run.
+    const asPro = (): RowsDeps => ({ ...rows(), cachedPlan: async () => proPlanRead() })
+    const j = (await runInProcess(sb, { json: true, rows: asPro() })).json as { report: ReportJson; paidRows: { state: string } }
     expect(j.paidRows.state).toBe('not-loaded')
     expect(j.report.tier).toBe('pro')
     expect(j.report.upgrade).toBeNull()
@@ -205,7 +207,7 @@ describe('the report block, Pro, in this process', () => {
       expect(d.notChecked.some((n) => n.reason === 'rulebook not loaded')).toBe(true)
     }
     expect(validateDefinition('report', j.report)).toEqual([])
-    const text = (await runInProcess(sb, { rows: rows() })).lines
+    const text = (await runInProcess(sb, { rows: asPro() })).lines
     expect(reportBlock(text).join('\n')).not.toContain('With Pro:')
     expect(reportBlock(text).filter((l) => l.includes('Not checked: rulebook not loaded')).length).toBeGreaterThanOrEqual(5)
   })

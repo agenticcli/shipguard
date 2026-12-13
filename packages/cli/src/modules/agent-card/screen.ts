@@ -14,8 +14,7 @@ import { visibleEscapes } from '../../core/safe-text.js'
 import { APPROVE_HINT, shortDate, type CheckResult } from '../change-guard/check.js'
 import type { RowMatch, SkippedRow } from '../fact-rows/engine.js'
 import type { DoorsResult, DoorsResultWithNotSeen } from './doors.js'
-import { AXIS_KEYS, type AgentReachEntry, type AxisKey, type Cell, type Counts } from './axes.js'
-import { compareVersion, parseVersion } from './version.js'
+import type { AgentReachEntry, Cell } from './axes.js'
 
 /** Width of every panel: the narrowest terminal the screens are written for. */
 export const SCREEN_WIDTH = 46
@@ -24,25 +23,11 @@ export const SCREEN_WIDTH = 46
 // Shapes
 // ---------------------------------------------------------------------------------------------
 
-/** One row served with judgment for an open cell (schema definition `row`). */
-export interface ReachRow {
-  id: string
-  agent: string
-  modes: string[]
-  versionScope: { from: string | null; before: string | null }
-  axis?: AxisKey
-  status: 'open' | 'clear'
-  severity?: 'high' | 'medium' | 'low'
-  fix?: string
-  vendorDoc?: { url: string; readOn: string; quote?: string }
-}
-
 /** The `agentReach` block (the whole schema). */
 export interface AgentReach {
   schemaVersion: 1
   scope: 'project' | 'machine'
   agents: AgentReachEntry[]
-  rows?: ReachRow[]
 }
 
 /** Plain facts the screen prints next to the table. Each was read by someone else; the screen only places them. */
@@ -103,13 +88,6 @@ export interface ChangeView {
 const AGENT_NAMES: Readonly<Record<string, string>> = { 'claude-code': 'Claude Code', codex: 'Codex' }
 export const agentLabel = (id: string): string => AGENT_NAMES[id] ?? id
 
-const AXIS_LABELS: Readonly<Record<AxisKey, string>> = {
-  runPrograms: 'run code',
-  writeOutsideProject: 'write outside',
-  network: 'go online',
-  readKeyFiles: 'read key files',
-}
-
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 /**
@@ -158,214 +136,6 @@ export function wrap(raw: string, width: number = SCREEN_WIDTH, first = 0, rest 
     }
   }
   if (!empty) out.push(cur)
-  return out
-}
-
-// ---------------------------------------------------------------------------------------------
-// Cells and the table
-// ---------------------------------------------------------------------------------------------
-
-function topCount(counts: Counts | undefined, value: string): number | null {
-  if (!counts) return null
-  const n = (counts as Record<string, number | undefined>)[value]
-  return typeof n === 'number' && n > 0 ? n : null
-}
-
-/** The words of one cell. A cell that was not judged (or has no value) is "not judged": never a guess. */
-export function cellText(cell: Cell): string {
-  if (!cell.judged || cell.value === null || (cell.value as string) === 'unknown' || (cell.value as string) === 'other-program') return 'not judged'
-  if (cell.sandboxed && cell.value === 'silent') return 'sandbox: silent' // 15 columns: fits beside "a model decides" at 46
-  const n = topCount(cell.counts, cell.value)
-  if (n === null) return cell.value
-  // A mixed cell prints every count, most open first ("a model decides: 1 · none: 3").
-  const order: readonly string[] = ['silent', 'a model decides', 'asks', 'none']
-  const counts = (cell.counts ?? {}) as Record<string, number | undefined>
-  const parts = order.flatMap((v) => (typeof counts[v] === 'number' && counts[v]! > 0 ? [`${v}: ${counts[v]}`] : []))
-  return parts.length > 1 ? parts.join(' · ') : `${cell.value}: ${n}`
-}
-
-/** The cell as a bare value for comparing (no counts). */
-const cellKey = (c: Cell): string => (c.judged && c.value !== null ? `${c.value}${c.sandboxed ? '+sandboxed' : ''}` : 'not judged')
-
-function tableLines(agents: readonly AgentReachEntry[], rows: ReadonlyArray<{ label: string; cells: string[] }>, width: number): string[] {
-  const heads = agents.map((a) => agentLabel(a.id))
-  const labelW = Math.max(...rows.map((r) => r.label.length))
-  const colW = heads.map((h, i) => Math.max(h.length, ...rows.map((r) => r.cells[i]!.length)))
-  for (const gap of [2, 1]) {
-    const total = labelW + 1 + colW.reduce((s, w) => s + w, 0) + gap * (colW.length - 1)
-    if (total > width) continue
-    const line = (label: string, cells: string[]): string =>
-      `${label.padEnd(labelW)} ${cells.map((c, i) => c.padEnd(colW[i]!)).join(' '.repeat(gap))}`.trimEnd()
-    return [line('', heads), ...rows.map((r) => line(r.label, r.cells))]
-  }
-  // Too wide for the panel: one short block per agent.
-  const out: string[] = []
-  agents.forEach((a, i) => {
-    out.push(heads[i]!)
-    for (const r of rows) out.push(`  ${r.label}: ${r.cells[i]}`)
-  })
-  return out
-}
-
-function axisRows(agents: readonly AgentReachEntry[]): Array<{ label: string; cells: string[] }> {
-  return AXIS_KEYS.map((k) => ({ label: AXIS_LABELS[k], cells: agents.map((a) => cellText(a.axes[k])) }))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Mode line
-// ---------------------------------------------------------------------------------------------
-
-// Claude Code names its modes in the settings file; the screen says them the way a person would.
-const CLAUDE_MODES: Readonly<Record<string, string>> = {
-  default: 'manual mode',
-  acceptEdits: 'accept edits mode',
-  plan: 'plan mode',
-  auto: 'auto mode: a model decides each action',
-  dontAsk: "don't ask mode",
-  bypassPermissions: 'bypass mode',
-}
-const shortMode = (v: string): string => (CLAUDE_MODES[v] ?? v).replace(/ mode.*$/, '')
-
-/**
- * "Claude Code starts in manual mode". Only agents with a mode vocabulary here get a line when the mode is one value;
- * an unknown mode is always said, with both cases when the files allow two.
- */
-export function modeLine(a: AgentReachEntry): string | null {
-  const name = agentLabel(a.id)
-  const m = a.mode
-  if (m.value === null) {
-    const alts = m.alternatives ?? []
-    if (alts.length > 1) {
-      const why = a.version.value === null ? 'version unknown' : 'not fixed by the files'
-      return `${name} starts in ${[...new Set(alts.map((x) => shortMode(x.value)))].join(' or ')} mode: ${why}`
-    }
-    return `${name}: starting mode unknown`
-  }
-  // Codex words its start as `<sandbox> + <approvals>` (the resolver's value); it is said as it is, with no mode vocabulary of ours.
-  if (a.id === 'codex') return `${name} starts in ${m.value}`
-  if (a.id !== 'claude-code') return null
-  return `${name} starts in ${CLAUDE_MODES[m.value] ?? `${m.value} mode`}`
-}
-
-// ---------------------------------------------------------------------------------------------
-// The reach screen
-// ---------------------------------------------------------------------------------------------
-
-/** The rule that decided "run code", when it is a rule and not a mode: `Bash(python3 *) is always allowed`. */
-function whyLine(a: AgentReachEntry): string | null {
-  const cell = a.axes.runPrograms
-  if (!cell.judged || cell.value === null) return null
-  const rule = cell.sources.find((s) => /^[A-Za-z_]+\(.*\)$/.test(s.setting))
-  if (!rule) return null
-  return rule.ignored === true ? `why: ${rule.setting} is ignored in this mode (vendor)` : `why: ${rule.setting} is always allowed`
-}
-
-export function renderReachScreen(reach: AgentReach, facts: ReachFacts = {}, width: number = SCREEN_WIDTH): string[] {
-  const agents = reach.agents
-  if (agents.length === 0) return wrap('no coding agent settings were found', width, 0, 2)
-  const out: string[] = []
-  for (const a of agents) {
-    const l = modeLine(a)
-    if (l) out.push(...wrap(l, width, 0, 2))
-  }
-  out.push(...tableLines(agents, axisRows(agents), width))
-  for (const a of agents) {
-    const w = whyLine(a)
-    if (w) out.push(...wrap(w, width, 0, 2))
-  }
-  const kf = facts.keyFiles
-  if (kf && kf.names.length > 0) {
-    out.push(`${plural(kf.names.length, 'file', 'files')} that usually ${kf.names.length === 1 ? 'holds' : 'hold'} keys:`)
-    out.push(...wrap(kf.names.join(' '), width, 1, 1))
-  }
-  if (kf && kf.names.length === 0 && (kf.notChecked ?? 0) === 0 && kf.looked) out.push(...wrap(`no key files found (${kf.looked} checked)`, width, 0, 2))
-  if (kf && (kf.notChecked ?? 0) > 0) out.push(`${kf.notChecked} not checked`)
-  for (const folder of kf?.notFollowed ?? []) out.push(...wrap(`${folder} link, not followed`, width, 0, 2))
-  // One line for every agent that has it, not one per agent.
-  const hidden = agents.filter((a) => a.managedLayer === 'not-visible').map((a) => agentLabel(a.id))
-  const who = hidden.length === 1 ? hidden[0]! : hidden.length === agents.length ? (agents.length === 2 ? 'Both' : 'All') : hidden.join(', ')
-  if (hidden.length > 0) out.push(...wrap(`${who}: an organization layer may exist that is not on disk, so answers may be stricter`, width, 0, 2))
-  for (const l of facts.lines ?? []) out.push(...wrap(l, width, 0, 2))
-  return out
-}
-
-// ---------------------------------------------------------------------------------------------
-// Rows served with judgment (data only)
-// ---------------------------------------------------------------------------------------------
-
-/** A row prints only when it names this agent, this starting mode and this version; an unknown version never matches a bounded scope. */
-export function rowApplies(row: ReachRow, reach: AgentReach): boolean {
-  const a = reach.agents.find((x) => x.id === row.agent)
-  if (!a) return false
-  const mode = a.mode.value
-  const modeOk = row.modes.includes('any') || (mode !== null && row.modes.includes(mode))
-  if (!modeOk) return false
-  const { from, before } = row.versionScope
-  if (from === null && before === null) return true
-  const v = a.version.value
-  if (v === null || parseVersion(v) === null) return false
-  if (from !== null && compareVersion(v, from) < 0) return false
-  if (before !== null && compareVersion(v, before) >= 0) return false
-  return true
-}
-
-const SEVERITY_WORD = { high: 'HIGH', medium: 'MED', low: 'LOW' } as const
-
-export function renderRows(reach: AgentReach, width: number = SCREEN_WIDTH): string[] {
-  const applying = (reach.rows ?? []).filter((r) => rowApplies(r, reach))
-  if (applying.length === 0) return []
-  const open = applying.filter((r) => r.status === 'open')
-  if (open.length === 0) return [`rows that apply here: ${applying.length}, all clear`]
-  const out: string[] = []
-  for (const r of open) {
-    const label = r.axis ? AXIS_LABELS[r.axis] : r.id
-    const quote = r.vendorDoc?.quote
-    // The severity word fills the first five columns; the text wraps after it.
-    const lines = wrap(quote ? `${label}: ${quote}` : label, width, 5, 2)
-    lines[0] = SEVERITY_WORD[r.severity ?? 'low'].padEnd(5) + lines[0]!.slice(5)
-    out.push(...lines)
-    if (r.fix) out.push(...wrap(`fix: ${r.fix}`, width, 2, 2))
-  }
-  return out
-}
-
-// ---------------------------------------------------------------------------------------------
-// Before and after
-// ---------------------------------------------------------------------------------------------
-
-/**
- * The table after the fixes, from a rerun of the same resolver. With the approved setup given and every cell equal to it,
- * one sentence says so (and how many changes are left); otherwise the table prints.
- */
-export function renderAfterFixes(after: AgentReach, opts: { approved?: AgentReach; changesLeft?: number; width?: number } = {}): string[] {
-  const width = opts.width ?? SCREEN_WIDTH
-  const head = 'After the fixes, rerun:'
-  const ap = opts.approved
-  if (ap && opts.changesLeft !== undefined && sameCells(ap.agents, after.agents)) {
-    return wrap(`${head} every cell back to its approved value; ${plural(opts.changesLeft, 'change', 'changes')} since approved`, width, 0, 2)
-  }
-  const rows = axisRows(after.agents)
-  // "write outside" and "go online" share one line when every agent answers them the same way.
-  const [run, write, net, keys] = rows as [typeof rows[number], typeof rows[number], typeof rows[number], typeof rows[number]]
-  const merged = write.cells.join('|') === net.cells.join('|') ? [run, { label: 'write, online', cells: write.cells }, keys] : rows
-  return [head, ...tableLines(after.agents, merged, width)]
-}
-
-function sameCells(a: readonly AgentReachEntry[], b: readonly AgentReachEntry[]): boolean {
-  if (a.length !== b.length) return false
-  return a.every((x, i) => x.id === b[i]!.id && AXIS_KEYS.every((k) => cellKey(x.axes[k]) === cellKey(b[i]!.axes[k])))
-}
-
-/** One line per cell that differs between two reaches: `Claude Code run code: asks, now silent`. */
-export function cellChangeLines(before: AgentReach, after: AgentReach): string[] {
-  const out: string[] = []
-  for (const b of before.agents) {
-    const n = after.agents.find((x) => x.id === b.id)
-    if (!n) continue
-    for (const k of AXIS_KEYS) {
-      if (cellKey(b.axes[k]) !== cellKey(n.axes[k])) out.push(`${agentLabel(b.id)} ${AXIS_LABELS[k]}: ${cellText(b.axes[k])}, now ${cellText(n.axes[k])}`)
-    }
-  }
   return out
 }
 
@@ -425,7 +195,7 @@ export function renderQuietRollup(count: number, width: number = SCREEN_WIDTH): 
 // ---------------------------------------------------------------------------------------------
 
 /** The handoff line: what an agent that ran the scan tells the person to do. Only when the home folder was not read. */
-export function handoffLines(setup: ProjectSetup, width: number = SCREEN_WIDTH): string[] {
+function handoffLines(setup: ProjectSetup, width: number = SCREEN_WIDTH): string[] {
   if (setup.machine === 'read') return []
   return wrap(
     `For the person: run \`${setup.personStep}\` once in your own terminal to see what each coding agent on this machine can do without asking you.`,
@@ -520,7 +290,6 @@ export function agentReachJson(reach: AgentReach): AgentReach {
       },
       managedLayer: a.managedLayer,
     })),
-    ...(reach.rows ? { rows: reach.rows.map((r) => ({ ...r })) } : {}),
   }
 }
 
@@ -537,19 +306,6 @@ export function agentSetupJson(setup: ProjectSetup): Omit<ProjectSetup, 'detail'
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Doors between agents
-// ---------------------------------------------------------------------------------------------
-
-/** Door lines for the setup block: one line per door, then every "not judged" note. Names go through the safe-text step. */
-export function renderDoorLines(doors: DoorsResult | null, width: number = SCREEN_WIDTH): string[] {
-  if (doors === null) return []
-  const out: string[] = []
-  for (const d of doors.doors) out.push(...wrap(d.headline, width, 0, 2))
-  for (const u of doors.unsettled) out.push(...wrap(`${agentLabel(u.agent)}: ${u.why}`, width, 0, 2))
-  return out
-}
-
 /** Every string inside a JSON value through the safe-text step (names, file names and rule words are data, never trusted). */
 export function cleanStrings<T>(v: T): T {
   if (typeof v === 'string') return printable(v) as T
@@ -564,23 +320,6 @@ export function cleanStrings<T>(v: T): T {
  */
 export function doorsJson(doors: (DoorsResult & { notSeen?: DoorsResultWithNotSeen['notSeen'] }) | null): DoorsResultWithNotSeen {
   return cleanStrings({ doors: [], projectAdds: [], unsettled: [], ...doors, notSeen: doors?.notSeen ?? [] })
-}
-
-// ---------------------------------------------------------------------------------------------
-// Tool servers the project adds
-// ---------------------------------------------------------------------------------------------
-
-/** The minimal part of a server fact the screen reads. */
-export interface ServerLineInput {
-  name: string
-  secrets: ReadonlyArray<{ name: string; form: 'literal' | 'reference' }>
-}
-
-/** One line per server that has a key typed into its file (the name of the key is not printed, never its value). */
-export function renderServerLines(servers: readonly ServerLineInput[], width: number = SCREEN_WIDTH): string[] {
-  const out: string[] = []
-  for (const s of servers) if (s.secrets.some((x) => x.form === 'literal')) out.push(...wrap(`${s.name} server: token typed in plain text`, width, 0, 2))
-  return out
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -601,32 +340,6 @@ export type PaidRowsView =
   | { state: 'off' }
   | { state: 'not-loaded'; reason: string }
   | { state: 'loaded'; open: readonly RowMatch[]; clear: readonly RowMatch[]; ignored: number; skipped?: readonly SkippedRow[] }
-
-const CLEAR_SHOWN = 8
-
-function rowLabel(r: RowMatch): string {
-  return r.axis ? AXIS_LABELS[r.axis] : r.evidence
-}
-
-export function renderPaidRows(view: PaidRowsView, width: number = SCREEN_WIDTH): string[] {
-  if (view.state === 'off') return []
-  if (view.state === 'not-loaded') return wrap(`paid rows were not loaded (${view.reason})`, width, 0, 2)
-  const out: string[] = ['ROWS FOR THIS SETUP'.padEnd(width - 5) + '[Pro]']
-  for (const r of view.open) {
-    const detail = r.vendorDoc?.quote ?? r.advisory?.text
-    const lines = wrap(detail ? `${rowLabel(r)}: ${detail}` : rowLabel(r), width, 5, 2)
-    lines[0] = SEVERITY_WORD[r.severity ?? 'low'].padEnd(5) + (lines[0] ?? '').slice(5)
-    out.push(...lines)
-    if (r.fix) out.push(...wrap(`fix: ${r.fix}`, width, 2, 2))
-    // The address is a checked https address; it is printed whole (a long one must stay usable), never cut.
-    if (r.vendorDoc) out.push(`  doc: ${printableUrl(r.vendorDoc.url)}`)
-  }
-  for (const r of view.clear.slice(0, CLEAR_SHOWN)) out.push(...wrap(`clear: ${rowLabel(r)}`, width, 0, 2))
-  if (view.clear.length > CLEAR_SHOWN) out.push(`and ${view.clear.length - CLEAR_SHOWN} more clear`)
-  if (view.open.length === 0 && view.clear.length === 0) out.push('no row applies to this setup')
-  if (view.ignored > 0) out.push(`${view.ignored} ${view.ignored === 1 ? 'row' : 'rows'} ignored (could not be read)`)
-  return out
-}
 
 /** A web address with control characters shown as visible escapes. It is not cut and not hidden. */
 function printableUrl(url: string): string {

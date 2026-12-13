@@ -1,7 +1,7 @@
 export { buildReport } from './build.js'
 export { renderReport } from './render.js'
 export { renderSquares, squaresOf, textWidth, WIDE_COLUMNS, MEDIUM_COLUMNS } from './squares.js'
-export type { SquaresOptions, Found, Weekly } from './squares.js'
+export type { SquaresOptions, Found } from './squares.js'
 export { accountLines, accountPlainLine, accountJson, upgradeJson, scanCount, LOGIN_COMMAND, UPGRADE_COMMAND } from './account.js'
 export type { AccountView, AccountJson, UpgradeJson, UpgradeCounts } from './account.js'
 export { reportJson, reportForDisk } from './json.js'

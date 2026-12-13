@@ -12,10 +12,9 @@ import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
-  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderCheckLines, renderDoorLines,
-  paidRowsDiskJson, renderPaidRows, renderReachScreen, renderRows, SCREEN_WIDTH, servedRowIds, wrap,
+  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderChanges, renderCheckLines, paidRowsDiskJson, SCREEN_WIDTH, servedRowIds, wrap,
 } from '../modules/agent-card/screen.js'
-import { checkSetup } from '../modules/change-guard/check.js'
+import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
 
@@ -23,6 +22,9 @@ declare const __SHIPGUARD_VERSION__: string | undefined
 
 /** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
 export const FINDINGS_FILE = '.shipguard/agents-report.json'
+
+/** Check states where the approved setup cannot be compared or trusted: said once on the screen. */
+const UNTRUSTED_LOCK: readonly string[] = ['lock-unreadable', 'lock-tampered', 'lock-older', 'lock-unknown', 'key-changed']
 
 const WRITE_FAILURES: Readonly<Record<string, string>> = {
   EACCES: 'permission denied', EPERM: 'permission denied', EROFS: 'the folder is read-only', ENOSPC: 'no space left on the disk', EDQUOT: 'the disk quota is used up',
@@ -141,12 +143,15 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const rowsDeps: RowsDeps = { ...deps.rows, sink: deps.rows?.sink ?? sink }
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
-  // The report: rated on what this run read. Signed in is Pro: when the rows did not load (offline, not verified, no rulebook)
-  // the report is still Pro and every Pro area says the rulebook was not loaded. Signed out, or safe mode, is Free.
+  // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
+  // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
+  // is not known gets the Free report.
+  const tier = account.plan === 'pro' ? 'pro' : 'free'
   const reportRows: ReportInput['rows'] =
-    paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : paid.state === 'not-loaded' ? 'not-loaded' : null
+    tier === 'free' ? null
+      : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : 'not-loaded'
   const report = buildReport({
-    tier: paid.state === 'off' ? 'free' : 'pro',
+    tier,
     localFacts: g.report.localFacts,
     doors: g.report.doors,
     keyFiles: g.report.keyFiles,
@@ -167,31 +172,33 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     if (notWritten !== null) logger.warn(notWritten)
     return { lines: [], json: full, gathered: g }
   }
-  // The report block below lists the typed-in tokens as findings, so the one-line token notes are not printed twice.
-  // The served rows keep their own block: it carries the vendor quote, the doc link and the clear rows, which the report does not print.
-  const lines = [...renderReachScreen(g.reach, g.facts)]
-  const rows = renderRows(g.reach)
-  if (rows.length > 0) lines.push('', ...rows)
-  const paidLines = renderPaidRows(paid)
-  if (paidLines.length > 0) lines.push('', ...paidLines)
-  if (refusal) lines.push('', ...wrap(refusal))
-  lines.push('', ...renderAgentSetupBlock(g.project))
-  const doorLines = renderDoorLines(g.doors)
-  if (doorLines.length > 0) lines.push(...doorLines)
-  lines.push('', ...renderCheckLines(check, now))
+  // One screen: the Squares screen on a terminal of 80 columns or more, the plain report block anywhere else. What the older
+  // blocks printed (reach table, rows, doors, setup lines) is in the findings file and in `--json`.
   const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
-  if (scr.isTTY && scr.columns >= MEDIUM_COLUMNS) {
-    // A terminal wide enough: the Squares screen. It carries the findings file line, unless the file was not written.
-    const found = foundCounts(g)
+  const wide = scr.isTTY && scr.columns >= MEDIUM_COLUMNS
+  const changed = check.state === 'changes' ? renderChanges(check.report, now) : []
+  // The lines that stay besides the report: the changes since approval, a rulebook that did not load, a home folder that was not read.
+  const notes: string[] = []
+  // Wide: one line. Narrow: the plain block already counts the changes, so only the named ones follow it.
+  if (wide && changed.length > 0) notes.push(`${changed[0]}. ${APPROVE_HINT}`)
+  if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
+  if (refusal) notes.push(refusal)
+  // A lock that cannot be trusted or read is said once; "no approved setup yet" and "all quiet" print nothing.
+  if (UNTRUSTED_LOCK.includes(check.state)) notes.push(renderCheckLines(check, now).filter((l) => l !== APPROVE_HINT).join(' '))
+  if (wide) {
+    // The Squares screen carries the findings file line, unless the file was not written.
     const header = { agents: g.report.localFacts.agents.map((a) => a.name), project: projectText(deps.projectDir ?? process.cwd(), deps.homeDir ?? homedir()), when: whenText(now) }
-    lines.push('', ...renderSquares(report, {
-      columns: scr.columns, rows: scr.rows, color: scr.color, unicode: scr.unicode, tier: report.tier, found, header, account,
-      findingsFile: notWritten === null ? FINDINGS_FILE : null,
-    }))
+    const lines = renderSquares(report, {
+      columns: scr.columns, rows: scr.rows, color: scr.color, unicode: scr.unicode, tier, found: foundCounts(g), header, account,
+      findingsFile: notWritten === null ? FINDINGS_FILE : null, notes,
+    })
     if (notWritten !== null) lines.push('', ...wrap(notWritten, SCREEN_WIDTH, 0, 2))
     return { lines, json: null, gathered: g }
   }
-  lines.push('', ...renderReport(report, { columns: SCREEN_WIDTH, ...(scr.isTTY ? { account } : {}) }), '', ...wrap(notWritten ?? `Findings for your coding agent: ${FINDINGS_FILE}`, SCREEN_WIDTH, 0, 2))
+  const lines = renderReport(report, { columns: SCREEN_WIDTH, ...(scr.isTTY ? { account } : {}) })
+  if (changed.length > 1) lines.push('', ...changed.slice(1))
+  for (const n of notes) lines.push('', ...wrap(n))
+  lines.push('', ...wrap(notWritten ?? `Findings for your coding agent: ${FINDINGS_FILE}`, SCREEN_WIDTH, 0, 2))
   return { lines, json: null, gathered: g }
 }
 

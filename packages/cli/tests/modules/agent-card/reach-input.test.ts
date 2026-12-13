@@ -45,10 +45,10 @@ describe('agents wiring', () => {
     expect(validateAgentReach((out.json as { agentReach: unknown }).agentReach)).toEqual([])
   })
 
-  it('the screen is 46 columns at most and names the missing approval', async () => {
+  it('the screen is 46 columns at most and prints nothing about a setup that was never approved', async () => {
     const out = await runAgents({}, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
     expect(out.lines.every((l) => l.length <= 46)).toBe(true)
-    expect(out.lines.join('\n')).toContain('no approved setup yet')
+    expect(out.lines.join('\n')).not.toContain('since you approved')
   })
 
   it('--what-it-reads lists paths and reads nothing', async () => {
@@ -85,16 +85,18 @@ describe('installed agents and printable text', () => {
     const empty = mkdtempSync(join(tmpdir(), 'reach-none-'))
     try {
       const out = await runAgents({}, { projectDir: empty, homeDir: join(empty, 'h'), consent: async () => true, lockDir: join(empty, 'lock') })
-      expect(out.lines.join('\n')).toContain('no coding agent settings were found')
+      expect(out.lines.join('\n')).not.toMatch(/Claude Code|Codex/)
       expect(out.gathered?.reach.agents).toEqual([])
     } finally {
       rmSync(empty, { recursive: true, force: true })
     }
   })
 
-  it('says none found for key files, with what was checked', async () => {
-    const out = await runAgents({}, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
-    expect(out.lines.join('\n')).toContain('no key files found (project checked)')
+  it('finds no key files in a project that has none, and says the project only was checked', async () => {
+    const out = await runAgents({ json: true }, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
+    const j = out.json as { keyFiles: { names: string[] }; homeFolder: { read: boolean } }
+    expect(j.keyFiles.names).toEqual([])
+    expect(j.homeFolder.read).toBe(false)
   })
 
   it('shows control characters from a rule as text and hides token-like runs', () => {

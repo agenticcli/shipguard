@@ -26,7 +26,12 @@ async function changeTexts(sb: Sandbox): Promise<string> {
   return r ? [...r.headlines, ...r.quiet.items].map((c) => c.text).join('\n') : ''
 }
 
-const put = (path: string, body: string): void => {
+/** The state of the setup check in --json: "quiet" (nothing differs) or "changes". */
+async function checkState(sb: Sandbox): Promise<string> {
+  return ((await runInProcess(sb, { json: true })).json as { changes: { state: string } }).changes.state
+}
+
+const put =(path: string, body: string): void => {
   mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true })
   writeFileSync(path, body)
 }
@@ -40,14 +45,15 @@ describe('the lock keeps plugins, skills and sub-agent files', () => {
     put(`${sb.project}/.claude/agents/made-up-agent.md`, '---\nname: made-up-agent\ndescription: made up\npermissionMode: acceptEdits\n---\nBody.\n')
     await approveNow(sb, new Date().toISOString())
     const out = await runInProcess(sb)
-    expect(out.lines.some((l) => l.startsWith('all quiet'))).toBe(true)
+    expect(await checkState(sb)).toBe('quiet')
+    expect(text(out.lines)).not.toContain('since you approved')
   })
 
   it('a new plugin shows as a change since approval', async () => {
     const sb = await approvedDemo()
     writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(python3 *)'] }, enabledPlugins: { 'made-up-helper@example-market': true } }))
     const out = await runInProcess(sb)
-    expect(out.lines.some((l) => l.startsWith('all quiet'))).toBe(false)
+    expect(await checkState(sb)).toBe('changes')
     expect(text(out.lines)).toContain('1 quiet change')
     expect(await changeTexts(sb)).toContain('new plugin made-up-helper@example-market')
   })
@@ -72,7 +78,8 @@ describe('the lock keeps plugins, skills and sub-agent files', () => {
     const sb = await approvedDemo()
     put(`${sb.project}/.claude/skills/made-up-skill/SKILL.md`, '---\nname: made-up-skill\ndescription: made up\n---\nBody.\n')
     const out = await runInProcess(sb)
-    expect(out.lines.some((l) => l.startsWith('all quiet'))).toBe(true)
+    expect(await checkState(sb)).toBe('quiet')
+    expect(text(out.lines)).not.toContain('since you approved')
   })
 
   it('a skill that gains a tool shows as wider', async () => {
@@ -91,7 +98,7 @@ describe('the lock keeps plugins, skills and sub-agent files', () => {
     const sb = await approvedDemo()
     put(`${sb.project}/.claude/agents/made-up-agent.md`, '---\nname: made-up-agent\ndescription: made up\npermissionMode: acceptEdits\n---\nBody.\n')
     const out = await runInProcess(sb)
-    expect(out.lines.some((l) => l.startsWith('all quiet'))).toBe(false)
+    expect(await checkState(sb)).toBe('changes')
     expect(await changeTexts(sb)).toContain('permissionMode: not set, now acceptEdits')
   })
 

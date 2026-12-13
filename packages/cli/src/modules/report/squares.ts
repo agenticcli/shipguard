@@ -13,14 +13,12 @@ import { Chalk } from 'chalk'
 import { accountLines, type AccountView } from './account.js'
 import { COLUMNS, RATING_MAX, STATUS_WORDS } from './constants.js'
 import { DIMENSIONS } from './dimensions.js'
-import { renderReport } from './render.js'
+import { renderReport, wrapText } from './render.js'
 import { safeName } from './text.js'
 import type { DimensionId, Report, ReportDimension, ReportFinding, Tier } from './types.js'
 
 /** Counts of what was found in the project, from facts the command already has. A missing count is left out, never printed as 0. */
 export interface Found { servers?: number; hooks?: number; skills?: number; plugins?: number; subagents?: number; keyFiles?: number }
-/** The last seven days, when there is weekly data. Absent = no line. */
-export interface Weekly { sessions?: number; becameNotFollowed: number; followedAgain: number }
 
 export interface SquaresOptions {
   columns: number
@@ -29,7 +27,8 @@ export interface SquaresOptions {
   unicode: boolean
   tier: Tier
   found: Found
-  weekly?: Weekly
+  /** Plain lines under the account block (the changes since approval, the not-read line). Cleaned, wrapped to the width and counted in the row budget. */
+  notes?: string[]
   /** How many best practices Pro holds in each Pro area, from the signed plan data. Absent = no dim squares and no numbers. */
   proTotals?: Partial<Record<DimensionId, number>>
   /** Header right side: agents, project and the time. Each part is optional. */
@@ -431,10 +430,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   }
   const accountBlock: Line[] = accountTexts.map((t, i) => [sp(1), seg(i === 0 ? 'br' : i === accountTexts.length - 1 && accountTexts.length === 3 ? 'ac' : '', t)])
 
-  const weekly: Line | null = o.weekly === undefined ? null : pick([[
-    sp(1), seg('dim', 'Last 7 days: '),
-    seg('', `${o.weekly.sessions !== undefined ? `${o.weekly.sessions} sessions ${dot} ` : ''}${o.weekly.becameNotFollowed} became not followed, ${o.weekly.followedAgain} followed again, vs the week before`),
-  ], [sp(1), seg('', `Last 7 days: ${o.weekly.becameNotFollowed} became not followed, ${o.weekly.followedAgain} followed again`)]], cols)
+  const noteLines: Line[] = (o.notes ?? []).flatMap((n) => wrapText(safeName(n, 400), cols - 1, 1, 3).map((t): Line => [seg('', t)]))
 
   const model = pick([
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.')],
@@ -453,7 +449,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const blank: Line = []
 
   // Assemble with the optional lines in the order they are given up when the rows run out.
-  const optional = { blanks: true, model: true, weekly: true }
+  const optional = { blanks: true, model: true }
   const build = (k: number): Line[] => {
     const gap = (): Line[] => (optional.blanks ? [blank] : [])
     const out: Line[] = [headerLine, ...(foundLine ? [foundLine] : []), ...gap(), legend, ...areaLines]
@@ -468,7 +464,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     out.push(...ifHigh, totals)
     if (notCheckedLine) out.push(notCheckedLine)
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
-    if (weekly && optional.weekly) out.push(weekly)
+    out.push(...noteLines)
     if (optional.model) out.push(model)
     if (jsonLine) out.push(jsonLine)
     return out
@@ -479,7 +475,6 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   while (over() && k > 1) { k--; lines = build(k) }
   if (over() && optional.blanks) { optional.blanks = false; lines = build(k) }
   if (over() && optional.model) { optional.model = false; lines = build(k) }
-  if (over() && optional.weekly) { optional.weekly = false; lines = build(k) }
   while (over() && k > 0) { k--; lines = build(k) }
   // Last resort on a very short window: the first lines are kept and the findings file line stays last.
   if (lines.length > budget) lines = [...lines.slice(0, Math.max(1, budget - 1)), lines[lines.length - 1]!]

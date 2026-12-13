@@ -351,13 +351,18 @@ describe('a changed list of areas', () => {
   })
 })
 
-describe('the weekly line', () => {
-  it('is left out when there is no weekly data', () => {
-    expect(plain(renderSquares(freeReport(), opts())).join('\n')).not.toMatch(/Last 7 days/)
+describe('no weekly line', () => {
+  it('is never printed, and no placeholder stands in for it', () => {
+    const out = plain(renderSquares(freeReport(), opts())).join('\n')
+    expect(out).not.toMatch(/Last 7 days|week|planned/i)
   })
-  it('is printed when the caller passes it', () => {
-    const out = plain(renderSquares(freeReport(), opts({ weekly: { sessions: 23, becameNotFollowed: 2, followedAgain: 1 } })))
-    expect(out).toContain(' Last 7 days: 23 sessions · 2 became not followed, 1 followed again, vs the week before')
+})
+
+describe('notes', () => {
+  it('prints each note wrapped inside the row budget, after the account block', () => {
+    const lines = plain(renderSquares(freeReport(), opts({ notes: ['2 changes since you approved on 14 Dec. Approve: shipguard agents approve'] })))
+    expect(lines.filter((l) => l.includes('since you approved'))).toHaveLength(1)
+    expect(lines.length).toBeLessThanOrEqual(30)
   })
 })
 
@@ -380,7 +385,7 @@ describe('properties', () => {
 
   it('no line is wider than the terminal and the row budget holds, for every size, mode and account', () => {
     for (const [, report, tier] of reports) for (const [columns, rows] of sizes) for (const [color, unicode] of modes) for (const account of accounts) {
-      const lines = renderSquares(report, opts({ columns, rows, color, unicode, tier, account, weekly: { sessions: 3, becameNotFollowed: 1, followedAgain: 1 } }))
+      const lines = renderSquares(report, opts({ columns, rows, color, unicode, tier, account }))
       if (columns < 80) continue
       const budget = Math.min(rows, columns >= 100 ? 30 : 24)
       expect(lines.length).toBeLessThanOrEqual(Math.max(1, budget))
@@ -459,7 +464,7 @@ describe('properties', () => {
   it('the screen uses no banned word and no dash', () => {
     const banned = /\b(pass|passed|fail|failed|safe|unsafe|verdict|score|grade|honest|transparent|genuinely|truly|cloud|vibe)\b|[–—]|!/i
     for (const [, report, tier] of reports) for (const account of accounts) for (const [columns, rows] of [[100, 30], [80, 24]] as const) {
-      expect(plain(renderSquares(report, opts({ columns, rows, tier, account, weekly: { sessions: 1, becameNotFollowed: 1, followedAgain: 1 } }))).join('\n')).not.toMatch(banned)
+      expect(plain(renderSquares(report, opts({ columns, rows, tier, account }))).join('\n')).not.toMatch(banned)
     }
   })
 })

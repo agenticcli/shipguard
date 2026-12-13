@@ -30,15 +30,15 @@ async function run(sb: Sandbox, rows: Array<Record<string, unknown>>): Promise<{
   return { paid: json.paidRows, text: screen.lines.join(' ').replace(/\s+/g, ' ') }
 }
 
-function expectOpenAndClear(r: { paid: Paid; text: string }, open: string, clear: string, evidence: string): void {
+function expectOpenAndClear(r: { paid: Paid; text: string }, open: string, clear: string, evidence: string, onScreen = true): void {
   expect(r.paid.state).toBe('loaded')
   expect(r.paid.ignored).toBe(0)
   expect(r.paid.open.map((x) => x.id)).toEqual([open])
   expect(r.paid.clear.map((x) => x.id)).toEqual([clear])
   expect(r.paid.open[0]!.evidence).toBe(evidence)
-  // On the screen: the open row prints its fix, the clear row prints as clear.
+  // On the screen: the open row prints its fix as a finding; the clear row prints nothing.
+  if (!onScreen) return // change rows are in the changes lines and the JSON, not in a report area
   expect(r.text).toContain(`fix: Made-up fix for ${open}.`)
-  expect(r.text).toContain(`clear: ${r.paid.clear[0]!.evidence}`)
   expect(r.text).not.toContain(`Made-up fix for ${clear}`)
 }
 
@@ -85,7 +85,7 @@ describe('served rows by fact kind', () => {
     expect(probe.paid.state).toBe('loaded')
     // 90 = a new way to run something (the served change numbers are '90' to '96').
     const r = await run(sb, [row('zz-chg-open', 'changeClass', '90', 'true'), row('zz-chg-clear', 'changeClass', '95', 'true')])
-    expectOpenAndClear(r, 'zz-chg-open', 'zz-chg-clear', 'changeClass: 90')
+    expectOpenAndClear(r, 'zz-chg-open', 'zz-chg-clear', 'changeClass: 90', false)
   })
 
   it('changeClass: with no approved setup there is no change fact, so no row is open or clear', async () => {

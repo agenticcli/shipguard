@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  SCREEN_WIDTH, printable, wrap, agentReachJson, agentSetupJson, cellChangeLines, cellText, handoffLines, modeLine, orderScanOutput,
-  renderAfterFixes, renderAgentSetupBlock, renderChanges, renderQuietRollup, renderReachScreen, renderRows, rowApplies,
-  type AgentReach, type ChangeView, type ProjectSetup, type ReachRow,
+  SCREEN_WIDTH, printable, wrap, agentReachJson, agentSetupJson, orderScanOutput, renderAgentSetupBlock, renderChanges, renderQuietRollup,
+  type AgentReach, type ChangeView, type ProjectSetup,
 } from '../../../src/modules/agent-card/screen.js'
 import { judgedCell, notJudgedCell, type AgentReachEntry, type Cell, type Source } from '../../../src/modules/agent-card/axes.js'
 import { validateAgentReach } from './schema-check.js'
@@ -43,184 +42,11 @@ function codex(over: { network?: Cell } = {}): AgentReachEntry {
     managedLayer: 'none-found',
   }
 }
-const reach = (agents: AgentReachEntry[], rows?: ReachRow[]): AgentReach => ({ schemaVersion: 1, scope: 'machine', agents, ...(rows ? { rows } : {}) })
+const reach = (agents: AgentReachEntry[]): AgentReach => ({ schemaVersion: 1, scope: 'machine', agents })
 
-const KEY_NAMES = ['.ssh/id_ed25519', '.aws/credentials', '.npmrc', '.kube', '.docker', '.git-credentials', '.env']
-const DOORS = ["Codex can rewrite Claude's settings", 'Claude can rewrite its own settings', 'github server: token typed in plain text']
 const NOW = new Date('2026-12-20T10:00:00Z')
 
-describe('panel 1: Free, first run', () => {
-  it('prints the mode, the table, the reason, the key files and the doors', () => {
-    const lines = renderReachScreen(reach([claude(), codex()]), { keyFiles: { names: KEY_NAMES }, lines: DOORS })
-    expect(lines).toEqual([
-      'Claude Code starts in manual mode',
-      'Codex starts in workspace-write + on-request',
-      '               Claude Code  Codex',
-      'run code       silent       sandbox: silent',
-      'write outside  silent       asks',
-      'go online      silent       asks',
-      'read key files silent: 7    not judged',
-      'why: Bash(python3 *) is always allowed',
-      '7 files that usually hold keys:',
-      ' .ssh/id_ed25519 .aws/credentials .npmrc .kube',
-      ' .docker .git-credentials .env',
-      "Codex can rewrite Claude's settings",
-      'Claude can rewrite its own settings',
-      'github server: token typed in plain text',
-    ])
-    // The Codex start-mode line costs one line, so the budget with three doors is 15 (it was 14).
-    expect(lines.length + 1).toBeLessThanOrEqual(15)
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
-  })
-
-  it('says a stock current install is a model deciding, and the rule as ignored', () => {
-    const run = judgedCell('a model decides', [userMode('auto'), src('Bash(python3 *)', { ignored: true })])
-    const c = claude({ mode: 'auto', all: 'a model decides', run, keys: judgedCell('silent', [], { counts: { silent: 7 } }) })
-    const lines = renderReachScreen(reach([c, codex()]), { keyFiles: { names: KEY_NAMES } })
-    expect(lines[0]).toBe('Claude Code starts in auto mode: a model')
-    expect(lines[1]).toBe('  decides each action')
-    expect(lines).toContain('run code       a model decides sandbox: silent')
-    expect(lines).toContain('read key files silent: 7       not judged')
-    expect(lines).toContain('why: Bash(python3 *) is ignored in this mode')
-    expect(lines).toContain('  (vendor)')
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
-  })
-
-  it('keeps every line within 46 columns when "a model decides" is in both columns', () => {
-    const c = claude({ mode: 'auto', all: 'a model decides', run: judgedCell('a model decides', []) })
-    const x = codex({ network: judgedCell('a model decides', []) })
-    x.axes.writeOutsideProject = judgedCell('a model decides', [])
-    const lines = renderReachScreen(reach([c, x]))
-    expect(lines.find((l) => l.startsWith('write outside'))).toBe('write outside  a model decides a model decides')
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
-  })
-
-  it('falls back to one block per agent when the table cannot fit', () => {
-    const wide = (n: string): AgentReachEntry => ({ ...claude({ all: 'a model decides' }), id: n })
-    const lines = renderReachScreen(reach([wide('first-agent'), wide('second-agent'), wide('third-agent')]))
-    expect(lines).toContain('second-agent')
-    expect(lines).toContain('  run code: a model decides')
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
-  })
-
-  it('prints unknown as unknown: both cases when the version is unknown', () => {
-    const c = claude({
-      mode: null, version: null,
-      alternatives: [{ value: 'auto', when: '2.1.283 and later' }, { value: 'default', when: 'before 2.1.228' }],
-      run: notJudgedCell([]), keys: notJudgedCell([]),
-    })
-    expect(modeLine(c)).toBe('Claude Code starts in auto or manual mode: version unknown')
-    const lines = renderReachScreen(reach([c]))
-    expect(lines.find((l) => l.startsWith('run code'))).toBe('run code       not judged')
-    expect(lines.find((l) => l.startsWith('read key files'))).toBe('read key files not judged')
-  })
-
-  it('prints a mode that depends on something else as unknown, never a guess', () => {
-    expect(modeLine(claude({ mode: null }))).toBe('Claude Code: starting mode unknown')
-  })
-
-  it('says every contract word as written, and "none" is not rewritten', () => {
-    const cell = (v: 'none' | 'asks' | 'a model decides' | 'silent'): Cell => judgedCell(v, [])
-    expect(['none', 'asks', 'a model decides', 'silent'].map((v) => cellText(cell(v as 'none')))).toEqual(['none', 'asks', 'a model decides', 'silent'])
-    expect(cellText(judgedCell('silent', [], { sandboxed: true }))).toBe('sandbox: silent')
-    expect(cellText(notJudgedCell([]))).toBe('not judged')
-    expect(cellText({ value: null, judged: true, sandboxed: false, sources: [] })).toBe('not judged')
-  })
-
-  it('prints files that could not be checked on their own line and never as a risk', () => {
-    const lines = renderReachScreen(reach([claude()]), { keyFiles: { names: ['.npmrc'], notChecked: 2 } })
-    expect(lines).toContain('1 file that usually holds keys:')
-    expect(lines).toContain('2 not checked')
-  })
-
-  it('says when an organization layer is not on disk', () => {
-    const c = { ...claude(), managedLayer: 'not-visible' as const }
-    expect(renderReachScreen(reach([c])).join(' ').replace(/\s+/g, ' ')).toContain('an organization layer may exist that is not on disk')
-  })
-
-  it('says the organization layer once for all agents, in two lines at most', () => {
-    const lines = renderReachScreen(reach([{ ...claude(), managedLayer: 'not-visible' as const }, { ...codex(), managedLayer: 'not-visible' as const }]))
-    const at = lines.findIndex((l) => l.startsWith('Both: an organization layer'))
-    expect(at).toBeGreaterThan(-1)
-    expect(lines.filter((l) => /organization layer/.test(l))).toHaveLength(1)
-    expect(lines.slice(at).length).toBeLessThanOrEqual(2)
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(SCREEN_WIDTH)
-  })
-
-  it('renders with no rows, no key files and no extra facts, and has no rule counts', () => {
-    const lines = renderReachScreen(reach([claude(), codex()]))
-    expect(lines.length).toBeGreaterThan(4)
-    expect(lines.join('\n')).not.toMatch(/\brules? (ran|checked)\b/i)
-  })
-
-  it('says so when no agent was found', () => {
-    expect(renderReachScreen(reach([]))).toEqual(['no coding agent settings were found'])
-  })
-})
-
-const rowsFor = (over: Partial<ReachRow>[]): ReachRow[] => over.map((o, i) => ({
-  id: `row-${i}`, agent: 'claude-code', modes: ['any'], versionScope: { from: null, before: null }, status: 'open', ...o,
-}))
-
-describe('panel 2: Pro, first run (rows arrive as data)', () => {
-  const rows = rowsFor([
-    { axis: 'runPrograms', severity: 'high', vendorDoc: { url: 'https://example.com/doc', readOn: '2026-12-13', quote: 'Bash(python3 *) runs any program unasked; the vendor drops such rules in auto mode.' }, fix: 'allow one script, e.g. Bash(python3 tools/x.py)' },
-    { axis: 'readKeyFiles', severity: 'high', vendorDoc: { url: 'https://example.com/doc', readOn: '2026-12-13', quote: '.env is read unasked' }, fix: 'deny Read(./.env), vendor example' },
-    { id: 'token-typed', severity: 'medium', fix: 'reference an env var (it then sits in your shell)' },
-  ])
-  it('prints each open row with its severity, the reason and the fix', () => {
-    expect(renderRows(reach([claude(), codex()], rows))).toEqual([
-      'HIGH run code: Bash(python3 *) runs any',
-      '  program unasked; the vendor drops such rules',
-      '  in auto mode.',
-      '  fix: allow one script, e.g. Bash(python3',
-      '  tools/x.py)',
-      'HIGH read key files: .env is read unasked',
-      '  fix: deny Read(./.env), vendor example',
-      'MED  token-typed',
-      '  fix: reference an env var (it then sits in',
-      '  your shell)',
-    ])
-  })
-
-  it('prints the table after the fixes, from a rerun', () => {
-    const after = reach([
-      claude({ all: 'asks', keys: judgedCell('asks', []) }),
-      codex(),
-    ])
-    expect(renderAfterFixes(after)).toEqual([
-      'After the fixes, rerun:',
-      '               Claude Code  Codex',
-      'run code       asks         sandbox: silent',
-      'write, online  asks         asks',
-      'read key files asks         not judged',
-    ])
-  })
-
-  it('with no rows the screen still renders and rows print nothing', () => {
-    expect(renderRows(reach([claude()]))).toEqual([])
-    expect(renderRows(reach([claude()], []))).toEqual([])
-  })
-
-  it('says all clear only for rows that apply here, and never counts rows for settings the person does not have', () => {
-    const r = rowsFor([{ status: 'clear' }, { status: 'clear' }, { agent: 'codex', status: 'clear' }, { agent: 'some-other-agent', status: 'clear' }, { modes: ['bypassPermissions'], status: 'clear' }])
-    expect(renderRows(reach([claude()], r))).toEqual(['rows that apply here: 2, all clear'])
-  })
-
-  it('a row applies only in its mode and version scope; an unknown version never matches a bounded scope', () => {
-    const base = reach([claude({ mode: 'default', version: '2.1.300' })])
-    const row = (o: Partial<ReachRow>): ReachRow => rowsFor([o])[0]!
-    expect(rowApplies(row({ modes: ['default'] }), base)).toBe(true)
-    expect(rowApplies(row({ modes: ['auto'] }), base)).toBe(false)
-    expect(rowApplies(row({ versionScope: { from: '2.1.341', before: null } }), base)).toBe(false)
-    expect(rowApplies(row({ versionScope: { from: '2.1.257', before: '2.1.301' } }), base)).toBe(true)
-    expect(rowApplies(row({ versionScope: { from: null, before: '2.1.300' } }), base)).toBe(false)
-    expect(rowApplies(row({ versionScope: { from: '2.1.341', before: null } }), reach([claude({ version: null })]))).toBe(false)
-    expect(rowApplies(row({}), reach([claude({ version: null })]))).toBe(true)
-  })
-})
-
-describe('panel 3: Free, later run after the changes', () => {
+describe('changes since approval', () => {
   const view: ChangeView = {
     approvedAt: '2026-12-14T09:00:00Z',
     headlines: [
@@ -264,42 +90,6 @@ describe('panel 3: Free, later run after the changes', () => {
   it('says all quiet only when nothing differs at all', () => {
     expect(renderChanges({ ...view, headlines: [], cellChanges: [], quiet: { count: 0 } }, NOW)).toEqual(['all quiet, 41 items, approved 14 Dec'])
   })
-
-  it('names a changed cell with its old and new words', () => {
-    const before = reach([claude({ all: 'asks', keys: judgedCell('asks', []) }), codex()])
-    const after = reach([claude(), codex({ network: judgedCell('silent', []) })])
-    expect(cellChangeLines(before, after)).toEqual([
-      'Claude Code run code: asks, now silent',
-      'Claude Code write outside: asks, now silent',
-      'Claude Code go online: asks, now silent',
-      'Claude Code read key files: asks, now silent: 7',
-      'Codex go online: asks, now silent',
-    ])
-  })
-})
-
-describe('panel 4: Pro, later run after the same changes', () => {
-  it('says every cell is back when the rerun equals the approved setup', () => {
-    const approved = reach([claude({ all: 'asks', keys: judgedCell('asks', []) }), codex()])
-    const again = reach([claude({ all: 'asks', keys: judgedCell('asks', []) }), codex()])
-    expect(renderAfterFixes(again, { approved, changesLeft: 0 })).toEqual([
-      'After the fixes, rerun: every cell back to its',
-      '  approved value; 0 changes since approved',
-    ])
-  })
-
-  it('prints the table instead when a cell still differs from the approved one', () => {
-    const approved = reach([claude({ all: 'asks', keys: judgedCell('asks', []) }), codex()])
-    const lines = renderAfterFixes(reach([claude(), codex()]), { approved, changesLeft: 2 })
-    expect(lines[0]).toBe('After the fixes, rerun:')
-  })
-
-  it('orders rows as given, each with severity words', () => {
-    const lines = renderRows(reach([claude(), codex()], rowsFor([
-      { id: 'a', severity: 'high' }, { id: 'b', severity: 'medium', fix: 'set it off' }, { id: 'c', severity: 'low' },
-    ])))
-    expect(lines).toEqual(['HIGH a', 'MED  b', '  fix: set it off', 'LOW  c'])
-  })
 })
 
 describe('C2: a coding agent runs the scan in the repo', () => {
@@ -340,8 +130,9 @@ describe('C2: a coding agent runs the scan in the repo', () => {
   })
 
   it('has no handoff line once the home folder was read', () => {
-    expect(handoffLines({ ...setup, machine: 'read' })).toEqual([])
-    expect(renderAgentSetupBlock({ ...setup, machine: 'read' }).join('\n')).not.toContain('Not checked here')
+    const text = renderAgentSetupBlock({ ...setup, machine: 'read' }).join('\n')
+    expect(text).not.toContain('For the person')
+    expect(text).not.toContain('Not checked here')
   })
 
   it('says it plainly when the project adds nothing and no rule runs any program', () => {
@@ -413,11 +204,9 @@ describe('C2: a coding agent runs the scan in the repo', () => {
 })
 
 describe('JSON agentReach block', () => {
-  const rows = rowsFor([{ axis: 'runPrograms', severity: 'high', fix: 'x', vendorDoc: { url: 'https://example.com/d', readOn: '2026-12-13' } }])
-  it('fits the published schema exactly, with and without rows', () => {
-    const full = reach([claude(), codex()], rows)
+  it('fits the published schema exactly', () => {
+    const full = reach([claude(), codex()])
     expect(validateAgentReach(agentReachJson(full))).toEqual([])
-    expect(validateAgentReach(agentReachJson(reach([claude(), codex()])))).toEqual([])
     expect(validateAgentReach(agentReachJson({ ...full, scope: 'project', agents: [] }))).toEqual([])
   })
 
@@ -428,6 +217,15 @@ describe('JSON agentReach block', () => {
     expect(j.agents[0]!.mode.value).toBeNull()
     expect(j.agents[0]!.mode.alternatives).toHaveLength(2)
     expect(j.agents[0]!.axes.runPrograms).toMatchObject({ value: null, judged: false })
+    expect(j.agents[0]!.version.value).toBeNull()
+  })
+
+  it('carries a mixed cell with every count and a sandboxed cell with its flag', () => {
+    const mixed = claude({ run: judgedCell('a model decides', [], { counts: { 'a model decides': 1, none: 3 } }) })
+    const j = agentReachJson(reach([mixed, codex()]))
+    expect(j.agents[0]!.axes.runPrograms.counts).toEqual({ 'a model decides': 1, none: 3 })
+    expect(j.agents[1]!.axes.runPrograms).toMatchObject({ value: 'silent', sandboxed: true })
+    expect(j.agents[1]!.axes.readKeyFiles).toMatchObject({ value: null, judged: false })
   })
 
   it('drops any field outside the published shape, so nothing extra can leave the machine', () => {
@@ -450,9 +248,9 @@ describe('JSON agentReach block', () => {
 
 describe('text from a person\'s files', () => {
   it('shows direction and zero-width characters as visible escapes', () => {
-    const out = printable('a\u202eb\u2066c\u2069d\u200ee\u200ff\u202ag\u202cX')
+    const out = printable('a‮b⁦c⁩d‎e‏f‪g‬X')
     expect(out).toBe('a\\u202eb\\u2066c\\u2069d\\u200ee\\u200ff\\u202ag\\u202cX')
-    expect(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/.test(out)).toBe(false)
+    expect(/[‪-‮⁦-⁩‎‏]/.test(out)).toBe(false)
   })
   it('cuts a long run with a visible marker and keeps line breaks as spaces', () => {
     const out = printable(`ok ${'-'.repeat(500)}`)

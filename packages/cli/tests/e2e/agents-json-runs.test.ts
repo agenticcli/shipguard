@@ -36,7 +36,7 @@ describe.each(HOMES)('home %s', (name) => {
       expect(runs[1]!.stdout).toBe(runs[0]!.stdout)
       expect(runs[2]!.stdout).toBe(runs[0]!.stdout)
       const body = jsonOf(runs[0]!)
-      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report'])
+      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade'])
       expect(body.homeFolder).toMatchObject({ read: stored })
       expect(validateAgentReach(body.agentReach)).toEqual([])
       expect(body.agentReach.scope).toBe(stored ? 'machine' : 'project')
@@ -85,21 +85,25 @@ describe('the made-up homes differ where they should', () => {
     await saveConsent(sb)
     const json = await runAgents(sb, ['--json'])
     expect(jsonOf(json).agentReach.agents).toEqual([])
-    expect((await runAgents(sb, [])).stdout).toContain('no coding agent settings were found')
+    const text = (await runAgents(sb, [])).stdout
+    expect(text).not.toContain('Claude Code')
+    expect(text).not.toContain('Codex')
   })
 
   it('says a stock current install is a model deciding, not manual mode', async () => {
     const sb = makeSandbox('auto-mode')
     await saveConsent(sb)
-    const text = (await runAgents(sb, [])).stdout
-    expect(text).toContain('Claude Code starts in auto mode')
-    expect(text).not.toContain('starts in manual mode')
+    const claude = jsonOf(await runAgents(sb, ['--json'])).agentReach.agents.find((a: { id: string }) => a.id === 'claude-code')
+    expect(claude.mode.value).toBe('auto')
+    expect(claude.axes.runPrograms.value).toBe('a model decides')
   })
 
   it('says both cases when the Claude Code version is unknown', async () => {
     const sb = makeSandbox('auto-mode', { claudeVersion: null })
     await saveConsent(sb)
-    const text = (await runAgents(sb, [])).stdout
-    expect(text).toContain('version unknown')
+    const claude = jsonOf(await runAgents(sb, ['--json'])).agentReach.agents.find((a: { id: string }) => a.id === 'claude-code')
+    expect(claude.version.value).toBeNull()
+    expect(claude.mode.value).toBeNull()
+    expect(claude.mode.alternatives.length).toBeGreaterThan(1)
   })
 })
