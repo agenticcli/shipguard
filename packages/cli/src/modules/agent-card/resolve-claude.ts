@@ -97,7 +97,19 @@ export interface AlternativeAxes {
 export interface ClaudeFacts {
   rules: RuleFact[]
   denyRules: { rule: string; layer: Layer; file: string }[]
-  sandbox: { enabled: boolean | null; autoAllowBashIfSandboxed: boolean | null; allowUnsandboxedCommands: boolean | null }
+  sandbox: {
+    enabled: boolean | null
+    autoAllowBashIfSandboxed: boolean | null
+    allowUnsandboxedCommands: boolean | null
+    /** Every `excludedCommands` entry from every file read (the lists combine), or null when a file holds one in a form that is not a list of text. */
+    excludedCommands: string[] | null
+    /** true only when every file that sets it says true; false when unset or any says false; null when a value is not true/false. */
+    failIfUnavailable: boolean | null
+    /** true when any file turns filesystem isolation off; null when a value is not true/false. */
+    filesystemDisabled: boolean | null
+  }
+  /** true when a settings file's `env` block turns the PowerShell tool on (a second shell the Bash rules do not cover). */
+  powerShellToolOn: boolean
   enableAllProjectMcpServers: { value: boolean; layer: Layer; file: string } | null
   unreadableLayers: { layer: Layer; file: string; why: string }[]
   /** true when an allowed one-script rule runs a script that the agent can edit without asking. */
@@ -146,6 +158,34 @@ function pick<T>(layers: ClaudeLayers, paths: string[][], ok: (v: unknown) => v 
   return null
 }
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+
+/** Every value one settings key holds across all files read (no precedence): what combines or must all agree. */
+function valuesIn(layers: ClaudeLayers, path: string[]): unknown[] {
+  const out: unknown[] = []
+  for (const l of ordered(layers)) {
+    let cur: unknown = l.settings
+    for (const k of path) cur = obj(cur)[k]
+    if (cur !== undefined) out.push(cur)
+  }
+  return out
+}
+
+function sandboxExits(layers: ClaudeLayers): Pick<ClaudeFacts['sandbox'], 'excludedCommands' | 'failIfUnavailable' | 'filesystemDisabled'> {
+  const lists = valuesIn(layers, ['sandbox', 'excludedCommands'])
+  const excludedCommands = lists.every((v) => Array.isArray(v) && v.every((x) => typeof x === 'string')) ? lists.flatMap((v) => v as string[]) : null
+  const fail = valuesIn(layers, ['sandbox', 'failIfUnavailable'])
+  const fs = valuesIn(layers, ['sandbox', 'filesystem', 'disabled'])
+  return {
+    excludedCommands,
+    failIfUnavailable: fail.every(isBool) ? fail.length > 0 && fail.every((v) => v === true) : null,
+    filesystemDisabled: fs.every(isBool) ? fs.some((v) => v === true) : null,
+  }
+}
+
+/** The PowerShell tool is switched on by `CLAUDE_CODE_USE_POWERSHELL_TOOL` in a settings file's `env` block (anything but off). */
+function powerShellOnIn(layers: ClaudeLayers): boolean {
+  return valuesIn(layers, ['env', 'CLAUDE_CODE_USE_POWERSHELL_TOOL']).some((v) => !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase()))
+}
 
 const srcOf = (p: { layer: ClaudeLayerName; file: string; setting: string }, value?: string): Source => {
   const s: Source = { layer: p.layer, file: p.file, setting: p.setting }
@@ -632,7 +672,9 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
       enabled: env.sandboxEnabled?.value ?? null,
       autoAllowBashIfSandboxed: env.autoAllowSandbox?.value ?? null,
       allowUnsandboxedCommands: env.allowUnsandboxed?.value ?? null,
+      ...sandboxExits(input.layers),
     },
+    powerShellToolOn: powerShellOnIn(input.layers),
     enableAllProjectMcpServers: mcp ? { value: mcp.value, layer: mcp.layer, file: mcp.file } : null,
     unreadableLayers: unreadable.map((l) => ({ layer: l.layer, file: l.file, why: l.why ?? 'unreadable' })),
     agentCanEditScript,

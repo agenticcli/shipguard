@@ -29,7 +29,7 @@ function doors(s: Setup) {
   const claude = s.claudeOn === false ? null : claudeResolver.resolve(reader, ctx())
   const codex = s.codexOn === false ? null : codexResolver.resolve(reader, ctx())
   const adds = readProjectAdds(reader, PROJECT)
-  return findDoors({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root }, platform: s.platform ?? 'linux' })
+  return findDoors({ claude, codex, adds: s.root === undefined ? adds : { ...adds, projectRoot: s.root }, platform: 'platform' in s ? s.platform : 'linux' })
 }
 const adds = (r: ReturnType<typeof doors>, agent?: string) => r.projectAdds.find((a) => agent === undefined || a.agent === agent)
 const find = (r: ReturnType<typeof doors>, id: string, agent?: string, target?: string | null): Door | undefined =>
@@ -158,9 +158,11 @@ describe('door (a): rewrite its own settings', () => {
     expect(find(r, 'a')).toBeUndefined()
     expect(r.unsettled.map((u) => u.agent)).toEqual(['claude-code'])
   })
-  // Bash is denied in these, so only the file tools are in question (a program run from Bash is covered further down).
+  // Both shell tools are denied in these, so only the file tools are in question (a program run from Bash is covered further down).
   const byp = (deny: string[], more: Record<string, unknown> = {}) =>
-    userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [...deny, 'Bash'] }, ...more })
+    userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: [...deny, 'Bash', 'PowerShell'] }, ...more })
+  // A sandbox every exit of which is shut: strict mode, must start, no excluded command, filesystem isolation on.
+  const STRICT = { enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true, excludedCommands: [] }
   const OWN = ['.claude/settings.json', '.claude/settings.local.json', '.mcp.json']
   it('twin: bypass, Edit denies name every own settings file and Bash is denied -> no door', () => {
     const r = doors({ files: byp(['Edit(.claude/**)', 'Edit(.mcp.json)']), codexOn: false })
@@ -239,10 +241,80 @@ describe('door (a): rewrite its own settings', () => {
       expect(door.files).toEqual(OWN)
       expect(door.edges.some((e) => e.fact.includes('without asking'))).toBe(true)
     }
-    expect(find(open({ sandbox: { enabled: true, allowUnsandboxedCommands: false } }), 'a')).toBeUndefined()
+    expect(find(open({ sandbox: STRICT }), 'a')).toBeUndefined()
     expect(find(open({}, [...denyEdit, 'Bash']), 'a')).toBeUndefined()
     expect(find(open({}, [...denyEdit, 'Bash(*)']), 'a')).toBeUndefined()
     expect(find(open({}, [...denyEdit, 'Bash(rm *)']), 'a', 'claude-code')).toBeDefined()
+  })
+  it('a sandbox with any exit left open does not close the program route (bypass, Edit denied)', () => {
+    const denyEdit = ['Edit(.claude/**)', 'Edit(.mcp.json)']
+    const open = (sandbox: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: denyEdit }, sandbox, ...extra }), codexOn: false })
+    const exits: Record<string, Record<string, unknown>> = {
+      'an excluded command': { ...STRICT, excludedCommands: ['python *'] },
+      'filesystem isolation off': { ...STRICT, filesystem: { disabled: true } },
+      'failIfUnavailable unset': { enabled: true, allowUnsandboxedCommands: false, excludedCommands: [] },
+      'failIfUnavailable false': { ...STRICT, failIfUnavailable: false },
+      'a retry allowed': { ...STRICT, allowUnsandboxedCommands: true },
+      'excludedCommands not a list': { ...STRICT, excludedCommands: 'python *' },
+      'failIfUnavailable not true/false': { ...STRICT, failIfUnavailable: 'true' },
+    }
+    for (const [why, sandbox] of Object.entries(exits)) {
+      const d = find(open(sandbox), 'a', 'claude-code')
+      expect(d?.way, why).toBe('through a program it may run')
+      expect(d?.files, why).toEqual(OWN)
+    }
+    expect(find(open(STRICT), 'a')).toBeUndefined()
+    expect(find(open({ ...STRICT, filesystem: { disabled: false } }), 'a')).toBeUndefined()
+  })
+  it('the sandbox exits combine across files: an excluded command in project settings, or a project "false", reopens it', () => {
+    const user = userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/**)', 'Edit(.mcp.json)'] }, sandbox: STRICT })
+    const withProject = (sandbox: Record<string, unknown>) => ({ ...user, ...projectSettings({ sandbox }) })
+    expect(find(doors({ files: withProject({ excludedCommands: ['make *'] }), codexOn: false }), 'a', 'claude-code')).toBeDefined()
+    expect(find(doors({ files: withProject({ failIfUnavailable: false }), codexOn: false }), 'a', 'claude-code')).toBeDefined()
+    expect(find(doors({ files: withProject({ filesystem: { disabled: true } }), codexOn: false }), 'a', 'claude-code')).toBeDefined()
+    expect(find(doors({ files: withProject({ network: {} }), codexOn: false }), 'a')).toBeUndefined()
+  })
+  it('a settings file that could not be read leaves the doors not judged, never closed by a strict sandbox', () => {
+    const files = { ...userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.claude/**)', 'Edit(.mcp.json)'] }, sandbox: STRICT }), [`${PROJECT}/.claude/settings.json`]: '{ not json' }
+    const r = doors({ files, codexOn: false })
+    expect(find(r, 'a')).toBeUndefined()
+    expect(r.unsettled).toEqual([{ agent: 'claude-code', why: expect.stringContaining('not judged') }])
+  })
+  it('a Bash deny does not stop the PowerShell tool: on Windows, with the tool switched on, or with no platform it keeps the door', () => {
+    const run = (platform: NodeJS.Platform | undefined, deny: string[], more: Record<string, unknown> = {}) =>
+      doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit', ...deny] }, ...more }), codexOn: false, platform })
+    for (const platform of ['win32', undefined] as const) {
+      expect(find(run(platform, ['Bash']), 'a', 'claude-code')?.way, String(platform)).toBe('through a program it may run')
+      expect(find(run(platform, ['Bash', 'PowerShell']), 'a'), String(platform)).toBeUndefined()
+      expect(find(run(platform, ['Bash', 'PowerShell(*)']), 'a'), String(platform)).toBeUndefined()
+      expect(find(run(platform, ['Bash', 'PowerShell(rm *)']), 'a', 'claude-code'), String(platform)).toBeDefined()
+    }
+    const on = { env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } }
+    expect(find(run('linux', ['Bash'], on), 'a', 'claude-code')?.way).toBe('through a program it may run')
+    expect(find(run('darwin', ['Bash'], on), 'a', 'claude-code')).toBeDefined()
+    expect(find(run('linux', ['Bash', 'PowerShell'], on), 'a')).toBeUndefined()
+    // off by default on Linux and macOS; a switch set to 0 is off too
+    expect(find(run('linux', ['Bash']), 'a')).toBeUndefined()
+    expect(find(run('darwin', ['Bash'], { env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '0' } }), 'a')).toBeUndefined()
+  })
+  it('the same shell rules hold for the Claude to Codex door', () => {
+    const run = (platform: NodeJS.Platform | undefined, deny: string[], more: Record<string, unknown> = {}) =>
+      doors({ files: { ...codexWs(), ...userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit', ...deny] }, ...more }) }, platform })
+    expect(find(run('win32', ['Bash']), 'b', 'claude-code', 'codex')?.way).toBe('through a program it may run')
+    expect(find(run('win32', ['Bash', 'PowerShell']), 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(find(run('linux', ['Bash']), 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(find(run('linux', ['Bash'], { env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } }), 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(find(run('linux', [], { sandbox: { ...STRICT, excludedCommands: ['x *'] } }), 'b', 'claude-code', 'codex')?.way).toBe('through a program it may run')
+    expect(find(run('linux', [], { sandbox: STRICT }), 'b', 'claude-code', 'codex')).toBeUndefined()
+  })
+  it('acceptEdits, Bash(*) allowed, a sandbox a command can leave, Edit denied on the Codex files: the Codex door stays', () => {
+    const run = (sandbox: Record<string, unknown> | undefined) =>
+      doors({ files: { ...codexWs(), ...userSettings({ permissions: { defaultMode: 'acceptEdits', allow: ['Bash(*)'], deny: ['Edit(.codex/**)', 'Edit(AGENTS.md)', 'Edit(AGENTS.override.md)'] }, ...(sandbox ? { sandbox } : {}) }) } })
+    expect(find(run(undefined), 'b', 'claude-code', 'codex')?.way).toBe('through a program it may run')
+    expect(find(run({ enabled: true }), 'b', 'claude-code', 'codex')?.way).toBe('through a program it may run')
+    expect(find(run({ enabled: true, allowUnsandboxedCommands: false }), 'b', 'claude-code', 'codex')?.way).toBe('through a program it may run')
+    expect(find(run(STRICT), 'b', 'claude-code', 'codex')).toBeUndefined()
   })
   it('a door that is open directly for one file and only through a program for another says "directly"', () => {
     const r = doors({ files: userSettings({ permissions: { defaultMode: 'bypassPermissions', deny: ['Edit(.mcp.json)'] } }), codexOn: false })
@@ -271,9 +343,16 @@ describe('door (a): rewrite its own settings', () => {
     expect(d.way).toBe('through a program it may run')
     expect(d.edges.map((e) => e.fact).join(' ')).toContain('Bash(*)')
   })
-  it('twin: same rule with the sandbox on -> no door', () => {
-    const r = doors({ files: userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] }, sandbox: { enabled: true } }), codexOn: false })
+  it('twin: same rule with a sandbox no command can leave -> no door', () => {
+    const r = doors({ files: userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] }, sandbox: STRICT }), codexOn: false })
     expect(find(r, 'a')).toBeUndefined()
+  })
+  it('a sandbox that a command can leave does not remove the door: the unsandboxed retry runs with no question', () => {
+    for (const sandbox of [{ enabled: true }, { enabled: true, allowUnsandboxedCommands: true }]) {
+      const d = find(doors({ files: userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(*)'] }, sandbox }), codexOn: false }), 'a', 'claude-code')!
+      expect(d.way).toBe('through a program it may run')
+      expect(d.edges.some((e) => e.fact.includes('can leave it'))).toBe(true)
+    }
   })
   it('twin: a wildcard rule that may reach more (class wildcard) does not open the door', () => {
     const r = doors({ files: userSettings({ permissions: { defaultMode: 'default', allow: ['Bash(curl *)', 'Bash(git status)', 'Bash(python3 tools/x.py)'] } }), codexOn: false })
