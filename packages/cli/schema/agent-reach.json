@@ -402,7 +402,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "ids": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "dimension": { "enum": ["permissions", "servers", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
+        "dimension": { "enum": ["permissions", "mcp", "hooks", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
         "practice": { "type": "string", "minLength": 1 },
         "title": { "type": "string", "minLength": 1 },
         "status": { "enum": ["not-followed", "uncovered"] },
@@ -430,7 +430,7 @@
       "additionalProperties": false,
       "required": ["id", "number", "name", "tier", "checked", "followed", "notFollowed", "uncovered", "notRun", "notes", "total", "rating", "notChecked", "checks"],
       "properties": {
-        "id": { "enum": ["permissions", "servers", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
+        "id": { "enum": ["permissions", "mcp", "hooks", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
         "number": { "type": "integer", "minimum": 1 },
         "name": { "type": "string", "minLength": 1 },
         "tier": { "enum": ["free", "pro"] },

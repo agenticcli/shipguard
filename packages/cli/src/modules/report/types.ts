@@ -4,13 +4,14 @@
 import type { AxisKey, CellValue } from '../agent-card/axes.js'
 import type { DoorsResultWithNotSeen } from '../agent-card/doors.js'
 import type { KeyFilePresence } from '../agent-card/cred-presence.js'
+import type { FoundRow } from '../agent-card/found.js'
 import type { ChangeReport } from '../change-guard/types.js'
 import type { RowMatch, SkippedRow } from '../fact-rows/engine.js'
 
 export type Tier = 'free' | 'pro'
 export type Severity = 'high' | 'medium' | 'low'
 
-export const DIMENSION_IDS = ['permissions', 'servers', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'flaws'] as const
+export const DIMENSION_IDS = ['permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'flaws'] as const
 export type DimensionId = (typeof DIMENSION_IDS)[number]
 
 /** One agent as read on this machine. */
@@ -26,11 +27,18 @@ export interface ReportAgent {
   runAnything: string[]
   /** Settings files of this agent that could not be read: every check they feed did not run. */
   unreadable: string[]
+  /** A settings file of this agent was left unread only because the home folder was not read (no consent). */
+  homeNotRead?: boolean
 }
+
+/** Where a tool server or hook was declared: the project's own file, the person's user settings, or the person's setting for this project. */
+export type ReportScope = 'project' | 'user' | 'local'
 
 export interface ReportServer {
   name: string
   file?: string
+  /** Where it was declared. Absent = project. */
+  scope?: ReportScope
   versionNotFixed: boolean
   /** The launch could not be read for sure. */
   launchUnknown: boolean
@@ -41,6 +49,8 @@ export interface ReportServer {
 export interface ReportHook {
   name: string
   file?: string
+  /** Where it was declared. Absent = project. */
+  scope?: ReportScope
   /** The command downloads something and pipes it into a shell. */
   fetchPipe: boolean
 }
@@ -59,6 +69,8 @@ export interface ReportServers {
 export interface ReportLocalFacts {
   agents: ReportAgent[]
   servers: ReportServers
+  /** What this run found, by kind and place (counts only). Print it with `foundLines` from agent-card/found.ts. */
+  found?: FoundRow[]
   /** Launch flags are read by no producer today: default false. */
   launchFlagsRead?: boolean
   /** Tool descriptions are read by no producer today: default false. */

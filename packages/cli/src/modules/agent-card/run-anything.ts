@@ -69,6 +69,8 @@ const RUN_ANYTHING = new Set(['awk', 'gawk', 'mawk', 'sed', 'ssh'])
 const RUN_SUBCOMMANDS: Record<string, readonly string[]> = {
   docker: ['run', 'exec', 'compose'], podman: ['run', 'exec'], nerdctl: ['run', 'exec'], kubectl: ['run', 'exec'],
   uv: ['run', 'tool'], go: ['run'], cargo: ['run'],
+  // Environment wrappers: whatever follows them is started with the wrapper's environment.
+  devbox: ['run'], mise: ['exec'], direnv: ['exec'],
 }
 /** Programs that reach the network, and programs that read any file they are given. */
 const NETWORK_PROGRAMS = new Set(['curl', 'wget', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat'])

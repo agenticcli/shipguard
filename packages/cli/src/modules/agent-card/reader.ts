@@ -4,23 +4,30 @@
  */
 import { lstatSync, opendirSync, readlinkSync, type Dirent } from 'node:fs'
 import { logger } from '../../utils/logger.js'
-import { MAX_ITEM_BYTES, readRegularFile } from '../agent-inventory/read.js'
+import { MAX_CLAUDE_JSON_BYTES, MAX_ITEM_BYTES, readRegularFile } from '../agent-inventory/read.js'
 import type { DirList, PathKind, ReachReader, TextRead } from './axes.js'
 import { MAX_DIR_ENTRIES } from './doors.js'
 
 const kindOf = (e: Dirent): PathKind => (e.isSymbolicLink() ? 'link' : e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'other')
 
+function textRead(absPath: string, maxBytes: number): TextRead {
+  const r = readRegularFile(absPath, maxBytes)
+  switch (r.state) {
+    case 'ok': return { state: 'ok', text: r.text }
+    case 'missing': return { state: 'missing' }
+    case 'symlink': return { state: 'symlink' }
+    case 'not-file': return { state: 'unreadable', why: 'not a regular file' }
+    case 'too-large': return { state: 'unreadable', why: 'file too large' }
+    default: return { state: 'unreadable', why: r.why }
+  }
+}
+
 export const fsReader: ReachReader = {
   readText(absPath: string): TextRead {
-    const r = readRegularFile(absPath, MAX_ITEM_BYTES)
-    switch (r.state) {
-      case 'ok': return { state: 'ok', text: r.text }
-      case 'missing': return { state: 'missing' }
-      case 'symlink': return { state: 'symlink' }
-      case 'not-file': return { state: 'unreadable', why: 'not a regular file' }
-      case 'too-large': return { state: 'unreadable', why: 'file too large' }
-      default: return { state: 'unreadable', why: r.why }
-    }
+    return textRead(absPath, MAX_ITEM_BYTES)
+  },
+  readLarge(absPath: string): TextRead {
+    return textRead(absPath, MAX_CLAUDE_JSON_BYTES)
   },
   readLink(absPath: string): string | null {
     try {

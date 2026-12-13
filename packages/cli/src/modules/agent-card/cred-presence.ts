@@ -100,6 +100,8 @@ export interface PresenceDeps {
   lstat?: (path: string) => { mode: number; isSymbolicLink(): boolean; isFile(): boolean; isDirectory(): boolean; isSocket(): boolean }
   /** Numeric user id for `{uid}` paths. Default: the process user. */
   uid?: number
+  /** Default: the running system. On Windows the file mode bits mean nothing, so no mode is reported and none is judged. */
+  platform?: NodeJS.Platform
 }
 
 type Stat = ReturnType<NonNullable<PresenceDeps['lstat']>>
@@ -148,6 +150,7 @@ function checkOne(e: KeyFileEntry, baseDir: string, deps: Required<PresenceDeps>
   if (r.stat === null) return row(e, name, {})
   const type = typeOf(r.stat)
   if (type === 'symlink') return row(e, name, { exists: true, type, symlink: true })
+  if (deps.platform === 'win32') return row(e, name, { exists: true, type })
   const bits = r.stat.mode & 0o777
   return row(e, name, { exists: true, type, mode: bits.toString(8).padStart(4, '0'), ownerOnly: (bits & 0o077) === 0 })
 }
@@ -161,7 +164,7 @@ export function notFollowedFolders(rows: readonly KeyFilePresence[]): string[] {
 }
 
 function withDefaults(deps: PresenceDeps): Required<PresenceDeps> {
-  return { lstat: deps.lstat ?? ((p: string) => lstatSync(p)), uid: deps.uid ?? (typeof process.getuid === 'function' ? process.getuid() : -1) }
+  return { lstat: deps.lstat ?? ((p: string) => lstatSync(p)), uid: deps.uid ?? (typeof process.getuid === 'function' ? process.getuid() : -1), platform: deps.platform ?? process.platform }
 }
 
 function check(scopes: readonly KeyFileScope[], baseDir: string, deps: PresenceDeps): KeyFilePresence[] {

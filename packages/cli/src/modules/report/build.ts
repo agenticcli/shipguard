@@ -33,6 +33,7 @@ type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold' |
 
 function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<ReportInput['options']>['measures']>): { entry: Entry; notChecked?: { reason: string; file?: string } } {
   const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
+  if (c.note === true) return { entry: { check: { ...check, note: true }, dimension: c.dimension } }
   if (!c.ran) {
     check.status = 'not-checked'
     check.reason = c.reason!

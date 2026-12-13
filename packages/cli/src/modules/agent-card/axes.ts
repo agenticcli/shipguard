@@ -122,6 +122,11 @@ export interface ReachReader {
    * show skill, sub-agent or saved-rule files, and the resolvers then leave those out and say nothing more.
    */
   listDir?(absPath: string): DirList
+  /**
+   * The same read as `readText` with the larger cap for the one file that keeps chat history next to its settings
+   * (`~/.claude.json`). Optional: a reader without it falls back to `readText`.
+   */
+  readLarge?(absPath: string): TextRead
 }
 
 export type PathKind = 'missing' | 'file' | 'dir' | 'link' | 'other'

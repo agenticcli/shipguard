@@ -10,6 +10,7 @@ import {
 } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
+import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
   agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderChanges, renderCheckLines, paidRowsDiskJson, SCREEN_WIDTH, servedRowIds, wrap,
@@ -97,6 +98,8 @@ export interface AgentsDeps {
   lockDir?: string
   print?: (text: string) => void
   now?: () => Date
+  /** Replaces the file reader (tests: a counting reader). */
+  reader?: ReachReader
   /** Replaces the sign-in check and the signed rows fetch (tests). */
   rows?: RowsDeps
 }
@@ -129,7 +132,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
       }
       return r.ok
     })
-  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent })
+  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, ...(deps.reader ? { reader: deps.reader } : {}) })
   const now = deps.now ? deps.now() : new Date()
   const check = checkSetup(g.setup, deps.lockDir ? { dir: deps.lockDir } : {})
   // The home folder was or was not read: said outright in the JSON too, with the reason when the question was refused.
