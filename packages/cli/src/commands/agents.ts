@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { Command } from 'commander'
 import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
+import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
@@ -39,7 +40,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
-      const r = await agentReachConsent()
+      const r = await agentReachConsent({ agentRun: detectAgent() !== 'none' })
       if (!r.ok) {
         refusal = consentRefusedLine(r.reason)
         refusalReason = r.reason.toLowerCase().replace(/_/g, '-')
@@ -99,6 +100,6 @@ export function agentsCommand(deps: AgentsDeps = {}): Command {
         process.exitCode = EXIT_CODES.RUNTIME_ERROR
       }
     })
-  cmd.addCommand(agentsApproveCommand(async () => (await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent: async () => (await agentReachConsent()).ok })).setup, deps.lockDir ? { dir: deps.lockDir } : {}))
+  cmd.addCommand(agentsApproveCommand(async () => (await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent: async () => (await agentReachConsent({ agentRun: detectAgent() !== 'none' })).ok })).setup, deps.lockDir ? { dir: deps.lockDir } : {}))
   return cmd
 }

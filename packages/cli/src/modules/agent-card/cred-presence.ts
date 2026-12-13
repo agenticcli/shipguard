@@ -198,15 +198,24 @@ export async function collectKeyFilePresence(opts: {
   return { project, home: checkHomeKeyFiles(opts.homeDir, opts.deps), homeStatus: 'read' }
 }
 
-/** The one consent for the `agents` command: stored once; a "no" is not stored, so the next run asks again. */
-export async function agentReachConsent(deps: ConsentDeps = {}): Promise<RecordConsentResult> {
+export type AgentReachConsentResult = RecordConsentResult | { ok: false; reason: 'AGENT_MODE' }
+
+/**
+ * The one consent for the `agents` command: stored once; a "no" is not stored, so the next run asks again.
+ * A coding agent cannot give the person's consent: when the run is started by one (the same markers the usage counter reads),
+ * nothing is asked and nothing is stored. A yes the person stored themselves earlier still counts.
+ */
+export async function agentReachConsent(deps: ConsentDeps & { agentRun?: boolean } = {}): Promise<AgentReachConsentResult> {
   if (hasConsent('agent-reach-read', deps)) return { ok: true }
+  if (deps.agentRun === true) return { ok: false, reason: 'AGENT_MODE' }
   return recordConsent('agent-reach-read', { ...deps, rememberDecline: false })
 }
 
 /** One plain line for a refused consent. */
-export function consentRefusedLine(reason: Extract<RecordConsentResult, { ok: false }>['reason']): string {
+export function consentRefusedLine(reason: Extract<AgentReachConsentResult, { ok: false }>['reason']): string {
   switch (reason) {
+    case 'AGENT_MODE':
+      return 'Home folder not read: a coding agent started this run, and an agent cannot answer for you. To allow it, run `shipguard agents` yourself in a terminal and answer the question.'
     case 'NOT_A_TERMINAL':
       return 'Home folder not read: the question needs a person at a terminal. Run `shipguard agents` yourself in a terminal.'
     case 'DECLINED':

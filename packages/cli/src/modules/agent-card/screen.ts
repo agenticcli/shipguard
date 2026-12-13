@@ -48,7 +48,7 @@ export interface AgentReach {
 /** Plain facts the screen prints next to the table. Each was read by someone else; the screen only places them. */
 export interface ReachFacts {
   /** Files that usually hold keys, as found (names only, in the order to print). */
-  keyFiles?: { names: string[]; notChecked?: number; /** What was looked at when none were found. */ looked?: 'project' | 'project and home' }
+  keyFiles?: { names: string[]; notChecked?: number; /** Folders that are links and were not followed, as a person writes them. Their files are in `notChecked`. */ notFollowed?: string[]; /** What was looked at when none were found. */ looked?: 'project' | 'project and home' }
   /** One line each, in print order: doors between agents, a token typed into a tool server, and so on. */
   lines?: string[]
 }
@@ -79,6 +79,8 @@ export interface ProjectSetup {
     ignoredInAuto?: boolean
     serverFile?: string
     unfixed?: { count: number; example?: string }
+    /** Servers whose launch fetches and runs code, or cannot be read: neither fixed nor unfixed. */
+    launchNotRead?: { count: number; example?: string }
     /** The Claude Code sandbox is on: what this project adds runs outside it, as the person. */
     runsOutsideSandbox?: boolean
   }
@@ -166,7 +168,12 @@ export function cellText(cell: Cell): string {
   if (!cell.judged || cell.value === null || (cell.value as string) === 'unknown' || (cell.value as string) === 'other-program') return 'not judged'
   if (cell.sandboxed && cell.value === 'silent') return 'sandbox: silent' // 15 columns: fits beside "a model decides" at 46
   const n = topCount(cell.counts, cell.value)
-  return n === null ? cell.value : `${cell.value}: ${n}`
+  if (n === null) return cell.value
+  // A mixed cell prints every count, most open first ("a model decides: 1 · none: 3").
+  const order: readonly string[] = ['silent', 'a model decides', 'asks', 'none']
+  const counts = (cell.counts ?? {}) as Record<string, number | undefined>
+  const parts = order.flatMap((v) => (typeof counts[v] === 'number' && counts[v]! > 0 ? [`${v}: ${counts[v]}`] : []))
+  return parts.length > 1 ? parts.join(' · ') : `${cell.value}: ${n}`
 }
 
 /** The cell as a bare value for comparing (no counts). */
@@ -265,6 +272,7 @@ export function renderReachScreen(reach: AgentReach, facts: ReachFacts = {}, wid
   }
   if (kf && kf.names.length === 0 && (kf.notChecked ?? 0) === 0 && kf.looked) out.push(...wrap(`no key files found (${kf.looked} checked)`, width, 0, 2))
   if (kf && (kf.notChecked ?? 0) > 0) out.push(`${kf.notChecked} not checked`)
+  for (const folder of kf?.notFollowed ?? []) out.push(...wrap(`${folder} link, not followed`, width, 0, 2))
   // One line for every agent that has it, not one per agent.
   const hidden = agents.filter((a) => a.managedLayer === 'not-visible').map((a) => agentLabel(a.id))
   const who = hidden.length === 1 ? hidden[0]! : hidden.length === agents.length ? (agents.length === 2 ? 'Both' : 'All') : hidden.join(', ')
@@ -440,6 +448,10 @@ export function renderAgentSetupBlock(setup: ProjectSetup, width: number = SCREE
     const servers = `${plural(add.servers, 'tool server', 'tool servers')}${inner ? ` (${inner})` : ''}`
     out.push(...wrap(`This project adds ${servers} and ${plural(add.hooks, 'hook', 'hooks')}`, width, 2, 5))
     if (add.servers > 0) out.push(...wrap(TOOL_DESCRIPTIONS_LINE, width, 5, 5))
+    if (d.launchNotRead && d.launchNotRead.count > 0) {
+      const n = d.launchNotRead.count
+      out.push(...wrap(`${n} ${n === 1 ? 'starts' : 'start'} by fetching and running code, or cannot be read${d.launchNotRead.example ? `: ${clip(d.launchNotRead.example)}` : ''}`, width, 5, 5))
+    }
     if (d.runsOutsideSandbox) out.push(...wrap('These run outside the Claude Code sandbox, as you', width, 5, 5))
   }
   if (setup.notJudged.length > 0) out.push(...wrap(`Not judged, because a file could not be read or is not understood: ${setup.notJudged.join(', ')}`, width, 2, 5))

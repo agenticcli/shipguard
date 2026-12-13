@@ -11,7 +11,7 @@ import { realpathSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, PluginFacts, SecretFact, ServerFacts, SettingValue, SkillFacts } from '../change-guard/types.js'
 import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
-import { collectKeyFilePresence, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
+import { collectKeyFilePresence, notFollowedFolders, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
 import { findDoors, readProjectAdds, type DoorsResult, type ProjectAdds } from './doors.js'
 import { classifyEnvValue, classifyLaunch, fetchesAndRuns, type LaunchForm } from './launch-forms.js'
 import { claudeResolver, readClaudeLayers, type ClaudeFacts } from './resolve-claude.js'
@@ -388,6 +388,8 @@ function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDi
   // Claude Code sandbox is read from its settings. Both are screen-only detail (the JSON carries them in `doors.projectAdds`).
   const addedServers = readProjectAdds(reader, projectDir).servers
   const unfixed = addedServers.filter((s) => s.launch !== null && s.launch.pin === 'not-fixed')
+  // Same rule as the doors' `launchUnknown`: a launch that fetches and runs code, or that cannot be read, is neither fixed nor unfixed.
+  const notRead = addedServers.filter((s) => !s.remote && (s.launch === null || ['unknown', 'runs-fetched', 'opaque'].includes(s.launch.pin)))
   return {
     scope: 'project',
     machine: homeStatus === 'read' ? 'read' : 'not-read:no-consent',
@@ -402,6 +404,7 @@ function projectSetup(claude: ClaudeFacts | null, reader: ReachReader, projectDi
       ...(any.some((r) => r.droppedInAuto === true) ? { ignoredInAuto: true } : {}),
       ...(addedServers[0] ? { serverFile: addedServers[0].file } : {}),
       ...(unfixed.length > 0 ? { unfixed: { count: unfixed.length, example: unfixed[0]!.name } } : {}),
+      ...(notRead.length > 0 ? { launchNotRead: { count: notRead.length, example: notRead[0]!.name } } : {}),
       ...(claude?.sandbox.enabled === true ? { runsOutsideSandbox: true } : {}),
     },
   }
@@ -431,7 +434,15 @@ export async function gatherReach(opts: GatherOptions): Promise<Gathered> {
   const hasCodex = seen([`${opts.projectDir}/.codex/config.toml`, ...(homeOk ? [`${opts.homeDir}/.codex/config.toml`] : [])]) || (homeOk && ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex'].some((l) => base.readLink(`${opts.homeDir}/${l}`) !== null))
   const entries = [...(hasClaude ? [claude.entry] : []), ...(hasCodex ? [codex.entry] : [])]
   const reach: AgentReach = { schemaVersion: 1, scope: homeStatus === 'read' ? 'machine' : 'project', agents: entries }
-  const facts: ReachFacts = { keyFiles: { names: k.names, looked: homeStatus === 'read' ? 'project and home' : 'project', ...(k.notChecked > 0 ? { notChecked: k.notChecked } : {}) } }
+  const linked = notFollowedFolders(rows)
+  const facts: ReachFacts = {
+    keyFiles: {
+      names: k.names,
+      looked: homeStatus === 'read' ? 'project and home' : 'project',
+      ...(k.notChecked > 0 ? { notChecked: k.notChecked } : {}),
+      ...(linked.length > 0 ? { notFollowed: linked } : {}),
+    },
+  }
   const adds = projectLockFacts(reader, opts.projectDir)
   let doors: DoorsResult | null = null
   if (homeOk) {

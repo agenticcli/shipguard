@@ -133,6 +133,7 @@
       "properties": {
         "names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "notChecked": { "type": "integer", "minimum": 0 },
+        "notFollowed": { "description": "Folders that are links and were not followed, as a person writes them. Their files count in notChecked.", "type": "array", "items": { "type": "string", "minLength": 1 } },
         "looked": { "description": "What was looked at when none were found.", "enum": ["project", "project and home"] }
       }
     },
