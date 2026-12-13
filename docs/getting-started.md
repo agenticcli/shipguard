@@ -18,7 +18,7 @@ Run it from the root of your project. You need Node.js 20 or newer. The scan run
 | `REVIEW_BEFORE_SHIP` | The scan found things worth a look before you ship. |
 | `DO_NOT_SHIP` | The scan found blocking issues, or it could not finish. |
 
-Read the verdict from the `recommendation` field of `shipguard scan --json`. By default the exit code is `0` whenever the scan completes, so a script that only checks the exit code will not see a bad verdict. See [exit codes](exit-codes.md).
+Read the verdict from `verdict.value` (also available as `recommendation`) in `shipguard scan --json`. By default the exit code is `0` whenever the scan completes, so a script that only checks the exit code will not see a bad verdict. See [exit codes](exit-codes.md).
 
 ## 3. Install it (optional)
 
@@ -31,7 +31,7 @@ shipguard scan
 
 ## 4. Make it stop a bad push
 
-ShipGuard informs; you choose whether it blocks. Add `--strict` to make it exit `1` when the verdict is blocking:
+ShipGuard informs; you choose whether it blocks. Add `--strict` to make it exit `1` for a real leaked key or an unfinished scan:
 
 ```bash
 shipguard scan --strict
@@ -51,7 +51,9 @@ What each option can and cannot stop is in [CI and agent setup](ci-setup.md#setu
 
 ## 5. Fix findings
 
-Each finding has a title, the file and line, an explanation and a suggested fix. To skip a finding on purpose, add an inline comment: `// shipguard-ignore: <ruleId> -- <reason>` (not for critical findings; use `shipguard ignore` at a terminal). To set project rules, run `shipguard init` to create a policy file.
+Each finding has a title, the file and line, an explanation and a suggested fix. After a fix, scan again. The line `Verified by rescan: N of N fixed, M new, K ignored` shows what changed since the last scan. To compare with a saved point instead, run `shipguard scan --write-baseline <file>` on main and `shipguard scan --baseline <file>` on a pull request.
+
+To skip a finding on purpose, add an inline comment: `// shipguard-ignore: <ruleId> -- <reason>`. A critical finding can only be ignored by a person at a terminal with `shipguard ignore`. A comment or a policy entry written by an agent does not clear it. To set project rules, run `shipguard init` to create a policy file.
 
 ## Next
 

@@ -19,7 +19,7 @@ Local scans are free and unlimited, and `--strict` needs no account. Pro adds ru
 Two more, and neither carries code: a signed-out scan in a terminal may fetch the public rule counts for your stack names once a week, and `shipguard status` reads your account and plan. Hooks, CI, `--quiet` and safe mode never make the weekly request. Every call is listed with its file in [REBUILD.md](../REBUILD.md).
 
 ## Why did my CI job pass when ShipGuard found problems?
-Without `--strict`, the exit code is `0` whenever the scan completes. Add `--strict`, or read `recommendation` in the JSON. See [exit codes](exit-codes.md).
+Without `--strict`, the exit code is `0` whenever the scan completes. Add `--strict`, or read `verdict.value` in the JSON (also available as `recommendation`). See [exit codes](exit-codes.md).
 
 ## Should I use `--changed` in CI?
 No. Use the full scan in CI. `--changed` compares to the last commit, so a clean CI checkout has nothing to scan. It suits local runs, pre-commit hooks and coding agents.

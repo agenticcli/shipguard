@@ -6,12 +6,12 @@ Free runs on your machine with no account. Only a real leaked key stops a push. 
 
 | Group | What it does | Stops a push? |
 |-------|--------------|---------------|
-| Keys and secrets | 13 Free key rules: keys such as Stripe, AWS, OpenAI, Anthropic, GitHub and Google, private key blocks, database URLs with a password, a `.env` file tracked in git, and secrets in `NEXT_PUBLIC_` variables | Yes |
-| Samples | A default password on a database container name, a placeholder database URL in docs, sample credentials and key blocks in test, spec, fixtures and cert folders, random-looking values in `.env.example`, a committed `.env` where every value is a placeholder or a plain default | No, listed as a warning. A real-format key stops in all of these places, and a real password on a real host stops in every file. |
+| Keys and secrets | 13 Free key rules: keys such as Stripe, AWS, OpenAI, Anthropic, GitHub, Google, npm, DigitalOcean, Shopify and PyPI, private key blocks, database URLs with a password, a `.env` file tracked in git, and secrets in `NEXT_PUBLIC_` variables | Yes |
+| Samples | A default password on a database container name, a placeholder database URL in docs, sample credentials and key blocks in test, spec, fixtures and cert folders, random-looking values and passwords in `.env.example`, `.env.sample` and `.env.template`, a committed `.env` where every value is a placeholder or a plain default | No, listed as a warning. A real-format key stops in all of these places, and a real password on a real host stops in every file. |
 | Routes, payments, migrations, deploy settings | Admin and API routes with no login check, Stripe and Razorpay webhooks that do not verify the signature, destructive SQL in migrations, risky deploy settings | No, listed as warnings |
-| Agent setup | One Free check: an MCP server started from a package with no pinned version | No, listed as a fact |
+| Agent setup | Free checks: an MCP server started from a package with no pinned version, and Claude settings that allow every use of Bash or PowerShell | No, listed as a fact |
 
-A clean result says which checks ran and how many passed (`N checks passed`). Findings are printed with a severity (info, low, medium, high, critical), the file and line, and a suggested fix. Secret values are shortened in all output.
+A clean result says which checks ran and how many rules passed, for example `13 rules passed; webhook and route checks found nothing`. It is never printed when there is a finding or a check did not run. After every scan, `Verified by rescan: N of N fixed, M new, K ignored` shows what changed since the last scan, and a line says when new checks were added since your last scan. Findings are printed with a severity (info, low, medium, high, critical), the file and line, and a suggested fix. Secret values are shortened in all output.
 
 ## Pro
 
