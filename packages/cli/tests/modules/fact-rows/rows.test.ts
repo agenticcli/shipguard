@@ -32,16 +32,48 @@ describe('loadRows', () => {
     const entries = [
       '!!!not-base64!!!',
       Buffer.from('{ nope', 'utf8').toString('base64url'),
-      enc(good({ extra: 1 })),
       enc(good({ id: 'zz-row-bad', status: 'maybe' })),
       enc(good({ id: 'zz-row-ok' })),
       enc(good({ id: 'zz-row-ok' })),
     ]
     const out = loadRows([rule('one', entries)])
     expect(out.rows.map((r) => r.id)).toEqual(['zz-row-ok'])
-    expect(out.ignored).toBe(5)
+    expect(out.ignored).toBe(4)
+    expect(out.overCap).toBeUndefined()
     // The count comes back in the result; this module prints nothing.
     expect(err).not.toHaveBeenCalled()
+  })
+})
+
+describe('newer rulebooks and the row cap', () => {
+  it('an unknown top-level field is dropped and the row kept; it is never read', () => {
+    const r = validateRow(good({ extra: 1, zzFuture: { nested: true } }))
+    expect(r).not.toBeNull()
+    expect(r).not.toHaveProperty('extra')
+    expect(r).not.toHaveProperty('zzFuture')
+    const out = loadRows([rule('one', [enc(good({ extra: 1 }))])])
+    expect(out.rows.map((x) => x.id)).toEqual(['zz-row-a'])
+    expect(out.ignored).toBe(0)
+  })
+  it('area, practice and confidence are kept when well formed', () => {
+    expect(validateRow(good({ area: 'mcp', practice: 'zz-practice-1', confidence: 75 }))).toMatchObject({ area: 'mcp', practice: 'zz-practice-1', confidence: 75 })
+  })
+  it('a nested unknown field still drops the row (nested shapes stay exact)', () => {
+    expect(validateRow(good({ axis: undefined, match: { kind: 'zz.kind', zz: 1 } }))).toBeNull()
+  })
+  it('loads 300 rows (above the old cap of 200)', () => {
+    const entries = Array.from({ length: 300 }, (_, n) => enc(good({ id: `zz-row-${n}` })))
+    const out = loadRows([rule('many', entries)])
+    expect(out.rows).toHaveLength(300)
+    expect(out.ignored).toBe(0)
+    expect(out.overCap).toBeUndefined()
+  })
+  it('rows past the cap are counted as ignored and as over cap', () => {
+    const entries = Array.from({ length: 2003 }, (_, n) => enc(good({ id: `zz-row-${n}` })))
+    const out = loadRows([rule('too-many', entries)])
+    expect(out.rows).toHaveLength(2000)
+    expect(out.ignored).toBe(3)
+    expect(out.overCap).toBe(3)
   })
 })
 
@@ -69,8 +101,12 @@ describe('validateRow is exactly the row format', () => {
     expect(out.ignored).toBe(2)
   })
   it.each([
-    ['unknown key', { extra: true }],
     ['bad status', { status: 'maybe' }],
+    ['area not a short lower-case word', { area: 'Agent Permissions' }],
+    ['confidence above 100', { confidence: 101 }],
+    ['confidence not whole', { confidence: 75.5 }],
+    ['confidence zero', { confidence: 0 }],
+    ['practice empty', { practice: '' }],
     ['bad axis', { axis: 'everything' }],
     ['bad severity', { severity: 'critical' }],
     ['empty modes', { modes: [] }],

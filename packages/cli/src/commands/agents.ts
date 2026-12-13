@@ -141,7 +141,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const tier = account.plan === 'pro' ? 'pro' : 'free'
   const reportRows: ReportInput['rows'] =
     tier === 'free' ? null
-      : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : 'not-loaded'
+      : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored, ...(paid.overCap !== undefined && { overCap: paid.overCap }) } : 'not-loaded'
   const report = buildReport({
     tier,
     localFacts: g.report.localFacts,

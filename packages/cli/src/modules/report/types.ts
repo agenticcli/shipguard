@@ -6,7 +6,7 @@ import type { DoorsResultWithNotSeen } from '../agent-card/doors.js'
 import type { KeyFilePresence } from '../agent-card/cred-presence.js'
 import type { FoundRow } from '../agent-card/found.js'
 import type { ChangeReport } from '../change-guard/types.js'
-import type { RowMatch, SkippedRow } from '../fact-rows/engine.js'
+import type { PlainFact, RowMatch, SkippedRow } from '../fact-rows/engine.js'
 
 export type Tier = 'free' | 'pro'
 export type Severity = 'high' | 'medium' | 'low'
@@ -75,6 +75,8 @@ export interface ReportLocalFacts {
   launchFlagsRead?: boolean
   /** Tool descriptions are read by no producer today: default false. */
   toolDescriptionsRead?: boolean
+  /** The plain agent facts this run read (names, yes/no, short words, counts), for the Free checks that read them. */
+  facts?: readonly PlainFact[]
 }
 
 /** A served row after the engine ran, with the measured confidence the server sent for it (if any). */
@@ -84,6 +86,8 @@ export interface ReportRows {
   clear: ReportOpenRow[]
   skipped: SkippedRow[]
   ignored: number
+  /** Served rows past the row cap (part of `ignored`), present only when above zero. */
+  overCap?: number
 }
 
 export interface ReportOptions {
@@ -210,7 +214,8 @@ export interface Report {
   upgrade: { areas: number; checks?: number } | null
   changes: ReportChanges | null
   /** Served rows by outcome (null when no rows were given). */
-  rows: { open: number; clear: number; skipped: number; ignored: number; notApplicable: number } | null
+  /** `overCap`: served rows past the row cap, not read at all (present only when above zero). */
+  rows: { open: number; clear: number; skipped: number; ignored: number; notApplicable: number; overCap?: number } | null
   lastRun: { at: string; fixed: string[] } | null
   appVersion?: string
 }

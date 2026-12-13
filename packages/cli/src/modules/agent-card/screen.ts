@@ -339,7 +339,7 @@ export function changesJson(check: CheckResult): CheckResult {
 export type PaidRowsView =
   | { state: 'off' }
   | { state: 'not-loaded'; reason: string }
-  | { state: 'loaded'; open: readonly RowMatch[]; clear: readonly RowMatch[]; ignored: number; skipped?: readonly SkippedRow[] }
+  | { state: 'loaded'; open: readonly RowMatch[]; clear: readonly RowMatch[]; ignored: number; skipped?: readonly SkippedRow[]; overCap?: number }
 
 /** A web address with control characters shown as visible escapes. It is not cut and not hidden. */
 function printableUrl(url: string): string {

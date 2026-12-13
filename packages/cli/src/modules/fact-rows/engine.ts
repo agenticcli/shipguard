@@ -30,6 +30,10 @@ export interface RowShape {
   match?: { kind: string; key?: string }
   /** The package a row names (name only). */
   packageName?: string
+  /** Copied from the served row when present: the report area, the practice it checks, a measured confidence. */
+  area?: string
+  practice?: string
+  confidence?: number
 }
 export interface RowMatch extends RowShape {
   status: 'open' | 'clear'
@@ -107,6 +111,9 @@ const shape = (row: FactRow): RowShape => ({
   ...(row.severity !== undefined && { severity: row.severity }),
   ...(row.match !== undefined && { match: { kind: row.match.kind, ...(row.match.key !== undefined && { key: row.match.key }) } }),
   ...(row.package !== undefined && { packageName: row.package.name }),
+  ...(row.area !== undefined && { area: row.area }),
+  ...(row.practice !== undefined && { practice: row.practice }),
+  ...(row.confidence !== undefined && { confidence: row.confidence }),
 })
 
 const skip = (row: FactRow, reason: SkipReason): SkippedRow => ({ ...shape(row), reason })
@@ -184,7 +191,7 @@ export function evaluateRows(rows: readonly FactRow[], local: LocalFacts): RowRe
 export function evaluateServedRows(
   verifiedRules: Parameters<typeof loadRows>[0],
   local: LocalFacts,
-): RowResult & { ignored: number } {
-  const { rows, ignored } = loadRows(verifiedRules)
-  return { ...evaluateRows(rows, local), ignored }
+): RowResult & { ignored: number; overCap?: number } {
+  const { rows, ignored, overCap } = loadRows(verifiedRules)
+  return { ...evaluateRows(rows, local), ignored, ...(overCap !== undefined && { overCap }) }
 }

@@ -12,6 +12,7 @@ import type { AxisKey } from '../agent-card/axes.js'
 import type { KeyFilePresence } from '../agent-card/cred-presence.js'
 import { REASON } from './constants.js'
 import type { Basis } from './confidence.js'
+import { freeAgentChecks } from './free/index.js'
 import { nameList, safeName } from './text.js'
 import type { DimensionId, ReportAgent, ReportInput, Severity } from './types.js'
 
@@ -281,5 +282,8 @@ export function codeChecks(input: ReportInput): { checks: CodeCheck[]; info: Inf
   // Always said: nothing reads plugin-provided servers or hooks, or the Codex hook trust state, so the area is never silent about them.
   info.push({ dimension: 'mcp', reason: REASON.pluginPartsNotRead })
   const keys = keyCheck(input)
-  return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check, ...(keys.extra ?? [])], info: [...info, ...keys.info] }
+  // The agent-fact checks run only when this run read the agent facts (a caller that gives none gets the checks above only).
+  const facts = input.localFacts.facts
+  const fromFacts = facts !== undefined ? freeAgentChecks(facts, input.localFacts.agents.map((a) => a.id)) : []
+  return { checks: [...permissionChecks(input), ...serverChecks(input), keys.check, ...(keys.extra ?? []), ...fromFacts], info: [...info, ...keys.info] }
 }

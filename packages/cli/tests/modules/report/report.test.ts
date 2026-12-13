@@ -174,9 +174,13 @@ describe('confidence', () => {
     expect(confidenceOf('pattern', { confidence: 59.9 })).toMatchObject({ confidence: 59, shown: false, reason: 'below-threshold' })
     expect(confidenceOf('pattern', undefined, { threshold: 80 })).toMatchObject({ confidence: 75, shown: false, reason: 'below-threshold' })
   })
-  it('a direct row keeps 100 even when the server sent a number', () => {
-    const r = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { confidence: 20, sample: 99 })], clear: [], skipped: [], ignored: 0 } }))
-    expect(r.findings[0]).toMatchObject({ shown: true, confidence: 100 })
+  it('a direct row takes the confidence the server sent, and 100 when it sent none', () => {
+    const sent = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { confidence: 80, sample: 99 })], clear: [], skipped: [], ignored: 0 } }))
+    expect(sent.findings[0]).toMatchObject({ shown: true, confidence: 80 })
+    const low = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { confidence: 20, sample: 99 })], clear: [], skipped: [], ignored: 0 } }))
+    expect(low.findings[0]).toMatchObject({ shown: false, confidence: 20 })
+    const none = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1')], clear: [], skipped: [], ignored: 0 } }))
+    expect(none.findings[0]).toMatchObject({ shown: true, confidence: 100 })
   })
 })
 

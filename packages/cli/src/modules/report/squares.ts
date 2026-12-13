@@ -421,6 +421,9 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   // Every reason is named (a place that was not read must be visible); the text wraps to a second row rather than hiding some.
   const notCheckedTexts: string[] = []
   if (notRun > 0 || reasons.length > 0) notCheckedTexts.push(`Not checked ${notRun}${reasons.length === 0 ? '' : `: ${reasons.join('; ')}`}`)
+  // Served rows past the cap were not read at all: said every time, never silent.
+  const overCap = report.rows?.overCap ?? 0
+  if (overCap > 0) notCheckedTexts.push(`${overCap} served ${overCap === 1 ? 'row' : 'rows'} not read`)
   if (uncovered > 0) notCheckedTexts.push(`uncovered ${uncovered}: under ${report.options.threshold}% confidence, in the findings file`)
   const notCheckedLines: Line[] = notCheckedTexts.length === 0 ? []
     : wrapText(notCheckedTexts.join(` ${dot} `), cols - 1, 1, 3).map((t): Line => [seg('', t)])
