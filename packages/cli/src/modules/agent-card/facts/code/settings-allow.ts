@@ -7,6 +7,17 @@ import { rulesAt } from './settings-read.js'
 
 const base = (s: string): string => s.split('/').pop() ?? s
 
+/**
+ * A program name as it is passed on: lower case, short, few digits. Anything else (a pasted token, a long mixed-case word)
+ * is never echoed; the caller then gives no "none" answer either, since a rule went unread.
+ */
+function programName(word: string): string | null {
+  const b = base(word)
+  if (!/^[a-z][a-z0-9._+-]{0,31}$/.test(b)) return null
+  if ((b.match(/[0-9]/g) ?? []).length > 4) return null
+  return plainValue(b)
+}
+
 /** The words inside `Bash(...)` (the old `:*` ending read as ` *`), or null for any other rule. */
 function bashWords(raw: string): string[] | null {
   const p = parseRule(raw)
@@ -19,18 +30,23 @@ function bashWords(raw: string): string[] | null {
 function programFlag(i: FactInputs): PlainFact[] {
   const r = rulesAt(i, 'allow')
   const pairs = new Set<string>()
+  let skipped = false
   for (const raw of r.items) {
     const w = bashWords(raw)
     if (w === null || w.length === 0 || w[0]!.includes('*')) continue
-    const prog = base(w[0]!)
+    const prog = programName(w[0]!)
+    if (prog === null) { skipped = true; continue }
     for (const t of w.slice(1)) {
       if (!t.startsWith('-') || t.length < 2) continue
-      const pair = plainValue(`${prog}:${t.split('=')[0]}`)
+      const flag = t.split('=')[0]!
+      // A flag is a short dashed word; a longer or mixed-case one may be a pasted value and is not passed on.
+      const pair = /^--?[a-zA-Z0-9][a-zA-Z0-9-]{0,24}$/.test(flag) ? plainValue(`${prog}:${flag}`) : null
       if (pair !== null) pairs.add(pair)
+      else skipped = true
     }
   }
   if (pairs.size > 0) return [...pairs].sort().map((value) => ({ kind: 'fact', key: 'perm.allow.program-flag', value }))
-  return r.complete ? [{ kind: 'fact', key: 'perm.allow.program-flag', value: ':none' }] : []
+  return r.complete && !skipped ? [{ kind: 'fact', key: 'perm.allow.program-flag', value: ':none' }] : []
 }
 
 /** A Bash allow rule that ends in a wildcard stuck to a word (`git commit*`): it also matches longer words. */
@@ -48,16 +64,18 @@ function prefixNoSpace(i: FactInputs): PlainFact[] {
 function wildcardProgram(i: FactInputs): PlainFact[] {
   const r = rulesAt(i, 'allow')
   const progs = new Set<string>()
+  let skipped = false
   for (const raw of r.items) {
     const p = parseRule(raw)
     if (p === null || p.tool !== 'Bash' || p.spec === null || !p.spec.includes('*')) continue
     const first = p.spec.trim().split(/\s+/)[0] ?? ''
     if (first.includes('*')) continue
-    const prog = plainValue(base(first))
+    const prog = programName(first)
     if (prog !== null) progs.add(prog)
+    else skipped = true
   }
   if (progs.size > 0) return [...progs].sort().map((value) => ({ kind: 'fact', key: 'net.allow.wildcard-program', value }))
-  return r.complete ? [{ kind: 'fact', key: 'net.allow.wildcard-program', value: ':none' }] : []
+  return r.complete && !skipped ? [{ kind: 'fact', key: 'net.allow.wildcard-program', value: ':none' }] : []
 }
 
 /**

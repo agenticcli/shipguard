@@ -6,8 +6,8 @@
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { parseTomlLite } from '../../../agent-inventory/toml-lite.js'
 import { RANK, asObject } from '../../mode.js'
-import { plainValue } from '../../row-facts.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
+import { nameValue } from '../name-value.js'
 
 const yes = (b: boolean): string => (b ? 'true' : 'false')
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -122,7 +122,11 @@ function codexAgents(i: FactInputs): PlainFact[] {
     if (t.state === 'missing') continue
     const toml = t.state === 'ok' ? parseTomlLite(t.text) : null
     if (toml === null) { complete = false; continue }
-    for (const k of Object.keys(toml)) { const p = plainValue(k); if (p !== null) names.add(p) }
+    for (const k of Object.keys(toml)) {
+      const p = nameValue(k)
+      if (p !== null) names.add(p)
+      else complete = false
+    }
   }
   if (names.size > 0) return [...names].sort().map((value) => ({ kind: 'fact', key, value }))
   return complete ? [{ kind: 'fact', key, value: ':none' }] : []

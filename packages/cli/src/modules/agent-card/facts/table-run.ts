@@ -10,6 +10,7 @@ import { plainValue } from '../row-facts.js'
 import { RANK, asObject } from '../mode.js'
 import type { CodexLayer } from '../resolve-codex.js'
 import type { FactInputs } from './inputs.js'
+import { nameValue } from './name-value.js'
 import type { ItemContext, ItemTest, TableLine } from './table.js'
 
 interface Doc { layer: string; state: 'ok' | 'missing' | 'unreadable'; root: Record<string, unknown> }
@@ -135,8 +136,9 @@ function runKeys(line: TableLine, i: FactInputs): string[] {
     if (v === undefined) return
     if (v === null || typeof v !== 'object' || Array.isArray(v)) { complete = false; return }
     for (const k of Object.keys(v)) {
-      const p = plainValue(line.map !== undefined ? line.map(k) : k)
+      const p = nameValue(line.map !== undefined ? line.map(k) : k)
       if (p !== null) out.add(p)
+      else complete = false
     }
   }
   if (d !== null) {
