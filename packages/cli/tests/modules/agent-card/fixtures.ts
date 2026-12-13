@@ -3,12 +3,13 @@
  * /work/app, no content copied from a real home folder.
  */
 import type { KeyFileRef, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
+import type { DirList } from '../../../src/modules/agent-card/doors.js'
 
 export const HOME = '/home/user'
 export const PROJECT = '/work/app'
 export const MANAGED_LINUX = '/etc/claude-code/managed-settings.json'
 
-export function memoryReader(files: Record<string, string | { symlink: true } | { unreadable: string }> = {}, links: Record<string, string> = {}): ReachReader {
+export function memoryReader(files: Record<string, string | { symlink: true } | { unreadable: string }> = {}, links: Record<string, string> = {}): ReachReader & { listDir(dir: string): DirList } {
   return {
     readText(p: string): TextRead {
       const f = files[p]
@@ -19,6 +20,13 @@ export function memoryReader(files: Record<string, string | { symlink: true } | 
     },
     readLink(p: string): string | null {
       return links[p] ?? null
+    },
+    listDir(dir: string): DirList {
+      const f = files[dir]
+      if (f !== undefined && typeof f !== 'string') return { state: 'unreadable', why: 'symlink' in f ? 'symbolic link, not followed' : f.unreadable }
+      const prefix = dir.endsWith('/') ? dir : `${dir}/`
+      const names = Object.keys(files).filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/')).map((k) => k.slice(prefix.length))
+      return names.length > 0 ? { state: 'ok', names: names.sort() } : { state: 'missing' }
     },
   }
 }

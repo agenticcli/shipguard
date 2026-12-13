@@ -16,3 +16,7 @@ export { claudeResolver, readClaudeLayers, resolveClaude } from './resolve-claud
 export type { AlternativeAxes, ClaudeFacts, ClaudeInput, RuleFact } from './resolve-claude.js'
 export { codexResolver, codexVersion, readCodexLayers, resolveCodex } from './resolve-codex.js'
 export type { CodexFacts } from './resolve-codex.js'
+export { findDoors, readProjectAdds } from './doors.js'
+export type { Door, DoorEdge, DoorId, DoorsInput, DoorsResult, ProjectAdds, ProjectAddsEntry, ProjectAddsFacts } from './doors.js'
+export { CONTROL_FILES, configFilesOf, controlFilesOf, writerProtects } from './control-files.js'
+export type { AgentId, ControlFile, ControlRole } from './control-files.js'
