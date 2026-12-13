@@ -107,7 +107,7 @@ describe('no terminal: the home folder is never read without a stored yes', () =
     const r = await runAgents(sb, [], strace.ok ? { trace: ['openat'] } : {})
     expect(r.code).toBe(0)
     expect(r.stdout).toContain(REFUSAL)
-    expect(r.stdout).toContain('.env')
+    expect(r.stdout).toContain('Keys within reach')
     expect(r.stdout).not.toContain('~/.ssh/id_ed25519')
     expect(existsSync(join(sb.configDir, 'consent.json'))).toBe(false)
     expect(existsSync(join(sb.configDir, 'consent.key'))).toBe(false)

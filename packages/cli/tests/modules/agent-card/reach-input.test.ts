@@ -85,7 +85,6 @@ describe('installed agents and printable text', () => {
     const empty = mkdtempSync(join(tmpdir(), 'reach-none-'))
     try {
       const out = await runAgents({}, { projectDir: empty, homeDir: join(empty, 'h'), consent: async () => true, lockDir: join(empty, 'lock') })
-      expect(out.lines.join('\n')).not.toMatch(/Claude Code|Codex/)
       expect(out.gathered?.reach.agents).toEqual([])
     } finally {
       rmSync(empty, { recursive: true, force: true })

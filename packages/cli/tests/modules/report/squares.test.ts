@@ -40,7 +40,7 @@ const proReport = (): Report =>
 
 const HEADER = { agents: ['Claude Code'], project: '~/code/demo', when: '13 Dec 09:12' }
 const opts = (over: Partial<SquaresOptions> = {}): SquaresOptions => ({
-  columns: 100, rows: 30, color: true, unicode: true, tier: 'free', found: { servers: 0, hooks: 0, plugins: 0, keyFiles: 1 }, header: HEADER, ...over,
+  columns: 100, rows: 30, color: true, unicode: true, tier: 'free', found: [{ kind: 'key files', project: 1, user: null }], header: HEADER, ...over,
 })
 const SIGNED_OUT: AccountView = { signedIn: false, plan: null }
 const FREE_IN: AccountView = { signedIn: true, plan: 'free' }
@@ -52,14 +52,15 @@ describe('golden frames: Free', () => {
     expect(plain(renderSquares(freeReport(), opts({ account: SIGNED_OUT })))).toMatchInlineSnapshot(`
       [
         " ShipGuard · agent setup report · Free                     Claude Code · ~/code/demo · 13 Dec 09:12 ",
-        " Found  0 tool servers · 0 hooks · 0 plugins · 1 key file",
+        " Found  1 key file",
         "",
         " ■ followed   ××× not followed (high, medium, low)   ? uncovered   · not checked, or Pro only",
-        " Permissions              7/10  ××■■■ ■■■  2 not followed",
-        " Tool servers and hooks  10/10  ■■■■■ ■    0 not followed",
-        " Keys and secrets         0/10  ×          1 not followed",
+        " Agent permissions        7/10  ××■■■ ■■■  2 not followed",
+        " MCP security            10/10  ■■■■       0 not followed",
+        " Hooks                   10/10  ■          0 not followed",
+        " Keys within reach        0/10  ×          1 not followed",
         " Sandbox                   Pro             Pro only",
-        " Network                   Pro             Pro only",
+        " Network and writes        Pro             Pro only",
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
@@ -67,11 +68,12 @@ describe('golden frames: Free', () => {
         " Top findings  3 of 3",
         " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-allow rules that run...",
         " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove the always-allow rule ...",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Keep key files out of the pro...",
+        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the key file readable by...",
         "",
-        " If the 2 high are fixed:  not followed 3 → 1 · Permissions 7 → 10",
-        " 15 of 15 best practices checked: 12 followed · 3 not followed (2 high · 1 medium · 0 low)",
-        " Not checked 0: launch flags not read, home folder not read",
+        " If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10",
+        " 14 of 14 best practices checked: 11 followed · 3 not followed (2 high · 1 medium · 0 low)",
+        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
+        "   folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
         " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
@@ -85,14 +87,15 @@ describe('golden frames: Free', () => {
     expect(renderSquares(freeReport(), opts({ color: false, unicode: false, account: SIGNED_OUT }))).toMatchInlineSnapshot(`
       [
         " ShipGuard - agent setup report - Free                     Claude Code - ~/code/demo - 13 Dec 09:12 ",
-        " Found  0 tool servers - 0 hooks - 0 plugins - 1 key file",
+        " Found  1 key file",
         "",
         " # followed   H M L not followed (high, medium, low)   ? uncovered   - not checked   . Pro only",
-        " Permissions              7/10  HH### ###  2 not followed",
-        " Tool servers and hooks  10/10  ##### #    0 not followed",
-        " Keys and secrets         0/10  M          1 not followed",
+        " Agent permissions        7/10  HH### ###  2 not followed",
+        " MCP security            10/10  ####       0 not followed",
+        " Hooks                   10/10  #          0 not followed",
+        " Keys within reach        0/10  M          1 not followed",
         " Sandbox                   Pro             Pro only",
-        " Network                   Pro             Pro only",
+        " Network and writes        Pro             Pro only",
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
@@ -100,11 +103,12 @@ describe('golden frames: Free', () => {
         " Top findings  3 of 3",
         " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-allow rules that run...",
         " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove the always-allow rule ...",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Keep key files out of the pro...",
+        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the key file readable by...",
         "",
-        " If the 2 high are fixed:  not followed 3 -> 1 - Permissions 7 -> 10",
-        " 15 of 15 best practices checked: 12 followed - 3 not followed (2 high - 1 medium - 0 low)",
-        " Not checked 0: launch flags not read, home folder not read",
+        " If the 2 high are fixed:  not followed 3 -> 1 - Agent permissions 7 -> 10",
+        " 14 of 14 best practices checked: 11 followed - 3 not followed (2 high - 1 medium - 0 low)",
+        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
+        "   folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
         " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
@@ -118,21 +122,23 @@ describe('golden frames: Free', () => {
     expect(plain(renderSquares(freeReport(), opts({ columns: 80, rows: 24, account: SIGNED_OUT })))).toMatchInlineSnapshot(`
       [
         " ShipGuard · agent setup report · Free               ~/code/demo · 13 Dec 09:12 ",
-        " Found  0 tool servers · 0 hooks · 0 plugins · 1 key file",
+        " Found  1 key file",
         " ■ followed  ××× not followed  ? uncovered  · not checked",
-        " Permissions              7/10  ××■■■ ■■■  2 not followed",
-        " Tool servers and hooks  10/10  ■■■■■ ■    0 not followed",
-        " Keys and secrets         0/10  ×          1 not followed",
+        " Agent permissions        7/10  ××■■■ ■■■  2 not followed",
+        " MCP security            10/10  ■■■■       0 not followed",
+        " Hooks                   10/10  ■          0 not followed",
+        " Keys within reach        0/10  ×          1 not followed",
         " Sandbox                   Pro             Pro only",
-        " Network                   Pro             Pro only",
+        " Network and writes        Pro             Pro only",
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
         " Top findings  1 of 3 · 2 more in the findings file",
         " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-...",
-        " If the 2 high are fixed:  not followed 3 → 1 · Permissions 7 → 10",
-        " 15 of 15 checked: 12 followed · 3 not followed",
-        " Not checked 0: launch flags not read, home folder not read",
+        " If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10",
+        " 14 of 14 checked: 11 followed · 3 not followed",
+        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
+        "   trust: not read; home folder not read",
         " Free run, not signed in. To sign in: shipguard login",
         " Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
@@ -145,21 +151,23 @@ describe('golden frames: Free', () => {
     expect(renderSquares(freeReport(), opts({ columns: 80, rows: 24, color: false, unicode: false, account: SIGNED_OUT }))).toMatchInlineSnapshot(`
       [
         " ShipGuard - agent setup report - Free               ~/code/demo - 13 Dec 09:12 ",
-        " Found  0 tool servers - 0 hooks - 0 plugins - 1 key file",
+        " Found  1 key file",
         " # followed  H M L not followed  ? uncovered  - not checked  . Pro only",
-        " Permissions              7/10  HH### ###  2 not followed",
-        " Tool servers and hooks  10/10  ##### #    0 not followed",
-        " Keys and secrets         0/10  M          1 not followed",
+        " Agent permissions        7/10  HH### ###  2 not followed",
+        " MCP security            10/10  ####       0 not followed",
+        " Hooks                   10/10  #          0 not followed",
+        " Keys within reach        0/10  M          1 not followed",
         " Sandbox                   Pro             Pro only",
-        " Network                   Pro             Pro only",
+        " Network and writes        Pro             Pro only",
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
         " Top findings  1 of 3 - 2 more in the findings file",
         " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-...",
-        " If the 2 high are fixed:  not followed 3 -> 1 - Permissions 7 -> 10",
-        " 15 of 15 checked: 12 followed - 3 not followed",
-        " Not checked 0: launch flags not read, home folder not read",
+        " If the 2 high are fixed:  not followed 3 -> 1 - Agent permissions 7 -> 10",
+        " 14 of 14 checked: 11 followed - 3 not followed",
+        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
+        "   trust: not read; home folder not read",
         " Free run, not signed in. To sign in: shipguard login",
         " Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
@@ -188,14 +196,15 @@ describe('golden frames: Pro', () => {
     expect(plain(renderSquares(proReport(), opts({ tier: 'pro', account: PRO_IN })))).toMatchInlineSnapshot(`
       [
         " ShipGuard · agent setup report · Pro                      Claude Code · ~/code/demo · 13 Dec 09:12 ",
-        " Found  0 tool servers · 0 hooks · 0 plugins · 1 key file",
+        " Found  1 key file",
         "",
         " ■ followed   ××× not followed (high, medium, low)   ? uncovered   · not checked, or Pro only",
-        " Permissions              8/10  ×■■■■ ■■■■  1 not followed",
-        " Tool servers and hooks   8/10  ×■■■■ ■■    1 not followed",
-        " Keys and secrets         0/10  ×           1 not followed",
+        " Agent permissions        8/10  ×■■■■ ■■■■  1 not followed",
+        " MCP security             8/10  ×■■■■       1 not followed",
+        " Hooks                   10/10  ■           0 not followed",
+        " Keys within reach        0/10  ×           1 not followed",
         " Sandbox                  0/10  ×           1 not followed",
-        " Network                  -/10              not rated: no checks here",
+        " Network and writes       -/10              not rated: no checks here",
         " Sub-agents               0/10  ×           1 not followed",
         " Plugins and skills       -/10              not rated: no checks here",
         " Known flaws              -/10              not rated: no checks here",
@@ -204,12 +213,13 @@ describe('golden frames: Pro', () => {
         " HIGH 100%  made-up permission evidence  fix: Made-up fix.",
         " HIGH 100%  made-up sandbox evidence  fix: Made-up fix.",
         " MED   75%  made-up server evidence  fix: Made-up fix.",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Keep key files out of the pro...",
+        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the key file readable by...",
         " LOW  100%  made-up sub-agent evidence  fix: Made-up fix.",
         "",
-        " If the 2 high are fixed:  not followed 5 → 3 · Permissions 8 → 10 · Sandbox 0 → 10",
-        " 19 of 19 best practices checked: 14 followed · 5 not followed (2 high · 2 medium · 1 low)",
-        " Not checked 0: launch flags not read, home folder not read",
+        " If the 2 high are fixed:  not followed 5 → 3 · Agent permissions 8 → 10 · Sandbox 0 → 10",
+        " 18 of 18 best practices checked: 13 followed · 5 not followed (2 high · 2 medium · 1 low) · 4 notes",
+        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
+        "   folder not read",
         "",
         " Pro plan · 10/1000 rulebook scans used this month",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
@@ -221,26 +231,23 @@ describe('golden frames: Pro', () => {
     expect(renderSquares(proReport(), opts({ tier: 'pro', columns: 80, rows: 24, color: false, unicode: false, account: PRO_IN }))).toMatchInlineSnapshot(`
       [
         " ShipGuard - agent setup report - Pro  Claude Code - ~/code/demo - 13 Dec 09:12 ",
-        " Found  0 tool servers - 0 hooks - 0 plugins - 1 key file",
-        "",
+        " Found  1 key file",
         " # followed  H M L not followed  ? uncovered  - not checked  . Pro only",
-        " Permissions              8/10  H#### ####  1 not followed",
-        " Tool servers and hooks   8/10  M#### ##    1 not followed",
-        " Keys and secrets         0/10  M           1 not followed",
+        " Agent permissions        8/10  H#### ####  1 not followed",
+        " MCP security             8/10  M####       1 not followed",
+        " Hooks                   10/10  #           0 not followed",
+        " Keys within reach        0/10  M           1 not followed",
         " Sandbox                  0/10  H           1 not followed",
-        " Network                  -/10              not rated: no checks here",
+        " Network and writes       -/10              not rated: no checks here",
         " Sub-agents               0/10  L           1 not followed",
         " Plugins and skills       -/10              not rated: no checks here",
         " Known flaws              -/10              not rated: no checks here",
-        "",
-        " Top findings  2 of 5 - 3 more in the findings file",
+        " Top findings  1 of 5 - 4 more in the findings file",
         " HIGH 100%  made-up permission evidence  fix: Made-up fix.",
-        " HIGH 100%  made-up sandbox evidence  fix: Made-up fix.",
-        "",
-        " If the 2 high are fixed:  not followed 5 -> 3 - Permissions 8 -> 10 - +1 more",
-        " 19 of 19 checked: 14 followed - 5 not followed",
-        " Not checked 0: launch flags not read, home folder not read",
-        "",
+        " If the 2 high are fixed:  not followed 5 -> 3 - Agent permissions 8 -> 10",
+        " 18 of 18 checked: 13 followed - 5 not followed - 4 notes",
+        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
+        "   trust: not read; home folder not read",
         " Pro plan - 10/1000 rulebook scans used this month",
         " Reads setup files, runs no model: same setup, same report.",
         " Findings file  .shipguard/agents-report.json",
@@ -367,13 +374,23 @@ describe('notes', () => {
 })
 
 describe('what is found', () => {
-  it('a count that is not given is left out, never printed as 0', () => {
-    const out = plain(renderSquares(freeReport(), opts({ found: { servers: 2, keyFiles: 1 } })))
-    expect(out[1]).toBe(' Found  2 tool servers · 1 key file')
-    expect(out.join('\n')).not.toMatch(/0 skills|0 sub-agent|0 hooks/)
+  it('a kind found nowhere is left out, and a place that was not read is never printed as 0', () => {
+    const found = [
+      { kind: 'tool servers' as const, project: 1, user: 2 },
+      { kind: 'hooks' as const, project: 0, user: null },
+      { kind: 'key files' as const, project: 1, user: null },
+    ]
+    const out = plain(renderSquares(freeReport(), opts({ found })))
+    expect(out[1]).toBe(' Found  3 tool servers (1 project, 2 user) · 1 key file')
+    expect(out.join('\n')).not.toMatch(/0 hooks|0 key files/)
+  })
+  it('falls back to totals only when the place split does not fit', () => {
+    const found = [{ kind: 'tool servers' as const, project: 1, user: 2 }]
+    const out = plain(renderSquares(freeReport(), opts({ found, columns: 80, rows: 24 })))
+    expect(out[1]).toContain('3 tool servers')
   })
   it('no line at all when nothing was counted', () => {
-    expect(plain(renderSquares(freeReport(), opts({ found: {} }))).join('\n')).not.toMatch(/Found/)
+    expect(plain(renderSquares(freeReport(), opts({ found: [] }))).join('\n')).not.toMatch(/Found/)
   })
 })
 
@@ -423,7 +440,7 @@ describe('properties', () => {
     const r = proReport()
     const lines = plain(renderSquares(r, opts({ tier: 'pro', color: false, unicode: false })))
     for (const d of r.dimensions) {
-      const row = lines.find((l) => l.startsWith(` ${({ permissions: 'Permissions', servers: 'Tool servers and hooks', keys: 'Keys and secrets', sandbox: 'Sandbox', network: 'Network', subagents: 'Sub-agents', plugins: 'Plugins and skills', flaws: 'Known flaws' } as Record<string, string>)[d.id]!} `))!
+      const row = lines.find((l) => l.startsWith(` ${({ network: 'Network and writes' } as Record<string, string>)[d.id] ?? d.name} `))!
       const marks = row.replace(/^.{32}/, '').split(/\s{2,}/)[0]!
       expect(marks.replace(/ /g, '').length).toBe(d.total)
     }
@@ -436,7 +453,7 @@ describe('properties', () => {
       expect(d.ifHighFixed).toBe(d.rating === null ? null : Math.floor((10 * (d.followed + high)) / d.checked))
     }
     const lines = plain(renderSquares(freeReport(), opts()))
-    expect(lines).toContain(' If the 2 high are fixed:  not followed 3 → 1 · Permissions 7 → 10')
+    expect(lines.some((l) => l.startsWith(' If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10'))).toBe(true)
   })
 
   it('a hostile name cannot add a control character, a colour code or a line', () => {
@@ -444,7 +461,7 @@ describe('properties', () => {
     const r = freeReport()
     r.findings[0]!.title = evil
     r.findings[0]!.fix = evil
-    const lines = renderSquares(r, opts({ color: false, header: { agents: [evil], project: evil, when: evil }, found: {}, findingsFile: evil }))
+    const lines = renderSquares(r, opts({ color: false, header: { agents: [evil], project: evil, when: evil }, found: [], findingsFile: evil }))
     // eslint-disable-next-line no-control-regex
     for (const l of lines) expect(l).not.toMatch(/[\u0000-\u001f\u007f-\u009f‪-‮]/)
     expect(lines.join('\n')).toContain('\\x1b')

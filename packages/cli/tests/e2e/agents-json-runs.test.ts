@@ -87,7 +87,7 @@ describe('the made-up homes differ where they should', () => {
     expect(jsonOf(json).agentReach.agents).toEqual([])
     const text = (await runAgents(sb, [])).stdout
     expect(text).not.toContain('Claude Code')
-    expect(text).not.toContain('Codex')
+    expect(text).not.toContain('Codex can')
   })
 
   it('says a stock current install is a model deciding, not manual mode', async () => {

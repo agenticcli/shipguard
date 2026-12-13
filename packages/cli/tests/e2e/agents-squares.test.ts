@@ -32,7 +32,7 @@ describe('the Squares screen on a terminal', () => {
     expect(screen.length).toBeGreaterThan(10)
     expect(screen.length).toBeLessThanOrEqual(30)
     for (const l of screen) expect(Array.from(l).length).toBeLessThanOrEqual(100)
-    expect(screen.some((l) => /^ Permissions\s/.test(l))).toBe(true)
+    expect(screen.some((l) => /^ Agent permissions\s/.test(l))).toBe(true)
     expect(screen.some((l) => /^ Found /.test(l))).toBe(true)
     expect(accountLines(screen)).toEqual([
       ' Free run, not signed in. To sign in: shipguard login',
@@ -128,7 +128,7 @@ describe('the Squares screen on a terminal', () => {
 })
 
 describe('one screen on a wide terminal', () => {
-  const AREAS = ['Permissions', 'Tool servers and hooks', 'Keys and secrets', 'Sandbox', 'Network', 'Sub-agents', 'Plugins and skills', 'Known flaws']
+  const AREAS = ['Agent permissions', 'MCP security', 'Hooks', 'Keys within reach', 'Sandbox', 'Network and writes', 'Sub-agents', 'Plugins and skills', 'Known flaws']
 
   it('prints at most 30 lines for the demo project, each area once, and none of the older blocks', async () => {
     const sb = makeSandbox('demo')

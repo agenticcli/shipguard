@@ -10,6 +10,7 @@
  * Under 80 columns the plain block is used instead (see renderReport).
  */
 import { Chalk } from 'chalk'
+import type { FoundRow } from '../agent-card/found.js'
 import { accountLines, type AccountView } from './account.js'
 import { COLUMNS, RATING_MAX, STATUS_WORDS } from './constants.js'
 import { DIMENSIONS } from './dimensions.js'
@@ -17,16 +18,14 @@ import { renderReport, wrapText } from './render.js'
 import { safeName } from './text.js'
 import type { DimensionId, Report, ReportDimension, ReportFinding, Tier } from './types.js'
 
-/** Counts of what was found in the project, from facts the command already has. A missing count is left out, never printed as 0. */
-export interface Found { servers?: number; hooks?: number; skills?: number; plugins?: number; subagents?: number; keyFiles?: number }
-
 export interface SquaresOptions {
   columns: number
   rows: number
   color: boolean
   unicode: boolean
   tier: Tier
-  found: Found
+  /** What the run found, by kind and place (the report's local facts carry it). Absent or empty = no Found line. */
+  found?: readonly FoundRow[]
   /** Plain lines under the account block (the changes since approval, the not-read line). Cleaned, wrapped to the width and counted in the row budget. */
   notes?: string[]
   /** How many best practices Pro holds in each Pro area, from the signed plan data. Absent = no dim squares and no numbers. */
@@ -47,19 +46,12 @@ const MEDIUM_ROWS = 24
 
 /** Short display names by area id. An area not listed here shows the name the report carries. */
 export const AREA_NAMES: Readonly<Record<string, string>> = {
-  permissions: 'Permissions',
-  servers: 'Tool servers and hooks',
-  keys: 'Keys and secrets',
-  sandbox: 'Sandbox',
-  network: 'Network',
-  subagents: 'Sub-agents',
-  plugins: 'Plugins and skills',
-  flaws: 'Known flaws',
+  network: 'Network and writes',
 }
 
 /** The short names used in the line about what Pro adds. */
 const POINTER_NAMES: Readonly<Record<string, string>> = {
-  permissions: 'permissions', servers: 'tool servers', keys: 'keys', sandbox: 'sandbox', network: 'network', subagents: 'sub-agents', plugins: 'plugins', flaws: 'known flaws',
+  permissions: 'permissions', mcp: 'MCP security', hooks: 'hooks', keys: 'keys', sandbox: 'sandbox', network: 'network', subagents: 'sub-agents', plugins: 'plugins', flaws: 'known flaws',
 }
 
 const areaName = (id: string, fallback: string): string => AREA_NAMES[id] ?? fallback
@@ -349,13 +341,25 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     if (width(left) + 2 + width(right) <= cols) { headerLine = [...left, sp(cols - width(left) - width(right)), ...right]; break }
   }
 
-  // Found: only the counts the command could read; a missing count is left out.
-  const foundItems: Array<[number | undefined, string, string]> = [
-    [o.found.servers, 'tool server', 'tool servers'], [o.found.hooks, 'hook', 'hooks'], [o.found.skills, 'skill', 'skills'],
-    [o.found.plugins, 'plugin', 'plugins'], [o.found.subagents, 'sub-agent file', 'sub-agent files'], [o.found.keyFiles, 'key file', 'key files'],
-  ]
-  const foundTexts = foundItems.filter(([n]) => typeof n === 'number' && Number.isInteger(n) && n >= 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-  const foundLine: Line | null = foundTexts.length === 0 ? null : pick([[sp(1), seg('dim', 'Found  '), seg('', foundTexts.join(` ${dot} `))]], cols)
+  // Found: one line, a kind found nowhere is left out. Where width allows each kind names where it sits (project, home);
+  // a place that was not read is never counted as none (the Not checked line names it).
+  const foundWith = (split: boolean): string[] => (o.found ?? []).flatMap((r) => {
+    const places: Array<readonly [number, string]> = []
+    if (r.project !== null && r.project > 0) places.push([r.project, 'project'])
+    if (r.user !== null && r.user > 0) places.push([r.user, r.kind === 'key files' ? 'home' : 'user'])
+    if (r.local !== undefined && r.local > 0) places.push([r.local, 'this project only'])
+    if (places.length === 0) return []
+    const n = places.reduce((a, p) => a + p[0], 0)
+    const text = `${n} ${n === 1 ? r.kind.replace(/s$/, '') : r.kind}`
+    return [split && places.length > 1 ? `${text} (${places.map((p) => `${p[0]} ${p[1]}`).join(', ')})` : text]
+  })
+  const foundFull = foundWith(true)
+  const foundShort = foundWith(false)
+  const foundLine: Line | null = foundFull.length === 0 ? null
+    : pick([
+      [sp(1), seg('dim', 'Found  '), seg('', foundFull.join(` ${dot} `))],
+      [sp(1), seg('dim', 'Found  '), seg('', foundShort.join(` ${dot} `))],
+    ], cols)
 
   // Legend: the longest wording that fits.
   const m = marks
@@ -399,24 +403,27 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const total = report.dimensions.reduce((n, d) => n + d.total, 0)
   const followed = report.dimensions.reduce((n, d) => n + d.followed, 0)
   const notFollowed = report.dimensions.reduce((n, d) => n + d.notFollowed, 0)
+  // A note is a check that says something without being followed or not (it is not counted in the totals); its text is in the findings file.
+  const noteCount = report.dimensions.reduce((n, d) => n + d.notes, 0)
+  const notesPart: Seg[] = noteCount > 0 ? [seg('dim', ` ${dot} ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}`)] : []
   const totalsFull: Line = [
     sp(1), seg('br', `${checked} of ${total}`), seg('', ' best practices checked: '), seg('ok', `${followed} followed`), seg('', ` ${dot} `), seg(notFollowed > 0 ? 'hi' : 'dim', `${notFollowed} ${STATUS_WORDS.notFollowed}`),
     ...(notFollowed > 0 ? [seg('dim', ` (${sev.high} high ${dot} ${sev.medium} medium ${dot} ${sev.low} low)`)] : []),
+    ...notesPart,
   ]
+  const totalsMid: Line = [sp(1), seg('br', `${checked} of ${total}`), seg('', ' checked: '), seg('ok', `${followed} followed`), seg('', ` ${dot} `), seg(notFollowed > 0 ? 'hi' : 'dim', `${notFollowed} not followed`), ...notesPart]
   const totalsShort: Line = [sp(1), seg('br', `${checked} of ${total}`), seg('', ' checked: '), seg('ok', `${followed} followed`), seg('', ` ${dot} `), seg(notFollowed > 0 ? 'hi' : 'dim', `${notFollowed} not followed`)]
-  const totals = pick([totalsFull, totalsShort], cols)
+  const totals = pick([totalsFull, totalsMid, totalsShort], cols)
 
-  const reasons = [...new Set(report.dimensions.flatMap((d) => d.notChecked.map((n) => clean(n.reason, 40))))]
+  const reasons = [...new Set(report.dimensions.flatMap((d) => d.notChecked.map((n) => clean(n.reason, 80))))]
   const notRun = report.dimensions.reduce((n, d) => n + d.notRun, 0)
   const uncovered = report.dimensions.reduce((n, d) => n + d.uncovered, 0)
-  const notCheckedParts: Line[] = []
-  if (notRun > 0 || reasons.length > 0) {
-    const why = reasons.length === 0 ? '' : `: ${reasons.slice(0, 2).join(', ')}${reasons.length > 2 ? ` and ${reasons.length - 2} more` : ''}`
-    notCheckedParts.push([seg('', `Not checked ${notRun}${why}`)])
-  }
-  if (uncovered > 0) notCheckedParts.push([seg('', `uncovered ${uncovered}: under ${report.options.threshold}% confidence, in the findings file`)])
-  const notCheckedLine: Line | null = notCheckedParts.length === 0 ? null
-    : pick([[sp(1), ...notCheckedParts.flatMap((p, i) => (i === 0 ? p : [seg('dim', ` ${dot} `), ...p]))], [sp(1), ...notCheckedParts[0]!]], cols)
+  // Every reason is named (a place that was not read must be visible); the text wraps to a second row rather than hiding some.
+  const notCheckedTexts: string[] = []
+  if (notRun > 0 || reasons.length > 0) notCheckedTexts.push(`Not checked ${notRun}${reasons.length === 0 ? '' : `: ${reasons.join('; ')}`}`)
+  if (uncovered > 0) notCheckedTexts.push(`uncovered ${uncovered}: under ${report.options.threshold}% confidence, in the findings file`)
+  const notCheckedLines: Line[] = notCheckedTexts.length === 0 ? []
+    : wrapText(notCheckedTexts.join(` ${dot} `), cols - 1, 1, 3).map((t): Line => [seg('', t)])
 
   const ifHigh = ifHighLines(report, o, cols, wide ? 2 : 1)
 
@@ -462,7 +469,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     }
     out.push(...gap())
     out.push(...ifHigh, totals)
-    if (notCheckedLine) out.push(notCheckedLine)
+    out.push(...notCheckedLines)
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
     out.push(...noteLines)
     if (optional.model) out.push(model)

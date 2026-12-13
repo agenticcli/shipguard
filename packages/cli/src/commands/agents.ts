@@ -6,7 +6,7 @@ import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
 import { pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
 import {
-  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type Found, type ReportInput,
+  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type ReportInput,
 } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
@@ -104,17 +104,6 @@ export interface AgentsDeps {
   rows?: RowsDeps
 }
 
-/** The counts the command already has. A count that is not read today is left out (skills and sub-agent files), never shown as 0. */
-function foundCounts(g: Gathered): Found {
-  const s = g.report.localFacts.servers
-  const p = g.project.plugins
-  return {
-    ...(s.read ? { servers: s.servers.length, hooks: s.hooks.length } : {}),
-    ...(p.state === 'enabled' ? { plugins: p.count } : p.state === 'none' ? { plugins: 0 } : {}),
-    ...(g.facts.keyFiles ? { keyFiles: g.facts.keyFiles.names.length } : {}),
-  }
-}
-
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
 export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promise<{ lines: string[]; json: unknown | null; gathered: Gathered | null }> {
   if (o.whatItReads) {
@@ -169,7 +158,8 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
   }
   // The file on disk holds no paid rule text except the open findings (the person's own agent needs them to fix the setup).
-  const notWritten = writeFindingsFile(deps.projectDir ?? process.cwd(), { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
+  // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
+  const notWritten = writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)
@@ -192,7 +182,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     // The Squares screen carries the findings file line, unless the file was not written.
     const header = { agents: g.report.localFacts.agents.map((a) => a.name), project: projectText(deps.projectDir ?? process.cwd(), deps.homeDir ?? homedir()), when: whenText(now) }
     const lines = renderSquares(report, {
-      columns: scr.columns, rows: scr.rows, color: scr.color, unicode: scr.unicode, tier, found: foundCounts(g), header, account,
+      columns: scr.columns, rows: scr.rows, color: scr.color, unicode: scr.unicode, tier, ...(g.report.localFacts.found ? { found: g.report.localFacts.found } : {}), header, account,
       findingsFile: notWritten === null ? FINDINGS_FILE : null, notes,
     })
     if (notWritten !== null) lines.push('', ...wrap(notWritten, SCREEN_WIDTH, 0, 2))
