@@ -13,6 +13,7 @@
  */
 
 import { LOCK_FILE } from '../change-guard/lock.js'
+import { CONSENT_FILE, KEY_FILE } from '../consent.js'
 import { CONTROL_FILES } from './control-files.js'
 import { KEY_FILE_PATHS, whatItReadsJson as keyFilesJson, whatItReadsLines as keyFilesLines, type KeyFileScope } from './cred-presence.js'
 import { TABLE } from './facts/table/index.js'
@@ -23,6 +24,8 @@ import { INSTALL_LINKS, SYSTEM_LINKS } from './version.js'
 
 /** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
 export const FINDINGS_FILE = '.shipguard/agents-report.json'
+/** The one-line ignore file written beside it (through the guarded helper). */
+const GITIGNORE_FILE = '.shipguard/.gitignore'
 
 export type ReadScope = 'project' | 'home' | 'system'
 export type ReadUse = 'read' | 'listed' | 'checked'
@@ -38,7 +41,7 @@ const FOLDER_ROLES = new Set(['agents', 'skills', 'plugins'])
 /** Paths the readers build inline (no shared constant): one place, guarded by the drift test. */
 const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: '.codex/hooks.json', use: 'read', what: 'Codex hooks' },
-  { scope: 'project', path: '.claude/commands/', use: 'listed', what: 'command file names' },
+  { scope: 'project', path: '.claude/commands/', use: 'read', what: 'the command files inside are opened' },
   { scope: 'project', path: '.cursor/rules/', use: 'listed', what: 'rule file names' },
   { scope: 'project', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules; not when the project is untrusted)' },
   { scope: 'home', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
@@ -54,7 +57,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: '.env*', use: 'checked', what: 'names and permissions only: the project folder is listed, an env file is never opened' },
   { scope: 'home', path: '.codex/hooks.json', use: 'read', what: 'Codex hooks' },
   { scope: 'home', path: '.codex/managed_config.toml', use: 'read', what: 'Codex managed settings' },
-  { scope: 'home', path: '.claude/commands/', use: 'listed', what: 'command file names' },
+  { scope: 'home', path: '.claude/commands/', use: 'read', what: 'the command files inside are opened' },
   { scope: 'home', path: '.claude/plugins/installed_plugins.json', use: 'read', what: 'installed plugin records' },
   { scope: 'home', path: '.claude/plugins/known_marketplaces.json', use: 'read', what: 'plugin marketplace records' },
   { scope: 'home', path: '.claude/plugins/*/.git/HEAD', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
@@ -71,14 +74,21 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'system', path: '/etc/codex/requirements.toml', use: 'read', what: 'Codex managed limits' },
 ]
 
+/** Agent and skill folders have their files opened (the header of each is parsed); a plugins folder is only listed. */
+const BODY_ROLES = new Set(['agents', 'skills'])
+
 function controlUse(path: string, roles: readonly string[]): ReadUse {
+  if (roles.some((r) => BODY_ROLES.has(r))) return 'read'
   return path.endsWith('/') || roles.some((r) => FOLDER_ROLES.has(r)) ? 'listed' : 'read'
 }
 
 /** Every path pattern the command may read, built from the reader constants. Key files are listed apart (`KEY_FILE_PATHS`). */
 export function readPaths(): ReadPath[] {
   const out: ReadPath[] = []
-  for (const c of CONTROL_FILES) out.push({ scope: c.scope, path: c.path, use: controlUse(c.path, c.roles), what: `${c.agent === 'codex' ? 'Codex' : 'Claude Code'} ${c.roles.join(', ')}${c.needsTrust ? ' (project told to trust)' : ''}` })
+  for (const c of CONTROL_FILES) {
+    const opened = controlUse(c.path, c.roles) === 'read' && c.path.endsWith('/')
+    out.push({ scope: c.scope, path: c.path, use: controlUse(c.path, c.roles), what: `${c.agent === 'codex' ? 'Codex' : 'Claude Code'} ${c.roles.join(', ')}${opened ? ' (the files inside are opened)' : ''}${c.needsTrust ? ' (project told to trust)' : ''}` })
+  }
   for (const f of INSTRUCTION_FILES) out.push({ scope: 'project', path: f, use: 'read', what: 'instruction file (a fingerprint is kept, not the text)' })
   for (const root of DEP_ROOTS) out.push({ scope: 'project', path: `${root}/`, use: 'listed', what: 'looked at for agent folders inside it (names only)' })
   for (const l of INSTALL_LINKS) out.push({ scope: 'home', path: l, use: 'checked', what: 'where the install link points (Claude Code version)' })
@@ -120,9 +130,11 @@ export function allReadLines(): string[] {
   }
   lines.push(
     'Also: the names (never the values) of key-like variables in your shell, and the agent versions from their install links.',
-    'Written: one findings file in your project and your approval record in the ShipGuard settings folder:',
+    'Written (only these, each only inside your project or the ShipGuard settings folder, never through a link):',
     `  ${FINDINGS_FILE}  (the same JSON \`shipguard agents --json\` prints; replaced each run, read back on the next run to compare)`,
+    `  ${GITIGNORE_FILE}  (one line, \`*\`, so the folder is never committed; written once)`,
     `  ${LOCK_FILE}  (your approval of the setup, in the ShipGuard settings folder)`,
+    `  ${CONSENT_FILE} and ${KEY_FILE}  (your answer to the home-folder question and its seal, in the ShipGuard settings folder)`,
     '',
     ...keyFilesLines(),
   )
@@ -141,7 +153,7 @@ export interface ReadPathsJson {
 
 /** The same list for `--json`. */
 export function allReadJson(): ReadPathsJson {
-  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, LOCK_FILE] }
+  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, GITIGNORE_FILE, LOCK_FILE, CONSENT_FILE, KEY_FILE] }
 }
 
 export { KEY_FILE_PATHS }

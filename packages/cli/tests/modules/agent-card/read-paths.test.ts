@@ -39,8 +39,22 @@ describe('--what-it-reads lists every reader path', () => {
     expect(text).toMatch(/read = opened and parsed/)
     expect(text).toMatch(/presence only = never opened/)
     expect(text).toMatch(/never opens a file/)
-    expect(text).toMatch(/Written:/)
+    expect(text).toMatch(/Written \(only these/)
     expect(text).toContain(FINDINGS_FILE)
+  })
+
+  it('agent, skill and command folders are marked as opened, and every written file is named', () => {
+    const j = allReadJson()
+    const use = (path: string, scope: string) => j.reads.find((r) => r.path === path && r.scope === scope)?.use
+    expect(use('.claude/agents/', 'project')).toBe('read')
+    expect(use('.claude/skills/', 'project')).toBe('read')
+    expect(use('.claude/commands/', 'project')).toBe('read')
+    expect(CONTROL_FILES.filter((c) => c.agent === 'codex' && c.roles.includes('agents')).length).toBeGreaterThan(0)
+    for (const c of CONTROL_FILES.filter((x) => x.roles.includes('agents') || x.roles.includes('skills'))) expect(use(c.path, c.scope), c.path).toBe('read')
+    for (const w of ['.shipguard/.gitignore', 'consent.json', 'consent.key']) {
+      expect(j.writes).toContain(w)
+      expect(text).toContain(w)
+    }
   })
 
   it('the JSON carries the same paths, the key files and the written files', () => {

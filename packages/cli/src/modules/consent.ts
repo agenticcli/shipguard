@@ -20,8 +20,8 @@ import { detectCi } from '../core/telemetry.js'
 import { logger } from '../utils/logger.js'
 import type { ConsentScope } from './types.js'
 
-const CONSENT_FILE = 'consent.json'
-const KEY_FILE = 'consent.key'
+export const CONSENT_FILE = 'consent.json'
+export const KEY_FILE = 'consent.key'
 const MAX_BYTES = 8 * 1024
 
 export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
