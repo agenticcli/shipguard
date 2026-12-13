@@ -414,7 +414,9 @@ export function buildCoverageJson(
     : { discovered: filesScanned, scanned: filesScanned, truncated: false, mode: 'full' }
   return {
     ...named,
-    complete: reasons.length === 0,
+    // Stop-class reasons only (the same set that makes `degraded` true): a note-class file (unknown binary, symlink) stays
+    // listed in `notScanned` with class "note" and does not make coverage incomplete, so complete:false never goes with proceed.
+    complete: reasons.every((r) => degradeClassOf(r.code) !== 'stop'),
     notScanned: buildNotScanned(coverage, reasons),
     ignoredTestValues,
   }
@@ -588,15 +590,12 @@ export function decideAgentAction(i: {
   value: Recommendation
   blockingCount: number
   degraded: boolean
-  /** Some file was not scanned for a note-class reason: `coverage.complete` is false, so the action is never proceed. */
-  coverageIncomplete?: boolean
   steps: NextStep[]
   sinceLastRun: SinceLastRun | null
 }): AgentAction {
   if (maxRepeatRuns(i.sinceLastRun) >= 2 && i.blockingCount > 0) return 'ask_human'
   if (i.degraded) return i.steps.some((s) => s.kind === 'coverage' && s.askUser === true) ? 'ask_human' : 'fix_and_rerun'
   if (i.value === 'DO_NOT_SHIP') return 'fix_and_rerun'
-  if (i.coverageIncomplete) return 'ask_human'
   return 'proceed'
 }
 

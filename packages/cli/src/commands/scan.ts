@@ -1046,7 +1046,7 @@ async function runScan(ctx: {
     install: { agent: nextAgent, gateInstalled: gate.state !== 'none', hookStale: gate.state === 'stale' || healthWarnings.some((w) => w.code === 'HOOK_STALE') },
     reportMarkdown: scanOptions.reportPath,
   })
-  const agentAction = decideAgentAction({ value: verdictValue, blockingCount, degraded: result.degraded === true, coverageIncomplete: reasons.length > 0, steps, sinceLastRun })
+  const agentAction = decideAgentAction({ value: verdictValue, blockingCount, degraded: result.degraded === true, steps, sinceLastRun })
   const marks = { pitch: false, usage: false, receipt: false }
 
   // The schema-7 result object: the SAME object goes to stdout (--json) and to the run's JSON record.

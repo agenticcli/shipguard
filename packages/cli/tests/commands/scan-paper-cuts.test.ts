@@ -58,12 +58,14 @@ describe('scan header names the project', () => {
 describe('DO_NOT_TRACK prints and writes nothing about a usage ping', () => {
   const CLEAN = { 'package.json': '{"name":"fixture"}', 'ok.js': 'const ok = 1\n' }
 
-  it('first run with DO_NOT_TRACK=1: no usage-ping text, no marker file', async () => {
+  it('first run with DO_NOT_TRACK=1: still names what was written, no usage-ping text', async () => {
     const home = freshHome()
     const r = await runCli(['scan', mkTree(CLEAN)], { env: { HOME: home, DO_NOT_TRACK: '1', SHIPGUARD_TELEMETRY: '' } })
     expect(stripAnsi(r.stdout + r.stderr).toLowerCase()).not.toContain('usage-ping')
     expect(stripAnsi(r.stdout + r.stderr).toLowerCase()).not.toContain('usage ping')
-    expect(existsSync(join(home, '.config', 'shipguard', '.welcomed'))).toBe(false)
+    expect(stripAnsi(r.stderr)).toContain('wrote .shipguard/ (reports, history; ignored by git)')
+    expect(existsSync(join(home, '.config', 'shipguard', 'telemetry-first-run-sent'))).toBe(false)
+    expect(existsSync(join(home, '.config', 'shipguard', 'telemetry.json'))).toBe(false)
   })
 
   it('first run without it still prints the write line (unchanged)', async () => {
@@ -72,20 +74,27 @@ describe('DO_NOT_TRACK prints and writes nothing about a usage ping', () => {
   })
 })
 
-describe('incomplete coverage never says proceed', () => {
-  it('a file of unknown type that was not scanned: coverage.complete false means agentAction is not proceed', async () => {
+describe('coverage.complete false never goes with proceed', () => {
+  it('a note-class unscanned file stays listed as a note, coverage stays complete, action stays proceed', async () => {
     const dir = mkTree({
       'package.json': '{"name":"fixture"}',
       'ok.js': 'const ok = 1\n',
       'blob.dat': Buffer.from([0, 1, 2, 3, 0, 255, 254, 0, 9, 8, 7, 0, 1, 2, 3, 0]),
     })
     const r = await runCli(['scan', dir, '--json'], { env: { HOME: freshHome() } })
-    expect(r.json).toBeDefined()
+    expect(r.json?.coverage.complete).toBe(true)
+    expect(r.json?.coverage.notScanned.some((e: { class: string }) => e.class === 'note')).toBe(true)
+    expect(r.json?.agentAction).toBe('proceed')
+  })
+
+  it('a stop-class gap (a source file that is not valid UTF-8) means complete false and not proceed', async () => {
+    const dir = mkTree({ 'package.json': '{"name":"fixture"}', 'ok.js': 'const ok = 1\n', 'bad.js': Buffer.from([0x63, 0x6f, 0x6e, 0x73, 0x74, 0x20, 0xff, 0xfe, 0xc3, 0x28, 0x0a]) })
+    const r = await runCli(['scan', dir, '--json'], { env: { HOME: freshHome() } })
     expect(r.json?.coverage.complete).toBe(false)
     expect(r.json?.agentAction).not.toBe('proceed')
   })
 
-  it('complete coverage on a clean folder still says proceed', async () => {
+  it('complete:false and proceed never appear together; a clean folder is complete and proceeds', async () => {
     const dir = mkTree({ 'package.json': '{"name":"fixture"}', 'ok.js': 'const ok = 1\n' })
     const r = await runCli(['scan', dir, '--json'], { env: { HOME: freshHome() } })
     expect(r.json?.coverage.complete).toBe(true)

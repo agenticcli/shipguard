@@ -546,11 +546,12 @@ function getShipguardConfigDir(): string {
 /** The one shared write notice. */
 export const WRITE_NOTICE = 'wrote .shipguard/ (reports, history; ignored by git) and ~/.config/shipguard/ (usage-ping id)'
 
+/** The write notice for a run with usage pings off: disk writes only, nothing about a usage ping. */
+export const WRITE_NOTICE_NO_PING = 'wrote .shipguard/ (reports, history; ignored by git) and ~/.config/shipguard/ (first-run marker)'
+
 export function welcomeBanner(configDir?: string): string {
   // Safe mode writes nothing under ~/.config: no marker, and no banner either.
   if (isSafeMode()) return ''
-  // Usage pings are off (DO_NOT_TRACK, SHIPGUARD_TELEMETRY=0): nothing about a usage ping is printed or written.
-  if (!shouldSendTelemetry()) return ''
   const dir = configDir ?? getShipguardConfigDir()
   const marker = join(dir, '.welcomed')
 
@@ -565,7 +566,8 @@ export function welcomeBanner(configDir?: string): string {
     // Non-fatal: if we can't write the marker, just show the text every time
   }
 
-  return WRITE_NOTICE
+  // Usage pings are off (DO_NOT_TRACK, SHIPGUARD_TELEMETRY=0): the notice still names what was written, but not a usage-ping id.
+  return shouldSendTelemetry() ? WRITE_NOTICE : WRITE_NOTICE_NO_PING
 }
 
 // ---------------------------------------------------------------------------
