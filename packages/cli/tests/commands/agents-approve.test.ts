@@ -5,7 +5,7 @@ import { Command } from 'commander'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentsApproveCommand, runApprove } from '../../src/commands/agents-approve.js'
 import { checkSetup, lockPath, readLock } from '../../src/modules/change-guard/index.js'
-import { baseFacts, edit } from '../helpers/setup-facts.js'
+import { baseFacts, claude, edit } from '../helpers/setup-facts.js'
 
 let dir: string
 beforeEach(() => {
@@ -85,7 +85,7 @@ describe('agents approve: in a terminal', () => {
     expect(quiet.lines.join('\n')).not.toContain('could rewrite this lock')
     const silent = () => edit(baseFacts(), (c) => (c.cells.runPrograms = { value: 'silent', judged: true, sandboxed: false }))
     const out = await runApprove(silent, {}, base())
-    expect(out.lines.join('\n')).toContain('an agent here can run programs or write outside the project without asking, so it could rewrite this lock')
+    expect(out.lines.join('\n')).toContain('an agent here can run programs without asking, so it could rewrite this lock')
   })
 
   it('shows the changes against the old lock before asking, and says when the old lock cannot be trusted', async () => {
@@ -102,5 +102,28 @@ describe('agents approve: in a terminal', () => {
     expect(out.lines.join('\n')).toContain('cannot be trusted')
     expect(out.approved).toBe(true)
     expect(readLock(dir).state).toBe('ok')
+  })
+
+  it('prints names read from settings safely: no control characters, a bounded length', async () => {
+    const ESC = String.fromCharCode(27)
+    const evil = () => ({ agents: [claude({ id: `claude${ESC}[2K${ESC}[1A\rApprove? [y/N] y${'x'.repeat(500)}` })] })
+    const seen: string[] = []
+    const out = await runApprove(evil, {}, { ...base(), ask: async () => false, print: (l) => seen.push(l) })
+    for (const l of [...seen, ...out.lines]) {
+      expect(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(l), l).toBe(false)
+      expect(l.length).toBeLessThanOrEqual(400)
+    }
+    expect(seen.join('\n')).toContain('\\x1b[2K')
+  })
+
+  it('a project that was never approved reads like a first approval, and a second project keeps the first', async () => {
+    const a = () => ({ ...baseFacts(), project: '/work/a' })
+    const b = () => ({ ...baseFacts(), project: '/work/b' })
+    await runApprove(a, {}, base())
+    const out = await runApprove(b, {}, base())
+    expect(out.lines[0]).toMatch(/^approving \d+ items across /)
+    expect(out.approved).toBe(true)
+    expect(checkSetup(a(), { dir }).state).toBe('quiet')
+    expect(checkSetup(b(), { dir }).state).toBe('quiet')
   })
 })
