@@ -64,6 +64,12 @@ describe('plugin.bin-shadows-path', () => {
     const names = Array.from({ length: 41 }, (_, n) => `zz-p${n}`)
     expect(valuesOf(installed(names), KEY, { pathEnv: PATHDIR })).toEqual([])
   })
+  it('no fact past 100 program names across all plugins (each plugin under its own cap)', () => {
+    const plugs = ['zz-a', 'zz-b', 'zz-c']
+    const many: Files = { ...installed(plugs) }
+    for (const p of plugs) for (let n = 0; n < 40; n++) many[`${folderOf(p)}/bin/${p}-${n}`] = 'x'
+    expect(valuesOf(many, KEY, { pathEnv: PATHDIR })).toEqual([])
+  })
   it('false is not claimed when PATH has more than 40 folders and nothing was found in the first 40', () => {
     const dirs = Array.from({ length: 41 }, (_, n) => `/zz/d${n}`).join(':')
     expect(valuesOf(withBin(), KEY, { pathEnv: dirs })).toEqual([])

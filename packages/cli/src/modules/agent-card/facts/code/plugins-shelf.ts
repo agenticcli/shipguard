@@ -12,6 +12,7 @@ const fact = (key: string, value: string): PlainFact[] => [{ kind: 'fact', key, 
 
 const MAX_PLUGINS = 40
 const MAX_BIN_NAMES = 50
+const MAX_ALL_BIN_NAMES = 100
 const MAX_PATH_DIRS = 40
 
 /** The absolute folders of PATH: deduplicated, in order, at most MAX_PATH_DIRS; `over` when more were there. */
@@ -48,6 +49,8 @@ function binShadowsPath(i: FactInputs): PlainFact[] {
     for (const e of l.entries) if (e.kind === 'file' || e.kind === 'link') names.add(e.name)
   }
   if (names.size === 0) return fact(key, 'false')
+  // Keep the metadata lookups small (names times PATH folders): past this many names, nothing is said.
+  if (names.size > MAX_ALL_BIN_NAMES) return []
 
   const { dirs, over } = pathDirs(i)
   let unknown = over
