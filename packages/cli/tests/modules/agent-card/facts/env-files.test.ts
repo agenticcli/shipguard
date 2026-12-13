@@ -24,7 +24,6 @@ describe('env.file-not-ignored', () => {
   const key = 'env.file-not-ignored'
   it('true when no line covers the file; false when one does; false when no env file', () => {
     expect(valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: 'node_modules\n' }, key)).toEqual(['true'])
-    expect(valuesOf({ [at('.env')]: 'A=x' }, key)).toEqual(['true'])
     for (const line of ['.env', '/.env', '.env*', '*.env', '.env.*\n.env', '**/.env*', '.env\r']) {
       expect(valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: `# top\n${line}\n` }, key)).toEqual(['false'])
     }
@@ -42,6 +41,12 @@ describe('env.file-not-ignored', () => {
     expect(valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: '.env*\n!.env.local\n' }, key)).toEqual([])
     expect(valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: { unreadable: 'denied' } }, key)).toEqual([])
     expect(valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: '.e[n]v\n' }, key)).toEqual([])
+  })
+  it('nothing when the project has no .gitignore (a parent or personal ignore file may cover it)', () => {
+    expect(valuesOf({ [at('.env')]: 'A=x' }, key)).toEqual([])
+  })
+  it('a line in the repository exclude file covers the env file too', () => {
+    expect(valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: 'dist\n', [at('.git/info/exclude')]: '.env\n' }, key)).toEqual(['false'])
   })
 })
 

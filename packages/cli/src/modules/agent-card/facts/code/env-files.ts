@@ -131,9 +131,14 @@ function fileNotIgnored(i: FactInputs): PlainFact[] {
   const s = scan(i)
   if (s.root === null || s.root.cut) return []
   if (s.real.length === 0) return fact('env.file-not-ignored', 'false')
+  // No root .gitignore: the folder may not be a git project, or a parent or personal ignore file may cover the env files.
+  // Neither can be told from here, so nothing is said.
   const g = i.reader.readText(`${i.projectRoot}/.gitignore`)
-  if (g.state !== 'ok' && g.state !== 'missing') return []
-  const lines = g.state === 'ok' ? g.text.split('\n').map((l) => l.replace(/\r$/, '').replace(/(?<!\\)\s+$/, '')).filter((l) => l !== '' && !l.startsWith('#')) : []
+  if (g.state !== 'ok') return []
+  // The repository's own exclude file counts as well (absent or unreadable adds nothing).
+  const x = i.reader.readText(`${i.projectRoot}/.git/info/exclude`)
+  const text = x.state === 'ok' ? `${g.text}\n${x.text}` : g.text
+  const lines = text.split('\n').map((l) => l.replace(/\r$/, '').replace(/(?<!\\)\s+$/, '')).filter((l) => l !== '' && !l.startsWith('#'))
   if (lines.some((l) => l.startsWith('!') && /env/i.test(l))) return []
   const positive = lines.filter((l) => !l.startsWith('!'))
   let unknown = false

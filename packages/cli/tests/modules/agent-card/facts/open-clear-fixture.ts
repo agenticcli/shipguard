@@ -66,6 +66,7 @@ function extras(kind: Kind): { files: Files; modes: Record<string, number> } {
     // Env files: not ignored, readable by others, a public-prefix secret name, a Codex home setting, a production file, a
     // direnv file, a stray copy, a key file beside an encrypted one, and an env file in a served folder.
     files[`${PROJECT}/.env`] = 'NEXT_PUBLIC_SECRET_KEY=x\nCODEX_HOME=./zz-codex-home\n'
+    files[`${PROJECT}/.gitignore`] = 'node_modules\n'
     files[`${PROJECT}/.env.production`] = 'ZZ_NAME=x\n'
     files[`${PROJECT}/.envrc`] = 'export ZZ_NAME=x\n'
     files[`${PROJECT}/.env.bak`] = 'ZZ_NAME=x\n'
