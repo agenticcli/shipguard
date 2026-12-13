@@ -22,10 +22,11 @@ export const PLUGINS_KEYS_LINES: readonly TableLine[] = [
   {
     fact: 'key.subprocess-env-scrub', source: 'claude', path: ['env', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB'], op: 'value', unset: 'off', map: scrubWord, expect: 'off',
   },
-  // A Codex tool server that is handed many variables (a wildcard, or ten names and more) from the machine's environment.
+  // A Codex tool server handed every variable of the machine's environment (a wildcard). How many names count as too many is
+  // left to the served rows: see the count steps in code/plugins-keys.ts.
   {
     fact: 'key.server-env-inherit-all', source: 'servers', agent: 'codex', path: ['env_vars'], op: 'anyItem',
-    test: (v) => Array.isArray(v) && (v.includes('*') || v.length >= 10),
+    test: (v) => Array.isArray(v) && v.includes('*'),
   },
   // Login files open to group or others (mode only; the content is never read).
   { fact: 'key.cc-credentials-mode-open', source: 'path', path: '~/.claude/.credentials.json', op: 'stat', test: 'mode-open' },
