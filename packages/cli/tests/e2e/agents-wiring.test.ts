@@ -142,8 +142,10 @@ describe('served rows', () => {
     // The reply is genuinely signed, but for another request: the real verifier refuses it.
     const refused = await runInProcess(sb, { rows: servedRows(undefined, [], true).deps })
     expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('paid rows were not loaded (the reply could not be verified)')
-    expect(refused.lines.join('\n')).not.toMatch(/\[Pro\]|zz-run-any|Made-up fix/)
-    expect(refused.lines.join('\n')).toContain('With Pro: ')
+    expect(refused.lines.join('\n')).not.toMatch(/Rulebook: loaded|zz-run-any|Made-up fix/)
+    // Signed in: still a Pro report, with each Pro area saying the rulebook was not loaded (no upgrade line for a paying user).
+    expect(refused.lines.join('\n')).not.toContain('With Pro: ')
+    expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('Not checked: rulebook not loaded')
     const thrown = await runInProcess(sb, { json: true, rows: { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } } })
     expect((thrown.json as { paidRows: unknown }).paidRows).toEqual({ state: 'not-loaded', reason: 'the service could not be reached' })
   })
@@ -158,7 +160,7 @@ describe('served rows', () => {
     const out = await runInProcess(sb, { rows: servedRows(undefined, [], false, true, tamper).deps })
     const text = out.lines.join(' ').replace(/\s+/g, ' ')
     expect(text).toContain('paid rows were not loaded')
-    expect(out.lines.join('\n')).not.toMatch(/\[Pro\]|zz-run-any|Made-up fix/)
+    expect(out.lines.join('\n')).not.toMatch(/Rulebook: loaded|zz-run-any|Made-up fix/)
     const j = (await runInProcess(sb, { json: true, rows: servedRows(undefined, [], false, true, tamper).deps })).json as { paidRows: { state: string } }
     expect(j.paidRows.state).toBe('not-loaded')
   })

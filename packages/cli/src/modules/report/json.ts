@@ -20,7 +20,9 @@ export interface ReportJson {
   lastRun: Report['lastRun']
 }
 
-export type ReportJsonDimension = Omit<ReportDimension, 'checks'> & { checks: ReportCheck[] }
+/** A check as written to disk may be reduced to its id and status (see `reportForDisk`). */
+export type ReportJsonCheck = Pick<ReportCheck, 'id' | 'status'> & Partial<Omit<ReportCheck, 'id' | 'status'>>
+export type ReportJsonDimension = Omit<ReportDimension, 'checks'> & { checks: ReportJsonCheck[] }
 
 const finding = (f: ReportFinding): ReportFinding => ({
   id: f.id, ids: [...f.ids], dimension: f.dimension, practice: f.practice, title: f.title, status: f.status, severity: f.severity,
@@ -36,6 +38,24 @@ const dimension = (d: ReportDimension): ReportJsonDimension => ({
   ...(d.rulebookChecks !== undefined ? { rulebookChecks: d.rulebookChecks } : {}),
   checks: d.checks.map((c) => ({ id: c.id, practice: c.practice, status: c.status, ...(c.reason !== undefined ? { reason: c.reason } : {}), ...(c.note ? { note: true } : {}) })),
 })
+
+/**
+ * The report as it is stored in the findings file. Paid rules are never kept on disk, so a served check that is followed,
+ * clear, skipped, ignored or below the confidence threshold is written as its id and status only. A served check that is
+ * not followed is a finding the person's own coding agent needs to fix the setup: it stays in full. Nothing else of the
+ * rulebook is written. `servedIds` are the ids of every served row this run.
+ */
+export function reportForDisk(json: ReportJson, servedIds: ReadonlySet<string>): ReportJson {
+  const served = (id: string): boolean => servedIds.has(id)
+  return {
+    ...json,
+    dimensions: json.dimensions.map((d) => ({
+      ...d,
+      checks: d.checks.map((c) => (served(c.id) && c.status !== 'not-followed' ? { id: c.id, status: c.status } : c)),
+    })),
+    findings: json.findings.filter((f) => !(f.source === 'row' && f.status !== 'not-followed')),
+  }
+}
 
 export function reportJson(report: Report): ReportJson {
   return {

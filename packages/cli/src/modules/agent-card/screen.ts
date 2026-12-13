@@ -643,6 +643,22 @@ export function paidRowsJson(view: PaidRowsView): Record<string, unknown> {
   return { state: 'loaded', open: view.open.map(rowJson), clear: view.clear.map(rowJson), ignored: view.ignored }
 }
 
+/**
+ * The `paidRows` object as it is stored in the findings file. Paid rules are never kept on disk: an open row (a finding the
+ * person's own coding agent needs to fix the setup) stays in full; a clear row is its id and status only; skipped and
+ * ignored rows are not written (ignored stays a count).
+ */
+export function paidRowsDiskJson(view: PaidRowsView): Record<string, unknown> {
+  if (view.state !== 'loaded') return paidRowsJson(view)
+  return { state: 'loaded', open: view.open.map(rowJson), clear: view.clear.map((r) => ({ id: printable(r.id), status: 'clear' })), ignored: view.ignored }
+}
+
+/** The ids of every served row of this run (open, clear and skipped): the report uses them to tell served checks from code checks. */
+export function servedRowIds(view: PaidRowsView): Set<string> {
+  if (view.state !== 'loaded') return new Set()
+  return new Set([...view.open, ...view.clear, ...(view.skipped ?? [])].map((r) => r.id))
+}
+
 // ---------------------------------------------------------------------------------------------
 // Order
 // ---------------------------------------------------------------------------------------------

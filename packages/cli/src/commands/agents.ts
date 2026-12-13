@@ -5,13 +5,13 @@ import { Command } from 'commander'
 import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
 import { pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
-import { buildReport, renderReport, reportJson, type ReportInput } from '../modules/report/index.js'
+import { buildReport, renderReport, reportForDisk, reportJson, type ReportInput } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
   agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderCheckLines, renderDoorLines,
-  renderPaidRows, renderReachScreen, renderRows, SCREEN_WIDTH, wrap,
+  paidRowsDiskJson, renderPaidRows, renderReachScreen, renderRows, SCREEN_WIDTH, servedRowIds, wrap,
 } from '../modules/agent-card/screen.js'
 import { checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
@@ -89,11 +89,12 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   else if (refusal !== null) refusal = `${refusal} Not checked: ${notRead.join(', ')}.`
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), deps.rows, deps.homeDir)
-  // The report: rated on what this run read. Pro only when the served rows were loaded; a fetch that failed closed is not Pro.
+  // The report: rated on what this run read. Signed in is Pro: when the rows did not load (offline, not verified, no rulebook)
+  // the report is still Pro and every Pro area says the rulebook was not loaded. Signed out, or safe mode, is Free.
   const reportRows: ReportInput['rows'] =
     paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : paid.state === 'not-loaded' ? 'not-loaded' : null
   const report = buildReport({
-    tier: paid.state === 'loaded' ? 'pro' : 'free',
+    tier: paid.state === 'off' ? 'free' : 'pro',
     localFacts: g.report.localFacts,
     doors: g.report.doors,
     keyFiles: g.report.keyFiles,
@@ -105,7 +106,8 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
   }
-  const notWritten = writeFindingsFile(deps.projectDir ?? process.cwd(), full)
+  // The file on disk holds no paid rule text except the open findings (the person's own agent needs them to fix the setup).
+  const notWritten = writeFindingsFile(deps.projectDir ?? process.cwd(), { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)

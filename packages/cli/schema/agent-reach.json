@@ -458,10 +458,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "practice", "status"],
+            "required": ["id", "status"],
             "properties": {
               "id": { "type": "string", "minLength": 1 },
-              "practice": { "type": "string", "minLength": 1 },
+              "practice": { "description": "Left out of the findings file for a served check that is not an open finding: that file keeps no paid rule text.", "type": "string", "minLength": 1 },
               "status": { "enum": ["followed", "not-followed", "uncovered", "not-checked"] },
               "reason": { "type": "string" },
               "note": { "type": "boolean" }

@@ -8,6 +8,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { validateDefinition } from '../modules/agent-card/schema-check.js'
 import { ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent } from './helpers/agents-harness.js'
 import { DEMO_ROWS, runInProcess, servedRows } from './helpers/agents-inproc.js'
+import type { RowsDeps } from '../../src/commands/agents-rows.js'
+import { ProFetchError } from '../../src/core/pro-scanner.js'
+import { reportForDisk, type ReportJson } from '../../src/modules/report/index.js'
 
 vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
 vi.setConfig({ testTimeout: 60_000 })
@@ -147,17 +150,72 @@ describe('the report block, Pro, in this process', () => {
     expect(body.report.dimensions).toHaveLength(8)
     expect(validateDefinition('report', body.report)).toEqual([])
     expect(validateDefinition('doors', body.doors)).toEqual([])
-    expect(JSON.parse(readFileSync(`${sb.project}/${FILE}`, 'utf8'))).toEqual(JSON.parse(JSON.stringify(body)))
+    // On disk: the same JSON after the reduction (served checks that are not open findings keep id and status only).
+    const stdout = JSON.parse(JSON.stringify(body)) as Record<string, unknown> & { report: ReportJson; paidRows: { clear: Array<{ id: string }> } }
+    const disk = JSON.parse(readFileSync(`${sb.project}/${FILE}`, 'utf8')) as typeof stdout
+    const reduced = {
+      ...stdout,
+      paidRows: { ...stdout.paidRows, clear: stdout.paidRows.clear.map((r) => ({ id: r.id, status: 'clear' })) },
+      report: reportForDisk(stdout.report, new Set(DEMO_ROWS.map((r) => r['id'] as string))),
+    }
+    expect(disk).toEqual(reduced)
+    expect(validateDefinition('report', disk.report)).toEqual([])
+    // The open rows are in full (the person's own agent fixes the setup from them).
+    expect(JSON.stringify(disk)).toContain('Made-up fix: narrow the always-allow rule.')
+    expect(disk.report.findings.some((f) => f.source === 'row')).toBe(true)
   })
 
-  it('a rows fetch that failed closed stays a Free report, and says the rulebook was not loaded', async () => {
+  it('keeps no text of a clear paid row on disk: its id and status only', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const bad = await runInProcess(sb, { json: true, rows: servedRows(DEMO_ROWS, [], true).deps })
-    const body = bad.json as { report: { tier: string; dimensions: unknown[] } }
-    expect(body.report.tier).toBe('free')
-    expect(body.report.dimensions).toHaveLength(3)
-    expect(validateDefinition('report', body.report)).toEqual([])
+    const j = (await runInProcess(sb, { json: true, rows: servedRows(DEMO_ROWS).deps })).json as { paidRows: { clear: Array<{ id: string; fix?: string; evidence: string }> } }
+    const clear = j.paidRows.clear
+    expect(clear.map((r) => r.id)).toEqual(['zz-codex-net'])
+    expect(clear[0]!.fix).toBe('Made-up fix text.')
+    const raw = readFileSync(`${sb.project}/${FILE}`, 'utf8')
+    expect(raw).not.toContain('Made-up fix text.')
+    const disk = JSON.parse(raw) as { paidRows: { clear: unknown[] }; report: ReportJson }
+    expect(disk.paidRows.clear).toEqual([{ id: 'zz-codex-net', status: 'clear' }])
+    // Wherever the clear row shows up in the report it is id and status only.
+    const checks = disk.report.dimensions.flatMap((d) => d.checks).filter((c) => c.id === 'zz-codex-net')
+    for (const c of checks) expect(Object.keys(c).sort()).toEqual(['id', 'status'])
+    // Skipped, ignored and below-threshold served checks: id and status only too.
+    for (const c of disk.report.dimensions.flatMap((d) => d.checks)) {
+      if (DEMO_ROWS.some((r) => r['id'] === c.id) && c.status !== 'not-followed') expect(Object.keys(c).sort()).toEqual(['id', 'status'])
+    }
+    // The stdout JSON still carries the full row.
+    expect(JSON.stringify(j)).toContain('Made-up fix text.')
+  })
+
+  it.each([
+    ['the fetch failed', (): RowsDeps => ({ signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } })],
+    ['the reply was for another request', (): RowsDeps => servedRows(DEMO_ROWS, [], true).deps],
+    ['the reply has no rows switch', (): RowsDeps => servedRows(DEMO_ROWS, [], false, false).deps],
+  ])('signed in but the paid rows did not load (%s): a Pro report that says the rulebook was not loaded, with no upgrade line', async (_n, rows) => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const j = (await runInProcess(sb, { json: true, rows: rows() })).json as { report: ReportJson; paidRows: { state: string } }
+    expect(j.paidRows.state).toBe('not-loaded')
+    expect(j.report.tier).toBe('pro')
+    expect(j.report.upgrade).toBeNull()
+    expect(j.report.rows).toBeNull()
+    expect(j.report.dimensions).toHaveLength(8)
+    for (const d of j.report.dimensions.filter((x) => x.tier === 'pro')) {
+      expect(d.rating).toBeNull()
+      expect(d.notChecked.some((n) => n.reason === 'rulebook not loaded')).toBe(true)
+    }
+    expect(validateDefinition('report', j.report)).toEqual([])
+    const text = (await runInProcess(sb, { rows: rows() })).lines
+    expect(reportBlock(text).join('\n')).not.toContain('With Pro:')
+    expect(reportBlock(text).filter((l) => l.includes('Not checked: rulebook not loaded')).length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('signed out stays a Free report with the upgrade line', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const j = (await runInProcess(sb, { json: true })).json as { report: ReportJson }
+    expect(j.report.tier).toBe('free')
+    expect(j.report.upgrade).toEqual({ areas: 5 })
   })
 
   it('three identical Pro runs are identical', async () => {
