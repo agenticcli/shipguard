@@ -27,7 +27,7 @@
  *     read-only, so a project with no trust entry gives both cases.
  *   - /etc/codex/requirements.toml allowed_* lists: an effective value they do not allow is not judged.
  *   - read scope under the sandbox is not documented, so readKeyFiles is judged only for danger-full-access.
- *   - execution-policy `rules` are not read.
+ *   - execution-policy `rules` are read by depth-codex.ts when the reader can list folders (else they are not read).
  *
  * Anything the files cannot settle (unreadable or unknown values, unknown version, untrusted project) is printed as
  * "not judged" or as both cases, never as a clean bill.
@@ -41,6 +41,8 @@ import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
 import { atLeast, packageFileVersion, parseVersion } from './version.js'
+import { applyCodexDepth } from './depth-codex.js'
+import type { DepthFacts } from './depth-common.js'
 
 /** From this Codex version `--profile` no longer reads `[profiles.x]` and the top-level `profile` selector is gone. */
 const PROFILES_REMOVED_IN = '0.134.0'
@@ -680,15 +682,16 @@ function insideGit(reader: ReachReader, projectRoot: string): boolean | null {
 }
 
 /** The Codex resolver: reads the config files and the install link, then resolves. */
-export const codexResolver: Resolver<CodexFacts> = {
+export const codexResolver: Resolver<CodexFacts & DepthFacts> = {
   id: 'codex',
   resolve(reader, ctx) {
     const { layers, managedLayer } = readCodexLayers(reader, ctx)
     const version = codexVersion(reader, ctx.home, ctx.platform)
-    return resolveCodex({
+    const base = resolveCodex({
       layers, version, home: ctx.home, projectRoot: ctx.projectRoot, platform: ctx.platform,
       gitRepo: ctx.platform === 'win32' ? false : insideGit(reader, ctx.projectRoot), managedLayer,
       ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}),
     })
+    return applyCodexDepth(base, reader, ctx, layers)
   },
 }

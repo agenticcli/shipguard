@@ -473,10 +473,10 @@ describe('version and facts', () => {
     expect(facts.mcpServers.map((m) => m.name).sort()).toEqual(['docs', 'local'])
     expect(JSON.stringify(facts)).not.toContain('sekret-value')
   })
-  it('notes that launch flags and execution-policy rules are not read', () => {
+  it('notes that launch flags are not read; saved rules are read now, so that note is gone', () => {
     const { facts } = run(trustedRepo())
     expect(facts.notes.join(' ')).toMatch(/launch flags/)
-    expect(facts.notes.join(' ')).toMatch(/rules/)
+    expect(facts.notes).not.toContain('execution-policy rules are not read')
   })
   it('the resolver id is codex', () => {
     expect(codexResolver.id).toBe('codex')

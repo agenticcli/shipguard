@@ -18,7 +18,7 @@
  */
 import type { AgentId, ControlFile } from './control-files.js'
 import { configFilesOf, writerProtects } from './control-files.js'
-import type { Resolution, ReachReader, Source } from './axes.js'
+import type { DirList, Resolution, ReachReader, Source } from './axes.js'
 import type { ClaudeFacts, RuleFact } from './resolve-claude.js'
 import type { CodexFacts } from './resolve-codex.js'
 import { classifyLaunch, type LaunchForm } from './launch-forms.js'
@@ -106,9 +106,6 @@ export interface ProjectAdds {
   projectRoot: string
 }
 
-/** The result of listing one folder: its file names, "missing" (it does not exist), or "unreadable" (a link, or a listing error). */
-export type DirList = { state: 'ok'; names: string[] } | { state: 'missing' } | { state: 'unreadable'; why: string }
-
 /** A reader that can also list the file names in one folder (names only; a link is never followed). */
 export interface ListingReader extends ReachReader {
   listDir(absDir: string): DirList
@@ -141,13 +138,13 @@ function readJson(reader: ReachReader, abs: string): { state: 'ok'; value: Recor
 export function readProjectAdds(reader: ReachReader | ListingReader, projectRoot: string): ProjectAdds {
   const out: ProjectAdds = { servers: [], hooks: [], unreadable: [], subagentModes: [], subagentUnreadable: false, projectRoot }
 
-  if ('listDir' in reader) {
+  if (reader.listDir !== undefined) {
     const list = reader.listDir(`${projectRoot}/.claude/agents`)
     if (list.state === 'unreadable') {
       out.subagentUnreadable = true
       out.unreadable.push({ agent: 'claude-code', file: '.claude/agents', why: list.why })
     }
-    for (const name of list.state === 'ok' ? list.names : []) {
+    for (const { name } of list.state === 'ok' ? list.entries : []) {
       if (!name.endsWith('.md')) continue
       const r = reader.readText(`${projectRoot}/.claude/agents/${name}`)
       // An unreadable subagent file may set a mode: it counts as one (never clear).

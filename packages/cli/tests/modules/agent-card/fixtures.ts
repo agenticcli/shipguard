@@ -2,8 +2,7 @@
  * Synthetic fixtures for the agent reach tests. Everything here is made up: fake paths under /home/user and
  * /work/app, no content copied from a real home folder.
  */
-import type { KeyFileRef, PathKind, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
-import type { DirList } from '../../../src/modules/agent-card/doors.js'
+import type { DirList, KeyFileRef, PathKind, ReachReader, ResolveContext, TextRead } from '../../../src/modules/agent-card/axes.js'
 
 export const HOME = '/home/user'
 export const PROJECT = '/work/app'
@@ -28,12 +27,20 @@ export function memoryReader(files: Record<string, string | { symlink: true } | 
       const below = `${p}/`
       return Object.keys(files).some((k) => k.startsWith(below)) || Object.keys(links).some((k) => k.startsWith(below)) ? 'dir' : 'missing'
     },
-    listDir(dir: string): DirList {
-      const f = files[dir]
+    listDir(p: string): DirList {
+      const f = files[p]
       if (f !== undefined && typeof f !== 'string') return { state: 'unreadable', why: 'symlink' in f ? 'symbolic link, not followed' : f.unreadable }
-      const prefix = dir.endsWith('/') ? dir : `${dir}/`
-      const names = Object.keys(files).filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/')).map((k) => k.slice(prefix.length))
-      return names.length > 0 ? { state: 'ok', names: names.sort() } : { state: 'missing' }
+      const below = `${p}/`
+      const names = new Map<string, PathKind>()
+      for (const k of [...Object.keys(files), ...Object.keys(links)]) {
+        if (!k.startsWith(below)) continue
+        const rest = k.slice(below.length)
+        const name = rest.split('/')[0]!
+        if (rest.includes('/')) names.set(name, 'dir')
+        else names.set(name, k in links ? 'link' : 'file')
+      }
+      if (names.size === 0) return { state: 'missing' }
+      return { state: 'ok', entries: [...names].map(([name, kind]) => ({ name, kind })).sort((a, b) => (a.name < b.name ? -1 : 1)) }
     },
   }
 }
