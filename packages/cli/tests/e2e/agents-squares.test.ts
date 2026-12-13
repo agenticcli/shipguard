@@ -39,7 +39,7 @@ describe('the Squares screen on a terminal', () => {
       expect.stringMatching(/^ Pro checks 5 more areas/),
       ' Try Pro: shipguard upgrade',
     ])
-    expect(screen.at(-1)).toBe(' Findings file  .shipguard/agents-report.json  →  paid fixes: shipguard agents --json')
+    expect(screen.at(-1)).toBe(' Findings file  .shipguard/agents-report.json  →  fix details: shipguard agents --json')
   })
 
   it('medium: 80x24 keeps the same sections inside the narrower frame', async () => {
