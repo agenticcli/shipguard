@@ -14,7 +14,7 @@ import { DEFAULT_API_URL } from '../core/plan-client.js'
 import { fetchProRules, ProFetchError, type ProFetchErrorCode } from '../core/pro-scanner.js'
 import { isSafeMode } from '../core/telemetry-config.js'
 import { evaluateServedRows, type LocalFacts } from '../modules/fact-rows/index.js'
-import { withTokens } from '../modules/token.js'
+import { switchIsOn, withTokens } from '../modules/token.js'
 import type { PaidRowsView } from '../modules/agent-card/screen.js'
 import { logger } from '../utils/logger.js'
 
@@ -73,6 +73,11 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
   try {
     const frameworks = withTokens(['generic'], [ROWS_TOKEN]).frameworks
     const rules = await (deps.fetchRules ?? defaultFetch)(frameworks, deps.apiUrl ?? DEFAULT_API_URL, randomUUID())
+    // The module's own switch rule must be in the verified reply; without it the rows are not used at all.
+    if (!switchIsOn(ROWS_TOKEN, rules)) {
+      logger.warn('agents: the reply has no rows switch, no paid rows will be shown')
+      return { state: 'not-loaded', reason: 'no rows are published right now' }
+    }
     const result = evaluateServedRows(rules, local)
     return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored }
   } catch (err) {

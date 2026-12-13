@@ -497,18 +497,20 @@ export function renderDoorLines(doors: DoorsResult | null, width: number = SCREE
   return out
 }
 
-/** The `agentDoors` object of the JSON: a stable shape, every string through the safe-text step. */
-export function agentDoorsJson(doors: DoorsResult | null): {
-  state: 'read' | 'not-read'
-  doors: Array<{ id: string; agent: string; target: string | null; headline: string; way: string | null; files: string[] }>
-  notJudged: Array<{ agent: string; why: string }>
-} {
-  if (doors === null) return { state: 'not-read', doors: [], notJudged: [] }
-  return {
-    state: 'read',
-    doors: doors.doors.map((d) => ({ id: d.id, agent: d.agent, target: d.target, headline: printable(d.headline), way: d.way, files: d.files.map((f) => printable(f)) })),
-    notJudged: doors.unsettled.map((u) => ({ agent: u.agent, why: printable(u.why) })),
-  }
+/** Every string inside a JSON value through the safe-text step (names, file names and rule words are data, never trusted). */
+export function cleanStrings<T>(v: T): T {
+  if (typeof v === 'string') return printable(v) as T
+  if (Array.isArray(v)) return v.map((x: unknown) => cleanStrings(x)) as T
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanStrings(x)])) as T
+  return v
+}
+
+/**
+ * The `doors` object of the JSON, in the published shape (doors, projectAdds, unsettled). Empty when the home folder was not
+ * read: `homeFolder.notRead` says so, so an empty list is never meant as "no doors".
+ */
+export function doorsJson(doors: DoorsResult | null): DoorsResult {
+  return cleanStrings(doors ?? { doors: [], projectAdds: [], unsettled: [] })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -532,32 +534,9 @@ export function renderServerLines(servers: readonly ServerLineInput[], width: nu
 // Setup check, as JSON
 // ---------------------------------------------------------------------------------------------
 
-/** What the setup check says, as plain data: the state, and for a change report the printed change lines. */
-export function setupCheckJson(check: CheckResult): {
-  state: string
-  why?: string
-  approvedAt?: string
-  surfaces?: number
-  changes?: { approvedAt: string; headlines: string[]; cellChanges: string[]; quiet: number; unchanged: number }
-} {
-  switch (check.state) {
-    case 'lock-unreadable':
-    case 'lock-tampered':
-    case 'lock-older':
-    case 'key-changed':
-      return { state: check.state, why: printable(check.why) }
-    case 'quiet':
-      return { state: 'quiet', approvedAt: check.approvedAt, surfaces: check.surfaces }
-    case 'changes': {
-      const r = check.report
-      return {
-        state: 'changes',
-        changes: { approvedAt: r.approvedAt, headlines: r.headlines.map((h) => printable(h.text)), cellChanges: r.cellChanges.map((c) => printable(c.text)), quiet: r.quiet.count, unchanged: r.unchanged },
-      }
-    }
-    default:
-      return { state: check.state }
-  }
+/** The `changes` object of the JSON: the setup check's own answer in the published shape, every string through the safe-text step. */
+export function changesJson(check: CheckResult): CheckResult {
+  return cleanStrings(check)
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -5,8 +5,8 @@ import { logger } from '../utils/logger.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
-  agentDoorsJson, agentReachJson, paidRowsJson, renderAgentSetupBlock, renderChanges, renderDoorLines, renderPaidRows, renderReachScreen,
-  renderRows, renderServerLines, setupCheckJson, wrap,
+  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderChanges, renderDoorLines,
+  renderPaidRows, renderReachScreen, renderRows, renderServerLines, wrap,
 } from '../modules/agent-card/screen.js'
 import { checkSetup, renderLines } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
@@ -60,7 +60,10 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (o.json) {
     return {
       lines: [],
-      json: { agentReach: agentReachJson(g.reach), homeFolder, agentDoors: agentDoorsJson(g.doors), setupCheck: setupCheckJson(check), paidRows: paidRowsJson(paid) },
+      json: {
+        agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
+        keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid),
+      },
       gathered: g,
     }
   }

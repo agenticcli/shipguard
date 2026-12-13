@@ -36,7 +36,7 @@ describe.each(HOMES)('home %s', (name) => {
       expect(runs[1]!.stdout).toBe(runs[0]!.stdout)
       expect(runs[2]!.stdout).toBe(runs[0]!.stdout)
       const body = jsonOf(runs[0]!)
-      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentDoors', 'setupCheck', 'paidRows'])
+      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows'])
       expect(body.homeFolder).toMatchObject({ read: stored })
       expect(validateAgentReach(body.agentReach)).toEqual([])
       expect(body.agentReach.scope).toBe(stored ? 'machine' : 'project')

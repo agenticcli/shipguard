@@ -221,6 +221,7 @@ function setupFacts(claude: ClaudeFacts | null, entries: AgentReach['agents'], p
       cells,
       allowRules: isClaude ? claude.rules.map((r) => ({ rule: r.rule, runsAnything: r.class === 'any-program', scope: r.layer === 'user' || r.layer === 'managed' ? 'user' : 'project' })) : [],
       denyRules: isClaude ? claude.denyRules.map((d) => d.rule) : [],
+      denyLayers: isClaude ? claude.denyRules.map((d) => d.layer) : [],
       settings: isClaude ? claudeSettings(claude) : {},
       servers: adds.servers[e.id] ?? [],
       hooks: e.id === 'claude-code' ? adds.hooks : [],

@@ -8,7 +8,8 @@
  * Every row id and text here is made up.
  */
 import { runAgents, type AgentsDeps } from '../../../src/commands/agents.js'
-import type { FetchedRule, RowsDeps } from '../../../src/commands/agents-rows.js'
+import { ROWS_TOKEN, type FetchedRule, type RowsDeps } from '../../../src/commands/agents-rows.js'
+import { switchRuleId } from '../../../src/modules/token.js'
 import { fetchProRules } from '../../../src/core/pro-scanner.js'
 import { ROW_RULE_PREFIX } from '../../../src/modules/fact-rows/rows.js'
 import { signedGuidanceRelease, type FakeRule } from '../../helpers/signed-release.js'
@@ -41,19 +42,21 @@ export interface Served {
 }
 
 /** A signed-in account whose rows fetch goes through the real verifier and returns these rows (plus the raw entries given). */
-export function servedRows(rows: Array<Record<string, unknown>> = DEMO_ROWS, rawEntries: string[] = [], signedForOtherRequest = false): Served {
+export function servedRows(rows: Array<Record<string, unknown>> = DEMO_ROWS, rawEntries: string[] = [], signedForOtherRequest = false, withSwitch = true, tamper?: (response: Record<string, unknown>) => void): Served {
   let n = 0
   const fetchRules = async (frameworks: string[], apiUrl: string, scanId: string): Promise<readonly FetchedRule[]> => {
     n += 1
     const fake: FakeRule[] = [
       { id: 'generic.fake.free-rule', title: 'Fake free rule', pattern: 'FAKE_VALUE', tier: 'free' },
+      ...(withSwitch ? [{ id: switchRuleId(ROWS_TOKEN), title: 'rows switch', pattern: 'ON' }] : []),
       ...rows.map((r, i) => ({ id: `${ROW_RULE_PREFIX}zz${i}`, title: 'served row', pattern: entryOf(r) })),
       ...rawEntries.map((e, i) => ({ id: `${ROW_RULE_PREFIX}raw${i}`, title: 'served row', pattern: e })),
     ]
     // `signedForOtherRequest`: a genuine signature, but for a different request than the one made (a replayed reply).
     const f = await signedGuidanceRelease({ rules: fake, scanId: signedForOtherRequest ? `${scanId}-replayed` : scanId, frameworks })
+    tamper?.(f.response)
     const real = globalThis.fetch
-    const text = JSON.stringify(f.response)
+    const text =JSON.stringify(f.response)
     globalThis.fetch = (() => Promise.resolve({ ok: true, status: 200, headers: { get: () => null }, text: () => Promise.resolve(text), json: () => Promise.resolve(JSON.parse(text)) })) as unknown as typeof fetch
     try {
       return (await fetchProRules(frameworks, undefined, apiUrl, scanId, f.floorPath)).rules

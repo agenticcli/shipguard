@@ -6,7 +6,8 @@
 import { writeFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ProFetchError } from '../../src/core/pro-scanner.js'
-import { renderDoorLines, agentDoorsJson, renderPaidRows, paidRowsJson } from '../../src/modules/agent-card/screen.js'
+import { renderDoorLines, doorsJson, renderPaidRows, paidRowsJson } from '../../src/modules/agent-card/screen.js'
+import { validateDefinition } from '../modules/agent-card/schema-check.js'
 import { approveNow, ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent } from './helpers/agents-harness.js'
 import { runInProcess, servedRows } from './helpers/agents-inproc.js'
 
@@ -24,14 +25,14 @@ describe('doors', () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const text = await runAgents(sb, [])
-    const json = JSON.parse((await runAgents(sb, ['--json'])).stdout) as { agentDoors: { state: string; doors: Array<{ headline: string; id: string }>; notJudged: unknown[] } }
+    const json = JSON.parse((await runAgents(sb, ['--json'])).stdout) as { doors: { doors: Array<{ headline: string; id: string }>; projectAdds: unknown[]; unsettled: unknown[] } }
     expect(text.code).toBe(0)
     const lines = linesOf(text.stdout)
     const setup = lines.indexOf('AGENT SETUP IN THIS PROJECT             [Free]')
     expect(setup).toBeGreaterThan(-1)
     expect(lines.indexOf('Claude can rewrite its own settings')).toBeGreaterThan(setup)
-    expect(json.agentDoors.state).toBe('read')
-    expect(json.agentDoors.doors.map((d) => d.headline)).toEqual(expect.arrayContaining(['Claude can rewrite its own settings', "Codex can rewrite Claude's settings"]))
+    expect(validateDefinition('doors', json.doors)).toEqual([])
+    expect(json.doors.doors.map((d) => d.headline)).toEqual(expect.arrayContaining(['Claude can rewrite its own settings', "Codex can rewrite Claude's settings"]))
   })
 
   it('without the home folder, says the doors were not read, on screen and in --json', async () => {
@@ -40,9 +41,10 @@ describe('doors', () => {
     const text = out.lines.join(' ').replace(/\s+/g, ' ')
     expect(text).toContain('Home folder not read')
     expect(text).toContain('doors between agents were not checked')
-    const j = (await runInProcess(sb, { consent: async () => false, json: true })).json as { homeFolder: { read: boolean; notRead: string[] }; agentDoors: { state: string; doors: unknown[] } }
+    const j = (await runInProcess(sb, { consent: async () => false, json: true })).json as { homeFolder: { read: boolean; notRead: string[] }; doors: unknown }
     expect(j.homeFolder).toMatchObject({ read: false, notRead: expect.arrayContaining(['doors between agents']) })
-    expect(j.agentDoors).toEqual({ state: 'not-read', doors: [], notJudged: [] })
+    // Empty here never means "no doors": homeFolder.notRead says the doors were not checked.
+    expect(j.doors).toEqual({ doors: [], projectAdds: [], unsettled: [] })
   })
 
   it('every name goes through the safe-text step; a not-judged note is shown', () => {
@@ -50,7 +52,7 @@ describe('doors', () => {
     const lines = renderDoorLines(doors as never)
     expect(lines.join('\n')).not.toContain('\u001b')
     expect(lines.join('\n')).toContain('not judged')
-    expect(JSON.stringify(agentDoorsJson(doors as never))).not.toContain('\u001b')
+    expect(JSON.stringify(doorsJson(doors as never))).not.toContain('\u001b')
   })
 })
 
@@ -85,14 +87,18 @@ describe('the setup lock', () => {
   it('--json carries the check state and, after a change, the change lines', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const none = (await runInProcess(sb, { json: true })).json as { setupCheck: { state: string } }
-    expect(none.setupCheck.state).toMatch(/lock-missing|project-not-approved/)
+    const none = (await runInProcess(sb, { json: true })).json as { changes: { state: string } }
+    expect(validateDefinition('changes', none.changes)).toEqual([])
+    expect(none.changes.state).toMatch(/lock-missing|project-not-approved/)
     await approveNow(sb, new Date().toISOString())
-    expect(((await runInProcess(sb, { json: true })).json as { setupCheck: { state: string } }).setupCheck.state).toBe('quiet')
+    const quiet = (await runInProcess(sb, { json: true })).json as { changes: { state: string } }
+    expect(validateDefinition('changes', quiet.changes)).toEqual([])
+    expect(quiet.changes.state).toBe('quiet')
     writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(python3 *)', 'Bash(node *)'] } }))
-    const changed = (await runInProcess(sb, { json: true })).json as { setupCheck: { state: string; changes: { headlines: string[]; cellChanges: string[] } } }
-    expect(changed.setupCheck.state).toBe('changes')
-    expect([...changed.setupCheck.changes.headlines, ...changed.setupCheck.changes.cellChanges].join('\n')).toContain('Bash(node *)')
+    const changed = (await runInProcess(sb, { json: true })).json as { changes: { state: string; report: { headlines: Array<{ text: string }>; cellChanges: Array<{ text: string }> } } }
+    expect(validateDefinition('changes', changed.changes)).toEqual([])
+    expect(changed.changes.state).toBe('changes')
+    expect([...changed.changes.report.headlines, ...changed.changes.report.cellChanges].map((x) => x.text).join('\n')).toContain('Bash(node *)')
   })
 })
 
@@ -141,6 +147,28 @@ describe('served rows', () => {
     expect((thrown.json as { paidRows: unknown }).paidRows).toEqual({ state: 'not-loaded', reason: 'the service could not be reached' })
   })
 
+  it.each([
+    ['a bad signature', (r: Record<string, unknown>) => { const e = r['bundleEnvelope'] as { signature: string }; e.signature = `${e.signature.slice(0, -4)}AAAA` }],
+    ['a wrong key id', (r: Record<string, unknown>) => { (r['bundleEnvelope'] as { kid: string }).kid = 'not-a-known-key' }],
+    ['a stale freshness stamp', (r: Record<string, unknown>) => { (r['freshnessTok'] as { expiresAt: number }).expiresAt = Math.floor(Date.now() / 1000) - 60 }],
+  ])('fails closed with %s: no rows, one plain line', async (_name, tamper) => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const out = await runInProcess(sb, { rows: servedRows(undefined, [], false, true, tamper).deps })
+    const text = out.lines.join(' ').replace(/\s+/g, ' ')
+    expect(text).toContain('paid rows were not loaded')
+    expect(out.lines.join('\n')).not.toMatch(/HIGH |zz-run-any|Made-up fix/)
+    const j = (await runInProcess(sb, { json: true, rows: servedRows(undefined, [], false, true, tamper).deps })).json as { paidRows: { state: string } }
+    expect(j.paidRows.state).toBe('not-loaded')
+  })
+
+  it('without the rows switch in the reply, no rows are used', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const j = (await runInProcess(sb, { json: true, rows: servedRows(undefined, [], false, false).deps })).json as { paidRows: unknown }
+    expect(j.paidRows).toEqual({ state: 'not-loaded', reason: 'no rows are published right now' })
+  })
+
   it('renders only what arrived: nothing from a row that is not in the list', () => {
     expect(renderPaidRows({ state: 'loaded', open: [], clear: [], ignored: 0 }).join('\n')).toContain('no row applies')
     expect(paidRowsJson({ state: 'not-loaded', reason: 'x' })).toEqual({ state: 'not-loaded', reason: 'x' })
@@ -154,7 +182,11 @@ describe('--json and repeatability', () => {
     const r = await runAgents(sb, ['--json'])
     expect(r.code).toBe(0)
     const body = JSON.parse(r.stdout) as Record<string, unknown>
-    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentDoors', 'setupCheck', 'paidRows'])
+    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows'])
+    expect(validateDefinition('agentSetup', body['agentSetup'])).toEqual([])
+    expect(validateDefinition('doors', body['doors'])).toEqual([])
+    expect(validateDefinition('keyFiles', body['keyFiles'])).toEqual([])
+    expect(validateDefinition('changes', body['changes'])).toEqual([])
     expect(body['paidRows']).toEqual({ state: 'off' })
   })
 
