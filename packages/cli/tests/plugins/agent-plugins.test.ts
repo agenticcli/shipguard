@@ -28,7 +28,7 @@ const CURSOR = join(ROOT, 'plugins/shipguard-cursor')
 const DIR = join(ROOT, 'plugins/shipguard-directory')
 // SG_PLUGIN_HOOK lets a reviewer run these tests against another copy of the script (fail-before checks).
 const HOOK = process.env.SG_PLUGIN_HOOK ?? join(PLUGIN, 'hooks/shipguard-gate.sh')
-const PIN = '@agenticcli/shipguard@0.13.3'
+const PIN = '@agenticcli/shipguard@0.15.3'
 
 // Split so this file does not itself hold a live-looking key (same shape the gate tests use).
 const STRIPE = `sk_live_${'Xk93mQ7vLp2ZrT8wNc4YbH6sJd1FgA5'}`
@@ -375,7 +375,7 @@ describe('hook without the CLI and without npx', () => {
 describe('hook fetches the pinned package only for push and merge, from outside the project', () => {
   const npxStub = (b: Box): void => put(join(b.tools, 'npx'), `echo "cwd=$PWD args=$* ignore_scripts=$npm_config_ignore_scripts" >> "${b.log}"\ncat > /dev/null\nexit "\${FAKE_NPX_RC:-0}"`)
 
-  it('push: npx --yes @agenticcli/shipguard@0.13.3 gate --host claude, run from a neutral folder', () => {
+  it('push: npx --yes @agenticcli/shipguard@0.15.3 gate --host claude, run from a neutral folder', () => {
     const b = box()
     npxStub(b)
     const repo = cleanRepo()
