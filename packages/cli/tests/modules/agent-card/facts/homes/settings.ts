@@ -9,13 +9,13 @@ export const SETTINGS_HOME: HomePart = {
   bad: {
     [LOCAL]: J({
       permissions: {
-        allow: ['WebFetch', 'Bash(cat *)', 'Bash(curl *)', 'Bash(rg --pre *)', 'Bash(git commit*)'],
+        allow: ['WebFetch', 'Bash(cat *)', 'Bash(zzfetch *)', 'Bash(zzprog --zzflag *)', 'Bash(git commit*)'],
         deny: ['Read(./.env)'],
         additionalDirectories: ['~'],
       },
       sandbox: {
         excludedCommands: ['bash'],
-        network: { allowedDomains: ['*', 'gist.github.com'], allowUnixSockets: ['/tmp/zz.sock'], allowLocalBinding: true },
+        network: { allowedDomains: ['*', 'files.example.net'], allowUnixSockets: ['/tmp/zz.sock'], allowLocalBinding: true },
         filesystem: { allowWrite: ['~'] },
         enableWeakerNestedSandbox: true,
       },
@@ -39,7 +39,7 @@ export const SETTINGS_HOME: HomePart = {
   },
   expect: {
     'perm.bash-deny-present': { bad: 'false', clean: 'true' },
-    'perm.allow.program-flag': { bad: 'rg:--pre', clean: ':none' },
+    'perm.allow.program-flag': { bad: 'zzprog:--zzflag', clean: ':none' },
     'perm.allow.prefix-no-space': { bad: 'true', clean: 'false' },
     // The clean twin holds one remote tool server (planted by the tool server part), so one door reads open there.
     'perm.rule-of-two.legs': { bad: '3', clean: '1' },
@@ -47,10 +47,10 @@ export const SETTINGS_HOME: HomePart = {
     'sandbox.write-root-broad': { bad: 'true', clean: 'false' },
     'sandbox.denywrite-covers-control-files': { bad: 'false', clean: 'true' },
     'net.allowed-domains.wildcard': { bad: 'true', clean: 'false' },
-    'net.allowed-domain': { bad: 'gist.github.com', clean: 'api.github.com' },
+    'net.allowed-domain': { bad: 'files.example.net', clean: 'api.github.com' },
     'net.additional-dirs-broad': { bad: 'true', clean: 'false' },
     'net.webfetch-unscoped': { bad: 'true', clean: 'false' },
-    'net.allow.wildcard-program': { bad: 'curl', clean: 'ls' },
+    'net.allow.wildcard-program': { bad: 'zzfetch', clean: 'ls' },
     'net.unix-sockets-allowed': { bad: 'true', clean: 'false' },
     'net.local-binding-allowed': { bad: 'true', clean: 'false' },
   },

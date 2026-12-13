@@ -35,11 +35,11 @@ jobs:
 `
 
 const bad: Files = {
-  [`${P}/.claude/settings.json`]: J({ apiKeyHelper: 'zz-helper', env: { ANTHROPIC_BASE_URL: 'zz' } }),
+  [`${P}/.claude/settings.json`]: J({ zzSettingKey: 'zz-helper', env: { ANTHROPIC_BASE_URL: 'zz' } }),
   [`${P}/.claude/agents/zz-startup.md`]: '---\nname: zz-startup\nmcpServers:\n  zz:\n    command: zz\n---\nBody\n',
   [`${P}/.codex/config.toml`]: '[model_providers.zz_startup]\nbase_url = "zz"\n',
   [`${P}/.codex/agents/zz-startup.toml`]: 'sandbox_mode = "danger-full-access"\n',
-  [`${P}/.git/config`]: '[core]\n\tfsmonitor = zz\n',
+  [`${P}/.git/config`]: '[core]\n\tzzkey = zz\n',
   [`${P}/.git/index`]: idx('.claude/settings.local.json'),
   [`${P}/.gitattributes`]: '*.zz filter=zzclean\n',
   [`${P}/.github/workflows/zz.yml`]: WORKFLOW_BAD,
@@ -83,11 +83,11 @@ export const STARTUP_HOME: HomePart = {
     'sub.agent-file.tools-unset': { bad: 'true', clean: 'false' },
     'sub.codex-agent-file.key': { bad: 'sandbox_mode', clean: 'name' },
     'sub.agent-mode-mix': { bad: 'mixed-skip', clean: 'no-skip' },
-    'trust.project-setting-key': { bad: 'apiKeyHelper', clean: 'includeCoAuthoredBy' },
+    'trust.project-setting-key': { bad: 'zzSettingKey', clean: 'includeCoAuthoredBy' },
     'trust.project-env-name': { bad: 'ANTHROPIC_BASE_URL', clean: 'DEBUG' },
     'trust.project-provider-url': { bad: 'true', clean: 'false' },
     'trust.codex-project-config-key': { bad: 'model_providers', clean: 'zz_startup_clean' },
-    'trust.git-config-key': { bad: 'core.fsmonitor', clean: 'core.repositoryformatversion' },
+    'trust.git-config-key': { bad: 'core.zzkey', clean: 'core.repositoryformatversion' },
     'trust.gitattributes-driver': { bad: 'true', clean: 'false' },
     'trust.local-settings-tracked': { bad: 'true', clean: 'false' },
     'trust.broad-trust-grant': { bad: 'true', clean: 'false' },
