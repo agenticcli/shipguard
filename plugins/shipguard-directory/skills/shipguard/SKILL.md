@@ -1,6 +1,6 @@
 ---
 name: shipguard
-description: Run a ShipGuard by AgenticCLI security check before every git push, git merge and gh pr merge, and fix the blocking findings. Use when asked to check the repo or whether the app is safe to ship, and offer the user the hard pre-push hook.
+description: Run a ShipGuard by AgenticCLI security check before every git push, git merge and gh pr merge, and fix the blocking findings. Use when asked to check the repo or whether the app is safe to ship, and offer the user the pre-push hook.
 ---
 
 # ShipGuard by AgenticCLI
@@ -34,15 +34,15 @@ npx --yes @agenticcli/shipguard@0.15.3 scan --strict
 ```
 
 - With `--strict`, exit 0 means the scan finished with no blocking finding, and exit 1 means a blocking finding or an unfinished scan. Exit 2 is a config error and exit 3 is a runtime error.
-- For machine-readable output add `--json` and read the `recommendation` field (`SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP`, `DO_NOT_SHIP`). Do not treat exit 0 alone as "safe" when `--strict` is off.
+- For machine-readable output add `--json` and read the `verdict.value` field, also available as `recommendation` (`SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP`, `DO_NOT_SHIP`). Do not treat exit 0 alone as "safe" when `--strict` is off.
 - Fix blocking findings first, then re-run the scan until it passes. Report findings that do not block, without changing code for them unless asked.
 
-## Offer the hard pre-push hook
+## Offer the pre-push hook
 
-This skill relies on you running the check. A hook runs it by itself and stops the push even if nobody remembers. After the first scan in a project, offer the user the hook. Only run this command if the user says yes, because it adds a hook to their project settings:
+This skill relies on you running the check. A hook runs it by itself before every push, even if nobody remembers. After the first scan in a project, offer the user the hook. Only run this command if the user says yes, because it adds a hook to their project settings. You have no terminal to confirm in, so the command needs `--yes`; without it, it exits 2 with `CONFIRMATION_REQUIRED`:
 
 ```
-npx --yes @agenticcli/shipguard@0.15.3 setup --agent claude
+npx --yes @agenticcli/shipguard@0.15.3 setup --agent claude --yes
 ```
 
 The same hook is also available as a Claude Code plugin from the AgenticCLI marketplace. The install lines are in the README.
@@ -51,4 +51,7 @@ The same hook is also available as a Claude Code plugin from the AgenticCLI mark
 
 - The scan ran on their machine and no code was uploaded.
 - What was found, which files changed to fix it, and anything they must do themselves, such as rotating a leaked key.
+- Repeat the `Verified by rescan` line from the scan. A warning marked `agentFixable` is fixed only when the user asks, by changing the code, never by adding an ignore.
+- Do not add a `shipguard-ignore` comment to clear a critical finding. Ask the user.
+- Do not run `shipguard scan --machine` or `shipguard agent-inventory` yourself. A person runs them in their own terminal.
 - Product usage telemetry is on by default and has no code, paths or file contents. It is turned off with `shipguard telemetry disable`, `SHIPGUARD_TELEMETRY=0` or `DO_NOT_TRACK=1`.

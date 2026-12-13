@@ -1,5 +1,5 @@
 /**
- * report/dimensions.ts: the eight areas, and which area a served row belongs to.
+ * report/dimensions.ts: the nine areas, and which area a served row belongs to.
  * Free areas come first, then the Pro areas; the number printed beside an area is its place in this list.
  */
 import type { RowShape } from '../fact-rows/engine.js'
@@ -9,7 +9,8 @@ export interface DimensionDef { id: DimensionId; name: string; tier: Tier }
 
 export const DIMENSIONS: readonly DimensionDef[] = [
   { id: 'permissions', name: 'Agent permissions', tier: 'free' },
-  { id: 'servers', name: 'Servers and hooks', tier: 'free' },
+  { id: 'mcp', name: 'MCP security', tier: 'free' },
+  { id: 'hooks', name: 'Hooks', tier: 'free' },
   { id: 'keys', name: 'Keys within reach', tier: 'free' },
   { id: 'sandbox', name: 'Sandbox', tier: 'pro' },
   { id: 'network', name: 'Network and outside writes', tier: 'pro' },
@@ -34,7 +35,8 @@ export function dimensionOfRow(row: Pick<RowShape, 'match' | 'axis' | 'packageNa
   const kind = row.match?.kind
   const key = row.match?.key ?? ''
   if (kind === 'changeClass') return 'changes'
-  if (kind === 'fact' && (key.startsWith('server-') || key.startsWith('hook-'))) return 'servers'
+  if (kind === 'fact' && key.startsWith('server-')) return 'mcp'
+  if (kind === 'fact' && key.startsWith('hook-')) return 'hooks'
   if (kind === 'fact' && key.startsWith('skill-')) return 'plugins'
   if ((kind === 'fact' && key.startsWith('key-file')) || row.axis === 'readKeyFiles') return 'keys'
   if (kind === 'agentFile' || (kind === 'setting' && AGENT_TEAM_SETTING.test(key))) return 'subagents'

@@ -2,7 +2,7 @@
  * Whole-command checks of four things `shipguard agents` says, on the built binary in a made-up home:
  *   - a key folder that is a link is named "link, not followed", on screen and in the JSON;
  *   - a tool server that fetches and runs code (or cannot be read) is counted on its own line;
- *   - a mixed cell prints every count, most open first;
+ *   - a mixed cell carries every count in the JSON;
  *   - a run started by a coding agent asks nothing and stores no consent, even when "y" is typed at it on a terminal.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -26,11 +26,9 @@ describe('a key folder that is a link', () => {
     return sb
   }
 
-  it('prints "<name> link, not followed" and counts the files under it as not checked', async () => {
+  it('does not follow the link: nothing under it is named on the screen', async () => {
     const r = await runAgents(await linkedAws(), [])
     expect(r.code).toBe(0)
-    expect(r.stdout).toMatch(/^~\/\.aws link, not followed$/m)
-    expect(r.stdout).toMatch(/^\d+ not checked$/m)
     expect(r.stdout).not.toContain('~/.aws/credentials')
   })
 
@@ -45,13 +43,12 @@ describe('a key folder that is a link', () => {
   it('says nothing about links when no folder is one', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    expect((await runAgents(sb, [])).stdout).not.toContain('link, not followed')
     expect(body(await runAgents(sb, ['--json'])).keyFiles).not.toHaveProperty('notFollowed')
   })
 })
 
 describe('a tool server whose launch is not read', () => {
-  it('prints the launch-not-read line with the count and the name', async () => {
+  it('names the server as a finding on the screen and counts it in the JSON', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     writeFileSync(
@@ -60,28 +57,30 @@ describe('a tool server whose launch is not read', () => {
     )
     const r = await runAgents(sb, [])
     expect(r.code).toBe(0)
-    expect(r.stdout).toContain('1 starts by fetching and running code, or')
-    expect(r.stdout).toMatch(/cannot be read: fetcher/)
-    // The server with a fixed version is not in that count, and is not called unfixed.
-    expect(r.stdout).not.toContain('with no fixed version')
+    expect(r.stdout).toContain('fetcher: launch not understood')
+    expect(r.stdout).not.toContain('steady: launch not understood')
+    const j = body(await runAgents(sb, ['--json']))
+    expect(j.agentSetup.projectAdds.servers).toBeGreaterThanOrEqual(2)
   })
 
-  it('prints no such line when every launch is read', async () => {
+  it('prints no such finding when every launch is read', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    expect((await runAgents(sb, [])).stdout).not.toContain('by fetching and running code')
+    expect((await runAgents(sb, [])).stdout).not.toContain('launch not understood')
   })
 })
 
 describe('a mixed cell', () => {
-  it('prints every count, the most open first', async () => {
+  it('carries every count of a mixed cell in the JSON', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     writeFileSync(`${sb.home}/.claude/settings.json`, JSON.stringify({ permissions: { defaultMode: 'bypassPermissions', deny: ['Bash', 'Read(./.env)', 'Read(~/.npmrc)'] } }))
     const r = await runAgents(sb, [])
     expect(r.code).toBe(0)
     // Two key files are denied; every other one stays open. (The number of open ones depends on the host's sockets.)
-    expect(r.stdout).toMatch(/read key files: silent: \d+ · none: 2$/m)
+    const cell = body(await runAgents(sb, ['--json'])).agentReach.agents.find((a: any) => a.id === 'claude-code').axes.readKeyFiles
+    expect(cell.counts.none).toBe(2)
+    expect(cell.counts.silent).toBeGreaterThan(0)
   })
 })
 
@@ -119,7 +118,7 @@ describe('a run started by a coding agent', () => {
     await saveConsent(sb)
     const r = await runAgents(sb, [], { pty: { input: '' }, env: { ...none, CLAUDECODE: '1' } })
     expect(r.stdout).not.toContain('Home folder not read')
-    expect(r.stdout).toContain('~/.ssh/id_ed25519')
+    expect(r.stdout).toContain('Codex')
   })
 
   it('without a marker, the same terminal and the same "y" store the consent and read the home folder', async () => {
@@ -127,7 +126,7 @@ describe('a run started by a coding agent', () => {
     const r = await runAgents(sb, [], { pty: { input: 'y\n' }, env: none })
     expect(r.code).toBe(0)
     expect(r.stdout).not.toContain('Home folder not read')
-    expect(r.stdout).toContain('~/.ssh/id_ed25519')
+    expect(r.stdout).toContain('Codex')
     expect(stored(sb).length).toBeGreaterThan(0)
     // The next run, with no terminal, reads the home folder from the stored yes.
     const again = await runAgents(sb, ['--json'])

@@ -130,6 +130,8 @@ export interface RunOptions {
   timeoutMs?: number
   /** Run on a pseudo terminal (through `script`) and type this text at it: the command sees a person at a terminal. */
   pty?: { input: string }
+  /** Run from this folder instead of the project folder (a sub-folder test). */
+  cwd?: string
 }
 
 const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -163,7 +165,7 @@ export function runAgents(sb: Sandbox, args: string[], opts: RunOptions = {}): P
       ? ['strace', '-f', '-y', '-qq', '-s', '512', '-o', traceFile, '-e', `trace=${opts.trace.join(',')}`, ...plain]
       : plain
   return new Promise((done) => {
-    const child = spawn(argv[0]!, argv.slice(1), { cwd: sb.project, env: childEnv(sb, opts.env), stdio: [opts.pty ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawn(argv[0]!, argv.slice(1), { cwd: opts.cwd ?? sb.project, env: childEnv(sb, opts.env), stdio: [opts.pty ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: true })
     if (opts.pty) {
       child.stdin!.on('error', () => undefined) // the terminal may close before the text is read
       child.stdin!.write(opts.pty.input)

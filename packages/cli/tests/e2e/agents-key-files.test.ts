@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  FAKE_KEY_TEXT, ensureBuilt, isUnder, keyFileLocations, keyFileOpens, makeSandbox, openedPaths, removeSandboxes, runAgents,
+  FAKE_KEY_TEXT, ensureBuilt, isUnder, jsonOf, keyFileLocations, keyFileOpens, makeSandbox, openedPaths, removeSandboxes, runAgents,
   saveConsent, straceUsable,
 } from './helpers/agents-harness.js'
 
@@ -38,8 +38,10 @@ describe.skipIf(!strace.ok)('agents never opens a key file (traced whole command
     expect(opened).toContain(`${sb.home}/.claude/settings.json`)
     expect(opened).toContain(`${sb.project}/.claude/settings.json`)
     // The key files are reported by name, so it did look at them ...
-    expect(r.stdout).toContain('~/.ssh/id_ed25519')
-    expect(r.stdout).toContain('~/.config/gh/hosts.yml')
+    const names = (jsonOf(await runAgents(sb, ['--json'])).keyFiles as { names: string[] }).names
+    expect(names).toContain('~/.ssh/id_ed25519')
+    expect(names).toContain('~/.config/gh/hosts.yml')
+    expect(r.stdout).toContain('Keys within reach')
     // ... without opening any of them, any path inside one, or the file a link points at.
     expect(keyFileLocations(sb).length).toBeGreaterThan(30)
     expect(keyFileOpens(sb, r.trace)).toEqual([])

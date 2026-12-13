@@ -402,7 +402,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "ids": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "dimension": { "enum": ["permissions", "servers", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
+        "dimension": { "enum": ["permissions", "mcp", "hooks", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
         "practice": { "type": "string", "minLength": 1 },
         "title": { "type": "string", "minLength": 1 },
         "status": { "enum": ["not-followed", "uncovered"] },
@@ -430,7 +430,7 @@
       "additionalProperties": false,
       "required": ["id", "number", "name", "tier", "checked", "followed", "notFollowed", "uncovered", "notRun", "notes", "total", "rating", "notChecked", "checks"],
       "properties": {
-        "id": { "enum": ["permissions", "servers", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
+        "id": { "enum": ["permissions", "mcp", "hooks", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
         "number": { "type": "integer", "minimum": 1 },
         "name": { "type": "string", "minLength": 1 },
         "tier": { "enum": ["free", "pro"] },
@@ -468,6 +468,29 @@
             }
           }
         }
+      }
+    },
+    "account": {
+      "description": "Who ran the command: signed in or not, and the plan tier when it is known. The two scan numbers appear only when both are known; no email, account id or key is ever here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signedIn", "plan"],
+      "properties": {
+        "signedIn": { "type": "boolean" },
+        "plan": { "enum": ["free", "pro", null] },
+        "scansUsed": { "type": "integer", "minimum": 0 },
+        "scansAllowance": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "upgrade": {
+      "description": "Present when the plan is not Pro: what Pro would add on this same setup, in counts, and the command that starts it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["how"],
+      "properties": {
+        "areasAdded": { "type": "integer", "minimum": 0 },
+        "practicesAdded": { "type": "integer", "minimum": 0 },
+        "how": { "type": "string", "minLength": 1 }
       }
     },
     "report": {

@@ -4,14 +4,14 @@
 
 Check code against a rulebook before you ship. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
 
-A real leaked key stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
+A real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
 
 **Open source CLI. Your code never leaves your machine.** ShipGuard never sends code, file paths or file contents. It sends product usage telemetry to help us understand how people use it and make the next release better. You can switch it off any time: `shipguard telemetry disable` or `DO_NOT_TRACK=1`. [What is sent](https://github.com/agenticcli/shipguard/blob/main/docs/privacy.md)
 
 ## Quickstart
 
 ```bash
-# Zero install — scan right now
+# Zero install: scan right now
 npx @agenticcli/shipguard scan
 
 # Or install globally
@@ -29,13 +29,20 @@ ShipGuard is a security scanner, not a code reviewer and not a full SAST tool. I
 ## Usage
 
 ```bash
-shipguard scan            # Scan current project (rich output; verdict in JSON `recommendation`)
-shipguard scan --strict   # CI hard gate: exit 1 on blocking findings (opt-in)
+shipguard scan            # Scan current project (rich output; verdict in JSON `verdict.value`)
+shipguard scan --strict   # Exit 1 on a real leaked key, a committed .env file or an unfinished scan (opt-in)
+shipguard scan --write-baseline <file>   # Save what a scan found
+shipguard scan --baseline <file>         # Show what is fixed, new or ignored since that file
+shipguard scan --machine  # After one yes from a person at a terminal, check a fixed list of agent settings files on this machine
+shipguard agent-inventory # Count agent settings, skills and MCP servers (same rule as --machine)
 shipguard scan --json     # Machine-readable output for agents/CI
 shipguard scan --quiet    # One-line verdict only
 shipguard scan --pro      # Download the full current rulebook for this scan (needs login)
 shipguard login           # Sign in (Pro accounts run rulebook scans)
-shipguard init            # Generate .shipguard.yml policy file
+shipguard init            # Create shipguard.policy.yml
+shipguard ignore          # Record a reasoned exception in shipguard.policy.yml (a critical finding can only be ignored by a person at a terminal)
+shipguard status          # Sign-in, plan and usage
+shipguard upgrade         # What a plan would add for this repo
 shipguard hook            # Install the hook at the merge boundary (git / claude / ci)
 shipguard setup           # Set up the gate for your agent (--dry-run lists every file first)
 shipguard uninstall       # Remove what setup wrote and name what stays
@@ -45,13 +52,15 @@ shipguard schema --json   # The machine-readable contract: verdict values, exit 
 ### Run it where merges happen
 
 ShipGuard never blocks on its own. Installing a hook is the deliberate act that turns the
-hard stop on:
+stop on:
 
 ```bash
 shipguard hook                    # git pre-push + pre-merge-commit
-shipguard hook --target claude    # Claude Code hook — runs outside the model
-shipguard hook --target ci        # GitHub Actions verdict job
+shipguard hook --target claude    # Claude Code hook, runs outside the model
+shipguard hook --target ci        # GitHub Actions workflow
 ```
+
+Without a terminal (an agent or a CI job), `shipguard hook` and `shipguard setup` exit 2 with `CONFIRMATION_REQUIRED` unless you add `--yes`.
 
 Copy-paste snippets for `AGENTS.md`, `CLAUDE.md` and CI: [docs/placement-kit.md](docs/placement-kit.md).
 
@@ -60,23 +69,23 @@ The CLI downloads rules from the rulebook; your code never leaves your machine; 
 ## Exit codes
 
 ShipGuard is triggered by an agent; output is read machine-readably (`--json`).
-**ShipGuard informs — the caller chooses soft vs hard gating.** The exit code
+**ShipGuard informs; the caller chooses soft vs hard gating.** The exit code
 is verdict-neutral by default: it does NOT tell you whether findings are
-blocking, or whether the scan was degraded — read the JSON `recommendation`
-and `degraded`/`degradedReasons` fields for that.
+blocking, or whether the scan was degraded. Read the JSON `verdict.value`
+(also available as `recommendation`) and `degraded`/`degradedReasons` fields for that.
 
 | Code | Meaning |
 |------|---------|
-| `0`  | Scan completed — verdict is in the JSON `recommendation` field. Returned even if findings are blocking, and even if the scan is degraded/partial. **Not "safe".** |
-| `1`  | Blocked — **only** with `--strict`, and then on either a blocking finding **or** a scan that did not finish (`degraded: true`). An unfinished scan cannot clear a hard gate. |
+| `0`  | Scan completed. The verdict is in the JSON `verdict.value` field (also `recommendation`). Returned even if findings are blocking, and even if the scan is degraded/partial. **Not "safe".** |
+| `1`  | Blocked, **only** with `--strict`, and then on either a blocking finding **or** a scan that did not finish (`degraded: true`). An unfinished scan cannot clear a hard gate. |
 | `2`  | Config error, strictly (bad policy file, bad flags, non-project directory). Never doubles as "degraded scan." |
-| `3`  | Runtime error — the scan could not meaningfully run at all. |
+| `3`  | Runtime error: the scan could not meaningfully run at all. |
 
 So that a `0` is never read as "passed": when blocking findings exist and `--strict` is off, the terminal output ends with `exit 0 = scan finished, not safe. Add --strict to fail on blocking findings.`, and `--json` carries the same sentence in `exitMeaning`. `shipguard --help` lists the codes too.
 
-A degraded/partial scan (e.g. rulebook unavailable, an oversized file skipped)
+A degraded/partial scan (e.g. rulebook unavailable, an unreadable file)
 is exit `0` with `degraded: true` and a `degradedReasons[]` array in `--json`
-output — it never hijacks exit `2`, which is reserved for genuine config errors.
+output. It never hijacks exit `2`, which is reserved for genuine config errors.
 
 **A degraded scan is always `DO_NOT_SHIP`.** The report tells the truth about what it could
 not check; the exit code stays 0 because ShipGuard is passive by default. Pass `--strict`
@@ -89,9 +98,8 @@ and skipped, with the reason for each skip (real binary, too large, symlink, unk
 invalid text, unreadable, special file), plus text read as UTF-16 or with stray NUL bytes
 turned into spaces. Real binaries (images, fonts, archives) are counted and are not a
 problem. A scan that read **nothing** (`NO_FILES_SCANNED`, for example an empty folder or a
-`--changed` scan where every changed file was ignored), an unknown binary blob (`UNSCANNED_UNKNOWN_BINARY`), and a
-truncated scan are `degraded` and so `DO_NOT_SHIP`. To clear a blob you trust, add its path to
-`ignore.paths`. `--changed` when nothing changed at all is the same: nothing was scanned, so it is `degraded`
+`--changed` scan where every changed file was ignored), and a
+truncated scan are `degraded` and so `DO_NOT_SHIP`. An oversized file, an unknown binary and a symlink inside the folder are listed under Not scanned (`coverage.notScanned`) and do not make the scan degraded; at most they give `REVIEW_BEFORE_SHIP`. To clear a file you checked, run `shipguard ignore <file> --reason "<why>"`. `--changed` when nothing changed at all is the same: nothing was scanned, so it is `degraded`
 (`NO_FILES_SCANNED`, `DO_NOT_SHIP`, `--strict` exits `1`) and also sets `coverage.changed.nothingToCheck: true`
 (`filesScanned` is `0`). It is never a pass: run a full `shipguard scan` for that. Some formats are counted but their contents are not scanned: SQLite files
 outside the ASCII reading, compressed archives, and string tables inside ELF, PE, class and WASM files.

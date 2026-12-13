@@ -135,7 +135,7 @@ export interface ListingReader extends ReachReader {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-function launchOf(entry: Record<string, unknown>): { remote: boolean; launch: LaunchForm | null } {
+export function launchOf(entry: Record<string, unknown>): { remote: boolean; launch: LaunchForm | null } {
   if (typeof entry['url'] === 'string') return { remote: true, launch: null }
   const command = entry['command']
   if (typeof command !== 'string') return { remote: false, launch: null }

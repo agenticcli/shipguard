@@ -33,6 +33,7 @@ type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold' |
 
 function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<ReportInput['options']>['measures']>): { entry: Entry; notChecked?: { reason: string; file?: string } } {
   const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
+  if (c.note === true) return { entry: { check: { ...check, note: true }, dimension: c.dimension } }
   if (!c.ran) {
     check.status = 'not-checked'
     check.reason = c.reason!
@@ -201,6 +202,9 @@ export function buildReport(input: ReportInput): Report {
     const total = checked + uncovered + notRun
     const capped = mine.some((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed')
     const r = rate({ followed, checked, uncovered, notRun, total }, o, capped)
+    // What the rating would be with every listed high-severity practice followed: the same rule, no cap, a pure derivation.
+    const high = mine.filter((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed').length
+    const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }, o, false).rating
     // A Pro area whose rulebook is not loaded has nothing rated: its code checks (if any) never stand in for the rows.
     const unrated = rulebookMissing && (def.tier === 'pro' || total === 0)
     return {
@@ -208,6 +212,7 @@ export function buildReport(input: ReportInput): Report {
       rating: unrated ? null : r.rating,
       ...(unrated ? { notRatedReason: REASON.rulebookNotLoaded } : r.reason !== undefined ? { notRatedReason: r.reason } : {}),
       notChecked, ...(rulebookChecks !== undefined ? { rulebookChecks } : {}), checks: list,
+      high, ifHighFixed: unrated ? null : afterHigh,
     }
   })
 

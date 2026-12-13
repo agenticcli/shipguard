@@ -75,7 +75,8 @@ describe('the reader used without a yes', () => {
     const g = await gatherReach({ projectDir: proj, homeDir: home, consent: async () => false, reader })
     expect(g.homeStatus).toBe('no-consent')
     expect(asked.length).toBeGreaterThan(0)
-    for (const p of asked) expect(p === proj || p.startsWith(`${proj}/`), p).toBe(true)
+    // Inside the project, or the existence check of a `.git` entry on a folder above it (to find the project root).
+    for (const p of asked) expect(p === proj || p.startsWith(`${proj}/`) || (p.endsWith('/.git') && `${proj}/`.startsWith(p.slice(0, -4))), p).toBe(true)
     // The home deny rule and the home key file are not in the answer.
     expect(g.facts.keyFiles.names).toEqual([])
     expect(g.facts.keyFiles.looked).toBe('project')

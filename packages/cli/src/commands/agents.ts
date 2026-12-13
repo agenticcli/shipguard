@@ -5,22 +5,27 @@ import { Command } from 'commander'
 import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
 import { pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
-import { buildReport, renderReport, reportForDisk, reportJson, type ReportInput } from '../modules/report/index.js'
+import {
+  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type ReportInput,
+} from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine, whatItReadsJson, whatItReadsLines } from '../modules/agent-card/cred-presence.js'
+import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
 import {
-  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderAgentSetupBlock, renderCheckLines, renderDoorLines,
-  paidRowsDiskJson, renderPaidRows, renderReachScreen, renderRows, SCREEN_WIDTH, servedRowIds, wrap,
+  agentReachJson, agentSetupJson, changesJson, cleanStrings, doorsJson, paidRowsJson, renderChanges, renderCheckLines, paidRowsDiskJson, SCREEN_WIDTH, servedRowIds, wrap,
 } from '../modules/agent-card/screen.js'
-import { checkSetup } from '../modules/change-guard/check.js'
+import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
-import { loadPaidRows, type RowsDeps } from './agents-rows.js'
+import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
 
 declare const __SHIPGUARD_VERSION__: string | undefined
 
 /** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
 export const FINDINGS_FILE = '.shipguard/agents-report.json'
+
+/** Check states where the approved setup cannot be compared or trusted: said once on the screen. */
+const UNTRUSTED_LOCK: readonly string[] = ['lock-unreadable', 'lock-tampered', 'lock-older', 'lock-unknown', 'key-changed']
 
 const WRITE_FAILURES: Readonly<Record<string, string>> = {
   EACCES: 'permission denied', EPERM: 'permission denied', EROFS: 'the folder is read-only', ENOSPC: 'no space left on the disk', EDQUOT: 'the disk quota is used up',
@@ -49,7 +54,43 @@ export interface AgentsOptions {
   whatItReads?: boolean
 }
 
+/** What the terminal can show. Every field defaults to the real terminal; tests pass their own. */
+export interface ScreenDeps {
+  isTTY?: boolean
+  columns?: number
+  rows?: number
+  color?: boolean
+  unicode?: boolean
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "13 Dec 09:12", local time. */
+function whenText(d: Date): string {
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** The project folder with the home folder shown as "~". */
+function projectText(projectDir: string, homeDir: string): string {
+  return projectDir === homeDir ? '~' : projectDir.startsWith(`${homeDir}/`) ? `~${projectDir.slice(homeDir.length)}` : projectDir
+}
+
+function realScreen(): Required<ScreenDeps> {
+  const locale = process.env['LC_ALL'] || process.env['LC_CTYPE'] || process.env['LANG'] || ''
+  const noColor = (process.env['NO_COLOR'] ?? '') !== '' || process.env['TERM'] === 'dumb'
+  return {
+    isTTY: process.stdout.isTTY === true,
+    columns: process.stdout.columns ?? 0,
+    rows: process.stdout.rows ?? 24,
+    color: !noColor && typeof process.stdout.hasColors === 'function' && process.stdout.hasColors(),
+    unicode: /utf-?8/i.test(locale) || (process.platform === 'win32' && (process.env['WT_SESSION'] ?? '') !== ''),
+  }
+}
+
 export interface AgentsDeps {
+  /** Replaces what is read from the terminal (tests). */
+  screen?: ScreenDeps
   projectDir?: string
   homeDir?: string
   /** Replaces the question (tests). Default: the stored consent, else the terminal question. */
@@ -57,6 +98,8 @@ export interface AgentsDeps {
   lockDir?: string
   print?: (text: string) => void
   now?: () => Date
+  /** Replaces the file reader (tests: a counting reader). */
+  reader?: ReachReader
   /** Replaces the sign-in check and the signed rows fetch (tests). */
   rows?: RowsDeps
 }
@@ -78,7 +121,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
       }
       return r.ok
     })
-  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent })
+  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, ...(deps.reader ? { reader: deps.reader } : {}) })
   const now = deps.now ? deps.now() : new Date()
   const check = checkSetup(g.setup, deps.lockDir ? { dir: deps.lockDir } : {})
   // The home folder was or was not read: said outright in the JSON too, with the reason when the question was refused.
@@ -88,13 +131,19 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (g.homeStatus !== 'read' && refusal === null) refusal = `Home folder not read: ${notRead.join(', ')} were not checked.`
   else if (refusal !== null) refusal = `${refusal} Not checked: ${notRead.join(', ')}.`
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
-  const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), deps.rows, deps.homeDir)
-  // The report: rated on what this run read. Signed in is Pro: when the rows did not load (offline, not verified, no rulebook)
-  // the report is still Pro and every Pro area says the rulebook was not loaded. Signed out, or safe mode, is Free.
+  const sink: RowsSink = {}
+  const rowsDeps: RowsDeps = { ...deps.rows, sink: deps.rows?.sink ?? sink }
+  const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null), rowsDeps, deps.homeDir)
+  const account = await readAccountView(paid, rowsDeps, deps.homeDir)
+  // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
+  // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
+  // is not known gets the Free report.
+  const tier = account.plan === 'pro' ? 'pro' : 'free'
   const reportRows: ReportInput['rows'] =
-    paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : paid.state === 'not-loaded' ? 'not-loaded' : null
+    tier === 'free' ? null
+      : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored } : 'not-loaded'
   const report = buildReport({
-    tier: paid.state === 'off' ? 'free' : 'pro',
+    tier,
     localFacts: g.report.localFacts,
     doors: g.report.doors,
     keyFiles: g.report.keyFiles,
@@ -102,30 +151,50 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     rows: reportRows,
     options: typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {},
   })
+  const upgrade = upgradeJson(account, report.upgrade)
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
   }
   // The file on disk holds no paid rule text except the open findings (the person's own agent needs them to fix the setup).
-  const notWritten = writeFindingsFile(deps.projectDir ?? process.cwd(), { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
+  // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
+  const notWritten = writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)
     return { lines: [], json: full, gathered: g }
   }
-  // The report block below lists the typed-in tokens as findings, so the one-line token notes are not printed twice.
-  // The served rows keep their own block: it carries the vendor quote, the doc link and the clear rows, which the report does not print.
-  const lines = [...renderReachScreen(g.reach, g.facts)]
-  const rows = renderRows(g.reach)
-  if (rows.length > 0) lines.push('', ...rows)
-  const paidLines = renderPaidRows(paid)
-  if (paidLines.length > 0) lines.push('', ...paidLines)
-  if (refusal) lines.push('', ...wrap(refusal))
-  lines.push('', ...renderAgentSetupBlock(g.project))
-  const doorLines = renderDoorLines(g.doors)
-  if (doorLines.length > 0) lines.push(...doorLines)
-  lines.push('', ...renderCheckLines(check, now))
-  lines.push('', ...renderReport(report, { columns: SCREEN_WIDTH }), '', ...wrap(notWritten ?? `Findings for your coding agent: ${FINDINGS_FILE}`, SCREEN_WIDTH, 0, 2))
+  // One screen: the Squares screen on a terminal of 80 columns or more, the plain report block anywhere else. What the older
+  // blocks printed (reach table, rows, doors, setup lines) is in the findings file and in `--json`.
+  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  const wide = scr.isTTY && scr.columns >= MEDIUM_COLUMNS
+  const changed = check.state === 'changes' ? renderChanges(check.report, now) : []
+  // The lines that stay besides the report: the changes since approval, a rulebook that did not load, a home folder that was not read.
+  const notes: string[] = []
+  // Wide: one line. Narrow: the plain block already counts the changes, so only the named ones follow it.
+  if (wide && changed.length > 0) notes.push(`${changed[0]}. ${APPROVE_HINT}`)
+  if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
+  if (refusal) notes.push(refusal)
+  // A project file that could not be read or understood is said once, never counted as none.
+  const projectUnread = (g.report.localFacts.found ?? []).filter((r) => r.project === null).map((r) => r.kind)
+  if (projectUnread.length > 0) notes.push(`The project's ${projectUnread.join(', ')} could not be read, so they are not counted.`)
+  // A lock that cannot be trusted or read is said once; "no approved setup yet" and "all quiet" print nothing.
+  if (UNTRUSTED_LOCK.includes(check.state)) notes.push(renderCheckLines(check, now).filter((l) => l !== APPROVE_HINT).join(' '))
+  if (wide) {
+    // The Squares screen carries the findings file line, unless the file was not written.
+    const header = { agents: g.report.localFacts.agents.map((a) => a.name), project: projectText(deps.projectDir ?? process.cwd(), deps.homeDir ?? homedir()), when: whenText(now) }
+    const lines = renderSquares(report, {
+      columns: scr.columns, rows: scr.rows, color: scr.color, unicode: scr.unicode, tier, ...(g.report.localFacts.found ? { found: g.report.localFacts.found } : {}), header, account,
+      findingsFile: notWritten === null ? FINDINGS_FILE : null, notes,
+    })
+    if (notWritten !== null) lines.push('', ...wrap(notWritten, SCREEN_WIDTH, 0, 2))
+    return { lines, json: null, gathered: g }
+  }
+  const lines = renderReport(report, { columns: SCREEN_WIDTH, ...(scr.isTTY ? { account } : {}) })
+  if (changed.length > 1) lines.push('', ...changed.slice(1))
+  for (const n of notes) lines.push('', ...wrap(n))
+  lines.push('', ...wrap(notWritten ?? `Findings for your coding agent: ${FINDINGS_FILE}`, SCREEN_WIDTH, 0, 2))
   return { lines, json: null, gathered: g }
 }
 

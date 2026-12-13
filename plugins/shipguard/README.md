@@ -1,6 +1,6 @@
 # ShipGuard by AgenticCLI: Claude Code plugin
 
-Claude Code plugin that stops `git push`, `git merge` and `gh pr merge` when the commit has a blocking security problem, then tells the agent what to fix. It runs [ShipGuard by AgenticCLI](https://github.com/agenticcli/shipguard), an open source CLI under Apache-2.0, on your machine. Your code is not uploaded.
+Claude Code plugin that checks the commit before `git push`, `git merge` and `gh pr merge`, stops it when a real key or a committed `.env` file is in the commit, and tells the agent what to fix. It runs [ShipGuard by AgenticCLI](https://github.com/agenticcli/shipguard), an open source CLI under Apache-2.0, on your machine. Your code is not uploaded.
 
 ## Install
 

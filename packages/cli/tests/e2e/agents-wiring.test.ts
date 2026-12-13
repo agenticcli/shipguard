@@ -6,10 +6,14 @@
 import { writeFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ProFetchError } from '../../src/core/pro-scanner.js'
-import { renderDoorLines, doorsJson, renderPaidRows, paidRowsJson } from '../../src/modules/agent-card/screen.js'
+import { doorsJson, paidRowsJson } from '../../src/modules/agent-card/screen.js'
 import { validateDefinition } from '../modules/agent-card/schema-check.js'
 import { approveNow, ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent } from './helpers/agents-harness.js'
-import { runInProcess, servedRows } from './helpers/agents-inproc.js'
+import { proPlanRead, runInProcess, servedRows } from './helpers/agents-inproc.js'
+import type { RowsDeps } from '../../src/commands/agents-rows.js'
+
+/** A Pro account whose rows fetch is answered by `deps`: the plan comes from the cached signed plan document. */
+const proRows = (deps: RowsDeps): RowsDeps => ({ ...deps, cachedPlan: async () => proPlanRead() })
 
 vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
 vi.setConfig({ testTimeout: 30_000 })
@@ -21,16 +25,15 @@ afterEach(() => { delete process.env['SHIPGUARD_SAFE_MODE'] })
 const linesOf = (s: string): string[] => s.replace(/\n+$/, '').split('\n')
 
 describe('doors', () => {
-  it('prints the door lines in the setup block and puts them in --json', async () => {
+  it('names the doors as findings on the screen and puts them in --json', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const text = await runAgents(sb, [])
     const json = JSON.parse((await runAgents(sb, ['--json'])).stdout) as { doors: { doors: Array<{ headline: string; id: string }>; projectAdds: unknown[]; unsettled: unknown[] } }
     expect(text.code).toBe(0)
-    const lines = linesOf(text.stdout)
-    const setup = lines.indexOf('AGENT SETUP IN THIS PROJECT             [Free]')
-    expect(setup).toBeGreaterThan(-1)
-    expect(lines.indexOf('Claude can rewrite its own settings')).toBeGreaterThan(setup)
+    const flat = text.stdout.replace(/\s+/g, ' ')
+    expect(flat).toContain('Claude Code can change its own settings')
+    expect(flat).toContain('Codex can change Claude Code settings')
     expect(validateDefinition('doors', json.doors)).toEqual([])
     expect(json.doors.doors.map((d) => d.headline)).toEqual(expect.arrayContaining(['Claude can rewrite its own settings', "Codex can rewrite Claude's settings"]))
   })
@@ -40,19 +43,18 @@ describe('doors', () => {
     const out = await runInProcess(sb, { consent: async () => false })
     const text = out.lines.join(' ').replace(/\s+/g, ' ')
     expect(text).toContain('Home folder not read')
-    expect(text).toContain('doors between agents were not checked')
+    expect(text).toContain('doors between agents')
     const j = (await runInProcess(sb, { consent: async () => false, json: true })).json as { homeFolder: { read: boolean; notRead: string[] }; doors: unknown }
     expect(j.homeFolder).toMatchObject({ read: false, notRead: expect.arrayContaining(['doors between agents']) })
     // Empty here never means "no doors": homeFolder.notRead says the doors were not checked.
     expect(j.doors).toEqual({ doors: [], projectAdds: [], unsettled: [], notSeen: [] })
   })
 
-  it('every name goes through the safe-text step; a not-judged note is shown', () => {
+  it('every name goes through the safe-text step in the JSON', () => {
     const doors = { doors: [], projectAdds: [], unsettled: [{ agent: 'codex', why: 'the starting mode\u001b[2J has more than one answer, so doors a and b are not judged' }] }
-    const lines = renderDoorLines(doors as never)
-    expect(lines.join('\n')).not.toContain('\u001b')
-    expect(lines.join('\n')).toContain('not judged')
-    expect(JSON.stringify(doorsJson(doors as never))).not.toContain('\u001b')
+    const json = JSON.stringify(doorsJson(doors as never))
+    expect(json).not.toContain('\u001b')
+    expect(json).toContain('not judged')
   })
 })
 
@@ -62,7 +64,8 @@ describe('the setup lock', () => {
     await saveConsent(sb)
     await approveNow(sb, new Date().toISOString())
     const quiet = await runInProcess(sb)
-    expect(quiet.lines.some((l) => l.startsWith('all quiet'))).toBe(true)
+    expect(quiet.lines.join('\n')).not.toContain('since you approved')
+    expect(((await runInProcess(sb, { json: true })).json as { changes: { state: string } }).changes.state).toBe('quiet')
     writeFileSync(
       `${sb.project}/.mcp.json`,
       JSON.stringify({ mcpServers: { github: { command: 'npx', args: ['-y', 'example-github-server@1.2.0'], env: { GITHUB_TOKEN: 'example-not-a-real-token' } }, docs: { command: 'npx', args: ['mcp-remote@0.1.15', 'https://example.com/mcp'] } } }),
@@ -140,8 +143,8 @@ describe('served rows', () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     // The reply is genuinely signed, but for another request: the real verifier refuses it.
-    const refused = await runInProcess(sb, { rows: servedRows(undefined, [], true).deps })
-    expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('paid rows were not loaded (the reply could not be verified)')
+    const refused = await runInProcess(sb, { rows: proRows(servedRows(undefined, [], true).deps) })
+    expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('Paid rows were not loaded (the reply could not be verified)')
     expect(refused.lines.join('\n')).not.toMatch(/Rulebook: loaded|zz-run-any|Made-up fix/)
     // Signed in: still a Pro report, with each Pro area saying the rulebook was not loaded (no upgrade line for a paying user).
     expect(refused.lines.join('\n')).not.toContain('With Pro: ')
@@ -157,9 +160,9 @@ describe('served rows', () => {
   ])('fails closed with %s: no rows, one plain line', async (_name, tamper) => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const out = await runInProcess(sb, { rows: servedRows(undefined, [], false, true, tamper).deps })
+    const out = await runInProcess(sb, { rows: proRows(servedRows(undefined, [], false, true, tamper).deps) })
     const text = out.lines.join(' ').replace(/\s+/g, ' ')
-    expect(text).toContain('paid rows were not loaded')
+    expect(text).toContain('Paid rows were not loaded')
     expect(out.lines.join('\n')).not.toMatch(/Rulebook: loaded|zz-run-any|Made-up fix/)
     const j = (await runInProcess(sb, { json: true, rows: servedRows(undefined, [], false, true, tamper).deps })).json as { paidRows: { state: string } }
     expect(j.paidRows.state).toBe('not-loaded')
@@ -172,8 +175,8 @@ describe('served rows', () => {
     expect(j.paidRows).toEqual({ state: 'not-loaded', reason: 'no rows are published right now' })
   })
 
-  it('renders only what arrived: nothing from a row that is not in the list', () => {
-    expect(renderPaidRows({ state: 'loaded', open: [], clear: [], ignored: 0 }).join('\n')).toContain('no row applies')
+  it('the JSON carries only what arrived', () => {
+    expect(paidRowsJson({ state: 'loaded', open: [], clear: [], ignored: 0 })).toEqual({ state: 'loaded', open: [], clear: [], ignored: 0 })
     expect(paidRowsJson({ state: 'not-loaded', reason: 'x' })).toEqual({ state: 'not-loaded', reason: 'x' })
   })
 })
@@ -185,7 +188,7 @@ describe('--json and repeatability', () => {
     const r = await runAgents(sb, ['--json'])
     expect(r.code).toBe(0)
     const body = JSON.parse(r.stdout) as Record<string, unknown>
-    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report'])
+    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade'])
     expect(validateDefinition('report', body['report'])).toEqual([])
     expect(validateDefinition('agentSetup', body['agentSetup'])).toEqual([])
     expect(validateDefinition('doors', body['doors'])).toEqual([])
