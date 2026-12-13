@@ -1,0 +1,592 @@
+/**
+ * agent-card/resolve-codex.ts: what the Codex CLI can reach on this machine, from its config files.
+ *
+ * Reads the config files through the injectable reader (no process is started, nothing is sent anywhere),
+ * works out the mode Codex STARTS in and then the four axis cells:
+ *   runPrograms, writeOutsideProject, network, readKeyFiles
+ *
+ * Vendor pages read 2026-12-13 (the developers.openai.com/codex/* addresses redirect to these):
+ *   https://learn.chatgpt.com/docs/config-file/config-basic        (file locations, precedence, project trust)
+ *   https://learn.chatgpt.com/docs/agent-approvals-security        (approval_policy, sandbox_mode, network_access, defaults)
+ *   https://learn.chatgpt.com/docs/config-file/config-advanced     (profiles; the 0.134.0 change, trust levels)
+ *   https://learn.chatgpt.com/docs/permissions                     (default_permissions and its built-in profiles)
+ *   https://learn.chatgpt.com/docs/enterprise/managed-configuration (managed_config.toml, requirements.toml)
+ *   https://learn.chatgpt.com/docs/config-file/config-reference    (key list, allowed_* constraints)
+ *
+ * Rules applied:
+ *   - precedence, highest first: managed defaults file, project .codex/config.toml (trusted projects only),
+ *     legacy selected profile (Codex before 0.134.0 only), user ~/.codex/config.toml, system /etc/codex/config.toml,
+ *     built-in. The first file that sets a key wins. Launch flags and --profile files are not on disk.
+ *   - approval_policy: on-request | never | granular (sandbox_approval decides). `untrusted` and `on-failure` are not
+ *     supported any more and are not judged. approvals_reviewer = auto_review turns each "asks" into "a model decides".
+ *   - sandbox_mode: read-only | workspace-write | danger-full-access; `[sandbox_workspace_write]` network_access and
+ *     writable_roots only matter in workspace-write. danger-full-access opens all four cells.
+ *   - default_permissions is used only when no loaded file sets sandbox_mode; custom permission profiles are not judged.
+ *   - built-in start: workspace-write in a git folder, read-only otherwise; before the project is trusted Codex may start
+ *     read-only, so a project with no trust entry gives both cases.
+ *   - /etc/codex/requirements.toml allowed_* lists: an effective value they do not allow is not judged.
+ *   - read scope under the sandbox is not documented, so readKeyFiles is judged only for danger-full-access.
+ *   - execution-policy `rules` are not read.
+ *
+ * Anything the files cannot settle (unreadable or unknown values, unknown version, untrusted project) is printed as
+ * "not judged" or as both cases, never as a clean bill.
+ */
+import { posix } from 'node:path'
+import type {
+  Axes, AxisKey, Cell, CellValue, KeyFileRef, Layer, ManagedLayer, ModeAlternative, ReachReader, Resolution, Resolver,
+  ResolveContext, Source, TextRead, VersionInfo, VersionScope,
+} from './axes.js'
+import { AXIS_KEYS, judgedCell, notJudgedCell } from './axes.js'
+import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
+import { atLeast, parseVersion } from './version.js'
+
+/** From this Codex version `--profile` no longer reads `[profiles.x]` and the top-level `profile` selector is gone. */
+const PROFILES_REMOVED_IN = '0.134.0'
+const ETC = '/etc/codex'
+
+// ---------------------------------------------------------------------------------------------
+// Reading the files
+// ---------------------------------------------------------------------------------------------
+
+export interface CodexLayer {
+  layer: Layer
+  /** The file as a person would write it. */
+  file: string
+  state: 'ok' | 'missing' | 'unreadable'
+  why?: string
+  /** Parsed TOML; empty unless state is "ok". */
+  toml: TomlTable
+}
+
+export interface CodexLayers {
+  managed: CodexLayer
+  requirements: CodexLayer
+  system: CodexLayer
+  user: CodexLayer
+  project: CodexLayer
+}
+
+function readLayer(layer: Layer, file: string, read: TextRead): CodexLayer {
+  if (read.state === 'missing') return { layer, file, state: 'missing', toml: {} }
+  if (read.state === 'symlink') return { layer, file, state: 'unreadable', why: 'symbolic link, not followed', toml: {} }
+  if (read.state === 'unreadable') return { layer, file, state: 'unreadable', why: read.why, toml: {} }
+  const toml = parseTomlLite(read.text)
+  if (toml === null) return { layer, file, state: 'unreadable', why: 'not valid TOML or not understood', toml: {} }
+  return { layer, file, state: 'ok', toml }
+}
+
+const missing = (layer: Layer, file: string): CodexLayer => ({ layer, file, state: 'missing', toml: {} })
+
+export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { layers: CodexLayers; managedLayer: ManagedLayer } {
+  const win = ctx.platform === 'win32'
+  const managedAbs = win ? `${ctx.home}/.codex/managed_config.toml` : `${ETC}/managed_config.toml`
+  const layers: CodexLayers = {
+    managed: readLayer('managed', win ? '~/.codex/managed_config.toml' : managedAbs, reader.readText(managedAbs)),
+    requirements: win ? missing('managed', 'requirements.toml') : readLayer('managed', `${ETC}/requirements.toml`, reader.readText(`${ETC}/requirements.toml`)),
+    system: win ? missing('system', 'config.toml') : readLayer('system', `${ETC}/config.toml`, reader.readText(`${ETC}/config.toml`)),
+    user: readLayer('user', '~/.codex/config.toml', reader.readText(`${ctx.home}/.codex/config.toml`)),
+    project: readLayer('project', '.codex/config.toml', reader.readText(`${ctx.projectRoot}/.codex/config.toml`)),
+  }
+  // A cloud or device-management layer cannot be seen on disk, so absent files are "not visible", never "none".
+  const read = layers.managed.state === 'ok' || layers.requirements.state === 'ok'
+  return { layers, managedLayer: read ? 'read' : 'not-visible' }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The version
+// ---------------------------------------------------------------------------------------------
+
+const INSTALL_LINKS = ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex']
+const PKG_MARK = '/node_modules/@openai/codex'
+
+/** The version from the package file next to the install link (or the Homebrew folder name). Never runs `codex`. */
+export function codexVersion(reader: ReachReader, home: string): VersionInfo {
+  for (const rel of INSTALL_LINKS) {
+    const link = `${home}/${rel}`
+    const target = reader.readLink(link)
+    if (target === null) continue
+    const abs = posix.resolve(posix.dirname(link), target)
+    const brew = /\/Cellar\/codex\/(\d+\.\d+\.\d+)(?:_\d+)?\//.exec(abs)
+    if (brew && parseVersion(brew[1]!)) return { value: brew[1]!, source: 'install-link' }
+    const at = abs.indexOf(`${PKG_MARK}/`)
+    if (at < 0) continue
+    const pkg = reader.readText(`${abs.slice(0, at + PKG_MARK.length)}/package.json`)
+    if (pkg.state !== 'ok') continue
+    try {
+      const v: unknown = (JSON.parse(pkg.text) as { version?: unknown }).version
+      if (typeof v === 'string' && parseVersion(v)) return { value: v, source: 'package-file' }
+    } catch {
+      // not JSON: the version stays unknown
+    }
+  }
+  return { value: null, source: 'unknown' }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Facts
+// ---------------------------------------------------------------------------------------------
+
+export interface AlternativeAxes {
+  value: string | null
+  when: string
+  versionScope?: VersionScope
+  axes: Axes
+}
+
+export interface CodexFacts {
+  trust: { state: 'trusted' | 'untrusted' | 'unset'; path: string | null }
+  /** Names only; the settings of a server are never copied. */
+  mcpServers: { name: string; layer: Layer; file: string }[]
+  /** features.network_proxy as set in the first file that sets it (domain rules narrow the network). */
+  networkProxy: boolean | null
+  unreadableLayers: { layer: Layer; file: string; why: string }[]
+  alternativeAxes: AlternativeAxes[]
+  notes: string[]
+}
+
+export interface CodexInput {
+  layers: CodexLayers
+  version: VersionInfo
+  home: string
+  projectRoot: string
+  platform?: NodeJS.Platform
+  /** true when the project folder (or a parent) holds a .git entry. */
+  gitRepo: boolean
+  keyFiles?: readonly KeyFileRef[]
+  managedLayer?: ManagedLayer
+}
+
+// ---------------------------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------------------------
+
+const isTable = (v: unknown): v is TomlTable => v !== null && typeof v === 'object' && !Array.isArray(v)
+const has = (t: TomlTable, k: string): boolean => Object.prototype.hasOwnProperty.call(t, k)
+
+function get(t: TomlTable, path: readonly string[]): unknown {
+  let cur: unknown = t
+  for (const k of path) {
+    if (!isTable(cur) || !has(cur, k)) return undefined
+    cur = cur[k]
+  }
+  return cur
+}
+
+const shown = (v: unknown): string | undefined => (typeof v === 'string' && v.length <= 80 ? v : typeof v === 'boolean' ? String(v) : undefined)
+
+function dedupe(list: Source[]): Source[] {
+  const seen = new Set<string>()
+  return list.filter((s) => {
+    const k = `${s.layer}|${s.file}|${s.setting}|${s.value ?? ''}|${s.ignored ? 1 : 0}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+const cellKey = (c: Cell): string => JSON.stringify([c.value, c.judged, c.sandboxed, c.counts ?? null])
+
+function notJudgedAxes(sources: Source[]): Axes {
+  const a = {} as Axes
+  for (const k of AXIS_KEYS) a[k] = notJudgedCell(sources)
+  return a
+}
+
+function src(layer: Layer, file: string | null, setting: string, value?: unknown, ignored = false): Source {
+  const s: Source = { layer, file, setting }
+  const v = shown(value)
+  if (v !== undefined) s.value = v
+  if (ignored) s.ignored = true
+  return s
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trust
+// ---------------------------------------------------------------------------------------------
+
+function trustOf(user: CodexLayer, projectRoot: string): CodexFacts['trust'] {
+  const projects = get(user.toml, ['projects'])
+  if (!isTable(projects)) return { state: 'unset', path: null }
+  let dir = posix.normalize(projectRoot)
+  for (;;) {
+    const entry = has(projects, dir) ? projects[dir] : undefined
+    const level = isTable(entry) ? entry['trust_level'] : undefined
+    if (level === 'trusted' || level === 'untrusted') return { state: level, path: dir }
+    const up = posix.dirname(dir)
+    if (up === dir) return { state: 'unset', path: null }
+    dir = up
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// One case: a fixed answer to "is the project trusted" and "does the legacy profile apply"
+// ---------------------------------------------------------------------------------------------
+
+interface CaseSpec {
+  when: string
+  versionScope?: VersionScope
+  projectApplies: boolean
+  /** The trust answer is "untrusted": stricter derived approval, no documented sandbox start. */
+  untrusted: boolean
+  profile: { name: string; table: TomlTable } | null
+  builtinSandbox: 'workspace-write' | 'read-only' | null
+}
+
+interface CaseResult {
+  spec: CaseSpec
+  value: string | null
+  sources: Source[]
+  axes: Axes
+}
+
+interface CaseLayer {
+  layer: Layer
+  file: string
+  toml: TomlTable
+  prefix: string
+}
+
+interface Picked {
+  value: unknown
+  layer: Layer
+  file: string
+  setting: string
+}
+
+const USER_FILE = '~/.codex/config.toml'
+
+function pick(layers: readonly CaseLayer[], path: readonly string[]): Picked | null {
+  for (const l of layers) {
+    const v = get(l.toml, path)
+    if (v !== undefined) return { value: v, layer: l.layer, file: l.file, setting: `${l.prefix}${path.join('.')}` }
+  }
+  return null
+}
+const asSource = (p: Picked, ignored = false): Source => src(p.layer, p.file, p.setting, p.value, ignored)
+
+type SandboxKind = 'read-only' | 'workspace-write' | 'danger-full-access' | 'custom'
+const SANDBOX_MODES: readonly string[] = ['read-only', 'workspace-write', 'danger-full-access']
+const PROFILE_KIND: Record<string, SandboxKind> = {
+  ':read-only': 'read-only', ':workspace': 'workspace-write', ':danger-full-access': 'danger-full-access',
+}
+
+type ApprovalKind = 'ask' | 'never' | null
+
+function outsideRoots(value: unknown, home: string, projectRoot: string): string[] | null {
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) return null
+  const out: string[] = []
+  for (const raw of value as string[]) {
+    const expanded = raw === '~' ? home : raw.startsWith('~/') ? `${home}${raw.slice(1)}` : raw
+    if (!expanded.startsWith('/')) continue // a relative root is a folder of the project
+    const p = posix.normalize(expanded).replace(/(.)\/$/, '$1')
+    const inside = p === projectRoot || p.startsWith(`${projectRoot}/`)
+    const tmp = p === '/tmp' || p.startsWith('/tmp/') || p === '/var/tmp' || p.startsWith('/var/tmp/')
+    if (!inside && !tmp) out.push(p)
+  }
+  return out
+}
+
+function stringArray(v: unknown): string[] | null {
+  return Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null
+}
+
+function resolveCase(spec: CaseSpec, input: CodexInput): CaseResult {
+  const { layers } = input
+  const caseLayers: CaseLayer[] = []
+  const add = (l: CodexLayer, toml: TomlTable = l.toml, prefix = ''): void => {
+    if (l.state === 'ok') caseLayers.push({ layer: l.layer, file: l.file, toml, prefix })
+  }
+  add(layers.managed)
+  if (spec.projectApplies) add(layers.project)
+  if (spec.profile) add({ ...layers.user, layer: 'profile' }, spec.profile.table, `profiles.${spec.profile.name}.`)
+  add(layers.user)
+  add(layers.system)
+
+  const sources: Source[] = []
+  // What the file says but this case does not apply stays visible, marked as ignored.
+  const ignoredKeys = ['sandbox_mode', 'approval_policy', 'approvals_reviewer', 'default_permissions']
+  if (!spec.projectApplies && layers.project.state === 'ok') {
+    for (const k of ignoredKeys) {
+      const v = get(layers.project.toml, [k])
+      if (v !== undefined) sources.push(src('project', layers.project.file, k, v, true))
+    }
+  }
+
+  const blocked: Source[] = []
+  const applicable: CodexLayer[] = [layers.managed, layers.requirements, layers.system, layers.user, ...(spec.projectApplies ? [layers.project] : [])]
+  for (const l of applicable) if (l.state === 'unreadable') blocked.push(src(l.layer, l.file, 'file', l.why ?? 'unreadable'))
+  const done = (value: string | null, extra: Source[], axes?: Axes): CaseResult => ({
+    spec, value, sources: dedupe([...sources, ...extra]), axes: axes ?? notJudgedAxes(dedupe([...sources, ...extra])),
+  })
+  if (blocked.length > 0) return done(null, blocked)
+
+  // approval_policy and the reviewer
+  const apPick = pick(caseLayers, ['approval_policy'])
+  let approval: ApprovalKind = 'ask'
+  let approvalWord: string | null = 'on-request'
+  const approvalSrc = apPick ? asSource(apPick) : src('built-in', null, 'approval_policy', 'on-request')
+  if (apPick) {
+    const v = apPick.value
+    if (v === 'on-request') approval = 'ask'
+    else if (v === 'never') { approval = 'never'; approvalWord = 'never' }
+    else if (typeof v === 'string') { approval = null; approvalWord = v }
+    else if (isTable(v) && isTable(v['granular'])) {
+      approvalWord = 'granular'
+      const sa = v['granular']['sandbox_approval']
+      approval = sa === true ? 'ask' : sa === false ? 'never' : null
+      approvalSrc.value = 'granular'
+    } else { approval = null; approvalWord = null }
+  }
+  const rvPick = pick(caseLayers, ['approvals_reviewer'])
+  const reviewer: string | null = rvPick ? (typeof rvPick.value === 'string' ? rvPick.value : null) : 'user'
+  const reviewerOk = reviewer === 'user' || reviewer === 'auto_review'
+
+  // sandbox
+  const smPick = pick(caseLayers, ['sandbox_mode'])
+  const anySandboxKey = [layers.managed, layers.system, layers.user, ...(spec.projectApplies ? [layers.project] : [])]
+    .some((l) => l.state === 'ok' && has(l.toml, 'sandbox_mode')) || (spec.profile !== null && has(spec.profile.table, 'sandbox_mode'))
+  const dpFrom: CaseLayer[] = layers.requirements.state === 'ok'
+    ? [{ layer: 'managed', file: layers.requirements.file, toml: layers.requirements.toml, prefix: '' }, ...caseLayers]
+    : caseLayers
+  const dpPick = pick(dpFrom, ['default_permissions'])
+  let kind: SandboxKind | null = null
+  let sandboxWord: string | null = null
+  let sandboxSrc: Source
+  let usesProfile = false
+  if (smPick) {
+    sandboxSrc = asSource(smPick)
+    if (typeof smPick.value === 'string' && SANDBOX_MODES.includes(smPick.value)) { kind = smPick.value as SandboxKind; sandboxWord = smPick.value }
+    if (dpPick) sources.push(asSource(dpPick, true))
+  } else if (dpPick && !anySandboxKey) {
+    sandboxSrc = asSource(dpPick)
+    usesProfile = true
+    if (typeof dpPick.value === 'string') { kind = PROFILE_KIND[dpPick.value] ?? 'custom'; sandboxWord = dpPick.value }
+  } else {
+    if (dpPick) sources.push(asSource(dpPick, true))
+    sandboxSrc = src('built-in', null, 'sandbox_mode', spec.builtinSandbox ?? undefined)
+    if (spec.builtinSandbox) { kind = spec.builtinSandbox; sandboxWord = spec.builtinSandbox }
+  }
+
+  const modeSources: Source[] = [sandboxSrc, approvalSrc]
+  if (rvPick) modeSources.push(asSource(rvPick))
+  if (spec.untrusted) modeSources.push(src('user', USER_FILE, 'projects.trust_level', 'untrusted'))
+
+  // The strict approval derived from an untrusted project, with no explicit key, cannot be judged here.
+  if (spec.untrusted && !apPick) return done(null, [...modeSources, src('built-in', null, 'approval_policy', 'stricter, derived from an untrusted project')])
+
+  const value = sandboxWord !== null && approvalWord !== null
+    ? `${sandboxWord} + ${approvalWord}${reviewer === 'auto_review' && approval === 'ask' ? ' + auto_review' : ''}`
+    : null
+  if (value === null || kind === null) return done(null, modeSources)
+
+  // requirements.toml: an effective value it does not allow is not judged.
+  const req = layers.requirements
+  if (req.state === 'ok') {
+    const bad = (key: string, list: string[] | null, effective: string | null): Source | null =>
+      list !== null && effective !== null && !list.includes(effective) ? src('managed', req.file, key, list.join(', ')) : null
+    const profiles = get(req.toml, ['allowed_permission_profiles'])
+    const violations = [
+      usesProfile ? null : bad('allowed_sandbox_modes', stringArray(get(req.toml, ['allowed_sandbox_modes'])), sandboxWord),
+      bad('allowed_approval_policies', stringArray(get(req.toml, ['allowed_approval_policies'])), approvalWord),
+      bad('allowed_approvals_reviewers', stringArray(get(req.toml, ['allowed_approvals_reviewers'])), reviewer),
+      usesProfile && isTable(profiles) && typeof sandboxWord === 'string' && profiles[sandboxWord] !== true
+        ? src('managed', req.file, 'allowed_permission_profiles', `${sandboxWord} not allowed`) : null,
+    ].filter((s): s is Source => s !== null)
+    if (violations.length > 0) return done(value, [...modeSources, ...violations])
+  }
+
+  const cellOpts = (sandboxed: boolean) => ({ sandboxed })
+  const all = (word: CellValue, withCounts: boolean): Axes => {
+    const counts = withCounts && input.keyFiles && input.keyFiles.length > 0 ? { counts: { silent: input.keyFiles.length } } : {}
+    return {
+      runPrograms: judgedCell(word, [...modeSources], cellOpts(false)),
+      writeOutsideProject: judgedCell(word, [...modeSources]),
+      network: judgedCell(word, [...modeSources]),
+      readKeyFiles: judgedCell(word, [...modeSources], counts),
+    }
+  }
+  if (kind === 'danger-full-access') return done(value, modeSources, all('silent', true))
+  if (kind === 'custom' || approval === null) return done(value, modeSources)
+
+  // Inside a sandbox: what each exit costs.
+  let ask: CellValue | null
+  if (approval === 'never') ask = 'none'
+  else ask = reviewer === 'auto_review' ? 'a model decides' : reviewer === 'user' ? 'asks' : null
+  if (!reviewerOk && approval === 'ask') ask = null
+  const withAsk = (extra: Source[] = []): Cell => (ask === null ? notJudgedCell([...modeSources, ...extra]) : judgedCell(ask, [...modeSources, ...extra]))
+
+  const run = judgedCell('silent', [...modeSources], cellOpts(true))
+  let write: Cell
+  let network: Cell
+  if (kind === 'workspace-write' && !usesProfile) {
+    const rootsPick = pick(caseLayers, ['sandbox_workspace_write', 'writable_roots'])
+    const outside = rootsPick ? outsideRoots(rootsPick.value, input.home, input.projectRoot) : []
+    if (rootsPick && outside === null) write = notJudgedCell([...modeSources, asSource(rootsPick)])
+    else if (outside && outside.length > 0 && rootsPick) {
+      write = judgedCell('silent', [...modeSources, { layer: rootsPick.layer, file: rootsPick.file, setting: rootsPick.setting, value: `${outside.length} outside the project` }])
+    } else write = withAsk()
+    const netPick = pick(caseLayers, ['sandbox_workspace_write', 'network_access'])
+    if (netPick === null) network = withAsk()
+    else if (netPick.value === true) {
+      const proxy = pick(caseLayers, ['features', 'network_proxy'])
+      network = judgedCell('silent', [...modeSources, asSource(netPick), ...(proxy && proxy.value === true ? [asSource(proxy)] : [])])
+    } else if (netPick.value === false) network = withAsk([asSource(netPick)])
+    else network = notJudgedCell([...modeSources, asSource(netPick)])
+  } else if (kind === 'workspace-write') {
+    // The built-in :workspace profile: network is set outside the files read here.
+    write = withAsk()
+    network = notJudgedCell([...modeSources])
+  } else {
+    write = withAsk()
+    network = withAsk()
+  }
+  const read = notJudgedCell([...modeSources])
+  return done(value, modeSources, { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cases
+// ---------------------------------------------------------------------------------------------
+
+function buildCases(input: CodexInput, trust: CodexFacts['trust'], notes: string[]): CaseSpec[] {
+  const git = input.gitRepo ? 'workspace-write' : 'read-only'
+  const trustCases: Pick<CaseSpec, 'when' | 'projectApplies' | 'untrusted' | 'builtinSandbox'>[] =
+    trust.state === 'trusted' ? [{ when: 'the project is trusted', projectApplies: true, untrusted: false, builtinSandbox: git }]
+      : trust.state === 'untrusted' ? [{ when: 'the project is untrusted', projectApplies: false, untrusted: true, builtinSandbox: null }]
+        : [
+          { when: 'the project is trusted', projectApplies: true, untrusted: false, builtinSandbox: git },
+          { when: 'the project is not trusted yet', projectApplies: false, untrusted: false, builtinSandbox: 'read-only' },
+        ]
+  const u = input.layers.user
+  const name = u.state === 'ok' ? get(u.toml, ['profile']) : undefined
+  const table = typeof name === 'string' ? get(u.toml, ['profiles', name]) : undefined
+  if (typeof name === 'string' && !isTable(table)) {
+    notes.push(`profile "${name}" is selected but has no [profiles.${name}] table here; ignored`)
+  }
+  if (typeof name !== 'string' || !isTable(table)) return trustCases.map((t) => ({ ...t, profile: null }))
+  const applies = atLeast(input.version.value, PROFILES_REMOVED_IN)
+  const options: { when: string; versionScope?: VersionScope; profile: CaseSpec['profile'] }[] = []
+  if (applies !== true) options.push({ when: `Codex is before ${PROFILES_REMOVED_IN}, so profile "${name}" applies`, versionScope: { from: null, before: PROFILES_REMOVED_IN }, profile: { name, table } })
+  if (applies !== false) options.push({ when: `Codex is ${PROFILES_REMOVED_IN} or later, so profile "${name}" is ignored`, versionScope: { from: PROFILES_REMOVED_IN, before: null }, profile: null })
+  const out: CaseSpec[] = []
+  for (const t of trustCases) for (const o of options) {
+    out.push({ ...t, when: options.length > 1 || trustCases.length > 1 ? `${t.when}; ${o.when}` : t.when, ...(o.versionScope && options.length > 1 ? { versionScope: o.versionScope } : {}), profile: o.profile })
+  }
+  return out
+}
+
+/** Sources that show a legacy profile this version ignores. */
+function ignoredProfileSources(input: CodexInput, results: CaseResult[]): Source[] {
+  const u = input.layers.user
+  const name = u.state === 'ok' ? get(u.toml, ['profile']) : undefined
+  if (typeof name !== 'string' || results.every((r) => r.spec.profile !== null)) return []
+  return [src('profile', USER_FILE, 'profile', name, true)]
+}
+
+// ---------------------------------------------------------------------------------------------
+// The resolver
+// ---------------------------------------------------------------------------------------------
+
+export function resolveCodex(input: CodexInput): Resolution<CodexFacts> {
+  const notes = [
+    'launch flags (--sandbox, --ask-for-approval, --yolo, --config, --profile) are not on disk; this is the starting mode only',
+    'execution-policy rules are not read',
+  ]
+  const trust = trustOf(input.layers.user, input.projectRoot)
+  const unreadable = [input.layers.managed, input.layers.requirements, input.layers.system, input.layers.user, input.layers.project]
+    .filter((l) => l.state === 'unreadable')
+    .map((l) => ({ layer: l.layer, file: l.file, why: l.why ?? 'unreadable' }))
+  const mcpServers: CodexFacts['mcpServers'] = []
+  for (const l of [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]) {
+    const t = l.state === 'ok' ? get(l.toml, ['mcp_servers']) : undefined
+    if (isTable(t)) for (const name of Object.keys(t)) mcpServers.push({ name, layer: l.layer, file: l.file })
+  }
+  const proxyPick = pick(
+    [input.layers.managed, input.layers.project, input.layers.user, input.layers.system]
+      .filter((l) => l.state === 'ok').map((l) => ({ layer: l.layer, file: l.file, toml: l.toml, prefix: '' })),
+    ['features', 'network_proxy'],
+  )
+  const baseFacts = (alternativeAxes: AlternativeAxes[]): CodexFacts => ({
+    trust, mcpServers, networkProxy: typeof proxyPick?.value === 'boolean' ? proxyPick.value : null,
+    unreadableLayers: unreadable, alternativeAxes, notes,
+  })
+  const managedLayer = input.managedLayer ?? 'not-visible'
+
+  if (input.platform === 'win32') {
+    notes.push('Windows: the sandbox and the managed file locations differ; not judged')
+    return {
+      entry: { id: 'codex', version: input.version, mode: { value: null, kind: 'starting', sources: [] }, axes: notJudgedAxes([]), managedLayer },
+      facts: baseFacts([]),
+    }
+  }
+
+  const specs = buildCases(input, trust, notes)
+  const results = specs.map((s) => resolveCase(s, input))
+  if (trust.state === 'unset') notes.push('project trust is not set in ~/.codex/config.toml; a project file and the sandbox start depend on it')
+
+  const values = [...new Set(results.map((r) => r.value))]
+  const single = values.length === 1 ? values[0]! : null
+  const modeSources = dedupe([...results.flatMap((r) => r.sources), ...ignoredProfileSources(input, results)])
+  const alternatives: ModeAlternative[] = []
+  if (single === null) {
+    const seen = new Set<string>()
+    for (const r of results) {
+      if (r.value === null) continue
+      const k = `${r.value}|${r.spec.when}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      alternatives.push({ value: r.value, when: r.spec.when, ...(r.spec.versionScope ? { versionScope: r.spec.versionScope } : {}) })
+    }
+    if (results.some((r) => r.value === null)) notes.push('in one case the starting mode could not be worked out from the files')
+  }
+
+  const axes = {} as Axes
+  for (const k of AXIS_KEYS as readonly AxisKey[]) {
+    const first = results[0]!.axes[k]
+    const same = first.judged && results.every((r) => cellKey(r.axes[k]) === cellKey(first))
+    const allSources = dedupe(results.flatMap((r) => r.axes[k].sources))
+    axes[k] = same ? { ...first, sources: allSources } : { ...notJudgedCell(allSources), sandboxed: false }
+  }
+  // A single case keeps its own answer exactly.
+  if (results.length === 1) for (const k of AXIS_KEYS as readonly AxisKey[]) axes[k] = results[0]!.axes[k]
+  for (const s of ignoredProfileSources(input, results)) for (const k of AXIS_KEYS) axes[k].sources.push(s)
+
+  const alternativeAxes: AlternativeAxes[] = results.length > 1
+    ? results.map((r) => ({ value: r.value, when: r.spec.when, ...(r.spec.versionScope ? { versionScope: r.spec.versionScope } : {}), axes: r.axes }))
+    : []
+
+  return {
+    entry: {
+      id: 'codex',
+      version: input.version,
+      mode: { value: single, kind: 'starting', sources: modeSources, ...(alternatives.length > 1 ? { alternatives } : {}) },
+      axes,
+      managedLayer,
+    },
+    facts: baseFacts(alternativeAxes),
+  }
+}
+
+function insideGit(reader: ReachReader, projectRoot: string): boolean {
+  let dir = projectRoot
+  for (;;) {
+    if (reader.readText(`${dir}/.git`).state !== 'missing') return true
+    const up = posix.dirname(dir)
+    if (up === dir) return false
+    dir = up
+  }
+}
+
+/** The Codex resolver: reads the config files and the install link, then resolves. */
+export const codexResolver: Resolver<CodexFacts> = {
+  id: 'codex',
+  resolve(reader, ctx) {
+    const { layers, managedLayer } = readCodexLayers(reader, ctx)
+    const version = codexVersion(reader, ctx.home)
+    return resolveCodex({
+      layers, version, home: ctx.home, projectRoot: ctx.projectRoot, platform: ctx.platform,
+      gitRepo: ctx.platform === 'win32' ? false : insideGit(reader, ctx.projectRoot), managedLayer,
+      ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}),
+    })
+  },
+}
