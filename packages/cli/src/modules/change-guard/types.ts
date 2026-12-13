@@ -2,8 +2,10 @@
  * change-guard/types.ts: the facts the lock is made from, and the shapes the lock and the change report use.
  *
  * `SetupFacts` is what the resolvers hand over: names, values and hashes of settings content only. It has no field for a
- * secret value, a key-file content or project source, so none can reach the lock file. Hashes are computed by the caller
- * (a hash of a secret is never stored).
+ * secret value, a key-file content or project source, so none can reach the lock file. Rule text is never stored, and a
+ * plain hash of rule text or of any other content is never stored either: every hash that reaches the lock file is
+ * re-keyed with a random per-machine key kept in its own file beside the lock (entries.ts), so the lock file alone cannot
+ * be used to confirm a guess at a short secret inside a rule.
  */
 
 import { AXIS_KEYS, type AxisKey, type CellValue } from '../agent-card/axes.js'
@@ -110,6 +112,8 @@ export interface AgentFacts {
 
 export interface SetupFacts {
   agents: AgentFacts[]
+  /** The project folder these facts were read for (absolute path); leave out when only the user level was read. Never stored: only a keyed hash of it names the baseline. */
+  project?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +125,7 @@ export const ENTRY_KINDS: readonly EntryKind[] = ['agent', 'cell', 'setting', 'a
 export type AttrValue = string | boolean | null | string[]
 
 export interface LockEntry {
-  /** `<agent>|<scope>|<kind>|<name>` style identity. An allow rule is named by the hash of its text. */
+  /** `<agent>|<scope>|<kind>|<name>` style identity. An allow rule is named by the keyed hash of its text. */
   key: string
   kind: EntryKind
   attrs: Record<string, AttrValue>
@@ -129,17 +133,26 @@ export interface LockEntry {
   label?: string
 }
 
-export const LOCK_SCHEMA = 'shipguard-agent-lock/1'
+export const LOCK_SCHEMA = 'shipguard-agent-lock/2'
 
-export interface LockBody {
-  schema: typeof LOCK_SCHEMA
+/** What was approved for one project (or for the user level alone). */
+export interface ProjectBaseline {
   approvedAt: string
-  scannerVersion: string
   entries: LockEntry[]
 }
 
+/** The most baselines one lock keeps; approving another project drops the oldest approval. */
+export const MAX_PROJECTS = 50
+
+export interface LockBody {
+  schema: typeof LOCK_SCHEMA
+  scannerVersion: string
+  /** Keyed hash of the project folder -> its baseline, so switching projects never compares two different setups. */
+  projects: Record<string, ProjectBaseline>
+}
+
 export interface LockFile extends LockBody {
-  /** sha256 over the body above (stable key order). Detects an accidental or hand edit; it is not a signature. */
+  /** sha256 over the body above (stable key order). Detects an accidental or hand edit; it is not a signature, and the body holds only keyed hashes. */
   lockSha256: string
 }
 

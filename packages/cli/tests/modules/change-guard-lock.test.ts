@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buildLock, checkSetup, detectChanges, lockPath, lockRewriteLine, readLock, renderLines, writeLock } from '../../src/modules/change-guard/index.js'
+import { approveSetup, checkSetup, detectChanges, loadSalt, lockPath, lockRewriteLine, projectIdOf, readLock, renderLines, saltPath } from '../../src/modules/change-guard/index.js'
 import type { ChangeReport, SetupFacts } from '../../src/modules/change-guard/index.js'
 import { baseFacts, claude, codex, edit, server, sha } from '../helpers/setup-facts.js'
 
@@ -12,20 +13,23 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-const approve = (facts: SetupFacts, at = '2026-12-14T10:00:00.000Z'): void => {
-  expect(writeLock(buildLock(facts, at, '0.0.0'), dir).ok).toBe(true)
+const approve = (facts: SetupFacts, at = '2026-12-14T10:00:00.000Z', where = dir): void => {
+  expect(approveSetup(facts, at, '0.0.0', where).ok).toBe(true)
 }
 const report = (facts: SetupFacts): ChangeReport => {
   const read = readLock(dir)
-  if (read.state !== 'ok') throw new Error(`lock ${read.state}`)
-  return detectChanges(read.lock, facts)
+  const key = loadSalt(dir)
+  if (read.state !== 'ok' || !key.ok) throw new Error(`lock ${read.state}`)
+  const baseline = read.lock.projects[projectIdOf(key.salt, facts)]
+  if (baseline === undefined) throw new Error('project not approved')
+  return detectChanges(baseline, facts, key.salt)
 }
 const lines = (facts: SetupFacts): string => renderLines(checkSetup(facts, { dir }), new Date('2026-12-15T00:00:00Z')).join('\n')
 
 describe('lock file', () => {
   it('is written at mode 600 in a 700 folder, and reads back', () => {
     const sub = join(dir, 'cfg')
-    expect(writeLock(buildLock(baseFacts(), '2026-12-14T10:00:00.000Z', '0.0.0'), sub).ok).toBe(true)
+    approve(baseFacts(), '2026-12-14T10:00:00.000Z', sub)
     expect(statSync(lockPath(sub)).mode & 0o777).toBe(0o600)
     expect(statSync(sub).mode & 0o777).toBe(0o700)
     expect(readLock(sub).state).toBe('ok')
@@ -37,7 +41,10 @@ describe('lock file', () => {
       c.allowRules.reverse()
       c.settings = Object.fromEntries(Object.entries(c.settings).reverse())
     })
-    expect(JSON.stringify(buildLock(a, 't', 'v'))).toBe(JSON.stringify(buildLock(b, 't', 'v')))
+    approve(a)
+    const first = readFileSync(lockPath(dir), 'utf8')
+    approve(b)
+    expect(readFileSync(lockPath(dir), 'utf8')).toBe(first)
   })
 
   it('stores a hash of each always-allow rule, never its text (a rule can carry a typed token)', () => {
@@ -360,7 +367,7 @@ describe('named changes print old and new', () => {
       c.cells.runPrograms = { value: 'silent', judged: true, sandboxed: false }
     })
     const out = lines(now)
-    expect(out).toContain('6 changes since you approved on 14 Dec')
+    expect(out).toContain('7 changes since you approved on 14 Dec')
     for (const l of [
       'github server: version 1.2.0, now none',
       'new server docs: mcp-remote 0.1.15',
@@ -376,16 +383,29 @@ describe('named changes print old and new', () => {
 })
 
 describe('the rewrite line', () => {
-  const REWRITE = 'an agent here can run programs or write outside the project without asking, so it could rewrite this lock'
+  const RUN = 'an agent here can run programs without asking, so it could rewrite this lock'
   const cell = (value: 'none' | 'asks' | 'a model decides' | 'silent' | null, sandboxed = false) => ({ value, judged: value !== null, sandboxed })
   it('is said when an agent runs programs silently and unsandboxed', () => {
     const f = edit(baseFacts(), (c) => (c.cells.runPrograms = cell('silent')))
-    expect(lockRewriteLine(f)).toBe(REWRITE)
+    expect(lockRewriteLine(f)).toBe(RUN)
   })
-  it('is also said when "a model decides" runs programs, or writes outside the project are not asked', () => {
-    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = cell('a model decides'))))).toBe(REWRITE)
-    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('silent'))))).toBe(REWRITE)
-    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('a model decides'))))).toBe(REWRITE)
+  it('uses the cell\'s own word: "a model decides" is not "without asking"', () => {
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = cell('a model decides'))))).toBe(
+      'an agent here can run programs when its model decides, not you, so it could rewrite this lock',
+    )
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('silent'))))).toBe(
+      'an agent here can write outside the project without asking, so it could rewrite this lock',
+    )
+    expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('a model decides'))))).toBe(
+      'an agent here can write outside the project when its model decides, not you, so it could rewrite this lock',
+    )
+  })
+  it('names both actions and says "without asking" when any one of them is silent', () => {
+    const f = edit(baseFacts(), (c) => {
+      c.cells.runPrograms = cell('a model decides')
+      c.cells.writeOutsideProject = cell('silent')
+    })
+    expect(lockRewriteLine(f)).toBe('an agent here can run programs or write outside the project without asking, so it could rewrite this lock')
   })
   it('is not said when asked, none, sandboxed or not judged', () => {
     expect(lockRewriteLine(baseFacts())).toBeNull()
@@ -393,5 +413,319 @@ describe('the rewrite line', () => {
     expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('silent', true))))).toBeNull()
     expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.runPrograms = cell(null))))).toBeNull()
     expect(lockRewriteLine(edit(baseFacts(), (c) => (c.cells.writeOutsideProject = cell('none'))))).toBeNull()
+  })
+  it('a deny rule that names the lock folder closes the write route, but not the run-programs route', () => {
+    const deny = (c: ReturnType<typeof claude>): void => void c.denyRules.push('Write(/home/me/.config/shipguard/**)')
+    const writeOnly = edit(baseFacts(), (c) => {
+      deny(c)
+      c.cells.writeOutsideProject = cell('silent')
+    })
+    expect(lockRewriteLine(writeOnly, '/home/me/.config/shipguard')).toBeNull()
+    const both = edit(baseFacts(), (c) => {
+      deny(c)
+      c.cells.writeOutsideProject = cell('silent')
+      c.cells.runPrograms = cell('silent')
+    })
+    expect(lockRewriteLine(both, '/home/me/.config/shipguard')).toBe(RUN)
+  })
+})
+
+describe('a real change is never all quiet', () => {
+  it('a new Bash(curl *) allow rule is a headline, not a quiet change', () => {
+    approve(baseFacts())
+    const now = edit(baseFacts(), (c) => c.allowRules.push({ rule: 'Bash(curl *)', runsAnything: false, scope: 'user' }))
+    const r = report(now)
+    expect(r.state).toBe('headlines')
+    expect(r.headlines[0]).toMatchObject({ class: 'wider', text: 'new always-allow: Bash(curl *)' })
+    expect(r.quiet.count).toBe(0)
+    expect(lines(now)).toContain('1 change since you approved on 14 Dec')
+    expect(lines(now)).not.toContain('no new way to run code')
+  })
+
+  it('only a short list of read-only or test commands stays quiet as a new allow rule', () => {
+    approve(baseFacts())
+    for (const rule of ['Bash(ls)', 'Bash(pwd)', 'Bash(git status)', 'Bash(npm test)', 'Bash(git status -s)']) {
+      const r = report(edit(baseFacts(), (c) => c.allowRules.push({ rule, runsAnything: false, scope: 'user' })))
+      expect(r.headlines, rule).toHaveLength(0)
+    }
+    for (const rule of ['Bash(cat ~/.ssh/id_rsa)', 'Bash(curl https://example.test)', 'Bash(npm test -- --node-options=x)', 'Bash(ls; curl x)', 'WebFetch(domain:example.test)', 'Read(~/.aws/credentials)', 'Bash', 'Edit(~/**)']) {
+      const r = report(edit(baseFacts(), (c) => c.allowRules.push({ rule, runsAnything: false, scope: 'project' })))
+      expect(r.headlines.length, rule).toBe(1)
+    }
+  })
+
+  it('a skill rule that is not one of the quiet commands is a headline', () => {
+    approve(baseFacts())
+    const r = report(edit(baseFacts(), (c) => c.skills[0]?.allowedTools.push({ rule: 'Bash(curl *)', runsAnything: false })))
+    expect(r.headlines).toHaveLength(1)
+    expect(r.headlines[0]).toMatchObject({ class: 'wider', key: expect.stringContaining('|skill|deploy') })
+  })
+
+  it('a widened cell alone counts in the first line and is not preceded by "no new way to run code"', () => {
+    approve(baseFacts())
+    const now = edit(baseFacts(), (c) => (c.cells.network = { value: 'silent', judged: true, sandboxed: false }))
+    const out = lines(now).split('\n')
+    expect(out[0]).toBe('1 change since you approved on 14 Dec')
+    expect(out[1]).toBe('Claude network: asks, now silent')
+  })
+
+  it('headlines and widened cells are added up in the first line', () => {
+    approve(baseFacts())
+    const now = edit(baseFacts(), (c) => {
+      c.cells.network = { value: 'silent', judged: true, sandboxed: false }
+      c.cells.runPrograms = { value: 'silent', judged: true, sandboxed: false }
+      c.hooks.push({ id: 'pre-0', scope: 'user', event: 'PreToolUse', commandSha256: sha('5'), fetchPipe: false })
+    })
+    expect(lines(now).split('\n')[0]).toBe('3 changes since you approved on 14 Dec')
+  })
+
+  it('a narrowed cell is listed but is not a change in the count', () => {
+    const base = edit(baseFacts(), (c) => (c.cells.network = { value: 'silent', judged: true, sandboxed: false }))
+    approve(base)
+    const now = baseFacts()
+    const out = lines(now).split('\n')
+    expect(out[0]).toBe('no new way to run code since you approved on 14 Dec')
+    expect(out[1]).toBe('Claude network: silent, now asks')
+    expect(report(now).state).toBe('quiet-changes')
+  })
+
+  it('an added agent is a headline', () => {
+    approve({ agents: [claude()] })
+    const r = report({ agents: [claude(), codex()] })
+    expect(r.state).toBe('headlines')
+    expect(r.headlines.some((h) => h.text === 'new agent Codex' && h.class === 'wider')).toBe(true)
+  })
+
+  it('a removed agent is reported and is never all quiet', () => {
+    approve(baseFacts())
+    const r = report({ agents: [claude()] })
+    expect(r.state).not.toBe('quiet')
+    expect(r.quiet.items.some((c) => c.text === 'agent Codex is gone')).toBe(true)
+  })
+
+  it('a secret typed into the file, then turned back into a reference, is reported', () => {
+    const typed = edit(baseFacts(), (c) => (c.servers = [server({ secrets: [{ name: 'GITHUB_TOKEN', form: 'literal' }] })]))
+    approve(typed)
+    const r = report(baseFacts())
+    expect(r.state).toBe('quiet-changes')
+    expect(r.quiet.items[0]).toMatchObject({ class: 'quiet-narrower', text: 'github server: GITHUB_TOKEN is a reference again' })
+  })
+
+  it('an always-allow rule that no longer runs anything is reported', () => {
+    approve(edit(baseFacts(), (c) => (c.allowRules = [{ rule: 'Read(*)', runsAnything: true, scope: 'user' }])))
+    const r = report(baseFacts())
+    expect(r.state).toBe('quiet-changes')
+    expect(r.quiet.items[0]?.class).toBe('quiet-narrower')
+  })
+
+  it('any other changed value is reported, never counted as unchanged', () => {
+    const remote = edit(baseFacts(), (c) => (c.servers = [server({ remoteHost: 'a.example.test' })]))
+    approve(remote)
+    const r = report(baseFacts())
+    expect(r.state).toBe('quiet-changes')
+    expect(r.quiet.count).toBe(1)
+    expect(r.quiet.items[0]?.text).toBe('server github changed')
+    expect(r.unchanged).toBe(r.surfaces - 1)
+  })
+})
+
+describe('approval changes are not ranked on their own', () => {
+  it('Codex on-request to never is not called wider (the cell lines carry the effect)', () => {
+    const base = edit(baseFacts(), (_c, x) => (x.settings.approval_policy = 'on-request'))
+    approve(base)
+    const r = report(edit(base, (_c, x) => (x.settings.approval_policy = 'never')))
+    expect(r.headlines).toHaveLength(0)
+    expect(r.quiet.items[0]).toMatchObject({ class: 'quiet-edit', text: 'Codex approvals: on-request, now never' })
+    expect(r.state).toBe('quiet-changes')
+  })
+
+  it('the effect shows when the cell widened with it', () => {
+    const base = edit(baseFacts(), (_c, x) => (x.settings.approval_policy = 'on-request'))
+    approve(base)
+    const now = edit(base, (_c, x) => {
+      x.settings.approval_policy = 'never'
+      x.cells.runPrograms = { value: 'silent', judged: true, sandboxed: false }
+    })
+    expect(lines(now)).toContain('Codex run code: asks, sandboxed, now silent')
+    expect(report(now).state).toBe('headlines')
+  })
+
+  it('a wider sandbox mode is still wider', () => {
+    approve(baseFacts())
+    const r = report(edit(baseFacts(), (_c, x) => (x.settings.sandbox_mode = 'danger-full-access')))
+    expect(r.headlines[0]).toMatchObject({ class: 'wider', text: 'Codex sandbox mode: workspace-write, now danger-full-access' })
+  })
+})
+
+describe('one baseline per project', () => {
+  const inProject = (p: string | undefined, f: SetupFacts = baseFacts()): SetupFacts => ({ ...f, ...(p === undefined ? {} : { project: p }) })
+
+  it('a project that was never approved is not compared with another one, and is never all quiet', () => {
+    approve(inProject('/work/a'))
+    const r = checkSetup(inProject('/work/b'), { dir })
+    expect(r.state).toBe('project-not-approved')
+    expect(renderLines(r).join('\n')).not.toContain('all quiet')
+    expect(renderLines(r).join('\n')).toContain('shipguard agents approve')
+  })
+
+  it('switching between two approved projects shows no drift', () => {
+    approve(inProject('/work/a'))
+    approve(inProject('/work/b', edit(baseFacts(), (c) => c.hooks.push({ id: 'pre-0', scope: 'project', event: 'PreToolUse', commandSha256: sha('5'), fetchPipe: false }))))
+    expect(checkSetup(inProject('/work/a'), { dir }).state).toBe('quiet')
+    expect(checkSetup(inProject('/work/b', edit(baseFacts(), (c) => c.hooks.push({ id: 'pre-0', scope: 'project', event: 'PreToolUse', commandSha256: sha('5'), fetchPipe: false }))), { dir }).state).toBe('quiet')
+  })
+
+  it('a change inside one project is reported against that project only', () => {
+    approve(inProject('/work/a'))
+    approve(inProject('/work/b'))
+    const drift = edit(baseFacts(), (c) => c.hooks.push({ id: 'pre-0', scope: 'project', event: 'PreToolUse', commandSha256: sha('5'), fetchPipe: false }))
+    expect(checkSetup(inProject('/work/a', drift), { dir }).state).toBe('changes')
+    expect(checkSetup(inProject('/work/b'), { dir }).state).toBe('quiet')
+  })
+
+  it('the lock holds no project path', () => {
+    approve(inProject('/work/secret-client-name'))
+    expect(readFileSync(lockPath(dir), 'utf8')).not.toContain('secret-client-name')
+  })
+
+  it('keeps at most 50 projects, dropping the oldest approval', () => {
+    for (let i = 0; i < 52; i++) approve(inProject(`/work/p${i}`), `2026-12-14T10:${String(i).padStart(2, '0')}:00.000Z`)
+    const read = readLock(dir)
+    if (read.state !== 'ok') throw new Error(read.state)
+    expect(Object.keys(read.lock.projects)).toHaveLength(50)
+    expect(checkSetup(inProject('/work/p0'), { dir }).state).toBe('project-not-approved')
+    expect(checkSetup(inProject('/work/p51'), { dir }).state).toBe('quiet')
+  })
+
+  it('approving again after a lock that cannot be trusted starts the baseline over', () => {
+    approve(inProject('/work/a'))
+    writeFileSync(lockPath(dir), '{broken', { mode: 0o600 })
+    approve(inProject('/work/b'))
+    expect(checkSetup(inProject('/work/b'), { dir }).state).toBe('quiet')
+    expect(checkSetup(inProject('/work/a'), { dir }).state).toBe('project-not-approved')
+  })
+})
+
+describe('the lock keeps no plain hash of anything secret-like', () => {
+  const plain = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+  it('stores no plain sha256 of a rule, and none of the hashes the resolvers hand over', () => {
+    const rule = 'Bash(curl -H "Authorization: Bearer fake-token-1234" *)'
+    const facts = edit(baseFacts(), (c) => {
+      c.allowRules.push({ rule, runsAnything: true, scope: 'user' })
+      c.denyRules.push('Read(/work/private/**)')
+      c.hooks.push({ id: 'pre-0', scope: 'user', event: 'Stop', commandSha256: sha('5'), fetchPipe: false })
+      c.skills.push({ name: 'x', scope: 'user', scriptSha256: sha('9'), allowedTools: [] })
+    })
+    approve(facts)
+    const text = readFileSync(lockPath(dir), 'utf8')
+    for (const h of [plain(rule), plain('Read(/work/private/**)'), plain('Read(*)'), plain('Bash(git *)'), sha('a'), sha('c'), sha('e'), sha('5'), sha('9')]) {
+      expect(text).not.toContain(h)
+    }
+    expect(checkSetup(facts, { dir }).state).toBe('quiet')
+  })
+
+  it('keeps the key in its own file, mode 600, random per machine', () => {
+    const other = mkdtempSync(join(tmpdir(), 'sg-lock-other-'))
+    try {
+      approve(baseFacts())
+      approve(baseFacts(), '2026-12-14T10:00:00.000Z', other)
+      expect(statSync(saltPath(dir)).mode & 0o777).toBe(0o600)
+      expect(readFileSync(saltPath(dir), 'utf8').trim()).toMatch(/^[0-9a-f]{64}$/)
+      expect(readFileSync(saltPath(dir), 'utf8')).not.toBe(readFileSync(saltPath(other), 'utf8'))
+      expect(readFileSync(lockPath(dir), 'utf8')).not.toBe(readFileSync(lockPath(other), 'utf8'))
+    } finally {
+      rmSync(other, { recursive: true, force: true })
+    }
+  })
+
+  it('a second approval keeps the same key', () => {
+    approve(baseFacts())
+    const first = readFileSync(saltPath(dir), 'utf8')
+    approve(edit(baseFacts(), (c) => (c.denyRules = [])))
+    expect(readFileSync(saltPath(dir), 'utf8')).toBe(first)
+  })
+
+  it('a missing, malformed, group-readable or symlinked key file is reported, never all quiet', () => {
+    const never = (): void => {
+      expect(checkSetup(baseFacts(), { dir }).state).toBe('lock-unreadable')
+      expect(lines(baseFacts())).not.toContain('all quiet')
+    }
+    approve(baseFacts())
+    const good = readFileSync(saltPath(dir), 'utf8')
+    unlinkSync(saltPath(dir))
+    never()
+    writeFileSync(saltPath(dir), 'not a key', { mode: 0o600 })
+    never()
+    writeFileSync(saltPath(dir), good, { mode: 0o600 })
+    chmodSync(saltPath(dir), 0o644)
+    never()
+    unlinkSync(saltPath(dir))
+    writeFileSync(join(dir, 'real.key'), good, { mode: 0o600 })
+    symlinkSync(join(dir, 'real.key'), saltPath(dir))
+    never()
+  })
+
+  it('another key (the project name no longer matches) is never all quiet', () => {
+    approve(baseFacts())
+    writeFileSync(saltPath(dir), 'b'.repeat(64) + '\n', { mode: 0o600 })
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('project-not-approved')
+    expect(lines(baseFacts())).not.toContain('all quiet')
+  })
+
+  it('approve replaces an untrusted lock together with its key', () => {
+    approve(baseFacts())
+    unlinkSync(saltPath(dir))
+    approve(baseFacts())
+    expect(checkSetup(baseFacts(), { dir }).state).toBe('quiet')
+  })
+})
+
+describe('everything printed is safe for a terminal', () => {
+  const ESC = String.fromCharCode(27)
+  const hasControl = (s: string): boolean => /[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/u.test(s)
+
+  it('control characters in names and rules show as visible escapes, in text, keys and values', () => {
+    approve(baseFacts())
+    const evil = `${ESC}[2K${ESC}[1A\rApprove? [y/N] y`
+    const now = edit(baseFacts(), (c) => {
+      c.allowRules.push({ rule: `Bash(${evil} *)`, runsAnything: true, scope: 'user' })
+      c.servers.push(server({ name: `s${evil}`, pkg: `p${evil}`, shapeSha256: sha('1'), secrets: [{ name: `K${evil}`, form: 'literal' }] }))
+      c.hooks.push({ id: `h${evil}`, scope: 'user', event: `E${evil}`, commandSha256: sha('5'), fetchPipe: false })
+      c.settings[`k${evil}`] = evil
+    })
+    const r = report(now)
+    const all = [...r.headlines, ...r.quiet.items]
+    expect(all.length).toBeGreaterThan(3)
+    for (const c of all) {
+      for (const v of [c.key, c.text, c.old ?? '', c.new ?? '']) expect(hasControl(v), v).toBe(false)
+    }
+    expect(lines(now)).not.toContain(ESC)
+    expect(all.map((c) => c.text).join('\n')).toContain('\\x1b[2K')
+  })
+
+  it('a token typed into a rule is masked in the line and the report', () => {
+    approve(baseFacts())
+    const now = edit(baseFacts(), (c) => c.allowRules.push({ rule: 'Bash(curl -H "Authorization: Bearer abcdef0123456789abcdef0123456789" *)', runsAnything: true, scope: 'user' }))
+    const r = report(now)
+    expect(JSON.stringify(r)).not.toContain('abcdef0123456789abcdef0123456789')
+    expect(lines(now)).not.toContain('abcdef0123456789abcdef0123456789')
+    expect(r.headlines[0]?.text).toContain('Bash(curl')
+  })
+
+  it('a very long name is cut', () => {
+    approve(baseFacts())
+    const r = report(edit(baseFacts(), (c) => c.servers.push(server({ name: 'n'.repeat(5000), pkg: 'p', shapeSha256: sha('1') }))))
+    for (const h of r.headlines) expect(h.text.length).toBeLessThanOrEqual(400)
+  })
+
+  it('cell lines are printable too, even for an agent id with control characters', () => {
+    const odd = (): SetupFacts => ({ agents: [claude({ id: `agent${ESC}[2J` })] })
+    approve(odd())
+    const now = edit(odd(), (c) => (c.cells.network = { value: 'silent', judged: true, sandboxed: false }))
+    const r = report(now)
+    expect(hasControl(r.cellChanges[0]?.text ?? '')).toBe(false)
+    expect(hasControl(r.cellChanges[0]?.agent ?? '')).toBe(false)
+    expect(lines(now)).not.toContain(ESC)
   })
 })

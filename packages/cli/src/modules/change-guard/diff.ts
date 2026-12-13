@@ -7,14 +7,19 @@
  *   quiet (rolled into a count): quiet-edit (text or other harmless edits), quiet-version (version moves with the same launch),
  *   quiet-narrower (narrow additions and every removal or narrowing).
  * Cell changes (for example `Claude run code: asks, now silent`) are a derived list kept apart from the count.
+ *
+ * Nothing that differs is dropped: an entry whose attributes differ but that no rule below names is still reported as a quiet
+ * edit, so a changed fact never counts as unchanged. Every name, rule text and value that reaches the report passes
+ * `printable` (secret shapes masked, control characters shown as escapes, length bounded).
  */
 import { SETTING_RULES, modeRank } from './settings.js'
 import {
   AXIS_KEYS, type AttrValue, type AxisKey, type Change, type ChangeClass, type ChangeReport, type CellChange, type EntryKind,
-  type LockEntry, type LockFile, type SetupFacts,
+  type LockEntry, type ProjectBaseline, type SetupFacts,
 } from './types.js'
 import { toEntries } from './entries.js'
 import { stableStringify } from './lock.js'
+import { printable } from './printable.js'
 
 const AGENT_NAMES: Readonly<Record<string, string>> = { 'claude-code': 'Claude', claude: 'Claude', codex: 'Codex' }
 export const agentName = (id: string): string => AGENT_NAMES[id] ?? id
@@ -99,6 +104,7 @@ function serverFindings(name: string, o: Attrs | null, n: Attrs): Finding[] {
     const before = oldSecrets.get(sn)
     if (before === undefined) out.push({ cls: 'new-secret', text: `${label}: receives ${sn}`, old: null, new: sn })
     else if (before === 'reference' && form === 'literal') out.push({ cls: 'new-secret', text: `${label}: ${sn} now typed into the file`, old: 'reference', new: 'literal' })
+    else if (before === 'literal' && form === 'reference') out.push({ cls: 'quiet-narrower', text: `${label}: ${sn} is a reference again`, old: 'literal', new: 'reference' })
   }
   for (const sn of oldSecrets.keys()) if (!newSecrets.has(sn)) out.push({ cls: 'quiet-narrower', text: `${label}: no longer receives ${sn}`, old: sn, new: null })
   if (!bool(o, 'autoApprove') && bool(n, 'autoApprove')) out.push({ cls: 'wider', text: `${label}: tools approved without asking, was asking`, old: 'asks', new: 'auto-approve' })
@@ -117,10 +123,13 @@ function skillFindings(name: string, o: Attrs | null, n: Attrs): Finding[] {
   const label = `skill ${name}`
   const out: Finding[] = []
   const isAny = list(n, 'allowedTools').some((t) => t.endsWith('|any'))
+  // Only the quiet commands (entries.ts) are harmless to add; any other rule is a widening.
+  const loud = (tools: string[]): string[] => tools.filter((t) => !t.endsWith('|quiet'))
   if (o === null) {
     if (str(n, 'scriptSha256') !== null) out.push({ cls: 'new-way-to-run', text: `new skill ${name}: ships a script`, old: null, new: 'script' })
     else out.push({ cls: 'quiet-edit', text: `new skill ${name}`, old: null, new: 'skill' })
     if (isAny) out.push({ cls: 'wider', text: `${label}: may run any command`, old: null, new: 'any command' })
+    else if (loud(list(n, 'allowedTools')).length > 0) out.push({ cls: 'wider', text: `${label}: ${describeTools(loud(list(n, 'allowedTools')))} allowed without asking`, old: null, new: describeTools(loud(list(n, 'allowedTools'))) })
     return out
   }
   if (!same(o.scriptSha256, n.scriptSha256) && str(n, 'scriptSha256') !== null) {
@@ -130,9 +139,10 @@ function skillFindings(name: string, o: Attrs | null, n: Attrs): Finding[] {
   const ot = list(o, 'allowedTools')
   const nt = list(n, 'allowedTools')
   if (!same(ot, nt)) {
-    const wasAny = ot.some((t) => t.endsWith('|any'))
+    // Wider when the skill gained any rule that is not one of the quiet commands.
+    const gained = loud(nt.filter((t) => !ot.includes(t)))
     out.push({
-      cls: isAny && !wasAny ? 'wider' : 'quiet-narrower',
+      cls: gained.length > 0 ? 'wider' : 'quiet-narrower',
       text: `${label}: ${describeTools(ot)}, now ${describeTools(nt)}`,
       old: describeTools(ot),
       new: describeTools(nt),
@@ -191,7 +201,7 @@ function settingFindings(key: string, o: Attrs | null, n: Attrs | null): Finding
 
 function agentFindings(key: string, o: Attrs | null, n: Attrs | null): Finding[] {
   const a = agentOf(key)
-  if (o === null) return [{ cls: 'quiet-edit', text: `new agent ${a}`, old: null, new: a }]
+  if (o === null) return [{ cls: 'wider', text: `new agent ${a}`, old: null, new: a }]
   if (n === null) return [{ cls: 'quiet-narrower', text: `agent ${a} is gone`, old: a, new: null }]
   const out: Finding[] = []
   if (!same(o.mode, n.mode)) {
@@ -219,8 +229,10 @@ function findingsFor(now: LockEntry | null, was: LockEntry | null, key: string, 
     case 'allow': {
       if (n === null) return [{ cls: 'quiet-narrower', text: 'an always-allow rule was removed', old: 'rule', new: null }]
       const nowAny = bool(n, 'runsAnything')
-      if (o === null) return [{ cls: nowAny ? 'wider' : 'quiet-narrower', text: `new always-allow: ${name}`, old: null, new: name }]
+      // A new rule is quiet only when it is one of the short list of quiet commands (entries.ts); any other new rule is a headline.
+      if (o === null) return [{ cls: nowAny || !bool(n, 'quiet') ? 'wider' : 'quiet-narrower', text: `new always-allow: ${name}`, old: null, new: name }]
       if (!bool(o, 'runsAnything') && nowAny) return [{ cls: 'wider', text: `always-allow ${name} now runs anything`, old: 'narrow', new: 'any command' }]
+      if (bool(o, 'runsAnything') && !nowAny) return [{ cls: 'quiet-narrower', text: `always-allow ${name} no longer runs anything`, old: 'any command', new: 'narrow' }]
       return []
     }
     case 'deny':
@@ -262,7 +274,14 @@ function cellChanges(oldE: Map<string, LockEntry>, newE: Map<string, LockEntry>)
       const n = newE.get(key)?.attrs
       if (o === undefined || n === undefined || same(o, n)) continue
       const widened = cellRank(n) > cellRank(o) || (o.sandboxed === true && n.sandboxed !== true && cellRank(n) > 0)
-      out.push({ agent, axis, old: cellWords(o), new: cellWords(n), widened, text: `${agentName(agent)} ${AXIS_WORDS[axis]}: ${cellWords(o)}, now ${cellWords(n)}` })
+      out.push({
+        agent: printable(agent),
+        axis,
+        old: cellWords(o),
+        new: cellWords(n),
+        widened,
+        text: printable(`${agentName(agent)} ${AXIS_WORDS[axis]}: ${cellWords(o)}, now ${cellWords(n)}`, 400),
+      })
     }
   }
   return out
@@ -279,21 +298,24 @@ function toChange(key: string, kind: EntryKind, was: LockEntry | null, now: Lock
     const parts = xs.filter((x): x is string => x !== null)
     return parts.length === 0 ? null : parts.join('; ')
   }
+  const oldText = join(shown.map((f) => f.old))
+  const newText = join(shown.map((f) => f.new))
   return {
-    key,
+    key: printable(key, 300),
     kind,
     change: was === null ? 'new' : now === null ? 'removed' : 'changed',
     class: top.cls,
     headline: isHeadline(top.cls),
-    old: join(shown.map((f) => f.old)),
-    new: join(shown.map((f) => f.new)),
-    text: shown.map((f) => f.text).join('; '),
+    old: oldText === null ? null : printable(oldText),
+    new: newText === null ? null : printable(newText),
+    text: printable(shown.map((f) => f.text).join('; '), 400),
   }
 }
 
-export function detectChanges(lock: LockFile, facts: SetupFacts): ChangeReport {
-  const oldE = new Map(lock.entries.map((e) => [e.key, e] as const))
-  const newE = new Map(toEntries(facts).map((e) => [e.key, e] as const))
+/** `baseline` is what was approved for this project; `salt` is the key the lock was written with. */
+export function detectChanges(baseline: ProjectBaseline, facts: SetupFacts, salt: string): ChangeReport {
+  const oldE = new Map(baseline.entries.map((e) => [e.key, e] as const))
+  const newE = new Map(toEntries(facts, salt).map((e) => [e.key, e] as const))
   const keys = [...new Set([...oldE.keys(), ...newE.keys()])].sort()
   const headlines: Change[] = []
   const quiet: Change[] = []
@@ -304,20 +326,21 @@ export function detectChanges(lock: LockFile, facts: SetupFacts): ChangeReport {
     const kind = (was ?? now)?.kind
     if (kind === undefined || kind === 'cell') continue
     if (was !== null && now !== null && same(was.attrs, now.attrs)) continue
-    const findings = findingsFor(now, was, key, kind)
-    if (findings.length === 0) continue
+    const found = findingsFor(now, was, key, kind)
+    // An entry that differs but that no rule names is still reported: a changed fact never counts as unchanged.
+    const findings: Finding[] = found.length > 0 ? found : [{ cls: 'quiet-edit', text: `${kind} ${kind === 'allow' || kind === 'deny' ? (now?.label ?? 'rule') : nameOf(key, kind)} changed`, old: null, new: null }]
     if (was !== null) changedKeys++
     const change = toChange(key, kind, was, now, findings)
     ;(change.headline ? headlines : quiet).push(change)
   }
   const cells = cellChanges(oldE, newE)
-  const surfaces = lock.entries.filter((e) => e.kind !== 'cell').length
+  const surfaces = baseline.entries.filter((e) => e.kind !== 'cell').length
   const anyChange = headlines.length > 0 || quiet.length > 0 || cells.length > 0
   const state: ChangeReport['state'] =
     headlines.length > 0 || cells.some((c) => c.widened) ? 'headlines' : anyChange ? 'quiet-changes' : 'quiet'
   return {
     state,
-    approvedAt: lock.approvedAt,
+    approvedAt: baseline.approvedAt,
     headlines,
     quiet: { count: quiet.length, items: quiet },
     cellChanges: cells,
