@@ -8,7 +8,7 @@ import { ON, fresh, repo, runAll, useSeededWire } from './network-cli-shared.js'
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 300_000 })
 
-useSeededWire()
+useSeededWire('privacy-off-saved')
 
 describe('telemetry off: not one request', () => {
   it('the saved setting (`telemetry disable`): every later command makes 0 requests', async () => {

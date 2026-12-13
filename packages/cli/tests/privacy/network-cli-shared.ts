@@ -45,10 +45,13 @@ let cliPath = ''
 export let repo = ''
 const made: RecordedCli[] = []
 
-/** Call once at the top of a test file: builds (or reuses) the published CLI and seeds the project; cleans up after. */
-export function useSeededWire(): void {
+/**
+ * Call once at the top of a test file: builds the published CLI and seeds the project; cleans up after.
+ * `tag` names the build folder; every file passes its own, so files running in parallel never build into the same folder.
+ */
+export function useSeededWire(tag: string): void {
   beforeAll(() => {
-    cliPath = buildVariant('published', 'privacy')
+    cliPath = buildVariant('published', tag)
     repo = mkSeededRepo()
   })
   afterAll(() => {

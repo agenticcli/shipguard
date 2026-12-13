@@ -18,7 +18,7 @@ import { findLeaks, formatLeaks } from './seeds.js'
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 300_000 })
 
-useSeededWire()
+useSeededWire('privacy-on')
 
 describe('telemetry on: only the usage ping, and it carries no source', () => {
   let runs: Array<[string, RecordedRun]> = []
