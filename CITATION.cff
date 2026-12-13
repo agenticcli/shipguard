@@ -2,12 +2,12 @@ cff-version: 1.2.0
 message: "If you mention ShipGuard in your work, please cite it as below."
 title: "ShipGuard by AgenticCLI"
 type: software
-abstract: "The security scanner your coding agent runs before every commit. It checks a project for leaked secrets, unprotected routes, destructive database migrations, unverified payment webhooks and risky deployment settings. It runs on your machine: rules come down, your code never goes up."
+abstract: "The security scanner your coding agent runs before every push and merge. It checks a project for leaked keys and secrets, and lists warnings for unprotected routes, destructive database migrations, unverified payment webhooks and risky deployment settings. It runs on your machine: rules come down, your code never goes up."
 authors:
   - name: "AgenticCLI"
     website: "https://agenticcli.dev"
-version: 0.15.3
-date-released: 2026-12-13
+version: 0.15.4
+date-released: 2026-12-14
 license: Apache-2.0
 url: "https://agenticcli.dev/shipguard"
 repository-code: "https://github.com/agenticcli/shipguard"

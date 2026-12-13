@@ -8,6 +8,8 @@ import { generateReport } from '../core/report.js'
 import { toSarif } from '../core/sarif.js'
 import { loadPolicy, PolicyFileError } from '../core/policy.js'
 import { isGitRepo } from '../core/git.js'
+import { visibleEscapes } from '../core/safe-text.js'
+import { readManifest } from '../core/manifest-read.js'
 import { logger } from '../utils/logger.js'
 import { goLink } from '../core/links.js'
 import {
@@ -508,6 +510,33 @@ function checkScanPath(absPath: string): { code: 'PATH_NOT_FOUND' | 'PATH_NOT_A_
   return isDir ? null : { code: 'PATH_NOT_A_DIRECTORY', message: `Scan path is not a directory: ${absPath}` }
 }
 
+/** A name from package.json as shown in the header: hidden characters (line breaks, tab, ESC) as visible escapes, at most 80 characters, a cut ends in "…". */
+const HEADER_NAME_MAX = 80
+function shownName(name: string): string {
+  const clean = visibleEscapes(name)
+  return clean.length > HEADER_NAME_MAX ? `${clean.slice(0, HEADER_NAME_MAX - 1)}…` : clean
+}
+
+/**
+ * The name in the scan header. A name written in shipguard.policy.yml wins; with no policy file the default
+ * policy's placeholder name is never shown: use the package name, else the folder name.
+ */
+function headerName(cwd: string, policyName: string): string {
+  if (existsSync(join(cwd, 'shipguard.policy.yml'))) return policyName
+  // Guarded read: a linked, non-regular or oversized package.json is not opened (the reader warns once).
+  const text = readManifest(cwd, 'package.json')
+  if (text !== null) {
+    try {
+      const name = (JSON.parse(text) as { name?: unknown } | null)?.name
+      if (typeof name === 'string' && name.trim() !== '') return shownName(name.trim())
+    } catch {
+      // Fixed text on purpose: a parse error from the runtime repeats a piece of the file.
+      logger.debug('header name: package.json has no readable name')
+    }
+  }
+  return basename(cwd) || policyName
+}
+
 async function runScan(ctx: {
   cwd: string
   /** The folder the command was run from (before any chdir): the re-run command is relative to it. */
@@ -621,7 +650,7 @@ async function runScan(ctx: {
   // Print header (skip in machine-output and --quiet modes)
   if (!machineOutput && !quiet) {
     logger.divider()
-    logger.info(`ShipGuard — scanning ${policy.project.name}`)
+    logger.info(`ShipGuard — scanning ${headerName(cwd, policy.project.name)}`)
     logger.info(`Scan path: ${cwd}`)
     if (scanOptions.changedOnly && inGitRepo) {
       logger.info('Mode: changed files only')
@@ -1193,7 +1222,7 @@ async function runScan(ctx: {
 
     // First-run write notice: ONCE, on stderr (stdout line 1 stays the verdict; not in --json/--sarif/--quiet)
     const isTTY = Boolean(process.stdout.isTTY)
-    const writeNotice = welcomeBanner()
+    const writeNotice = welcomeBanner(undefined, { policy, projectDir: cwd })
     if (writeNotice && !saveFailed()) process.stderr.write(`${writeNotice}\n`)
 
     // Free-to-Pro line (one shared 7-day counter per repo) and the first-Pro receipt: after the result, terminal only.
