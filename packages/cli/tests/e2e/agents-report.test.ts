@@ -176,14 +176,17 @@ describe('the report block, Pro, in this process', () => {
     await saveConsent(sb)
     const planted = [
       'Made-up fix', 'example.com/docs', 'Bash(python3 *) runs any', '.env is read unasked', 'Made-up advisory text', 'ZZ-ADV-1',
-      'PLANTED-SKIP-FIX', 'PLANTED-SKIP-QUOTE',
+      'PLANTED-SKIP-FIX', 'PLANTED-SKIP-QUOTE', 'planted-practice-name', 'PLANTED-AREA-FIX',
     ]
+    // A served row that names its area and practice: the practice name is served wording and stays off disk.
+    const placed = { id: 'zz-placed', agent: 'claude-code', modes: ['any'], versionScope: { from: null, before: null }, axis: 'runPrograms', status: 'open', severity: 'high', area: 'sandbox', practice: 'planted-practice-name', confidence: 90, fix: 'PLANTED-AREA-FIX' }
     // A row for an agent that is not on this machine is skipped.
     const skipped = { id: 'zz-skipped', agent: 'zz-no-such-agent', modes: ['any'], versionScope: { from: null, before: null }, axis: 'runPrograms', status: 'open', severity: 'high', fix: 'PLANTED-SKIP-FIX', vendorDoc: { url: 'https://example.com/docs/skip', readOn: '2026-12-13', quote: 'PLANTED-SKIP-QUOTE' } }
-    const served = servedRows([...DEMO_ROWS, skipped]).deps
+    const served = servedRows([...DEMO_ROWS, skipped, placed]).deps
     const j = (await runInProcess(sb, { json: true, rows: served })).json as { report: ReportJson; paidRows: { open: unknown[]; clear: unknown[] } }
     // Standard output keeps the full text.
     expect(JSON.stringify(j)).toContain('Made-up fix: narrow the always-allow rule.')
+    expect(JSON.stringify(j)).toContain('PLANTED-AREA-FIX')
     expect(j.paidRows.open.length).toBeGreaterThan(0)
     expect(j.paidRows.clear.length).toBeGreaterThan(0)
     const raw = readFileSync(`${sb.project}/${FILE}`, 'utf8')
