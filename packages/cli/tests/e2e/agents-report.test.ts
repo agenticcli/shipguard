@@ -151,18 +151,61 @@ describe('the report block, Pro, in this process', () => {
     expect(validateDefinition('report', body.report)).toEqual([])
     expect(validateDefinition('doors', body.doors)).toEqual([])
     // On disk: the same JSON after the reduction (served checks that are not open findings keep id and status only).
-    const stdout = JSON.parse(JSON.stringify(body)) as Record<string, unknown> & { report: ReportJson; paidRows: { clear: Array<{ id: string }> } }
+    type Open = { id: string; agent: string; status: string; evidence: string; axis?: string; severity?: string }
+    const stdout = JSON.parse(JSON.stringify(body)) as Record<string, unknown> & { report: ReportJson; paidRows: { open: Open[]; clear: Array<{ id: string }> } }
     const disk = JSON.parse(readFileSync(`${sb.project}/${FILE}`, 'utf8')) as typeof stdout
     const reduced = {
       ...stdout,
-      paidRows: { ...stdout.paidRows, clear: stdout.paidRows.clear.map((r) => ({ id: r.id, status: 'clear' })) },
+      paidRows: {
+        ...stdout.paidRows,
+        open: stdout.paidRows.open.map((r) => ({ id: r.id, agent: r.agent, status: r.status, evidence: r.evidence, ...(r.axis ? { axis: r.axis } : {}), ...(r.severity ? { severity: r.severity } : {}) })),
+        clear: stdout.paidRows.clear.map((r) => ({ id: r.id, status: 'clear' })),
+      },
       report: reportForDisk(stdout.report, new Set(DEMO_ROWS.map((r) => r['id'] as string))),
     }
     expect(disk).toEqual(reduced)
     expect(validateDefinition('report', disk.report)).toEqual([])
-    // The open rows are in full (the person's own agent fixes the setup from them).
-    expect(JSON.stringify(disk)).toContain('Made-up fix: narrow the always-allow rule.')
+    // The open rows are written without their served text; the full text is on standard output only.
+    expect(JSON.stringify(disk)).not.toContain('Made-up fix')
+    expect(JSON.stringify(stdout)).toContain('Made-up fix: narrow the always-allow rule.')
     expect(disk.report.findings.some((f) => f.source === 'row')).toBe(true)
+  })
+
+  it('writes no served text of a paid row to disk, for open, clear and skipped rows alike; the last-run comparison works from ids alone', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const planted = [
+      'Made-up fix', 'example.com/docs', 'Bash(python3 *) runs any', '.env is read unasked', 'Made-up advisory text', 'ZZ-ADV-1',
+      'PLANTED-SKIP-FIX', 'PLANTED-SKIP-QUOTE',
+    ]
+    // A row for an agent that is not on this machine is skipped.
+    const skipped = { id: 'zz-skipped', agent: 'zz-no-such-agent', modes: ['any'], versionScope: { from: null, before: null }, axis: 'runPrograms', status: 'open', severity: 'high', fix: 'PLANTED-SKIP-FIX', vendorDoc: { url: 'https://example.com/docs/skip', readOn: '2026-12-13', quote: 'PLANTED-SKIP-QUOTE' } }
+    const served = servedRows([...DEMO_ROWS, skipped]).deps
+    const j = (await runInProcess(sb, { json: true, rows: served })).json as { report: ReportJson; paidRows: { open: unknown[]; clear: unknown[] } }
+    // Standard output keeps the full text.
+    expect(JSON.stringify(j)).toContain('Made-up fix: narrow the always-allow rule.')
+    expect(j.paidRows.open.length).toBeGreaterThan(0)
+    expect(j.paidRows.clear.length).toBeGreaterThan(0)
+    const raw = readFileSync(`${sb.project}/${FILE}`, 'utf8')
+    for (const s of planted) expect(raw, s).not.toContain(s)
+    const disk = JSON.parse(raw) as { paidRows: { open: Array<Record<string, unknown>> }; report: ReportJson & { paidChecks?: string } }
+    // What stays: id, status, severity and the evidence from the person's own setup.
+    for (const r of disk.paidRows.open) {
+      expect(Object.keys(r).every((k) => ['id', 'agent', 'status', 'evidence', 'axis', 'severity'].includes(k))).toBe(true)
+    }
+    for (const f of disk.report.findings.filter((x) => x.source === 'row')) {
+      expect(f.title).toBeUndefined()
+      expect(f.practice).toBeUndefined()
+      expect(f.fix).toBeUndefined()
+      expect(f.docUrl).toBeUndefined()
+      expect(f.id).toBeTruthy()
+      expect(f.evidence.path).toBeTruthy()
+    }
+    expect(disk.report.paidChecks).toMatch(/shipguard agents --json/)
+    // The last-run comparison needs only the ids: the ids on disk equal the ids of the findings on standard output.
+    const ids = (r: ReportJson): string[] => r.findings.filter((f) => f.status === 'not-followed').flatMap((f) => f.ids).sort()
+    expect(ids(disk.report)).toEqual(ids(j.report))
+    expect(ids(disk.report).length).toBeGreaterThan(0)
   })
 
   it('keeps no text of a clear paid row on disk: its id and status only', async () => {
