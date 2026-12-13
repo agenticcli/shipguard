@@ -1,7 +1,7 @@
 # FAQ
 
 ## What is ShipGuard?
-ShipGuard by AgenticCLI is the security scanner your coding agent runs before every push and merge. A real leaked key stops the push. It lists warnings for routes without a login check, destructive migrations, payment webhooks without a signature check and risky deploy settings. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read. It also runs in CI. It is not a code reviewer and not a full SAST tool.
+ShipGuard by AgenticCLI is the security scanner your coding agent runs before every push and merge. A real leaked key or a committed `.env` file stops the push. It lists warnings for routes without a login check, destructive migrations, payment webhooks without a signature check and risky deploy settings. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read. It also runs in CI. It is not a code reviewer and not a full SAST tool.
 
 ## Does my code leave my machine?
 No. ShipGuard checks your code on your machine. Rules come down; your code never goes up. No code, file paths or file contents are ever sent. The data it does send is small product usage telemetry, which helps us understand how people use ShipGuard and make the next release better. You can switch it off any time: `shipguard telemetry disable` or `DO_NOT_TRACK=1`. See [privacy](privacy.md).
@@ -13,7 +13,7 @@ No. Local scans need no account. Pro adds rulebook scans, which download the ful
 Local scans are free and unlimited, and `--strict` needs no account. Pro adds rulebook scans with the full current rulebook. What Pro includes and what it costs is on the [pricing page](https://agenticcli.dev/l/gh-readme-pricing), and `shipguard status` shows your own usage as the server reports it. This repository does not list prices or counts, so it cannot go out of date. When a rulebook scan is not available, ShipGuard runs a local scan and says so.
 
 ## How do I set it up for my agent, and remove it again?
-`shipguard setup --agent claude|codex|cursor|ci` writes the hook or workflow for that agent after listing every file and asking you to confirm. `shipguard setup --dry-run` lists and writes nothing. `shipguard uninstall` removes what setup wrote (only if you have not edited it) and prints what it kept. See [CI and agent setup](ci-setup.md#setup-and-uninstall).
+`shipguard setup --agent claude|codex|cursor|ci` writes the hook or workflow for that agent after listing every file and asking you to confirm. Without a terminal (an agent or a CI job) add `--yes`, or it exits 2 with `CONFIRMATION_REQUIRED`. `shipguard setup --dry-run` lists and writes nothing. `shipguard uninstall` removes what setup wrote (only if you have not edited it) and prints what it kept. See [CI and agent setup](ci-setup.md#setup-and-uninstall).
 
 ## Does ShipGuard make network requests besides product usage telemetry?
 Two more, and neither carries code: a signed-out scan in a terminal may fetch the public rule counts for your stack names once a week, and `shipguard status` reads your account and plan. Hooks, CI, `--quiet` and safe mode never make the weekly request. Every call is listed with its file in [REBUILD.md](../REBUILD.md).

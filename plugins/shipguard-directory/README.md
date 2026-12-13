@@ -2,7 +2,7 @@
 
 This skill teaches your coding agent to run [ShipGuard by AgenticCLI](https://github.com/agenticcli/shipguard), an open source CLI under Apache-2.0, before every `git push`, `git merge` and `gh pr merge`. The agent reads the findings, fixes the blocking ones, commits, and runs the check again. The scan runs on your machine. Your code is not uploaded.
 
-The skill is instructions only. It has no hooks and no scripts, so it asks the agent to run the check and cannot force it. If you want a push stopped even when nobody remembers, add the hard pre-push hook. The agent offers it after the first scan, or you run it yourself:
+The skill is instructions only. It has no hooks and no scripts, so it asks the agent to run the check and cannot force it. If you want the check to run by itself before every push, add the pre-push hook. The agent offers it after the first scan, or you run it yourself:
 
 ```
 npx --yes @agenticcli/shipguard@0.15.3 setup --agent claude

@@ -14,6 +14,8 @@ shipguard hook --target claude    # runs outside the model; editing the hook ent
 shipguard hook --target ci        # server-side; with branch protection, nothing local can skip it
 ```
 
+Without a terminal (an agent or a CI job), add `--yes` to each of these, or the command exits 2 with `CONFIRMATION_REQUIRED`.
+
 ---
 
 ## 1. `AGENTS.md` snippet

@@ -2,7 +2,7 @@
 
 ShipGuard by AgenticCLI is the security scanner your coding agent runs before every push and merge. It is not a code reviewer and not a full SAST tool. It looks for a small set of failures that AI coding tools introduce often. Checks are plain pattern rules (no AI model), so the same project, ShipGuard version and rulebook version give the same findings every run, and a re-run lists what is still there.
 
-Free runs on your machine with no account. Only a real leaked key stops a push. Everything else is listed as a warning.
+Free runs on your machine with no account. Only a real leaked key or a committed `.env` file stops a push. Everything else is listed as a warning.
 
 | Group | What it does | Stops a push? |
 |-------|--------------|---------------|

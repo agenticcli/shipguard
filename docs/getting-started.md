@@ -31,7 +31,7 @@ shipguard scan
 
 ## 4. Make it stop a bad push
 
-ShipGuard informs; you choose whether it blocks. Add `--strict` to make it exit `1` for a real leaked key or an unfinished scan:
+ShipGuard informs; you choose whether it blocks. Add `--strict` to make it exit `1` for a real leaked key, a committed `.env` file or an unfinished scan:
 
 ```bash
 shipguard scan --strict
@@ -46,6 +46,8 @@ shipguard setup --agent codex     # AGENTS.md block + git hooks (Cursor too)
 shipguard setup --agent ci        # GitHub Actions workflow
 shipguard uninstall               # take it out again
 ```
+
+Without a terminal (an agent or a CI job), these commands exit 2 with `CONFIRMATION_REQUIRED` unless you add `--yes`, for example `shipguard setup --agent claude --yes`.
 
 What each option can and cannot stop is in [CI and agent setup](ci-setup.md#setup-and-uninstall).
 

@@ -9,7 +9,7 @@ Same findings every run. Check code against a rulebook before you ship.
 [![Node.js 20+](https://img.shields.io/node/v/@agenticcli/shipguard)](https://www.npmjs.com/package/@agenticcli/shipguard)
 [![CI](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml/badge.svg)](https://github.com/agenticcli/shipguard/actions/workflows/ci.yml)
 
-Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner your coding agent runs before every push and merge. A real leaked key stops the push. Warnings about routes, payment webhooks, database migrations and deploy settings are listed, not enforced. It runs on your machine. Same code, same ShipGuard version and same rulebook version give the same findings every run, and a rescan shows what is fixed. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
+Your agent already shipped it. Did it just re-break it? Long agent sessions quietly regress the app that makes you money. ShipGuard is a security scanner your coding agent runs before every push and merge. A real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, database migrations and deploy settings are listed, not enforced. It runs on your machine. Same code, same ShipGuard version and same rulebook version give the same findings every run, and a rescan shows what is fixed. Rules come down; your code never goes up. Learn more on the [ShipGuard product page](https://agenticcli.dev/l/gh-readme-shipguard).
 
 **Who it is for:** SaaS founders with paying customers, shipping with Claude Code, Codex and Cursor, without a security team.
 
@@ -26,10 +26,10 @@ No install and no account. You get a list of findings and a verdict: `SAFE_TO_SH
 ```bash
 npm install -g @agenticcli/shipguard   # optional: install globally
 shipguard scan --json                  # machine-readable output for agents and scripts
-shipguard scan --strict                # exit 1 on a real leaked key or an unfinished scan
+shipguard scan --strict                # exit 1 on a real leaked key, a committed .env file or an unfinished scan
 shipguard scan --write-baseline <file> # save what a scan found
 shipguard scan --baseline <file>       # show what is fixed, new or ignored since that file
-shipguard hook --target ci             # write a GitHub Actions workflow
+shipguard hook --target ci             # write a GitHub Actions workflow (add --yes when no terminal can ask)
 ```
 
 ## Set it up for your agent
@@ -42,7 +42,7 @@ shipguard setup --agent ci             # a GitHub Actions workflow
 shipguard uninstall                    # remove what setup wrote, and name what stays
 ```
 
-Setup lists every file before it writes and asks you to confirm (an agent running it needs `--yes`). What each layer can and cannot stop is in [CI and agent setup](docs/ci-setup.md#setup-and-uninstall). `shipguard uninstall` removes only what setup wrote and you have not edited, and prints what it left behind.
+Setup lists every file before it writes and asks you to confirm. Without a terminal (an agent or a CI job), `shipguard setup` and `shipguard hook` exit 2 with `CONFIRMATION_REQUIRED` unless you add `--yes`, for example `shipguard setup --agent claude --yes`. What each layer can and cannot stop is in [CI and agent setup](docs/ci-setup.md#setup-and-uninstall). `shipguard uninstall` removes only what setup wrote and you have not edited, and prints what it left behind.
 
 ## Example output
 
@@ -128,7 +128,7 @@ The hook runs `npx -y @agenticcli/shipguard@0.15.3 scan --strict` on the whole p
 
 ## FAQ
 
-**What is ShipGuard?** A command-line security scanner that your coding agent runs before every push and merge (it also runs in CI). A real leaked key stops the push; the agent fixes it and re-runs. Other findings are reported as warnings.
+**What is ShipGuard?** A command-line security scanner that your coding agent runs before every push and merge (it also runs in CI). A real leaked key or a committed `.env` file stops the push; the agent fixes it and re-runs. Other findings are reported as warnings.
 
 **Is it a security scanner or a code reviewer?** A security scanner, not a code reviewer. It is a fixed set of plain pattern rules that run locally and give the same findings every run for the same code, ShipGuard version and rulebook version. It does not use an AI model and it does not read your code for design problems.
 

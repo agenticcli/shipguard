@@ -4,7 +4,7 @@
 
 Check code against a rulebook before you ship. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
 
-A real leaked key stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
+A real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
 
 **Open source CLI. Your code never leaves your machine.** ShipGuard never sends code, file paths or file contents. It sends product usage telemetry to help us understand how people use it and make the next release better. You can switch it off any time: `shipguard telemetry disable` or `DO_NOT_TRACK=1`. [What is sent](https://github.com/agenticcli/shipguard/blob/main/docs/privacy.md)
 
@@ -30,7 +30,7 @@ ShipGuard is a security scanner, not a code reviewer and not a full SAST tool. I
 
 ```bash
 shipguard scan            # Scan current project (rich output; verdict in JSON `verdict.value`)
-shipguard scan --strict   # Exit 1 on a real leaked key or an unfinished scan (opt-in)
+shipguard scan --strict   # Exit 1 on a real leaked key, a committed .env file or an unfinished scan (opt-in)
 shipguard scan --write-baseline <file>   # Save what a scan found
 shipguard scan --baseline <file>         # Show what is fixed, new or ignored since that file
 shipguard scan --machine  # After one yes from a person at a terminal, check a fixed list of agent settings files on this machine
@@ -59,6 +59,8 @@ shipguard hook                    # git pre-push + pre-merge-commit
 shipguard hook --target claude    # Claude Code hook, runs outside the model
 shipguard hook --target ci        # GitHub Actions workflow
 ```
+
+Without a terminal (an agent or a CI job), `shipguard hook` and `shipguard setup` exit 2 with `CONFIRMATION_REQUIRED` unless you add `--yes`.
 
 Copy-paste snippets for `AGENTS.md`, `CLAUDE.md` and CI: [docs/placement-kit.md](docs/placement-kit.md).
 

@@ -1,7 +1,7 @@
 # ShipGuard by AgenticCLI
 > The security scanner your coding agent runs before every push and merge. One command checks a project for leaked keys and secrets and lists warnings for routes, payment webhooks, database migrations and deploy settings. It runs on your machine and gives the same findings every run for the same code, ShipGuard version and rulebook version. Check code against a rulebook before you ship. Rules come down; your code never goes up.
 
-ShipGuard is not a code reviewer and not a full SAST tool. It uses plain pattern rules (no AI model). It informs: the verdict is in the JSON `recommendation` field (SAFE_TO_SHIP, REVIEW_BEFORE_SHIP, DO_NOT_SHIP). The exit code is 0 whenever the scan completes; add --strict to make it exit 1 on a blocking result. A real leaked key stops the push (exit 1 with --strict). Everything else is a warning. A re-run lists what is still there.
+ShipGuard is not a code reviewer and not a full SAST tool. It uses plain pattern rules (no AI model). It informs: the verdict is in the JSON `verdict.value` field, also available as `recommendation` (SAFE_TO_SHIP, REVIEW_BEFORE_SHIP, DO_NOT_SHIP). The exit code is 0 whenever the scan completes; add --strict to make it exit 1 on a blocking result. A real leaked key stops the push (exit 1 with --strict), and so does a committed .env file. Everything else is a warning. A re-run lists what is still there. After a fix, a rescan prints `Verified by rescan: N of N fixed, M new, K ignored`. A critical finding can only be ignored by a person at a terminal with `shipguard ignore`; an agent never clears one with an ignore comment.
 
 ## Install
 npx @agenticcli/shipguard scan
@@ -15,17 +15,25 @@ shipguard scan --strict: exit code 1 on a blocking result or an unfinished scan 
 shipguard scan --report: generate Markdown report
 shipguard scan --json: machine-readable output (schemaVersion 8; the `coverage` object says how many files were discovered, scanned and skipped, and why)
 shipguard scan --check-regressions: exit code 1 if a previously-passing rule now fails
+shipguard scan --write-baseline <file>: save what a scan found
+shipguard scan --baseline <file>: show what is fixed, new or ignored since that file
+shipguard scan --machine: after one yes from a person at a terminal, check a fixed list of agent settings files on this machine; an agent that runs it is never asked, a person has to run it
+shipguard agent-inventory: count agent settings, skills and MCP servers; same rule as --machine
+shipguard ignore: record a reasoned exception in shipguard.policy.yml; a critical finding can only be ignored by a person at a terminal
 shipguard hook: install a git hook (--target claude or --target ci for Claude Code or GitHub Actions)
-shipguard setup: set up the gate for your agent (claude, codex, cursor, ci); --dry-run lists every file first
+shipguard setup: set up the gate for your agent (claude, codex, cursor, ci); --dry-run lists every file first; without a terminal (an agent, CI) add --yes or it exits 2 with CONFIRMATION_REQUIRED (same for hook and uninstall)
 shipguard uninstall: remove what setup wrote and name what stays
 shipguard history: show recent local scan history for this repo (read-only)
+shipguard login, status, upgrade: sign in, show your plan and usage, show what a plan adds
+shipguard gate: the check the installed hooks run before a push or merge
 shipguard schema --json: the machine-readable contract: verdicts, exit codes, limits
 
 ## What it checks
-- Keys and secrets (these stop a push): leaked API keys and private key blocks, committed .env files, secrets exposed through NEXT_PUBLIC_ variables
+- Keys and secrets (these stop a push): leaked API keys (including npm, DigitalOcean, Shopify and PyPI tokens) and private key blocks, committed .env files, secrets exposed through NEXT_PUBLIC_ variables
 - Warnings (listed, they do not stop a push): admin and API routes without a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL migrations, risky deploy settings
-- Agent setup: one Free check, an MCP server started from a package with no pinned version. Pro lists the MCP servers, skills, plugins, settings and instruction files your agents use, says what changed since the last scan (on your machine and in the hook, not in CI) and checks 10 kinds of risky setting
-- A clean result lists the checks that ran and passed ("N checks passed")
+- Agent setup: Free checks for an MCP server started from a package with no pinned version and for Claude settings that allow every use of Bash or PowerShell. Pro lists the MCP servers, skills, plugins, settings and instruction files your agents use, says what changed since the last scan (on your machine and in the hook, not in CI) and checks 10 kinds of risky setting
+- A clean result lists the checks that ran and says "N rules passed; webhook and route checks found nothing"
+- Agent rules: scan with --json --strict, read agentAction and nextSteps, fix a warning marked agentFixable only when the user asks (by changing the code, never with an ignore), and repeat the Verified by rescan line to the user
 
 ## Target Users
 SaaS founders shipping with Claude Code, Codex and Cursor
