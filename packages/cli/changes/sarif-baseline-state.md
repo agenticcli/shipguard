@@ -1,1 +1,0 @@
-- Added: when an earlier scan exists, each SARIF result carries `baselineState` `new` or `unchanged`, and a finding that is gone since then is added as an `absent` result with its rule id and file only. An absent result has level `none`, so it never becomes a code scanning alert. With nothing to compare against, no `baselineState` is written.

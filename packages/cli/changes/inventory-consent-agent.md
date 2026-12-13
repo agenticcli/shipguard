@@ -1,1 +1,0 @@
-- Fixed: `shipguard agent-inventory` is never asked for consent while a coding agent runs it, and never in safe mode. A person has to run it themselves in their own terminal to allow reading the agent setup folders; until then only the project is counted. A yes a person gave earlier keeps working.

@@ -1,1 +1,0 @@
-- Fixed: the machine check is never asked while a coding agent runs the scan, and never in safe mode, even with `--machine`. A person has to run `shipguard scan --machine` themselves in their own terminal to allow it; until then the scan goes on without the machine facts. A yes a person gave earlier keeps working.
