@@ -40,7 +40,8 @@ describe('loadRows', () => {
     const out = loadRows([rule('one', entries)])
     expect(out.rows.map((r) => r.id)).toEqual(['zz-row-ok'])
     expect(out.ignored).toBe(5)
-    expect(String(err.mock.calls[0]?.[0])).toContain('ignored 5 served fact rows')
+    // The count comes back in the result; this module prints nothing.
+    expect(err).not.toHaveBeenCalled()
   })
 })
 
@@ -53,7 +54,7 @@ describe('validateRow is exactly the row format', () => {
   })
   it.each([
     ['unknown key', { extra: true }],
-    ['missing status', { status: undefined }],
+    ['bad status', { status: 'maybe' }],
     ['bad axis', { axis: 'everything' }],
     ['bad severity', { severity: 'critical' }],
     ['empty modes', { modes: [] }],
@@ -72,6 +73,11 @@ describe('validateRow is exactly the row format', () => {
   ])('rejects %s', (_name, over) => {
     expect(validateRow(good(over))).toBeNull()
   })
+  it('a served row without status is a row: status is optional, the engine works the state out', () => {
+    const { status: _s, ...served } = good()
+    expect(validateRow(served)?.status).toBeUndefined()
+    expect(validateRow(good({ status: 'clear' }))?.status).toBe('clear')
+  })
   it('rejects non-objects and oversize entries', () => {
     expect(validateRow(null)).toBeNull()
     expect(validateRow([good()])).toBeNull()
@@ -81,5 +87,35 @@ describe('validateRow is exactly the row format', () => {
   it('cleans served text: escape sequences and links do not reach a screen', () => {
     const r = validateRow(good({ fix: 'Do it \u001b[31mnow\u001b[0m see https://evil.example/x' }))
     expect(r?.fix).not.toMatch(/\u001b|https?:/)
+  })
+  it('cleans the row id and the advisory id: no escape or control character, no link, never printed raw', () => {
+    const r = validateRow(good({ id: 'zz-\u001b[31mrow\u001b[0m-\u202e\u0007x', axis: undefined, package: { name: 'zz-pkg', versions: '<1.0.0' }, advisory: { id: 'ZZ-\u001b]0;title\u0007-1\n\u200b', text: 'Made-up text.' } }))
+    expect(r).not.toBeNull()
+    expect(`${r?.id}${r?.advisory?.id}`).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e]/)
+    expect(r?.id).toBe('zz- row - x')
+    expect(r?.advisory?.id).toBe('ZZ- -1')
+  })
+  it('an id with nothing printable left makes the row ignored', () => {
+    expect(validateRow(good({ id: '\u001b[31m\u200b' }))).toBeNull()
+    expect(validateRow(good({ axis: undefined, package: { name: 'zz-pkg', versions: '<1.0.0' }, advisory: { id: '\u0007\u0007', text: 'Made-up text.' } }))).toBeNull()
+  })
+  it.each([
+    ['http', 'http://example.com/x'],
+    ['javascript', 'javascript:alert(1)'],
+    ['file', 'file:///etc/passwd'],
+    ['data', 'data:text/plain,x'],
+    ['escape character in the url', 'https://example.com/\u001b[31mx'],
+    ['newline in the url', 'https://example.com/x\ny'],
+    ['space in the url', 'https://example.com/x y'],
+    ['bidi override in the url', 'https://example.com/\u202ex'],
+    ['zero-width character in the url', 'https://exa\u200bmple.com/x'],
+    ['credentials in the url', 'https://user:pw@example.com/x'],
+    ['no host', 'https:///x'],
+    ['backslash in the url', 'https://example.com\\@evil.example/x'],
+  ])('ignores the row for a bad doc url: %s', (_name, url) => {
+    expect(validateRow(good({ vendorDoc: { url, readOn: '2026-12-13' } }))).toBeNull()
+  })
+  it('keeps a plain https doc url exactly as served', () => {
+    expect(validateRow(good({ vendorDoc: { url: 'https://example.com/a/b?c=d#e', readOn: '2026-12-13' } }))?.vendorDoc?.url).toBe('https://example.com/a/b?c=d#e')
   })
 })

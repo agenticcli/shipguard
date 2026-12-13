@@ -1,6 +1,6 @@
 /** The row engine: served rows in, matches out. Every id and text here is made up. */
 import { describe, expect, it } from 'vitest'
-import { evaluateRows, evaluateServedRows, inRange, inScope, type LocalFacts, type ReachAgent } from '../../../src/modules/fact-rows/engine.js'
+import { evaluateRows, evaluateServedRows, inRange, inScope, type LocalFacts, type PlainFact, type ReachAgent } from '../../../src/modules/fact-rows/engine.js'
 import { validateRow, type FactRow } from '../../../src/modules/fact-rows/rows.js'
 
 type Cell = ReachAgent['axes']['runPrograms']
@@ -68,6 +68,35 @@ describe('plain fact and package rows', () => {
     expect(run('zz-pkg', '0.0.4')).toEqual([])
     expect(run('zz-pkg', null)).toEqual([])
     expect(run('zz-pkg-other', '0.1.0')).toEqual([])
+  })
+  it('a package row is clear only when the package is on the machine with a read version outside the range', () => {
+    const p = row({ id: 'zz-row-p', axis: undefined, fix: undefined, modes: ['any'], package: { name: 'zz-pkg', versions: '>=0.0.5 <0.1.16' } })
+    const run = (pk: Array<{ name: string; version: string | null }>) => evaluateRows([p], local([], { packages: pk }))
+    expect(run([{ name: 'zz-pkg', version: '0.1.16' }])).toMatchObject({ open: [], clear: [{ id: 'zz-row-p', status: 'clear', evidence: 'zz-pkg@0.1.16' }] })
+    expect(run([{ name: 'zz-pkg', version: '0.1.16' }, { name: 'zz-pkg', version: '0.1.0' }]).clear).toEqual([])
+    expect(run([{ name: 'zz-pkg', version: '0.1.16' }, { name: 'zz-pkg', version: null }])).toEqual({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg', version: null }])).toEqual({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg', version: '1.0.0-beta' }])).toEqual({ open: [], clear: [] })
+    expect(run([{ name: 'zz-pkg-other', version: '0.1.16' }])).toEqual({ open: [], clear: [] })
+    expect(run([])).toEqual({ open: [], clear: [] })
+  })
+  it('a package row with a range that cannot be read is never clear', () => {
+    const p = row({ id: 'zz-row-p', axis: undefined, fix: undefined, modes: ['any'], package: { name: 'zz-pkg', versions: '^1.0.0' } })
+    expect(evaluateRows([p], local([], { packages: [{ name: 'zz-pkg', version: '1.2.3' }] }))).toEqual({ open: [], clear: [] })
+  })
+  it('a match row is clear only when the exact kind and key were read and hold another value; no fact read is not clear', () => {
+    const base = { id: 'zz-row-f', agent: 'agent-one', modes: ['any'], versionScope: { from: null, before: null }, severity: 'medium', axis: undefined, fix: undefined }
+    const run = (m: Record<string, unknown>, facts: PlainFact[]) => evaluateRows([row({ ...base, match: m })], local([agent()], { facts }))
+    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }])).toMatchObject({ open: [], clear: [{ id: 'zz-row-f', status: 'clear', evidence: 'zz.kind: k' }] })
+    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [])).toEqual({ open: [], clear: [] })
+    expect(run({ kind: 'zz.kind', key: 'k', equals: 'present' }, [{ kind: 'zz.kind', key: 'other', value: 'absent' }])).toEqual({ open: [], clear: [] })
+    expect(run({ kind: 'zz.kind', equals: 'present' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }])).toEqual({ open: [], clear: [] })
+    expect(run({ kind: 'zz.kind', key: 'k' }, [{ kind: 'zz.kind', key: 'k', value: 'absent' }]).open).toHaveLength(1)
+  })
+  it('a served row without status still fires on a matching axis cell', () => {
+    const { status: _s, ...served } = { id: 'zz-row-a', agent: 'agent-one', modes: ['manual'], versionScope: { from: null, before: null }, axis: 'runPrograms', status: 'open' }
+    const r = validateRow(served)!
+    expect(evaluateRows([r], local([agent()])).open).toMatchObject([{ id: 'zz-row-a', status: 'open' }])
   })
 })
 

@@ -74,6 +74,14 @@ export function inRange(version: string | null, range: string): boolean {
   return false
 }
 
+/** True when every comparator of every alternative is one inRange can read: only then is "not in range" a fact. */
+function readableRange(range: string): boolean {
+  return range.split('||').every((alt) => {
+    const parts = alt.trim().split(/\s+/).filter((p) => p !== '')
+    return parts.length > 0 && parts.every((p) => /^(>=|<=|>|<|=)?[0-9]+\.[0-9]+\.[0-9]+$/.test(p))
+  })
+}
+
 const base = (row: FactRow, status: 'open' | 'clear', evidence: string): RowMatch => ({
   id: row.id, agent: row.agent, status, evidence,
   ...(row.axis !== undefined && { axis: row.axis }),
@@ -88,14 +96,24 @@ export function evaluateRows(rows: readonly FactRow[], local: LocalFacts): RowRe
   for (const row of rows) {
     if (row.package) {
       const pkg = row.package
-      const hit = local.packages.find((p) => p.name === pkg.name && inRange(p.version, pkg.versions))
+      const here = local.packages.filter((p) => p.name === pkg.name)
+      const hit = here.find((p) => inRange(p.version, pkg.versions))
       if (hit) out.open.push(base(row, 'open', `${hit.name}@${hit.version}`))
+      // Clear only when the package is on the machine, every copy has a read version, none is in the range, and the range is
+      // one we can read. An unread version or an unreadable range proves nothing.
+      else if (here.length > 0 && readableRange(pkg.versions) && here.every((p) => p.version !== null && parse(p.version) !== null)) {
+        out.clear.push(base(row, 'clear', `${here[0]!.name}@${here[0]!.version}`))
+      }
       continue
     }
     if (row.match) {
       const m = row.match
       const hit = local.facts.find((f) => f.kind === m.kind && (m.key === undefined || f.key === m.key) && (m.equals === undefined || f.value === String(m.equals)))
       if (hit) out.open.push(base(row, 'open', `${hit.kind}: ${hit.key}`))
+      // Clear only when the exact kind and key were read and hold another value. A fact that was not read proves nothing.
+      else if (m.key !== undefined && m.equals !== undefined && local.facts.some((f) => f.kind === m.kind && f.key === m.key)) {
+        out.clear.push(base(row, 'clear', `${m.kind}: ${m.key}`))
+      }
       continue
     }
     const agent = local.agents.find((a) => a.id === row.agent)

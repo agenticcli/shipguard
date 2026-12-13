@@ -145,7 +145,7 @@
     "row": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "agent", "modes", "versionScope", "status"],
+      "required": ["id", "agent", "modes", "versionScope"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "agent": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
@@ -157,7 +157,7 @@
         },
         "versionScope": { "$ref": "#/definitions/versionScope" },
         "axis": { "enum": ["runPrograms", "writeOutsideProject", "network", "readKeyFiles"] },
-        "status": { "enum": ["open", "clear"], "description": "Output field: whether the row is open or clear on this machine. Never a match input." },
+        "status": { "enum": ["open", "clear"], "description": "Output field: whether the row is open or clear on this machine. Never a match input. Optional: a served row omits it, and then the row describes an open door when its condition matches." },
         "when": {
           "description": "Axis rows: the local cell values that make the row fire. Default [\"silent\"]; \"a model decides\" fires only when listed.",
           "type": "array",

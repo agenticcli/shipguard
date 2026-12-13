@@ -26,8 +26,8 @@ export interface FactRow {
   modes: string[]
   versionScope: VersionScope
   axis?: Axis
-  /** Output field only: carried for the format, never read as a match input. */
-  status: 'open' | 'clear'
+  /** Output field only, absent on served rows: never read as a match input; the engine works the state out. */
+  status?: 'open' | 'clear'
   severity?: 'high' | 'medium' | 'low'
   fix?: string
   vendorDoc?: { url: string; readOn: string; quote?: string }
@@ -51,6 +51,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const onlyKeys = (o: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(o).every((k) => keys.includes(k))
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length >= 1 && v.length <= max
 const text = (v: unknown): string | null => safeServerText(v, TEXT_MAX, { keepFileNames: true })
+const label = (v: unknown, max: number): string | null => (str(v, max) ? safeServerText(v, max, { keepFileNames: true }) : null)
+// A doc link is printed as is, so it is never cleaned (that would remove it): it must already be plain, printable ASCII,
+// https only, with a host and no credentials, else the row is ignored.
+const URL_CHARS = /^[\x21-\x7e]+$/
+const URL_BAD = /[\\<>"`^{}|]/
+function docUrl(v: unknown): string | null {
+  if (!str(v, 300) || !/^https:\/\/[^/?#]/.test(v) || !URL_CHARS.test(v) || URL_BAD.test(v)) return null
+  try {
+    const u = new URL(v)
+    return u.protocol === 'https:' && u.hostname !== '' && u.username === '' && u.password === '' ? v : null
+  } catch {
+    return null
+  }
+}
 const inList = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
 
 function scope(v: unknown): VersionScope | null {
@@ -59,23 +73,29 @@ function scope(v: unknown): VersionScope | null {
   return { from: v.from as string | null, before: v.before as string | null }
 }
 
-/** One decoded JSON value to a row, or null when it is not exactly the row shape. */
+/**
+ * One decoded JSON value to a row, or null when it is not exactly the row shape. Every served string that can be printed or put
+ * in JSON (id, fix, advisory id and text, doc quote) goes through safeServerText; the doc url is kept only when already plain https.
+ */
 export function validateRow(v: unknown): FactRow | null {
   if (!isObj(v)) return null
   if (!onlyKeys(v, ['id', 'agent', 'modes', 'versionScope', 'axis', 'status', 'severity', 'fix', 'vendorDoc', 'when', 'match', 'package', 'advisory'])) return null
-  if (!str(v.id, 128) || !str(v.agent, 64) || !AGENT.test(v.agent)) return null
+  const id = label(v.id, 128)
+  if (id === null || !str(v.agent, 64) || !AGENT.test(v.agent)) return null
   if (!Array.isArray(v.modes) || v.modes.length < 1 || v.modes.length > 16 || !v.modes.every((m) => str(m, 64))) return null
   const vs = scope(v.versionScope)
   if (!vs) return null
-  if (v.status !== 'open' && v.status !== 'clear') return null
-  const row: FactRow = { id: v.id, agent: v.agent, modes: v.modes as string[], versionScope: vs, status: v.status }
+  if (v.status !== undefined && v.status !== 'open' && v.status !== 'clear') return null
+  const row: FactRow = { id, agent: v.agent, modes: v.modes as string[], versionScope: vs, ...(v.status !== undefined && { status: v.status }) }
   if (v.axis !== undefined) { if (!inList(AXIS_KEYS, v.axis)) return null; row.axis = v.axis }
   if (v.severity !== undefined) { if (!inList(['high', 'medium', 'low'] as const, v.severity)) return null; row.severity = v.severity }
   if (v.fix !== undefined) { const t = text(v.fix); if (t === null) return null; row.fix = t }
   if (v.vendorDoc !== undefined) {
     const d = v.vendorDoc
-    if (!isObj(d) || !onlyKeys(d, ['url', 'readOn', 'quote']) || !str(d.url, 300) || !/^https:\/\//.test(d.url) || typeof d.readOn !== 'string' || !DATE.test(d.readOn)) return null
-    row.vendorDoc = { url: d.url, readOn: d.readOn }
+    if (!isObj(d) || !onlyKeys(d, ['url', 'readOn', 'quote']) || typeof d.readOn !== 'string' || !DATE.test(d.readOn)) return null
+    const url = docUrl(d.url)
+    if (url === null) return null
+    row.vendorDoc = { url, readOn: d.readOn }
     if (d.quote !== undefined) { const q = text(d.quote); if (q === null) return null; row.vendorDoc.quote = q }
   }
   if (v.when !== undefined) {
@@ -96,10 +116,11 @@ export function validateRow(v: unknown): FactRow | null {
   }
   if (v.advisory !== undefined) {
     const a = v.advisory
-    if (!isObj(a) || !onlyKeys(a, ['id', 'text']) || !str(a.id, 128)) return null
+    if (!isObj(a) || !onlyKeys(a, ['id', 'text'])) return null
+    const aid = label(a.id, 128)
     const t = text(a.text)
-    if (t === null) return null
-    row.advisory = { id: a.id, text: t }
+    if (aid === null || t === null) return null
+    row.advisory = { id: aid, text: t }
   }
   // A row must say what it matches on: an axis cell, a plain fact or a package. More than one way would be a guess.
   const ways = [row.axis !== undefined, row.match !== undefined, row.package !== undefined].filter(Boolean).length
@@ -122,7 +143,8 @@ export function decodeRow(entry: string): FactRow | null {
 
 /**
  * The rows of this scan's VERIFIED rules (the same array the module switch reads). Rules that are not the row list are not
- * looked at. Anything that does not decode and validate is counted in `ignored`; rows past the cap are counted too.
+ * looked at. Anything that does not decode and validate is counted in `ignored`; rows past the cap are counted too. The count
+ * is returned, never printed: the caller decides whether and how to say it.
  */
 export function loadRows(verifiedRules: ReadonlyArray<{ id: string; matcher?: { patterns?: readonly string[] } }> | undefined): LoadedRows {
   const rows: FactRow[] = []
@@ -138,6 +160,5 @@ export function loadRows(verifiedRules: ReadonlyArray<{ id: string; matcher?: { 
       rows.push(row)
     }
   }
-  if (ignored > 0) process.stderr.write(`ShipGuard: ignored ${ignored} served fact row${ignored === 1 ? '' : 's'} that did not match the row format.\n`)
   return { rows, ignored }
 }
