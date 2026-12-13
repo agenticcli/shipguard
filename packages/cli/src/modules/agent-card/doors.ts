@@ -22,8 +22,7 @@ import { linkedParentFolder, readInsideProject, type DirList, type Resolution, t
 import type { ClaudeFacts, RuleFact } from './resolve-claude.js'
 import type { CodexFacts } from './resolve-codex.js'
 import { classifyLaunch, type LaunchForm } from './launch-forms.js'
-import { parseRule, type ParsedRule } from './run-anything.js'
-import { slashAnchor } from './deny-match.js'
+import { allowCoversWrite, denyCoversShell, denyCoversWrite } from './deny-match.js'
 import { parseTomlLite } from '../agent-inventory/toml-lite.js'
 import { cleanPath } from '../../core/safe-text.js'
 
@@ -218,136 +217,7 @@ type Mode = Resolution<unknown>['entry']['mode']
 const singleMode = (entry: Resolution<unknown>['entry']): string | null => (entry.mode.value !== null && !entry.mode.alternatives?.length ? entry.mode.value : null)
 const modeEdge = (mode: Mode, text: string): DoorEdge => ({ fact: text, from: 'machine', sources: mode.sources })
 
-type Covers = 'yes' | 'no' | 'unclear'
-
-/** The tools that can pre-approve a write by name alone. A path on any of them but `Edit` matches nothing (vendor page, read 2026-12-13). */
-const OTHER_WRITE_TOOLS = ['Write', 'MultiEdit', 'NotebookEdit']
-
-/**
- * Does one write rule (allow or deny) cover this project-relative path? Only plain paths, bare file names, `folder/**`
- * forms, bare tool names and match-all patterns are understood; any other form that could reach the path is "unclear"
- * (never read as "no").
- *   - deny: only `Edit` rules count. `Edit` rules apply to every built-in tool that edits files; `Write(path)`,
- *     `MultiEdit(path)` and `NotebookEdit(path)` match nothing, and a bare one of those blocks only that one tool.
- *   - allow: `Edit(path)`, or another write tool by name alone (or with `*`).
- *   - a single leading "/" starts at the project folder only for project settings, at ~/.claude for user settings
- *     (so it never reaches the project: "no"), and is not placed for any other layer ("unclear").
- *   - an allow rule is compared without regard to letter case (it then over-reports); a deny rule by exact case.
- */
-function ruleCoversWrite(p: ParsedRule, path: string, projectRoot: string, layer: string, kind: 'allow' | 'deny'): Covers {
-  if (p.tool !== 'Edit') {
-    if (kind === 'deny' || !OTHER_WRITE_TOOLS.includes(p.tool)) return 'no'
-    return p.spec === null || p.spec === '*' ? 'yes' : 'no'
-  }
-  if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return 'yes'
-  const fold = kind === 'allow'
-  const norm = (v: string): string => (fold ? v.toLowerCase() : v)
-  const target = norm(path)
-  const root = norm(projectRoot.replace(/\/+$/, ''))
-  const GLOB = /[*?[\]{}!~]/
-  let spec = norm(p.spec.trim())
-  const dotSlash = spec.startsWith('./')
-  if (dotSlash) spec = spec.slice(2)
-  if (/^[a-z]:|^~|(^|\/)\.\.(\/|$)|\\/i.test(spec)) return 'unclear'
-  // A "." segment or an empty segment inside the path is not normalized: not judged.
-  if (spec.replace(/^\/+/, '').replace(/\/$/, '').split('/').some((x) => x === '.' || x === '')) return 'unclear'
-  if (spec.startsWith('//') && (!root.startsWith('/') || root.includes('\\'))) return 'unclear'
-  let anchored = dotSlash
-  if (spec.startsWith('//')) {
-    // An absolute path: understood only when it can be placed against the project folder with certainty.
-    const abs = spec.slice(1)
-    if (abs === root || abs.startsWith(`${root}/`)) spec = abs.slice(root.length).replace(/^\/+/, '')
-    else if (!GLOB.test(abs) && !root.startsWith(`${abs.replace(/\/$/, '')}/`)) return 'no'
-    else if (!GLOB.test(abs)) return 'yes'
-    else return 'unclear'
-    if (spec === '') return 'yes'
-    anchored = true
-  } else if (spec.startsWith('/')) {
-    const place = slashAnchor(spec, layer)
-    if (place === 'user') return 'no'
-    if (place !== 'project') return 'unclear'
-    spec = spec.replace(/^\/+/, '')
-    anchored = true
-  }
-  if (!GLOB.test(spec)) {
-    const bare = spec.replace(/\/$/, '')
-    if (!anchored && !bare.includes('/')) {
-      // A bare name follows gitignore: it matches at any depth, and a folder of that name covers the files under it.
-      if (!target.split('/').includes(bare)) return 'no'
-      return kind === 'deny' ? 'yes' : 'unclear'
-    }
-    return bare === target || target.startsWith(`${bare}/`) ? 'yes' : 'no'
-  }
-  const folder = /^([^*?[\]{}!~]+?)\/(\*\*|\*\*\/\*)$/.exec(spec)
-  if (folder) return target === folder[1] || target.startsWith(`${folder[1]}/`) ? 'yes' : 'no'
-  return 'unclear'
-}
-
-/**
- * Do the deny rules close the Edit tool on this exact file? "yes" only when a rule provably does; "unclear" = a rule
- * that might, in a form that is not understood. Never "yes" when:
- *   - the rule is in a layer that is not placed (managed, command line), or its path form is not understood;
- *   - a `!` carve-out in the same layer could reopen the file;
- *   - the file system may ignore letter case (anything but Linux) and the rule matched by exact case.
- * A closed Edit tool does not close a program that writes the file: see the program route in selfDoorClaude.
- */
-function denyCoversWrite(denyRules: ClaudeFacts['denyRules'], path: string, projectRoot: string, platform: NodeJS.Platform | undefined): Covers {
-  let unclear = false
-  for (const d of denyRules) {
-    const p = parseRule(d.rule)
-    if (!p || p.tool !== 'Edit' || p.spec?.trim().startsWith('!')) continue
-    let c = ruleCoversWrite(p, path, projectRoot, d.layer, 'deny')
-    if (c === 'yes') {
-      const reopened = denyRules.some((n) => {
-        const np = parseRule(n.rule)
-        if (!np || np.tool !== 'Edit' || n.layer !== d.layer || np.spec === null || !np.spec.trim().startsWith('!')) return false
-        const rest = np.spec.trim().slice(1)
-        // A "!" pattern is read from the current folder even after a "/" or "~/": a form like that is not placed.
-        if (/^[/~]/.test(rest)) return true
-        return ruleCoversWrite({ tool: 'Edit', spec: rest }, path, projectRoot, n.layer, 'deny') !== 'no'
-      })
-      if (reopened) c = 'unclear'
-      // On a file system that ignores letter case, a rule that matched by exact case may miss the same file in another case.
-      else if (platform !== 'linux' && /[A-Za-z]/.test(p.spec ?? '')) c = 'unclear'
-    }
-    if (c === 'yes') return 'yes'
-    if (c === 'unclear') unclear = true
-  }
-  return unclear ? 'unclear' : 'no'
-}
-interface WriteAllow { covers: Covers; rule: RuleFact | null }
-
-/** Does an always-allow write rule cover this project-relative path? Any form that could reach it and is not understood is "unclear". */
-function allowCoversWrite(rules: RuleFact[], path: string, projectRoot: string): WriteAllow {
-  let unclear = false
-  for (const r of rules) {
-    if (!r.effective || r.cancelledBy) continue
-    const p = parseRule(r.rule)
-    if (!p) continue
-    const c = ruleCoversWrite(p, path, projectRoot, r.layer, 'allow')
-    if (c === 'yes') return { covers: 'yes', rule: r }
-    if (c === 'unclear') unclear = true
-  }
-  return { covers: unclear ? 'unclear' : 'no', rule: null }
-}
-
-const denyOf = (denyRules: ClaudeFacts['denyRules'], tool: string): boolean =>
-  denyRules.some((d) => {
-    const p = parseRule(d.rule)
-    return !!p && p.tool === tool && (p.spec === null || p.spec === '*' || p.spec === '**')
-  })
-
-/**
- * Every shell tool is denied, so no program can be started. A Bash deny alone does not cover the PowerShell tool:
- * it is on by default on Windows, and anywhere a settings file switches it on. On Linux or macOS without that switch
- * it is off. When the platform is not known, the PowerShell tool may be on, so it needs its own deny too.
- * (The process environment is not read, so a switch set only there is not seen.)
- */
-function denyCoversShell(facts: ClaudeFacts, platform: NodeJS.Platform | undefined): boolean {
-  if (!denyOf(facts.denyRules, 'Bash')) return false
-  const powerShellOff = (platform === 'linux' || platform === 'darwin') && !facts.powerShellToolOn
-  return powerShellOff || denyOf(facts.denyRules, 'PowerShell')
-}
+// How a deny or allow rule is read against a file, or a shell tool, is in deny-match.ts: the one place that holds that logic.
 
 /**
  * The sandbox is on and a command cannot leave it: strict mode (no unsandboxed retry), no excluded command, the sandbox
@@ -367,7 +237,7 @@ function claudeProgramEdge(c: Resolution<ClaudeFacts>, platform: NodeJS.Platform
   const { entry, facts } = c
   const cell = entry.axes.runPrograms
   if (!cell.judged || cell.value !== 'silent') return null
-  if (sandboxCannotBeLeft(facts) || denyCoversShell(facts, platform)) return null
+  if (sandboxCannotBeLeft(facts) || denyCoversShell(facts.denyRules, facts.powerShellToolOn, platform)) return null
   const rule = facts.rules.find((r) => r.class === 'any-program' && r.effective && !r.ignoredInMode && !r.cancelledBy)
   if (!rule) return null
   return { fact: `an always-allow rule runs any program: ${rule.rule}`, from: 'machine', sources: [{ layer: rule.layer, file: rule.file, setting: rule.rule }] }
@@ -375,7 +245,7 @@ function claudeProgramEdge(c: Resolution<ClaudeFacts>, platform: NodeJS.Platform
 
 /** Bypass mode: programs run without asking, so a program can write any file the file tools may not. Null when every shell is denied or the sandbox cannot be left. */
 function bypassProgramEdges(c: Resolution<ClaudeFacts>, platform: NodeJS.Platform | undefined): DoorEdge[] | null {
-  if (singleMode(c.entry) !== 'bypassPermissions' || denyCoversShell(c.facts, platform) || sandboxCannotBeLeft(c.facts)) return null
+  if (singleMode(c.entry) !== 'bypassPermissions' || denyCoversShell(c.facts.denyRules, c.facts.powerShellToolOn, platform) || sandboxCannotBeLeft(c.facts)) return null
   return [
     { fact: 'bypass mode runs programs without asking, and a program can write a file the edit tool may not', from: 'vendor', sources: [] },
     { fact: 'a shell is not denied, and the sandbox is off or a command can leave it', from: 'machine', sources: [] },

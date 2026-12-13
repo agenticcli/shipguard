@@ -6,10 +6,9 @@
  */
 import { homedir } from 'node:os'
 import { getConfigDir } from '../../core/telemetry-config.js'
-import { slashAnchor } from '../agent-card/deny-match.js'
-import { parseRule } from '../agent-card/run-anything.js'
+import { denyCoversFile } from '../agent-card/deny-match.js'
 import { detectChanges } from './diff.js'
-import { keyCheckOf, loadSalt, projectIdOf, readLock } from './lock.js'
+import { KEY_FILE, LOCK_FILE, keyCheckOf, loadSalt, projectIdOf, readLock } from './lock.js'
 import type { AgentFacts, CellFacts, ChangeReport, SetupFacts } from './types.js'
 
 export type CheckResult =
@@ -46,33 +45,18 @@ export function checkSetup(facts: SetupFacts, opts: { dir?: string } = {}): Chec
 }
 
 /**
- * True when a deny rule closes the write route to the lock folder. Only `Edit` rules do that: a deny rule for the other write
- * tools (`Write`, `MultiEdit`, `NotebookEdit`) with a path matches nothing in Claude Code, and a read or Bash rule that only
- * names the folder closes nothing. The path must cover the folder itself, anything directly or deeply under it by a trailing
- * glob, or a folder above it by a recursive glob, and a sibling folder with a longer name is not covered.
- *
- * Where the path starts is read as the vendor does (see deny-match.ts): only `//` and `~/` are absolute; a single leading "/"
- * starts at the project folder (project settings) or the user settings folder (user settings), so it only counts when it is
- * placed (`where.layer` and `where.project`) and then lands on the lock folder. A rule whose layer is not known closes nothing.
+ * True when the deny rules of an agent close the write route to the lock: both of its files (the lock and its key file) are
+ * covered by an `Edit` deny rule. How a rule is read (which tool, which path form in which settings layer, letter case) is
+ * decided by the shared matcher (deny-match.ts); it answers yes, no or cannot tell, and anything but a plain "yes" leaves the
+ * route open here, so the warning stays.
  */
-export function closesLockWrite(rule: string, lockDir: string, where: { layer?: string; project?: string } = {}): boolean {
-  const p = parseRule(rule)
-  if (p === null || p.tool !== 'Edit') return false
-  if (p.spec === null || p.spec === '*' || p.spec === '**' || p.spec === '**/*') return true
-  let path = p.spec.trim()
-  if (path.startsWith('!')) return false
-  if (path === '~' || path.startsWith('~/')) path = homedir() + path.slice(1)
-  else {
-    const place = slashAnchor(path, where.layer ?? 'unplaced')
-    if (place === 'absolute') path = path.slice(1)
-    // A project-settings path is relative to the project folder: it can only land on the lock folder when that is inside it.
-    else if (place === 'project' && where.project !== undefined) path = where.project.replace(/\/+$/, '') + path
-    else return false
-  }
-  const recursive = path.endsWith('/**')
-  const base = (recursive ? path.slice(0, -3) : path.endsWith('/*') ? path.slice(0, -2) : path).replace(/\/+$/, '')
-  const folder = lockDir.replace(/\/+$/, '')
-  return base === folder || (recursive && folder.startsWith(`${base}/`))
+function writeRouteClosed(a: AgentFacts, project: string | undefined, lockDir: string): boolean {
+  const dir = lockDir.replace(/\/+$/, '')
+  const rules = a.denyRules.map((rule, i) => ({ rule, layer: a.denyLayers?.[i] ?? 'unplaced' }))
+  return [LOCK_FILE, KEY_FILE].every((name) => {
+    const where = { abs: `${dir}/${name}`, projectRoot: project ?? null, home: homedir() }
+    return denyCoversFile(rules, where, process.platform) === 'yes'
+  })
 }
 
 /**
@@ -84,8 +68,7 @@ export function closesLockWrite(rule: string, lockDir: string, where: { layer?: 
 export function lockRewriteLine(facts: SetupFacts, lockDir: string = getConfigDir()): string | null {
   const open = (c: CellFacts): boolean => c.judged && !c.sandboxed && (c.value === 'silent' || c.value === 'a model decides')
   const run = facts.agents.map((a) => a.cells.runPrograms).filter(open)
-  const closed = (a: AgentFacts): boolean => a.denyRules.some((r, i) => closesLockWrite(r, lockDir, { layer: a.denyLayers?.[i], project: facts.project }))
-  const write = facts.agents.filter((a) => !closed(a)).map((a) => a.cells.writeOutsideProject).filter(open)
+  const write = facts.agents.filter((a) => !writeRouteClosed(a, facts.project, lockDir)).map((a) => a.cells.writeOutsideProject).filter(open)
   if (run.length === 0 && write.length === 0) return null
   const what = run.length > 0 && write.length > 0 ? 'run programs or write outside the project' : run.length > 0 ? 'run programs' : 'write outside the project'
   const how = [...run, ...write].some((c) => c.value === 'silent') ? 'without asking' : 'when its model decides, not you'

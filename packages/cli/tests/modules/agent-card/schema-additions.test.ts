@@ -129,9 +129,11 @@ describe('changes', () => {
     expect(quiet.state).toBe('quiet')
     expect(validateDefinition('changes', quiet)).toEqual([])
 
-    writeFileSync(join(proj, '.mcp.json'), J({ mcpServers: { one: { command: 'node', args: ['server.js'] }, two: { command: 'python3', args: ['run.py'] } } }))
-    const g1 = await gatherReach({ projectDir: proj, homeDir: home, consent: async () => false })
-    const moved = checkSetup(g1.setup, { dir: lockDir })
+    // The setup now has one more rule that lets an agent run anything without asking.
+    const g1 = structuredClone(g0.setup)
+    expect(g1.agents.length).toBeGreaterThan(0)
+    g1.agents[0]!.allowRules.push({ rule: 'Bash', runsAnything: true, scope: 'project' })
+    const moved = checkSetup(g1, { dir: lockDir })
     expect(moved.state).toBe('changes')
     expect(validateDefinition('changes', moved)).toEqual([])
   })
