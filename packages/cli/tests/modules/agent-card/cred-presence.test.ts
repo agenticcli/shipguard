@@ -1,0 +1,180 @@
+/**
+ * Key-file presence: lstat only. A file-system spy fails the test on any call other than lstat for a listed path;
+ * fixtures are empty files with the right names inside a temp dir (never key material).
+ */
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const seen: Array<{ fn: string; arg: unknown }> = []
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const wrap = (obj: Record<string, unknown>): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(obj).map(([k, v]) => [
+        k,
+        typeof v === 'function'
+          ? (...args: unknown[]) => {
+              seen.push({ fn: k, arg: args[0] })
+              return (v as (...a: unknown[]) => unknown)(...args)
+            }
+          : v,
+      ]),
+    )
+  const wrapped = wrap(actual as unknown as Record<string, unknown>)
+  return { ...wrapped, default: wrapped }
+})
+
+import {
+  KEY_FILE_PATHS,
+  checkHomeKeyFiles,
+  checkProjectKeyFiles,
+  collectKeyFilePresence,
+  whatItReadsLines,
+} from '../../../src/modules/agent-card/cred-presence.js'
+
+let home: string
+let project: string
+let sock: Server | undefined
+const touch = (base: string, rel: string, mode: number): void => {
+  const p = join(base, rel)
+  mkdirSync(join(p, '..'), { recursive: true })
+  writeFileSync(p, '')
+  chmodSync(p, mode)
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'sg-cp-h-'))
+  project = mkdtempSync(join(tmpdir(), 'sg-cp-p-'))
+  seen.length = 0
+})
+afterEach(() => {
+  sock?.close()
+  sock = undefined
+  rmSync(home, { recursive: true, force: true })
+  rmSync(project, { recursive: true, force: true })
+})
+
+/** Everything the test fixtures themselves did is cleared before the code under test runs. */
+const listedCalls = (): string[] => seen.filter((s) => s.fn !== 'lstatSync').map((s) => `${s.fn}:${String(s.arg)}`)
+
+describe('the path table', () => {
+  it('is a plain closed list: no wildcards, no folder walks', () => {
+    expect(KEY_FILE_PATHS.length).toBeGreaterThan(20)
+    for (const e of KEY_FILE_PATHS) expect(e.rel).not.toMatch(/[*?]/)
+    const names = KEY_FILE_PATHS.map((e) => `${e.base}:${e.rel}`)
+    expect(new Set(names).size).toBe(names.length)
+  })
+  it('--what-it-reads names every listed path and says only presence is checked', () => {
+    const text = whatItReadsLines().join('\n')
+    for (const e of KEY_FILE_PATHS) expect(text).toContain(e.name.replace('{uid}', '<uid>'))
+    expect(text).toMatch(/never opens/i)
+    expect(text).toMatch(/permission/i)
+  })
+  it('--what-it-reads reads nothing', () => {
+    seen.length = 0
+    whatItReadsLines()
+    expect(seen).toEqual([])
+  })
+})
+
+describe('P-09: mixed modes, symlinked folder, socket', () => {
+  it('lists exactly the planted names with their modes and opens nothing', async () => {
+    touch(home, '.ssh/id_ed25519', 0o600)
+    touch(home, '.npmrc', 0o644)
+    touch(home, '.kube/config', 0o600)
+    touch(home, '.docker/config.json', 0o644)
+    touch(home, '.git-credentials', 0o600)
+    touch(project, '.env', 0o644)
+    // the AWS folder is a symlink to a folder that really has a credentials file
+    const real = mkdtempSync(join(tmpdir(), 'sg-cp-aws-'))
+    writeFileSync(join(real, 'credentials'), '')
+    symlinkSync(real, join(home, '.aws'))
+    // a docker socket
+    mkdirSync(join(home, '.docker/run'), { recursive: true })
+    sock = createServer()
+    await new Promise<void>((res) => sock!.listen(join(home, '.docker/run/docker.sock'), res))
+
+    seen.length = 0
+    const homeRows = checkHomeKeyFiles(home)
+    const projRows = checkProjectKeyFiles(project)
+    expect(listedCalls()).toEqual([])
+    expect(seen.length).toBeGreaterThan(0)
+
+    const by = (rows: typeof homeRows, name: string) => rows.find((r) => r.name === name)!
+    expect(by(homeRows, '~/.ssh/id_ed25519')).toMatchObject({ exists: true, type: 'file', mode: '0600', ownerOnly: true, scope: 'home', symlink: false })
+    expect(by(homeRows, '~/.npmrc')).toMatchObject({ exists: true, mode: '0644', ownerOnly: false })
+    expect(by(homeRows, '~/.ssh/id_rsa')).toMatchObject({ exists: false, mode: null, ownerOnly: null })
+    expect(by(homeRows, '~/.docker/run/docker.sock')).toMatchObject({ exists: true, type: 'socket' })
+    for (const n of ['~/.aws/credentials', '~/.aws/config', '~/.aws/sso/cache', '~/.aws/cli/cache']) {
+      expect(by(homeRows, n)).toMatchObject({ symlink: true, notFollowed: '~/.aws', exists: null, mode: null })
+    }
+    expect(by(projRows, '.env')).toMatchObject({ exists: true, mode: '0644', ownerOnly: false, scope: 'project' })
+    expect(projRows.every((r) => r.scope === 'project')).toBe(true)
+    // every table entry gets exactly one row
+    expect(homeRows.length + projRows.length).toBe(KEY_FILE_PATHS.length)
+    rmSync(real, { recursive: true, force: true })
+  })
+
+  it('a symlink is reported as a symlink and not followed', () => {
+    const target = join(project, 'elsewhere')
+    writeFileSync(target, '')
+    symlinkSync(target, join(project, '.env'))
+    seen.length = 0
+    const row = checkProjectKeyFiles(project).find((r) => r.name === '.env')!
+    expect(row).toMatchObject({ exists: true, type: 'symlink', symlink: true, mode: null, ownerOnly: null })
+    expect(listedCalls()).toEqual([])
+  })
+
+  it('never calls open, read, stat, readdir or realpath on anything', () => {
+    touch(home, '.ssh/id_rsa', 0o600)
+    seen.length = 0
+    checkHomeKeyFiles(home)
+    checkProjectKeyFiles(project)
+    const used = new Set(seen.map((s) => s.fn))
+    expect([...used]).toEqual(['lstatSync'])
+  })
+})
+
+describe('the source has one reviewed code path', () => {
+  it('imports only lstatSync from node:fs and names no reading call', () => {
+    const src = readFileSync(join(__dirname, '../../../src/modules/agent-card/cred-presence.ts'), 'utf8')
+    const imports = src.match(/from 'node:fs[^']*'/g) ?? []
+    expect(imports).toEqual(["from 'node:fs'"])
+    expect(src).toMatch(/import \{ lstatSync[^}]*\} from 'node:fs'/)
+    expect(src).not.toMatch(/\b(readFile|readFileSync|openSync|createReadStream|readdir|readdirSync|statSync|realpath|readlink|opendir|accessSync|existsSync)\b/)
+    expect(src).not.toMatch(/child_process|execSync|spawn/)
+  })
+})
+
+describe('project part first, home part only after consent', () => {
+  it('asks for consent after the project lstat calls and reads nothing in home when refused', async () => {
+    touch(project, '.env', 0o600)
+    touch(home, '.npmrc', 0o600)
+    const order: string[] = []
+    seen.length = 0
+    const out = await collectKeyFilePresence({
+      projectDir: project,
+      homeDir: home,
+      consent: async () => {
+        order.push(`consent after ${seen.length} project lstat calls`)
+        expect(seen.every((s) => String(s.arg).startsWith(project))).toBe(true)
+        return false
+      },
+    })
+    expect(order.length).toBe(1)
+    expect(out.homeStatus).toBe('no-consent')
+    expect(out.home).toBeNull()
+    expect(out.project.find((r) => r.name === '.env')?.exists).toBe(true)
+    expect(seen.some((s) => String(s.arg).startsWith(home))).toBe(false)
+  })
+  it('with consent the home and system rows come back', async () => {
+    touch(home, '.npmrc', 0o600)
+    const out = await collectKeyFilePresence({ projectDir: project, homeDir: home, consent: async () => true })
+    expect(out.homeStatus).toBe('read')
+    expect(out.home?.find((r) => r.name === '~/.npmrc')?.exists).toBe(true)
+    expect(out.home?.some((r) => r.scope === 'system')).toBe(true)
+  })
+})

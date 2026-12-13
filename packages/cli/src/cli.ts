@@ -16,7 +16,8 @@ import { uninstallCommand } from './commands/uninstall.js'
 import { schemaCommand } from './commands/schema.js'
 import { feedbackCommand, rateCommand } from './commands/feedback.js'
 import { telemetryCommand } from './commands/telemetry.js'
-import { CLI_VERSION, sendLifecycleEvent, setGateKind } from './core/telemetry.js'
+import { CLI_VERSION, setGateKind } from './core/telemetry.js'
+import { installFirstRunPing } from './core/first-run-ping.js'
 import { announceSafeMode } from './core/telemetry-config.js'
 import { installStreamErrorHandlers, exitWhenDrained, emitError } from './utils/exit.js'
 import { installCiStderrPrefix } from './utils/ci-prefix.js'
@@ -110,12 +111,7 @@ program.hook('preAction', () => {
   const kind = process.env.SHIPGUARD_GATE_KIND
   if (kind) setGateKind(kind)
 })
-program.hook('preAction', async (_thisCommand, actionCommand) => {
-  // `gate` (also `gate --supports`) makes zero network calls: no first-run ping.
-  if (actionCommand.name() === 'gate') return
-  if (actionCommand.name() === 'telemetry' || actionCommand.parent?.name() === 'telemetry') return
-  await sendLifecycleEvent('cli_first_run', { cliVersion: CLI_VERSION }, { projectDir: process.cwd() })
-})
+installFirstRunPing(program)
 
 // Use exitOverride so that Commander errors throw instead of calling process.exit.
 // This lets us intercept unknown-command errors and emit a friendly message with
