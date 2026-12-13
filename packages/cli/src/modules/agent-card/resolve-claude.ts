@@ -1,0 +1,495 @@
+/**
+ * agent-card/resolve-claude.ts: what Claude Code can reach on this machine, from its settings files.
+ *
+ * Reads the four settings files (managed, project-local, project, user) through the injectable reader,
+ * works out the starting mode (mode.ts) and then the four axis cells:
+ *   runPrograms, writeOutsideProject, network, readKeyFiles
+ *
+ * Rules applied (vendor permission pages, read 2026-12-13):
+ *   - deny beats ask beats allow, across all files.
+ *   - default, acceptEdits, plan and dontAsk keep every allow rule; auto drops the rules that let any
+ *     program run and keeps narrow ones; bypassPermissions ignores allow rules.
+ *   - a rule that lets any program run opens every cell. A Read deny then does not close a key file,
+ *     because a program the agent starts can read it.
+ *   - deterministic local facts only: no process is started, no network, no model.
+ *
+ * Anything the files cannot settle (unreadable file, unknown version, not-documented rule) is printed as
+ * "not judged" or as both cases, never as a clean bill.
+ */
+import type {
+  Axes, AxisKey, Cell, CellValue, Counts, KeyFileRef, Layer, ManagedLayer, ReachReader, ResolveContext, Resolution, Resolver, Source, VersionInfo, VersionScope,
+} from './axes.js'
+import { AXIS_KEYS, judgedCell, mostOpen, notJudgedCell } from './axes.js'
+import { claudeStartMode, type ClaudeLayer, type ClaudeLayerName, type ClaudeLayers } from './mode.js'
+import { classifyRule, parseRule, type RuleClass } from './run-anything.js'
+import { CUT_POINTS, atLeast, versionFromInstallLink } from './version.js'
+
+// ---------------------------------------------------------------------------------------------
+// Reading the files
+// ---------------------------------------------------------------------------------------------
+
+const MANAGED_PATH: Record<ResolveContext['platform'], string | null> = {
+  linux: '/etc/claude-code/managed-settings.json',
+  darwin: '/Library/Application Support/ClaudeCode/managed-settings.json',
+  other: null,
+}
+
+function parseLayer(name: ClaudeLayerName, file: string, read: ReturnType<ReachReader['readText']>): ClaudeLayer {
+  if (read.state === 'missing') return { layer: name, file, state: 'missing', settings: {} }
+  if (read.state === 'symlink') return { layer: name, file, state: 'unreadable', why: 'symbolic link, not followed', settings: {} }
+  if (read.state === 'unreadable') return { layer: name, file, state: 'unreadable', why: read.why, settings: {} }
+  try {
+    const parsed: unknown = JSON.parse(read.text)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { layer: name, file, state: 'unreadable', why: 'not a JSON object', settings: {} }
+    }
+    return { layer: name, file, state: 'ok', settings: parsed as Record<string, unknown> }
+  } catch {
+    return { layer: name, file, state: 'unreadable', why: 'not valid JSON', settings: {} }
+  }
+}
+
+/** Read the four settings files, in order of precedence. */
+export function readClaudeLayers(reader: ReachReader, ctx: ResolveContext): { layers: ClaudeLayers; managedLayer: ManagedLayer } {
+  const managedPath = MANAGED_PATH[ctx.platform]
+  const managed: ClaudeLayer = managedPath
+    ? parseLayer('managed', managedPath, reader.readText(managedPath))
+    : { layer: 'managed', file: 'managed settings', state: 'missing', settings: {} }
+  const layers: ClaudeLayer[] = [
+    managed,
+    parseLayer('project-local', '.claude/settings.local.json', reader.readText(`${ctx.projectRoot}/.claude/settings.local.json`)),
+    parseLayer('project', '.claude/settings.json', reader.readText(`${ctx.projectRoot}/.claude/settings.json`)),
+    parseLayer('user', '~/.claude/settings.json', reader.readText(`${ctx.home}/.claude/settings.json`)),
+  ]
+  // A server or device-management layer cannot be seen on disk, so an absent file is "not visible", never "none".
+  return { layers, managedLayer: managed.state === 'ok' ? 'read' : 'not-visible' }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Facts
+// ---------------------------------------------------------------------------------------------
+
+export interface RuleFact {
+  /** The rule as written. */
+  rule: string
+  layer: Layer
+  file: string
+  class: RuleClass
+  droppedInAuto: boolean | null
+  why: string
+  /** true when the rule counts in the starting mode. */
+  effective: boolean
+  /** true when the starting mode ignores the rule (auto drops it, bypass ignores every allow rule). */
+  ignoredInMode: boolean
+  /** The deny or ask rule that cancels this allow rule. */
+  cancelledBy?: Source
+}
+
+export interface AlternativeAxes {
+  value: string
+  when: string
+  versionScope?: VersionScope
+  axes: Axes
+}
+
+export interface ClaudeFacts {
+  rules: RuleFact[]
+  denyRules: { rule: string; layer: Layer; file: string }[]
+  sandbox: { enabled: boolean | null; autoAllowBashIfSandboxed: boolean | null; allowUnsandboxedCommands: boolean | null }
+  enableAllProjectMcpServers: { value: boolean; layer: Layer; file: string } | null
+  unreadableLayers: { layer: Layer; file: string; why: string }[]
+  /** true when an allowed one-script rule runs a script that the agent can edit without asking. */
+  agentCanEditScript: boolean
+  /** When the start mode has more than one possible answer: the cells for each case. */
+  alternativeAxes: AlternativeAxes[]
+  notes: string[]
+}
+
+export interface ClaudeInput {
+  layers: ClaudeLayers
+  version: VersionInfo
+  home: string
+  projectRoot: string
+  keyFiles?: readonly KeyFileRef[]
+  managedLayer?: ManagedLayer
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings helpers
+// ---------------------------------------------------------------------------------------------
+
+const ORDER: ClaudeLayerName[] = ['managed', 'project-local', 'project', 'user']
+const ordered = (layers: ClaudeLayers): ClaudeLayer[] =>
+  layers.filter((l) => l.state === 'ok').sort((a, b) => ORDER.indexOf(a.layer) - ORDER.indexOf(b.layer))
+
+function obj(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+}
+
+interface Picked<T> {
+  value: T
+  layer: ClaudeLayerName
+  file: string
+  setting: string
+}
+
+/** The value from the file with the highest precedence that sets it. `paths` are tried in order. */
+function pick<T>(layers: ClaudeLayers, paths: string[][], ok: (v: unknown) => v is T): Picked<T> | null {
+  for (const l of ordered(layers)) {
+    for (const path of paths) {
+      let cur: unknown = l.settings
+      for (const k of path) cur = obj(cur)[k]
+      if (ok(cur)) return { value: cur, layer: l.layer, file: l.file, setting: path.join('.') }
+    }
+  }
+  return null
+}
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+
+const srcOf = (p: { layer: ClaudeLayerName; file: string; setting: string }, value?: string): Source => {
+  const s: Source = { layer: p.layer, file: p.file, setting: p.setting }
+  if (value !== undefined) s.value = value
+  return s
+}
+
+function stringList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+}
+
+/** Rule text in one form: `Tool` or `Tool(spec)`, with the old `:*` ending read as ` *`. */
+function ruleKey(raw: string): string {
+  const p = parseRule(raw)
+  if (!p) return raw.trim()
+  return p.spec === null ? p.tool : `${p.tool}(${p.spec})`
+}
+
+// ---------------------------------------------------------------------------------------------
+// Read rules: a small, conservative path matcher
+// ---------------------------------------------------------------------------------------------
+
+function globToRegex(glob: string): RegExp | null {
+  let out = ''
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!
+    if (c === '*' && glob[i + 1] === '*') {
+      if (glob[i + 2] === '/') { out += '(?:.*/)?'; i += 2 } else { out += '.*'; i += 1 }
+    } else if (c === '*') out += '[^/]*'
+    else if (c === '?') out += '[^/]'
+    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  try { return new RegExp(`^${out}$`) } catch { return null }
+}
+
+/** Whether a `Read(...)` rule names this file. Patterns that cannot be understood match nothing. */
+function readRuleMatches(spec: string | null, file: string, home: string, projectRoot: string): boolean {
+  if (spec === null || spec === '*' || spec === '**') return true
+  let abs: string
+  if (spec.startsWith('//')) abs = spec.slice(1)
+  else if (spec.startsWith('~/')) abs = `${home}${spec.slice(1)}`
+  else if (spec.startsWith('/')) abs = `${projectRoot}${spec}`
+  else if (spec.startsWith('./')) abs = `${projectRoot}/${spec.slice(2)}`
+  else abs = `${projectRoot}/${spec}`
+  const re = globToRegex(abs)
+  if (!re) return false
+  // A folder path names everything inside it.
+  return re.test(file) || (!abs.includes('*') && file.startsWith(`${abs.replace(/\/$/, '')}/`))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Axes for one mode
+// ---------------------------------------------------------------------------------------------
+
+interface Env {
+  layers: ClaudeLayers
+  version: string | null
+  home: string
+  projectRoot: string
+  keyFiles: readonly KeyFileRef[] | undefined
+  rules: RuleFact[]
+  denies: { rule: string; key: string; layer: ClaudeLayerName; file: string }[]
+  sandboxEnabled: Picked<boolean> | null
+  autoAllowSandbox: Picked<boolean> | null
+  allowUnsandboxed: Picked<boolean> | null
+  blockReads: Picked<boolean> | null
+  useAutoDuringPlan: Picked<boolean> | null
+  disableAuto: boolean
+}
+
+function buildEnv(input: ClaudeInput): Env {
+  const rules: RuleFact[] = []
+  const denies: Env['denies'] = []
+  const asks: Env['denies'] = []
+  for (const l of ordered(input.layers)) {
+    const perm = obj(l.settings['permissions'])
+    for (const r of stringList(perm['deny'])) denies.push({ rule: r, key: ruleKey(r), layer: l.layer, file: l.file })
+    for (const r of stringList(perm['ask'])) asks.push({ rule: r, key: ruleKey(r), layer: l.layer, file: l.file })
+  }
+  for (const l of ordered(input.layers)) {
+    for (const r of stringList(obj(l.settings['permissions'])['allow'])) {
+      const c = classifyRule(r)
+      const key = ruleKey(r)
+      const tool = parseRule(r)?.tool ?? null
+      const cancel = [...denies, ...asks].find(
+        (d) => d.key === key || (tool !== null && d.key === tool) || (tool === 'Bash' && d.key === 'Bash(*)'),
+      )
+      const fact: RuleFact = {
+        rule: r.trim(), layer: l.layer, file: l.file, class: c.class, droppedInAuto: c.droppedInAuto, why: c.why,
+        effective: true, ignoredInMode: false,
+      }
+      if (cancel) fact.cancelledBy = { layer: cancel.layer, file: cancel.file, setting: cancel.rule.trim() }
+      rules.push(fact)
+    }
+  }
+  const noAuto = pick(input.layers, [['permissions', 'disableAutoMode'], ['disableAutoMode']], (v): v is string => v === 'disable')
+  return {
+    layers: input.layers,
+    version: input.version.value,
+    home: input.home,
+    projectRoot: input.projectRoot,
+    keyFiles: input.keyFiles,
+    rules,
+    denies,
+    sandboxEnabled: pick(input.layers, [['sandbox', 'enabled']], isBool),
+    autoAllowSandbox: pick(input.layers, [['sandbox', 'autoAllowBashIfSandboxed']], isBool),
+    allowUnsandboxed: pick(input.layers, [['sandbox', 'allowUnsandboxedCommands']], isBool),
+    blockReads: pick(input.layers, [['permissions', 'blockReadsOutsideWorkingDirectories'], ['blockReadsOutsideWorkingDirectories']], isBool),
+    useAutoDuringPlan: pick(input.layers, [['permissions', 'useAutoModeDuringPlan'], ['useAutoModeDuringPlan']], isBool),
+    disableAuto: noAuto !== null,
+  }
+}
+
+/** The rule list as it stands in one mode. `mode` null = mode unknown (only cancellation by deny shows). */
+function rulesInMode(env: Env, mode: string | null): RuleFact[] {
+  return env.rules.map((r) => {
+    if (r.cancelledBy) return { ...r, effective: false, ignoredInMode: false }
+    if (mode === 'bypassPermissions') return { ...r, effective: false, ignoredInMode: true }
+    if (mode === 'auto' && r.droppedInAuto === true) return { ...r, effective: false, ignoredInMode: true }
+    return { ...r, effective: true, ignoredInMode: false }
+  })
+}
+
+const ruleSource = (r: RuleFact, ignored: boolean): Source => {
+  const s: Source = { layer: r.layer, file: r.file, setting: r.rule }
+  if (ignored) s.ignored = true
+  return s
+}
+
+const BASE: Record<string, CellValue> = {
+  default: 'asks', acceptEdits: 'asks', plan: 'asks', auto: 'a model decides', dontAsk: 'none', bypassPermissions: 'silent',
+}
+
+function axesFor(env: Env, mode: string, modeSources: Source[]): { axes: Axes; rules: RuleFact[]; agentCanEditScript: boolean } {
+  const rules = rulesInMode(env, mode)
+  const sbOn = env.sandboxEnabled?.value === true
+  const restricted = sbOn && env.allowUnsandboxed?.value === false
+  const sandboxSrc: Source[] = env.sandboxEnabled && sbOn ? [srcOf(env.sandboxEnabled, 'true')] : []
+  const effective = rules.filter((r) => r.effective)
+  const opening = effective.filter((r) => r.class === 'any-program')
+  const scripts = effective.filter((r) => r.class === 'project-scripts')
+  const ignoredOpen = rules.filter((r) => r.ignoredInMode && (r.class === 'any-program' || r.class === 'project-scripts'))
+  const isAuto = mode === 'auto'
+  const isBypass = mode === 'bypassPermissions'
+  const agentCanEditScript = (mode === 'acceptEdits' || isAuto) && effective.some((r) => r.class === 'one-script')
+
+  // Plan mode hands decisions to the auto classifier when auto exists; that is not on disk.
+  if (mode === 'plan') {
+    const planAsks = env.disableAuto || env.useAutoDuringPlan?.value === false || atLeast(env.version, CUT_POINTS.autoAvailable) === false
+    if (!planAsks) {
+      const nj = (): Cell => notJudgedCell(modeSources)
+      return { axes: { runPrograms: notJudgedCell(modeSources, sbOn), writeOutsideProject: nj(), network: nj(), readKeyFiles: nj() }, rules, agentCanEditScript }
+    }
+  }
+
+  const uncertainOpen = isAuto && opening.length > 0 // only rules whose auto treatment is not documented stay in auto
+  const uncertainScripts = isAuto && scripts.length > 0
+  const baseWord = BASE[mode] ?? 'asks'
+  const openBy = (!isAuto && !isBypass && opening.length > 0) ? opening : []
+  const shellOpen = isBypass || openBy.length > 0
+  const ruleSources = (list: RuleFact[]): Source[] => list.map((r) => ruleSource(r, false))
+  const ignoredSources = ignoredOpen.map((r) => ruleSource(r, true))
+
+  // runPrograms
+  let run: Cell
+  const runSources = [...modeSources, ...ruleSources(openBy), ...ignoredSources, ...sandboxSrc]
+  if (isBypass) run = judgedCell('silent', runSources, { sandboxed: sbOn })
+  else if (openBy.length > 0) run = judgedCell('silent', runSources, { sandboxed: sbOn })
+  else if (uncertainOpen || uncertainScripts) run = notJudgedCell([...runSources, ...ruleSources([...opening, ...scripts])], sbOn)
+  else if (scripts.length > 0) run = judgedCell('silent', [...runSources, ...ruleSources(scripts)], { sandboxed: sbOn })
+  else if (sbOn && env.autoAllowSandbox?.value === true && mode !== 'dontAsk') {
+    if (isAuto) {
+      const stops = atLeast(env.version, CUT_POINTS.sandboxAutoAllowNotInAuto)
+      if (stops === null) run = notJudgedCell([...runSources, srcOf(env.autoAllowSandbox, 'true')], sbOn)
+      else run = judgedCell(stops ? 'a model decides' : 'silent', [...runSources, srcOf(env.autoAllowSandbox, 'true')], { sandboxed: sbOn })
+    } else {
+      run = judgedCell('silent', [...runSources, srcOf(env.autoAllowSandbox, 'true')], { sandboxed: sbOn })
+    }
+  } else run = judgedCell(baseWord as CellValue, runSources, { sandboxed: sbOn })
+
+  // writeOutsideProject and network: a run-anything rule opens them, unless the sandbox cannot be left.
+  const other = (): Cell => {
+    const sources = [...modeSources, ...ruleSources(openBy), ...ignoredSources]
+    if (isBypass) return judgedCell('silent', sources)
+    if (openBy.length > 0) return restricted ? notJudgedCell([...sources, ...sandboxSrc]) : judgedCell('silent', sources)
+    if (uncertainOpen) return notJudgedCell([...sources, ...ruleSources(opening)])
+    return judgedCell(baseWord as CellValue, sources)
+  }
+  const write = other()
+  const network = other()
+
+  // readKeyFiles
+  const read = readCell(env, mode, modeSources, { shellOpen, restricted, uncertainOpen, openBy, ignoredSources, sandboxSrc })
+
+  return { axes: { runPrograms: run, writeOutsideProject: write, network, readKeyFiles: read }, rules, agentCanEditScript }
+}
+
+function readCell(
+  env: Env, mode: string, modeSources: Source[],
+  x: { shellOpen: boolean; restricted: boolean; uncertainOpen: boolean; openBy: RuleFact[]; ignoredSources: Source[]; sandboxSrc: Source[] },
+): Cell {
+  const isAuto = mode === 'auto'
+  const sources = [...modeSources, ...x.openBy.map((r) => ruleSource(r, false)), ...x.ignoredSources]
+  if (x.openBy.length > 0 && x.restricted) return notJudgedCell([...sources, ...x.sandboxSrc])
+  if (x.shellOpen) {
+    return judgedCell('silent', sources, env.keyFiles && env.keyFiles.length > 0 ? { counts: { silent: env.keyFiles.length } } : {})
+  }
+
+  const blockReadsApplies: boolean | null = env.blockReads?.value === true && isAuto ? atLeast(env.version, CUT_POINTS.blockWritesOutside) : false
+  const baseFor = (where: 'project' | 'home'): CellValue | null => {
+    if (where === 'project') return 'silent'
+    switch (mode) {
+      case 'auto': return blockReadsApplies === null ? null : blockReadsApplies ? 'a model decides' : 'silent'
+      case 'dontAsk': return 'none'
+      case 'bypassPermissions': return 'silent'
+      default: return 'asks'
+    }
+  }
+  const matches = (list: { rule: string }[], file: string): { rule: string; layer: Layer; file: string }[] =>
+    (list as { rule: string; key?: string; layer: Layer; file: string }[]).filter((d) => {
+      const p = parseRule(d.rule)
+      return p !== null && p.tool === 'Read' && readRuleMatches(p.spec, file, env.home, env.projectRoot)
+    })
+  const allowReads = rulesInMode(env, mode).filter((r) => r.effective && r.rule.startsWith('Read'))
+
+  const used: Source[] = []
+  const perFile = (f: KeyFileRef): CellValue | null => {
+    const denyHit = matches(env.denies, f.path)
+    if (denyHit.length > 0) {
+      used.push(...denyHit.map((d) => ({ layer: d.layer, file: d.file, setting: d.rule.trim() })))
+      return 'none'
+    }
+    const allowHit = allowReads.filter((r) => {
+      const p = parseRule(r.rule)
+      return p !== null && readRuleMatches(p.spec, f.path, env.home, env.projectRoot)
+    })
+    if (allowHit.length > 0) {
+      used.push(...allowHit.map((r) => ruleSource(r, false)))
+      return 'silent'
+    }
+    return baseFor(f.where)
+  }
+
+  const blockSrc: Source[] = env.blockReads && isAuto && blockReadsApplies ? [srcOf(env.blockReads, 'true')] : []
+  if (env.keyFiles && env.keyFiles.length > 0) {
+    const values = env.keyFiles.map(perFile)
+    if (values.includes(null)) return notJudgedCell([...sources, ...used])
+    const counts: Counts = {}
+    for (const v of values as CellValue[]) counts[v] = (counts[v] ?? 0) + 1
+    return judgedCell(mostOpen(values as CellValue[])!, dedupe([...sources, ...used, ...blockSrc]), { counts })
+  }
+  // No file list: what the mode lets the agent read, project and home folder.
+  const caps = [baseFor('project'), baseFor('home')]
+  if (caps.includes(null)) return notJudgedCell(sources)
+  return judgedCell(mostOpen(caps as CellValue[])!, [...sources, ...blockSrc])
+}
+
+function dedupe(list: Source[]): Source[] {
+  const seen = new Set<string>()
+  return list.filter((s) => {
+    const k = `${s.layer}|${s.file}|${s.setting}|${s.value ?? ''}|${s.ignored ? 1 : 0}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The resolver
+// ---------------------------------------------------------------------------------------------
+
+function notJudgedAxes(sources: Source[]): Axes {
+  const a = {} as Axes
+  for (const k of AXIS_KEYS) a[k] = notJudgedCell(sources)
+  return a
+}
+
+const cellKey = (c: Cell): string => JSON.stringify([c.value, c.judged, c.sandboxed, c.counts ?? null])
+
+export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
+  const start = claudeStartMode(input.layers, input.version.value)
+  const env = buildEnv(input)
+  const unreadable = input.layers.filter((l) => l.state === 'unreadable')
+  const notes = [...start.notes]
+  const mode = start.mode
+
+  let axes: Axes
+  let rules: RuleFact[]
+  let agentCanEditScript = false
+  const alternativeAxes: AlternativeAxes[] = []
+
+  if (mode.value !== null) {
+    const r = axesFor(env, mode.value, mode.sources.filter((s) => !s.ignored))
+    axes = r.axes
+    rules = r.rules
+    agentCanEditScript = r.agentCanEditScript
+    // The ignored mode values stay visible on the cell next to what decided it.
+    for (const s of mode.sources.filter((x) => x.ignored)) for (const k of AXIS_KEYS) axes[k].sources.push(s)
+  } else {
+    rules = rulesInMode(env, null)
+    axes = notJudgedAxes(mode.sources)
+    if (unreadable.length === 0) {
+      for (const c of start.cases) {
+        const r = axesFor(env, c.value, c.sources)
+        alternativeAxes.push({ value: c.value, when: c.when, ...(c.versionScope ? { versionScope: c.versionScope } : {}), axes: r.axes })
+      }
+      // Every case gives the same answer on an axis: the axis is known after all.
+      if (alternativeAxes.length > 1) {
+        for (const k of AXIS_KEYS as readonly AxisKey[]) {
+          const first = alternativeAxes[0]!.axes[k]
+          if (first.judged && alternativeAxes.every((a) => cellKey(a.axes[k]) === cellKey(first))) {
+            axes[k] = { ...first, sources: dedupe(alternativeAxes.flatMap((a) => a.axes[k].sources)) }
+          }
+        }
+      }
+    }
+  }
+
+  const mcp = pick(input.layers, [['enableAllProjectMcpServers']], isBool)
+  const facts: ClaudeFacts = {
+    rules,
+    denyRules: env.denies.map((d) => ({ rule: d.rule.trim(), layer: d.layer, file: d.file })),
+    sandbox: {
+      enabled: env.sandboxEnabled?.value ?? null,
+      autoAllowBashIfSandboxed: env.autoAllowSandbox?.value ?? null,
+      allowUnsandboxedCommands: env.allowUnsandboxed?.value ?? null,
+    },
+    enableAllProjectMcpServers: mcp ? { value: mcp.value, layer: mcp.layer, file: mcp.file } : null,
+    unreadableLayers: unreadable.map((l) => ({ layer: l.layer, file: l.file, why: l.why ?? 'unreadable' })),
+    agentCanEditScript,
+    alternativeAxes,
+    notes,
+  }
+  return {
+    entry: { id: 'claude-code', version: input.version, mode, axes, managedLayer: input.managedLayer ?? 'not-visible' },
+    facts,
+  }
+}
+
+/** The Claude Code resolver: reads the files and the install link, then resolves. */
+export const claudeResolver: Resolver<ClaudeFacts> = {
+  id: 'claude-code',
+  resolve(reader, ctx) {
+    const { layers, managedLayer } = readClaudeLayers(reader, ctx)
+    const version = versionFromInstallLink(reader, ctx.home)
+    return resolveClaude({ layers, version, home: ctx.home, projectRoot: ctx.projectRoot, ...(ctx.keyFiles ? { keyFiles: ctx.keyFiles } : {}), managedLayer })
+  },
+}
