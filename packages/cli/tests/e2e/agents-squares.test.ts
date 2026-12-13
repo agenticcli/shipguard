@@ -21,7 +21,7 @@ const MEDIUM = { isTTY: true, columns: 80, rows: 24, color: false, unicode: true
 const NARROW = { isTTY: true, columns: 60, rows: 24, color: false, unicode: true } as const
 
 const signedInFree = (): RowsDeps => ({ signedIn: () => true, fetchRules: async () => { throw new ProFetchError('PLAN_INACTIVE', 'no plan') } })
-const accountLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith(' ') && /not signed in|Signed in|Pro plan|Pro checks|Try Pro/.test(l))
+const accountLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith(' ') && /not signed in|Signed in|Sign-in could not|Pro plan|Pro checks|Try Pro/.test(l))
 
 describe('the Squares screen on a terminal', () => {
   it('wide: one screen with the area rows, the sign-in line and the call to action, nothing wider than the terminal', async () => {
@@ -94,13 +94,14 @@ describe('the Squares screen on a terminal', () => {
     expect(accountLines(lines)).toEqual([' Pro plan · 10 of 1000 scans used this month'])
   })
 
-  it('signed in, rows not loaded, plan not known: treated as Free: the Free report and one "Signed in." line', async () => {
+  it('signed in, rows not loaded, plan not known: treated as Free: the Free report and one "could not be verified" line', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
     // The plan is not known, so the account block makes no claim about it: one line, no call to action.
-    expect(accountLines(lines)).toEqual([' Signed in.'])
+    expect(accountLines(lines)).toEqual([' Sign-in could not be verified (offline): this is a Free report.'])
+    expect(lines.join('\n')).not.toContain('Signed in.')
     expect(lines.join('\n')).toContain(' ShipGuard · agent setup report · Free')
     expect(lines.join('\n')).not.toContain('rulebook not loaded')
   })

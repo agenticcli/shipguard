@@ -12,6 +12,9 @@ import { safeName } from './text.js'
 export const LOGIN_COMMAND = 'shipguard login'
 export const UPGRADE_COMMAND = 'shipguard upgrade'
 
+/** A stored sign-in whose plan could not be read (offline or no reply): not claimed as signed in; the report is the Free one. */
+const NOT_VERIFIED = 'Sign-in could not be verified (offline): this is a Free report.'
+
 /** What the caller knows about the account. Every number is optional: a missing one is left out, never guessed. */
 export interface AccountView {
   signedIn: boolean
@@ -60,7 +63,7 @@ function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, shor
 export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { areaNames?: string[]; dot?: string; short?: boolean } = {}): string[] {
   const dot = opts.dot ?? '·'
   if (a.signedIn && a.plan === 'pro') return [proLine(a, dot)]
-  if (a.signedIn && a.plan === null) return ['Signed in.']
+  if (a.signedIn && a.plan === null) return [NOT_VERIFIED]
   const first = a.signedIn ? 'Signed in (plan: Free).' : `Free run, not signed in. To sign in: ${LOGIN_COMMAND}`
   return [first, addsLine(u, opts.areaNames, opts.short === true), `Try Pro: ${UPGRADE_COMMAND}`]
 }
@@ -68,7 +71,7 @@ export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { ar
 /** The one line in the plain block. */
 export function accountPlainLine(a: AccountView, dot = '·'): string {
   if (a.signedIn && a.plan === 'pro') return proLine(a, dot)
-  if (a.signedIn && a.plan === null) return 'Signed in.'
+  if (a.signedIn && a.plan === null) return NOT_VERIFIED
   return a.signedIn ? `Signed in (plan: Free). Try Pro: ${UPGRADE_COMMAND}` : `Free run, not signed in. Sign in: ${LOGIN_COMMAND}`
 }
 

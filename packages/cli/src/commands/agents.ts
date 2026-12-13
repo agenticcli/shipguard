@@ -211,7 +211,12 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   // The lines that stay besides the report: the changes since approval, a rulebook that did not load, a home folder that was not read.
   const notes: string[] = []
   // Wide: one line. Narrow: the plain block already counts the changes, so only the named ones follow it.
-  if (wide && changed.length > 0) notes.push(`${changed[0]}. ${APPROVE_HINT}`)
+  if (wide && changed.length > 0) {
+    // The top change by name (the first headline, else the first widened setting), and how many more there are.
+    const named = check.state === 'changes' ? [...check.report.headlines.map((h) => h.text), ...check.report.cellChanges.map((c) => c.text)] : []
+    const top = named.length > 0 ? `: ${named[0]}${named.length > 1 ? ` (${named.length - 1} more)` : ''}` : ''
+    notes.push(`${changed[0]}${top}. ${APPROVE_HINT}`)
+  }
   if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
   if (refusal) notes.push(refusal)
   if (earlier.unusable) notes.push('No earlier run to compare: the last findings file could not be used.')
