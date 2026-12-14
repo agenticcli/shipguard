@@ -27,7 +27,10 @@ describe('the question text', () => {
   it('is the accepted text, word for word', () => {
     expect(CONSENT_QUESTIONS[SCOPE]).toBe(
       "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
-        'and the agent versions from their install links. It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
+        'and the agent versions from their install links. It also opens your shell start-up files (~/.bashrc, ~/.bash_profile, ~/.profile, ~/.zshrc, ~/.zprofile, ~/.zshenv), ' +
+        'your git settings (~/.gitconfig, ~/.config/git/config) and the scripts inside your home skill folders (for unpinned installs and risky shell), and checks export values for keys typed in. ' +
+        'Values are checked in memory and never kept, shown or sent: only a yes or no comes out. ' +
+        'It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
         'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
     )
   })

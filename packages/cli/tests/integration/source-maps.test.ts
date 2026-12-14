@@ -48,6 +48,8 @@ describe('source maps in dist/', () => {
     cpSync(DIST, nested, { recursive: true })
     cpSync(join(CLI_DIR, 'src'), join(work, 'pkg', 'src'), { recursive: true })
     cpSync(join(CLI_DIR, 'rules'), join(work, 'pkg', 'rules'), { recursive: true })
+    // the confidence levels file is compiled in, and its map entry points at it
+    cpSync(join(CLI_DIR, 'data'), join(work, 'pkg', 'data'), { recursive: true })
     for (const dep of ['shared', 'matcher-contract']) {
       cpSync(join(CLI_DIR, '..', dep, 'src'), join(work, dep, 'src'), { recursive: true })
     }
@@ -91,7 +93,7 @@ describe('packed tarball with source maps', () => {
     expect(js.length).toBeGreaterThan(3)
     for (const p of js) expect(paths, `${p}.map missing from the package`).toContain(`${p}.map`)
     for (const p of paths) {
-      expect(p, `unexpected packed file ${p}`).toMatch(/^(dist\/|rules\/|templates\/|docs\/|README\.md$|LICENSE$|NOTICE$|CHANGELOG\.md$|package\.json$)/)
+      expect(p, `unexpected packed file ${p}`).toMatch(/^(dist\/|data\/|rules\/|templates\/|docs\/|README\.md$|LICENSE$|NOTICE$|CHANGELOG\.md$|package\.json$)/)
       expect(p).not.toMatch(/(^|\/)\.env|\.pem$|\.key$|pro-rules|pro-bundle/i)
     }
   })

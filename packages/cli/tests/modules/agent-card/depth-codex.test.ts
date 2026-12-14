@@ -85,6 +85,13 @@ describe('saved command rules ("always allow")', () => {
     expect(line(u, 'saved-rules')).toMatch(/untrusted.*not loaded/)
     expect(line(u, 'saved-rules')).not.toContain('make')
   })
+  it('trust not set: project rules are counted, and the line does not use the word safe', () => {
+    const proj = { [`${PROJECT}/.codex/rules/team.rules`]: 'prefix_rule(pattern=["make"], decision="allow")' }
+    const r = run({ ...base(''), ...proj })
+    const text = line(r, 'saved-rules')
+    expect(text).toContain('Project trust is not set: project rules are counted')
+    expect(text).not.toMatch(/\bsafe/i)
+  })
   it('the system folder is read too', () => {
     const r = run({ ...base(), '/etc/codex/rules/admin.rules': 'prefix_rule(pattern=["ls"])' })
     expect(r.entry.axes.runPrograms.sources).toContainEqual(expect.objectContaining({ layer: 'system', setting: 'prefix_rule' }))

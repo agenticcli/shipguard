@@ -38,13 +38,13 @@ describe('a home with two servers and three hooks', () => {
     const r = buildReport({ tier: 'free', localFacts: g.report.localFacts, doors: g.report.doors, keyFiles: g.report.keyFiles, changes: null, rows: null })
     expect(g.report.localFacts.servers.servers.map((s) => s.scope)).toEqual(['user', 'user'])
     expect(g.report.localFacts.servers.hooks.map((h) => h.scope)).toEqual(['user', 'user', 'user'])
-    expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'mcp', 'hooks', 'keys'])
+    expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'mcp', 'hooks', 'keys', 'env'])
     const hooks = r.dimensions.find((d) => d.id === 'hooks')!
-    // the download-and-run hook is the open finding; the project declaring no hooks of its own is followed
-    expect(hooks).toMatchObject({ checked: 2, followed: 1, notFollowed: 1 })
+    // the download-and-run hook is the open finding; the project declaring no hooks of its own is followed (Codex is not installed: that does not hide the check)
+    expect(hooks).toMatchObject({ checked: 3, followed: 2, notFollowed: 1 })
     const mcp = r.dimensions.find((d) => d.id === 'mcp')!
-    // the server without a fixed version is the one open finding; the three others are followed
-    expect(mcp).toMatchObject({ checked: 4, followed: 3, notFollowed: 1 })
+    // the server without a fixed version is the one open finding; the four others are followed (Codex is not installed: that does not hide a check)
+    expect(mcp).toMatchObject({ checked: 5, followed: 4, notFollowed: 1 })
     const found = g.report.localFacts.found!
     expect(found.find((f) => f.kind === 'tool servers')).toMatchObject({ project: 0, user: 2 })
     expect(found.find((f) => f.kind === 'hooks')).toMatchObject({ project: 0, user: 3 })

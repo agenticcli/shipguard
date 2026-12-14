@@ -31,7 +31,10 @@ describe('env.file-not-ignored', () => {
   })
   it('a line with many wildcards is answered at once', () => {
     const t0 = Date.now()
-    valuesOf({ [at('.env')]: 'A=x', [at('.gitignore')]: `${'*a'.repeat(16)}Z\n` }, key)
+    // The env file name holds many of the letter the line repeats, so a matcher that backtracks has a huge number of ways to try.
+    const name = `.env.${'a'.repeat(40)}`
+    expect(valuesOf({ [at(name)]: 'A=x', [at('.gitignore')]: `${'*a'.repeat(16)}Z\n` }, key)).toEqual(['true'])
+    expect(valuesOf({ [at(name)]: 'A=x', [at('.gitignore')]: `${'*a'.repeat(16)}\n` }, key)).toEqual(['false'])
     expect(Date.now() - t0).toBeLessThan(100)
   })
   it('each file must be covered', () => {

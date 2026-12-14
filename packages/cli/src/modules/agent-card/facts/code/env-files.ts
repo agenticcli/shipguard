@@ -30,7 +30,7 @@ export function isRealEnvName(name: string): boolean {
   return !lower.split('.').some((part) => EXAMPLE_WORDS.has(part))
 }
 
-interface Listing {
+export interface Listing {
   /** Names of regular files (links and folders are left out). */
   files: Set<string>
   /** Names that are folders. */
@@ -50,7 +50,7 @@ function listing(d: DirList): Listing | null {
   return { files, dirs, cut: d.cut === true }
 }
 
-interface Scan {
+export interface Scan {
   root: Listing | null
   /** Real env files in the root (names only; never opened). */
   real: string[]
@@ -58,7 +58,7 @@ interface Scan {
 
 const scans = new WeakMap<FactInputs, Scan>()
 
-function scan(i: FactInputs): Scan {
+export function scan(i: FactInputs): Scan {
   const cached = scans.get(i)
   if (cached !== undefined) return cached
   const list = i.reader.listDir
@@ -70,7 +70,7 @@ function scan(i: FactInputs): Scan {
 }
 
 /** "Is this name in the root": true / false, or null when the listing was cut and the name was not seen. */
-function inRoot(s: Scan, pick: (name: string) => boolean): boolean | null {
+export function inRoot(s: Scan, pick: (name: string) => boolean): boolean | null {
   if (s.root === null) return null
   if ([...s.root.files].some(pick)) return true
   return s.root.cut ? null : false

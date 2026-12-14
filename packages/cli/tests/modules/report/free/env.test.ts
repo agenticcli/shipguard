@@ -22,7 +22,7 @@ describe('Free env checks', () => {
     const check = FREE_ENV[n]!
     it(`${c.id}: no fact is not run`, () => {
       const r = check([{ kind: 'fact', key: 'env.unrelated', value: 'true' }])
-      expect(r).toMatchObject({ id: c.id, dimension: 'keys', basis: c.basis, ran: false, reason: REASON.factNotRead })
+      expect(r).toMatchObject({ id: c.id, dimension: 'env', basis: c.basis, ran: false, reason: REASON.factNotRead })
       expect(r.hit).toBeUndefined()
     })
     it(`${c.id}: bad value is a hit with one fix and no home path`, () => {

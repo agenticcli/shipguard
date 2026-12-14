@@ -8,13 +8,14 @@ import { CONTRACT_AREAS, contractKeyText, FACT_CONTRACT } from '../../../../src/
 
 describe('fact contract', () => {
   it('the key list is pinned', () => {
-    expect(Object.keys(FACT_CONTRACT).length).toBe(95)
-    expect(createHash('sha256').update(contractKeyText()).digest('hex')).toBe('7d7a11f9fd827c204ca505cf6a8dfcb1b158c4ac4d1818efe0551e05278d55b4')
+    expect(Object.keys(FACT_CONTRACT).length).toBe(183)
+    expect(createHash('sha256').update(contractKeyText()).digest('hex')).toBe('00d3c379dcdbae92454272345674da5a579e9c53e9c2b4d6b3135be57459b510')
   })
 
-  it('every key is dotted, plain and has a known area and read type', () => {
+  it('every key is dotted (the eight one-word keys excepted), plain and has a known area and read type', () => {
+    const oneWord = new Set(['key-file-project-found', 'key-file-home-found', 'sandbox-unsandboxed-retry-open', 'sandbox-fail-open', 'hook-fetch-pipe', 'server-version-not-fixed', 'server-token-typed-in', 'skill-broad-tools'])
     for (const [key, e] of Object.entries(FACT_CONTRACT)) {
-      expect(key).toMatch(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/)
+      expect(key).toMatch(oneWord.has(key) ? /^[a-z][a-z0-9-]*$/ : /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/)
       expect(key.length).toBeLessThanOrEqual(64)
       expect(CONTRACT_AREAS).toContain(e.area)
       expect(['direct', 'pattern']).toContain(e.read)

@@ -248,7 +248,7 @@ export function applyCodexDepth(
     if (trust === 'untrusted') {
       depth.push({ id: 'saved-rules', text: 'The project is untrusted, so rules in its .codex/rules folder are not loaded and not read.', sources: [] })
     } else if (trust === 'unset' && sawProject) {
-      depth.push({ id: 'saved-rules', text: 'Project trust is not set: project rules are counted, the less safe answer.', sources: [] })
+      depth.push({ id: 'saved-rules', text: 'Project trust is not set: project rules are counted, as if the project were trusted.', sources: [] })
     }
   }
 

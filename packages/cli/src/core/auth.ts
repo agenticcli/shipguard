@@ -12,6 +12,7 @@ import { assertTrustedApiUrl } from '../utils/trust.js';
 import { goLink } from './links.js';
 import { ensureSecureDir, writeSecureFileSync } from '../utils/secure-fs.js';
 import { PlatformUnavailableError, isPlatformUnavailable, parseRetryAfterSeconds, PLATFORM_UNAVAILABLE_DEFAULT_MESSAGE } from './platform-status.js';
+import { requestSignal, isTimeoutError, timeoutLine, RequestTimedOutError } from './request-timeout.js';
 
 // ── Credential file hardening  ───────────────────────
 // We store the OAuth tokens in a plain 0600 file under ~/.config/shipguard — the same
@@ -143,8 +144,13 @@ async function exchangeApiKeyForToken(apiKey: string, apiUrl: string): Promise<s
     res = await fetch(`${apiUrl}/api/agent/exchange`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
+      signal: requestSignal(),
     });
   } catch (err) {
+    if (isTimeoutError(err)) {
+      console.error(`[shipguard] SHIPGUARD_API_KEY exchange request to ${apiUrl} timed out.`);
+      throw new RequestTimedOutError('The sign-in service');
+    }
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[shipguard] SHIPGUARD_API_KEY exchange request to ${apiUrl} failed: ${msg}`);
     throw new Error(
@@ -205,7 +211,7 @@ async function exchangeApiKeyForToken(apiKey: string, apiUrl: string): Promise<s
 
 /** Refresh was rate limited (429), hit a 5xx, or could not reach the server, after bounded retries. NOT "log in again". */
 export class RefreshUnavailableError extends Error {
-  constructor(message: string, readonly retryAfterSeconds: number) {
+  constructor(message: string, readonly retryAfterSeconds: number, readonly timedOut: boolean = false) {
     super(message);
     this.name = 'RefreshUnavailableError';
   }
@@ -243,6 +249,7 @@ async function fetchRefreshWithRetry(apiUrl: string, refreshToken: string): Prom
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: requestSignal(),
       });
       const transient = res.status === 429 || res.status === 408 || res.status === 425 || res.status >= 500;
       if (res.ok || !transient) return res;
@@ -254,6 +261,11 @@ async function fetchRefreshWithRetry(apiUrl: string, refreshToken: string): Prom
       }
       detail = `HTTP ${res.status}`;
     } catch (err) {
+      // A request that stalled for the full limit is not tried again: the person waits 20 seconds, not 3 x 20.
+      if (isTimeoutError(err)) {
+        console.error(`[shipguard] Token refresh to ${apiUrl} timed out.`);
+        throw new RefreshUnavailableError(`${timeoutLine('The sign-in service')} Your login is kept, try again.`, 0, true);
+      }
       detail = err instanceof Error ? err.message : String(err);
     }
     lastWait = wait;
@@ -337,6 +349,11 @@ export async function getAuthToken(apiUrl?: string): Promise<string | null> {
     } catch (err: unknown) {
       if (err instanceof PlatformUnavailableError) throw err; // the service is down, not the login
       if (err instanceof RefreshUnavailableError) throw err; // 429/5xx/network: retry later, do NOT ask for login
+      if (isTimeoutError(err)) {
+        // The answer started but its body did not finish within the limit: still a wait-and-retry, not a login problem.
+        console.error('[shipguard] Token refresh answer did not finish in time.');
+        throw new RefreshUnavailableError(`${timeoutLine('The sign-in service')} Your login is kept, try again.`, 0, true);
+      }
       // Refresh failed — fall through and return null so the caller prompts re-login.
       // never a silent catch. The reason matters: an expired refresh token, a
       // rejected API URL, a DNS failure and an offline laptop all landed here identically

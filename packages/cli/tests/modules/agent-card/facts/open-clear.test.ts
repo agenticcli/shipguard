@@ -12,15 +12,23 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FACT_CONTRACT } from '../../../../src/modules/agent-card/facts/contract.js'
 import { gatherReach } from '../../../../src/modules/agent-card/reach-input.js'
 import { HOME_PARTS } from './homes/index.js'
-import { EXTRA_EXPECT, LINK_EXPECT, plantSetup, type Expect, type Kind, type Setup, type Variant } from './open-clear-fixture.js'
+import { lstatSync } from 'node:fs'
+import { ADDS_EXPECT, EXTRA_EXPECT, LINK_EXPECT, plantSetup, type Expect, type Kind, type Setup, type Variant } from './open-clear-fixture.js'
 
 /** Keys that cannot be planted in a temp folder, each with the reason. "bug:" marks a key the shipped code does not give yet. */
 const CANNOT_PLANT: Record<string, string> = {
   'instr.changed-since-approval': 'needs a setup approved by an earlier scan, which a temp folder does not have',
-  'hook.codex.trust-hash-stale': 'bug: no code gives this key yet',
-  'skill.origin-unrecorded': 'bug: no code gives this key yet',
   'env.public-prefix-secret-name': 'needs the names inside an env file, and an env file is never opened',
+  'history.sessions-at-least': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
+  'history.allow-rule-never-used': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
+  'history.server-never-called': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
+  'history.skill-never-used': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
   'trust.env-file-sets-codex-home': 'needs the names inside an env file, and an env file is never opened',
+  'hook.managed-hooks-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'perm.managed-rules-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'net.managed-domains-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'sandbox.managed-excluded-commands-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'key.force-login-method': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
 }
 
 /** Keys read from file modes: nothing is read on Windows. */
@@ -34,13 +42,14 @@ add('main', Object.assign({}, ...Object.values(HOME_PARTS).map((p) => p.expect))
 add('main', EXTRA_EXPECT)
 add('claude-link', LINK_EXPECT['claude-link'])
 add('skill-link', LINK_EXPECT['skill-link'])
+add('adds', ADDS_EXPECT)
 
 const setups: Setup[] = []
 const facts = new Map<string, Map<string, string[]>>()
 const slot = (kind: Kind, variant: Variant): string => `${kind}/${variant}`
 
 beforeAll(async () => {
-  for (const variant of ['main', 'claude-link', 'skill-link'] as Variant[]) {
+  for (const variant of ['main', 'claude-link', 'skill-link', 'adds'] as Variant[]) {
     if (variant !== 'main' && windows) continue
     for (const kind of ['open', 'clear'] as Kind[]) {
       const s = plantSetup(kind, variant)
@@ -50,13 +59,16 @@ beforeAll(async () => {
       process.env['PATH'] = s.pathEnv
       let g: Awaited<ReturnType<typeof gatherReach>>
       try {
-        g = await gatherReach({ projectDir: s.project, homeDir: s.home, consent: async () => true })
+        // The `adds` setup looks at key file names: only paths inside the planted folders are answered, so a socket on this machine cannot change the result.
+        const presence = variant === 'adds' ? { lstat: (p: string) => { if (p.startsWith(s.root)) return lstatSync(p); throw Object.assign(new Error('not found'), { code: 'ENOENT' }) } } : undefined
+        g = await gatherReach({ projectDir: s.project, homeDir: s.home, consent: async () => true, ...(presence ? { presence } : {}) })
       } finally {
         if (realPath === undefined) delete process.env['PATH']
         else process.env['PATH'] = realPath
       }
       const byKey = new Map<string, string[]>()
-      for (const f of g.report.localFacts.facts) if (f.kind === 'fact') byKey.set(f.key, [...(byKey.get(f.key) ?? []), f.value])
+      // The agent facts, and the older one-word facts the served rows read (built from the same read).
+      for (const f of [...g.report.localFacts.facts, ...g.rowFacts(null).facts]) if (f.kind === 'fact') byKey.set(f.key, [...(byKey.get(f.key) ?? []), f.value])
       facts.set(slot(kind, variant), byKey)
     }
   }

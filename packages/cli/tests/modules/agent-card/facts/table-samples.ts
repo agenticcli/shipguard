@@ -36,7 +36,7 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   // mcp
   'fact:mcp.tools.wildcard-approval [claude] permissions.allow': {
     bad: { settings: { permissions: { allow: ['mcp__*'] } } },
-    good: { settings: { permissions: { allow: ['mcp__github__get_issue'] } } },
+    good: { settings: { permissions: { allow: ['mcp__zz__get_item'] } } },
   },
   'fact:mcp.tools.wildcard-approval [servers/codex] ': {
     bad: { servers: { zz: { command: 'zz', default_tools_approval_mode: 'approve' } }, agent: 'codex' },
@@ -86,7 +86,7 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   },
   'fact:net.allowed-domains.wildcard [claude] sandbox.network.allowedDomains': {
     bad: { settings: { sandbox: { network: { allowedDomains: ['*'] } } } },
-    good: { settings: { sandbox: { network: { allowedDomains: ['api.github.com'] } } } },
+    good: { settings: { sandbox: { network: { allowedDomains: ['api.example.com'] } } } },
   },
   'fact:net.additional-dirs-broad [claude] permissions.additionalDirectories': {
     bad: { settings: { permissions: { additionalDirectories: ['~'] } } },
@@ -138,6 +138,18 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
     good: { file: 'missing' },
   },
   // plugins and keys
+  'fact:plugin.claude-auto-update-disabled [claude] env.DISABLE_AUTOUPDATER': {
+    bad: { settings: { env: { DISABLE_AUTOUPDATER: '0' } } },
+    good: { settings: { env: { DISABLE_AUTOUPDATER: '1' } } },
+  },
+  'fact:plugin.claude-update-channel [claude] autoUpdatesChannel': {
+    bad: { settings: { autoUpdatesChannel: 'latest' } },
+    good: { settings: { autoUpdatesChannel: 'stable' } },
+  },
+  'fact:plugin.codex-update-check [codex] check_for_update_on_startup': {
+    bad: { toml: { check_for_update_on_startup: false } },
+    good: { toml: { check_for_update_on_startup: true } },
+  },
   'fact:key.subprocess-env-scrub [claude] env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB': {
     bad: { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '0' } } },
     good: { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' } } },
@@ -179,5 +191,94 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   'fact:plugin.enabled-from-repo [claude] enabledPlugins': {
     bad: { settings: { enabledPlugins: { 'zz@zz': true } } },
     good: { settings: { enabledPlugins: { 'zz@zz': false } } },
+  },
+  // single settings: locks, data sent out, hooks, delegation
+  'fact:hook.claude-disable-all-hooks [claude] disableAllHooks': {
+    bad: { settings: { disableAllHooks: true }, layer: 'user' },
+    good: { settings: { disableAllHooks: false }, layer: 'user' },
+  },
+  'fact:hook.managed-hooks-only [claude] allowManagedHooksOnly': {
+    bad: { settings: { permissions: {} }, layer: 'managed' },
+    good: { settings: { allowManagedHooksOnly: true }, layer: 'managed' },
+  },
+  'fact:hook.config-change-present [hooks] event': {
+    bad: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '/usr/local/bin/guard' }] }] } },
+    good: { hooks: { ConfigChange: [{ hooks: [{ type: 'command', command: '/usr/local/bin/watch' }] }] } },
+  },
+  'fact:hook.elicitation-present [hooks] event': {
+    bad: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '/usr/local/bin/guard' }] }] } },
+    good: { hooks: { Elicitation: [{ hooks: [{ type: 'command', command: '/usr/local/bin/ask' }] }] } },
+  },
+  'fact:perm.managed-rules-only [claude] allowManagedPermissionRulesOnly': {
+    bad: { settings: { permissions: {} }, layer: 'managed' },
+    good: { settings: { allowManagedPermissionRulesOnly: true }, layer: 'managed' },
+  },
+  'fact:net.managed-domains-only [claude] sandbox.network.allowManagedDomainsOnly': {
+    bad: { settings: { permissions: {} }, layer: 'managed' },
+    good: { settings: { sandbox: { network: { allowManagedDomainsOnly: true } } }, layer: 'managed' },
+  },
+  'fact:sandbox.managed-excluded-commands-only [claude] sandbox.allowManagedExcludedCommandsOnly': {
+    bad: { settings: { permissions: {} }, layer: 'managed' },
+    good: { settings: { sandbox: { allowManagedExcludedCommandsOnly: true } }, layer: 'managed' },
+  },
+  'fact:key.force-login-method [claude] forceLoginMethod': {
+    bad: { settings: { permissions: {} }, layer: 'managed' },
+    good: { settings: { forceLoginMethod: 'claudeai' }, layer: 'managed' },
+  },
+  'fact:key.telemetry-content-on [claude] env': {
+    bad: { settings: { env: { OTEL_LOG_USER_PROMPTS: '1' } } },
+    good: { settings: { env: { OTEL_LOG_USER_PROMPTS: '0' } } },
+  },
+  'fact:key.feedback-command-disabled [claude] env.DISABLE_FEEDBACK_COMMAND': {
+    bad: { settings: { env: { DISABLE_FEEDBACK_COMMAND: '0' } } },
+    good: { settings: { env: { DISABLE_FEEDBACK_COMMAND: '1' } } },
+  },
+  'fact:key.telemetry-disabled [claude] env.DISABLE_TELEMETRY': {
+    bad: { settings: { env: { DISABLE_TELEMETRY: '0' } } },
+    good: { settings: { env: { DISABLE_TELEMETRY: '1' } } },
+  },
+  'fact:key.webfetch-preflight-skipped [claude] skipWebFetchPreflight': {
+    bad: { settings: { skipWebFetchPreflight: true } },
+    good: { settings: { skipWebFetchPreflight: false } },
+  },
+  'fact:key.proxy-url-has-credentials [claude] env': {
+    bad: { settings: { env: { HTTPS_PROXY: 'http://zzuser:zzpass@proxy.example.test:8080' } } },
+    good: { settings: { env: { HTTPS_PROXY: 'http://proxy.example.test:8080' } } },
+  },
+  'fact:key.claude-transcripts-denied [claude] permissions.deny': {
+    bad: { settings: { permissions: { deny: ['Read(./.env)'] } } },
+    good: { settings: { permissions: { deny: ['Read(~/.claude/projects/**)'] } } },
+  },
+  'fact:perm.codex-login-shell-allowed [codex] allow_login_shell': {
+    bad: { toml: { allow_login_shell: true } },
+    good: { toml: { allow_login_shell: false } },
+  },
+  'fact:net.codex-web-search-mode [codex] web_search': {
+    bad: { toml: { web_search: 'live' } },
+    good: { toml: { web_search: 'disabled' } },
+  },
+  'fact:sub.codex-agent-max-threads [codex] agents.max_threads': {
+    bad: { toml: { agents: { max_threads: 64 } } },
+    good: { toml: { agents: { max_threads: 4 } } },
+  },
+  'fact:mcp.codex-enabled-tools-set [servers/codex] enabled_tools': {
+    bad: { servers: { zz: { command: 'zz', enabled_tools: ['read'] } }, agent: 'codex' },
+    good: { servers: { zz: { command: 'zz' } }, agent: 'codex' },
+  },
+  'fact:plugin.command-sources-disabled [claude] disableCommandPluginSources': {
+    bad: { settings: { disableCommandPluginSources: false } },
+    good: { settings: { disableCommandPluginSources: true } },
+  },
+  'fact:skill.overrides-model [markdown] model': {
+    bad: { markdown: '---\nname: zz-s\nmodel: opus\n---\nBody\n', mdKind: 'skill' },
+    good: { markdown: '---\nname: zz-s\n---\nBody\n', mdKind: 'skill' },
+  },
+  'fact:skill.overrides-effort [markdown] effort': {
+    bad: { markdown: '---\nname: zz-s\neffort: high\n---\nBody\n', mdKind: 'skill' },
+    good: { markdown: '---\nname: zz-s\n---\nBody\n', mdKind: 'skill' },
+  },
+  'fact:sub.agent-memory-set [markdown] memory': {
+    bad: { markdown: '---\nname: zz-a\nmemory: user\n---\nBody\n', mdKind: 'agent' },
+    good: { markdown: '---\nname: zz-a\n---\nBody\n', mdKind: 'agent' },
   },
 }

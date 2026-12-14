@@ -1,5 +1,5 @@
 {
-  "version": "0.16.0",
+  "version": "0.16.3",
   "proScanSeconds": 5.97,
   "measuredAt": "2026-12-14",
   "method": "median wall time of a signed-in Pro scan of the sample repo on the release candidate; sample repo = synthetic 812-file tree (generateRepo(812, 1)), `scan --pro --json`, fresh key exchange and rulebook fetch each run, the rate-limit waits between live calls subtracted",

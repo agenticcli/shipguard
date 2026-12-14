@@ -8,7 +8,7 @@ import type { PlainFact } from '../../../fact-rows/index.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 
 type Status = 'ok' | 'missing' | 'bad'
-interface InstrRead {
+export interface InstrRead {
   files: { file: string; text: string }[]
   status: Map<string, Status>
   /** false when a file or the rules folder could not be read. */
@@ -19,7 +19,7 @@ export const FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', 'AGEN
 const MAX_RULES = 100
 const cache = new WeakMap<FactInputs, InstrRead>()
 
-function readInstructions(i: FactInputs): InstrRead {
+export function readInstructions(i: FactInputs): InstrRead {
   const hit = cache.get(i)
   if (hit) return hit
   const res: InstrRead = { files: [], status: new Map(), complete: true }

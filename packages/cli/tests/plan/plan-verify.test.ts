@@ -211,6 +211,22 @@ describe('mapAccountPayload never invents a value', () => {
     expect(mapAccountPayload({ ...base, usage: { percent: 50, state: 'weird' } }).usage?.state).toBe('ok')
     expect(mapAccountPayload({ ...base, account: { status: 'martian' } }).account?.status).toBe('unsupported')
   })
+  it('scans used and allowance are kept only as a pair of whole numbers, allowance above zero, used not above it', () => {
+    const base2 = { ...base }
+    const u = (extra: Record<string, unknown>) => mapAccountPayload({ ...base2, usage: { percent: 1, state: 'ok', ...extra } }).usage
+    expect(u({ used: 10, allowance: 1000 })).toMatchObject({ used: 10, allowance: 1000 })
+    expect(u({ used: 0, allowance: 5 })).toMatchObject({ used: 0, allowance: 5 })
+    // Anything else leaves both out: the usage sentence stays the only count.
+    for (const bad of [
+      {}, { used: 10 }, { allowance: 1000 }, { used: 1.5, allowance: 1000 }, { used: 10, allowance: 0 }, { used: -1, allowance: 10 },
+      { used: 11, allowance: 10 }, { used: '10', allowance: '1000' }, { used: null, allowance: null }, { used: 1, allowance: 1e21 },
+    ]) {
+      const r = u(bad)
+      expect(r).not.toBeNull()
+      expect(r).not.toHaveProperty('used')
+      expect(r).not.toHaveProperty('allowance')
+    }
+  })
   it('server text is sanitized and an unknown slot becomes the pricing link slot', () => {
     const s = mapAccountPayload({ ...base, label: 'Pro\u001b[31m', offer: { text: 'Go https://evil.example now', slot: 'not-a-slot' } })
     expect(s.label).toBe('Pro')

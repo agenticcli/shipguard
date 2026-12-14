@@ -36,6 +36,13 @@ describe('safeServerText', () => {
     }
     expect(safeServerText('Pay at evil.com/x now', 100)).toBe('Pay at now')
   })
+  it('removes a domain that follows an underscore, a doubled dot or a dash-dot', () => {
+    for (const bad of ['visit a_b.evil.com now', 'a..evil.com', 'pay at -.evil.com', 'see .evil.com', 'x_.evil.com/y ok', 'a._.evil.com']) {
+      const out = safeServerText(bad, 100)!
+      expect(out, bad).not.toMatch(/evil/i)
+    }
+    expect(safeServerText('visit a_b.evil.com now', 100)).toBe('visit a_ now')
+  })
   it('leaves ordinary words, Next.js and versions alone', () => {
     expect(safeServerText('Next.js and Node.js 22.1 on v0.13.2, resets 2026-12-01.', 100)).toBe('Next.js and Node.js 22.1 on v0.13.2, resets 2026-12-01.')
   })
@@ -53,7 +60,13 @@ describe('safeServerText', () => {
     const t0 = Date.now()
     safeServerText('a.'.repeat(4000) + '!', 100)
     safeServerText('a-'.repeat(4000) + '.zz', 100)
-    expect(Date.now() - t0).toBeLessThan(1000)
+    safeServerText('a@'.repeat(4000) + '!', 100)
+    safeServerText('-.'.repeat(4000) + '!', 100)
+    safeServerText('a..'.repeat(2700) + '!', 100)
+    safeServerText('_a.'.repeat(2700) + '!', 100)
+    safeServerText('a_'.repeat(4000) + '.zz', 100)
+    // Linear scan: about 1 ms. A per-position rescan took about 200 ms, which a loaded full-suite run pushed past the old 1000 ms limit.
+    expect(Date.now() - t0).toBeLessThan(100)
   })
   it('survives very large hostile input quickly', () => {
     const t0 = Date.now()

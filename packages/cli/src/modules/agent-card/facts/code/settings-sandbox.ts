@@ -86,6 +86,8 @@ function vendorSetting(key: string, path: readonly string[], unset: string | nul
 
 export const SANDBOX_PRODUCERS: readonly FactProducer[] = [
   excludedClass, allowedDomain, unixSockets, denyWriteCovers,
+  // Read by the Free shell check and the served rows alike. No fact when no file sets it (the vendor default is off).
+  vendorSetting('sandbox.enabled', ['sandbox', 'enabled'], null),
   vendorSetting('autoMode.classifyAllShell', ['autoMode', 'classifyAllShell'], null),
   // Unset is the vendor default (off): read as followed.
   vendorSetting('sandbox.enableWeakerNestedSandbox', ['sandbox', 'enableWeakerNestedSandbox'], 'false'),

@@ -1,13 +1,14 @@
 /**
  * What a signed-in `shipguard agents` run costs the person, as the command code does it (nothing is stubbed but the network):
  *   - one rulebook request per run, with a fresh scan id each time and the same id as the idempotency key;
- *   - the stubbed server counts each request as one scan and says what is left in `X-Credits-Remaining`, so the number read
- *     before and after one run differs by exactly one;
+ *   - the request asks for the rows token only; the stubbed server here does not count it (the number in `X-Credits-Remaining` is the
+ *     same before and after), but the live server does: every Pro rulebook download uses one monthly scan. An older server that sends
+ *     general rules too still works;
  *   - the one file written is the freshness floor in the person's own `.shipguard` folder;
  *   - signed out, or in safe mode, no request is made and nothing is written.
  * The stub is the server's contract, not a measurement of the live server. Every name and text here is made up.
  */
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 // The default floor path is fixed when the Pro code loads: point the home folder at a throwaway one first.
@@ -36,22 +37,28 @@ const floorFile = `${fakeHome}/.shipguard/release-floor.json`
 
 interface Server { requests: Array<{ scanId: string; idempotencyKey: string | null; frameworks: string[] }>; left: () => number }
 
-/** A server that sells 10 scans, counts each rulebook request as one, and answers with a really signed fake release. */
-function stubServer(): Server {
+/**
+ * A server that sells 10 scans and answers with a really signed fake release. The default server knows the rows-only request
+ * (no general rule set asked for): it does not count it and sends the row rules only. An older server (`older`) counts every
+ * request as one scan and sends the general rules as well.
+ */
+function stubServer(older = false): Server {
   let left = 10
   const requests: Server['requests'] = []
   globalThis.fetch = (async (_url: unknown, init?: { headers?: Record<string, string>; body?: string }) => {
     const body = JSON.parse(String(init?.body ?? '{}')) as { scanId: string; frameworks: string[] }
     requests.push({ scanId: body.scanId, idempotencyKey: init?.headers?.['Idempotency-Key'] ?? null, frameworks: body.frameworks })
-    left -= 1
+    const rowsOnly = !older && !body.frameworks.includes('generic')
+    if (!rowsOnly) left -= 1
     const f = await signedGuidanceRelease({
       rules: [
         { id: 'generic.fake.free-rule', title: 'Fake free rule', pattern: 'FAKE_VALUE', tier: 'free' },
-        { id: switchRuleId(ROWS_TOKEN), title: 'rows switch', pattern: 'ON' },
-        ...DEMO_ROWS.map((r, i) => ({ id: `${ROW_RULE_PREFIX}zz${i}`, title: 'served row', pattern: entryOf(r) })),
+        { id: switchRuleId(ROWS_TOKEN), title: 'rows switch', pattern: 'ON', framework: ROWS_TOKEN },
+        ...DEMO_ROWS.map((r, i) => ({ id: `${ROW_RULE_PREFIX}zz${i}`, title: 'served row', pattern: entryOf(r), framework: ROWS_TOKEN })),
       ],
       scanId: body.scanId,
       frameworks: body.frameworks,
+      deliver: (r) => !rowsOnly || r.framework === ROWS_TOKEN,
     })
     cleanups.push(f.cleanup)
     const text = JSON.stringify(f.response)
@@ -76,9 +83,9 @@ describe('what a Pro agents run costs', () => {
     const after = server.left()
 
     expect(server.requests).toHaveLength(1)
-    expect(before - after).toBe(1)
+    expect(before - after).toBe(0) // a rows-only request is not counted as a scan
     expect(server.requests[0]!.idempotencyKey).toBe(server.requests[0]!.scanId)
-    expect(server.requests[0]!.frameworks).toContain(ROWS_TOKEN)
+    expect(server.requests[0]!.frameworks).toEqual([ROWS_TOKEN])
     expect((run.json as { paidRows: { state: string } }).paidRows.state).toBe('loaded')
     expect(existsSync(floorFile)).toBe(true)
     expect(readdirSync(`${fakeHome}/.shipguard`)).toEqual(['release-floor.json'])
@@ -92,7 +99,18 @@ describe('what a Pro agents run costs', () => {
     await runInProcess(sb, { json: true, rows: { signedIn: () => true } })
     expect(server.requests).toHaveLength(2)
     expect(server.requests[0]!.scanId).not.toBe(server.requests[1]!.scanId)
-    expect(server.left()).toBe(8)
+    expect(server.left()).toBe(10)
+  })
+
+  it('an older server still counts the request and sends general rules too: the report loads the rows all the same', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    rmSync(floorFile, { force: true }) // each fake release has a random sequence number: start without an earlier floor
+    const server = stubServer(true)
+    const run = await runInProcess(sb, { json: true, rows: { signedIn: () => true } })
+    expect(server.requests[0]!.frameworks).toEqual([ROWS_TOKEN])
+    expect(server.left()).toBe(9)
+    expect((run.json as { paidRows: { state: string } }).paidRows.state).toBe('loaded')
   })
 
   it('signed out, no request is made', async () => {

@@ -38,6 +38,8 @@ export interface RawHook {
   matcher: string | null
   /** The hook object itself (`type`, `command`, `url`, `timeout`, `onFailure`, ...). Memory only. */
   hook: Record<string, unknown>
+  /** Codex hooks a person can trust (user and project files): the file's full path and the hook's place in it. Memory only. */
+  slot?: { abs: string; group: number; handler: number }
 }
 
 /** A markdown file with front matter: a skill (`SKILL.md`), a sub-agent or a command file. */

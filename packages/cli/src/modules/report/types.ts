@@ -7,11 +7,12 @@ import type { KeyFilePresence } from '../agent-card/cred-presence.js'
 import type { FoundRow } from '../agent-card/found.js'
 import type { ChangeReport } from '../change-guard/types.js'
 import type { PlainFact, RowMatch, SkippedRow } from '../fact-rows/engine.js'
+import type { Level, LevelSource } from './confidence.js'
 
 export type Tier = 'free' | 'pro'
 export type Severity = 'high' | 'medium' | 'low'
 
-export const DIMENSION_IDS = ['permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'flaws'] as const
+export const DIMENSION_IDS = ['permissions', 'mcp', 'hooks', 'keys', 'env', 'sandbox', 'network', 'subagents', 'plugins', 'flaws', 'changes'] as const
 export type DimensionId = (typeof DIMENSION_IDS)[number]
 
 /** One agent as read on this machine. */
@@ -22,7 +23,8 @@ export interface ReportAgent {
   /** The starting mode, or null when it has more than one answer or was not read. */
   mode: string | null
   managedLayer: 'read' | 'none-found' | 'not-visible'
-  axes: Record<AxisKey, { judged: boolean; value: CellValue | null }>
+  /** `sandboxed` is true only when the agent's own sandbox holds the run inside it, so a silent run there is not an open run. */
+  axes: Record<AxisKey, { judged: boolean; value: CellValue | null; sandboxed?: boolean }>
   /** Effective always-allow rules that run any program (the rule text; it is masked before it leaves the report). */
   runAnything: string[]
   /** Settings files of this agent that could not be read: every check they feed did not run. */
@@ -79,8 +81,8 @@ export interface ReportLocalFacts {
   facts?: readonly PlainFact[]
 }
 
-/** A served row after the engine ran, with the measured confidence the server sent for it (if any). */
-export type ReportOpenRow = RowMatch & { confidence?: number; sample?: number }
+/** A served row after the engine ran. Its optional `confidence` (0 to 99) is the measure the server sent for it. */
+export type ReportOpenRow = RowMatch
 export interface ReportRows {
   open: ReportOpenRow[]
   clear: ReportOpenRow[]
@@ -93,18 +95,14 @@ export interface ReportRows {
 export interface ReportOptions {
   /** Shown on the header line. */
   version?: string
-  /** Findings below this percent are uncovered, not listed. */
-  threshold?: number
-  /** Share of an area's checks that must have run to rate it. */
-  minCoverage?: number
-  /** Most an area can be rated while it holds a listed high-severity finding. null = no cap. */
-  highCap?: number | null
-  /** Measured confidence for a pattern check the code runs, keyed by check id. */
-  measures?: Record<string, { confidence: number; sample?: number }>
+  /** The measured confidence of each Free check, keyed by check id. Default: the levels file that ships in the package. */
+  levels?: Readonly<Record<string, LevelSource>>
   /** From the last signed descriptor: how many checks each area holds. Printed only when given. */
   rulebookChecks?: Partial<Record<DimensionId, number>>
   /** From the last signed descriptor: how many checks Pro adds. Printed in the upgrade line only when given. */
   proChecks?: number
+  /** From the last signed descriptor: that the plan data names the areas Pro adds. The line prints only when given; the number printed is the count of Pro areas the report lists. */
+  proAreas?: number
 }
 
 export interface ReportInput {
@@ -123,10 +121,7 @@ export interface ReportInput {
 // Output
 // ---------------------------------------------------------------------------------------------
 
-export type CheckStatus = 'followed' | 'not-followed' | 'uncovered' | 'not-checked'
-export type UncoveredReason = 'below-threshold'
-/** starting = the named starting percent (or a direct read); measured = replaced by an eval measure. */
-export type ConfidenceBasis = 'starting' | 'measured'
+export type CheckStatus = 'followed' | 'not-followed' | 'uncovered' | 'not-checked' | 'note'
 
 export interface ReportCheck {
   id: string
@@ -135,7 +130,7 @@ export interface ReportCheck {
   status: CheckStatus
   /** Why it did not run (a fixed reason), or why it is uncovered. */
   reason?: string
-  /** true when the check is a note (a row with no severity): it is not rated. */
+  /** true when the check is a note (status `note`): it said something that fired, and it is never counted as followed or not followed. */
   note?: boolean
 }
 
@@ -146,15 +141,14 @@ export interface ReportFinding {
   dimension: DimensionId
   practice: string
   title: string
+  /** not-followed = counted in the area's rating. uncovered = a served row at low confidence: listed, not counted. */
   status: 'not-followed' | 'uncovered'
   severity: Severity
-  /** Percent. */
-  confidence: number
-  confidenceBasis: ConfidenceBasis
-  /** How many cases a measure came from, when known. */
+  confidenceLevel: Level
+  /** Whole percent, 0 to 99. Absent when nothing was measured ("medium (not yet measured)"). */
+  confidence?: number
+  /** How many examples the percent came from, when known. */
   sample?: number
-  shown: boolean
-  reason?: UncoveredReason
   fix: string | null
   docUrl?: string
   evidence: { path: string; key?: string }
@@ -207,11 +201,12 @@ export interface ReportChanges {
 export interface Report {
   version: 1
   tier: Tier
-  options: { threshold: number; minCoverage: number; highCap: number | null }
+  /** Where the confidence words start, as percents. */
+  options: { highFrom: number; mediumFrom: number }
   dimensions: ReportDimension[]
   findings: ReportFinding[]
   /** Pro areas a Free report does not show. */
-  upgrade: { areas: number; checks?: number } | null
+  upgrade: { areas?: number; checks?: number } | null
   changes: ReportChanges | null
   /** Served rows by outcome (null when no rows were given). */
   /** `overCap`: served rows past the row cap, not read at all (present only when above zero). */

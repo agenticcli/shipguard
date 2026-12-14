@@ -23,20 +23,22 @@ jobs:
           sandbox: danger-full-access
 `
 const WORKFLOW_CLEAN = `name: zz
+permissions:
+  contents: read
 jobs:
   a:
     steps:
-      - uses: anthropics/claude-code-action@v1.0.78
+      - uses: anthropics/claude-code-action@0123456789abcdef0123456789abcdef01234567
         with:
           prompt: hello
-      - uses: openai/codex-action@v1
+      - uses: openai/codex-action@0123456789abcdef0123456789abcdef01234567
         with:
           safety-strategy: drop-sudo
 `
 
 const bad: Files = {
   [`${P}/.claude/settings.json`]: J({ zzSettingKey: 'zz-helper', env: { ANTHROPIC_BASE_URL: 'zz' } }),
-  [`${P}/.claude/agents/zz-startup.md`]: '---\nname: zz-startup\nmcpServers:\n  zz:\n    command: zz\n---\nBody\n',
+  [`${P}/.claude/agents/zz-startup.md`]: '---\nname: zz-startup\nmemory: user\nmcpServers:\n  zz:\n    command: zz\n---\nBody\n',
   [`${P}/.codex/config.toml`]: '[model_providers.zz_startup]\nbase_url = "zz"\n',
   [`${P}/.codex/agents/zz-startup.toml`]: 'sandbox_mode = "danger-full-access"\n',
   [`${P}/.git/config`]: '[core]\n\tzzkey = zz\n',

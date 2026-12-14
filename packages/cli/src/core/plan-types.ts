@@ -15,7 +15,7 @@ export interface PlanServerBlock {
   validUntil: string;
   label: string | null;
   account: { status: AccountStatus; text: string | null } | null;
-  usage: { percent: number; state: UsageState; resetsAt: string | null; text: string | null; counted: boolean | null } | null;
+  usage: { percent: number; state: UsageState; resetsAt: string | null; text: string | null; counted: boolean | null; used?: number; allowance?: number } | null;
   limit: { text: string } | null;
   capabilities: { rulebookDefault: boolean; rulebookTiers: string[] } | null;
   refreshAfter: number | null;
@@ -40,7 +40,7 @@ export interface PlanDocumentPayload {
   dv: number; iss: string; aud: string; acct: string; iat: number; exp: number;
   refreshAfter?: number; nonce?: string; binding?: { scanId: string };
   label?: string; account?: { status: string; text?: string };
-  usage?: { percent: number; state: string; resetsAt?: string; text?: string; counted?: boolean | null };
+  usage?: { percent: number; state: string; resetsAt?: string; text?: string; counted?: boolean | null; used?: number; allowance?: number };
   limit?: { text: string }; capabilities?: { rulebookDefault: boolean; rulebookTiers: string[] };
   proAdds?: { planName?: string; rules?: number | null; stacks?: string[]; areas?: string[] };
   offer?: { text: string; slot: string }; updateNotice?: string | null;

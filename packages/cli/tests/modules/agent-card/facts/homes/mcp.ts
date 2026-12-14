@@ -12,6 +12,7 @@ const codexClean = [
   '[mcp_servers.zz-codex-ok]',
   'command = "npx"',
   'args = ["zz-pkg@1.2.3"]',
+  'enabled_tools = ["read"]',
 ].join('\n')
 
 export const MCP_HOME: HomePart = {
@@ -34,7 +35,7 @@ export const MCP_HOME: HomePart = {
     [`${HOME}/.claude.json`]: J({
       mcpServers: {
         'zz-ok-npx': { command: 'npx', args: ['zz-pkg@1.2.3'] },
-        'zz-ok-docker': { command: 'docker', args: ['run', '-v', './data:/data', 'zz-image@sha256:0123456789abcdef'] },
+        'zz-ok-docker': { command: 'docker', args: ['run', '-v', './data:/data', `zz-image@sha256:${'ab'.repeat(32)}`] },
         'zz-ok-remote': { type: 'http', url: 'https://ok.example.com/mcp', oauth: { scopes: 'read' } },
       },
     }),
@@ -51,7 +52,7 @@ export const MCP_HOME: HomePart = {
     'mcp.project-servers-present': { bad: 'true', clean: 'false' },
     'mcp.launch.arg-path-broad': { bad: 'true', clean: 'false' },
     // Counts every server in the merged homes: other parts plant servers too.
-    'mcp.server.count': { bad: '9', clean: '5' },
+    'mcp.server.count': { bad: '10', clean: '6' },
     'mcp.remote.oauth-scopes-unset': { bad: 'true', clean: 'false' },
     'mcp.remote.oauth-endpoint-plain-http': { bad: 'true', clean: 'false' },
     'mcp.remote.static-authorization-header': { bad: 'true', clean: 'false' },

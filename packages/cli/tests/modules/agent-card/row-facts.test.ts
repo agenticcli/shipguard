@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { claudeResolver, readClaudeLayers } from '../../../src/modules/agent-card/resolve-claude.js'
 import { codexResolver } from '../../../src/modules/agent-card/resolve-codex.js'
 import { classifyRule } from '../../../src/modules/agent-card/run-anything.js'
+import { FACT_CONTRACT } from '../../../src/modules/agent-card/facts/contract.js'
 import { buildRowFacts, plainValue, ruleClassesOf, type RowFactsInput } from '../../../src/modules/agent-card/row-facts.js'
 import { evaluateServedRows, ROW_RULE_PREFIX, type PlainFact } from '../../../src/modules/fact-rows/index.js'
 import type { ChangeReport, Change, ChangeClass } from '../../../src/modules/change-guard/types.js'
@@ -280,8 +281,23 @@ describe('fact: key files, servers, hooks', () => {
   })
 })
 
+describe('fact keys are in the fact contract', () => {
+  it('every key the producer gives for a fact is listed, with a plain area and read type', () => {
+    const facts = buildRowFacts({
+      ...claudeIn(userSettings({ sandbox: { enabled: true } })),
+      keyFiles: { project: [{ exists: true }], home: [{ exists: true }] },
+      adds: { servers: [{ pkg: 'example-server', pinned: 'floating', secrets: [{ name: 'EXAMPLE_TOKEN', form: 'literal' }] }], hooks: [{ fetchPipe: true }], complete: true },
+    })
+    const keys = [...new Set(facts.filter((f) => f.kind === 'fact').map((f) => f.key))].sort()
+    expect(keys).toEqual([
+      'hook-fetch-pipe', 'key-file-home-found', 'key-file-project-found', 'sandbox-fail-open', 'sandbox-unsandboxed-retry-open', 'server-token-typed-in', 'server-version-not-fixed',
+    ])
+    expect(keys.filter((k) => !Object.hasOwn(FACT_CONTRACT, k))).toEqual([])
+  })
+})
+
 describe('changeClass', () => {
-  const change = (cls: ChangeClass, headline = true): Change => ({ key: 'k', kind: 'server', change: 'new', class: cls, headline, old: null, new: 'x', text: 'made-up change' } as unknown as Change)
+  const change =(cls: ChangeClass, headline = true): Change => ({ key: 'k', kind: 'server', change: 'new', class: cls, headline, old: null, new: 'x', text: 'made-up change' } as unknown as Change)
   const report = (over: Partial<ChangeReport> = {}): ChangeReport => ({
     state: 'headlines', approvedAt: '2026-12-01T00:00:00Z', headlines: [], quiet: { count: 0, items: [] }, cellChanges: [], unchanged: 0, surfaces: 0, ...over,
   })

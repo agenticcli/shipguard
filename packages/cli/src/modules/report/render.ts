@@ -3,6 +3,7 @@
  * Every name in the report was cleaned when the report was built; this file only lays it out.
  */
 import { accountPlainLine, type AccountView } from './account.js'
+import { confidenceText } from './confidence.js'
 import { COLUMNS, REASON, SCREEN_CLOSING, STATUS_WORDS } from './constants.js'
 import type { Report, ReportDimension, ReportFinding } from './types.js'
 
@@ -14,7 +15,13 @@ export function wrapText(text: string, width: number, first: number, rest: numbe
   let line = ' '.repeat(first)
   let empty = true
   const room = (): number => width - len(line)
-  for (const raw of text.split(/\s+/).filter((w) => w !== '')) {
+  // A command to copy ("shipguard login") is one unit: it never splits across two lines.
+  const words = text.split(/\s+/).filter((w) => w !== '')
+  const units: string[] = []
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === 'shipguard' && i + 1 < words.length) { units.push(`shipguard ${words[i + 1]}`); i++ } else units.push(words[i]!)
+  }
+  for (const raw of units) {
     let word = raw
     for (;;) {
       const need = (empty ? 0 : 1) + len(word)
@@ -51,11 +58,15 @@ function areaLines(d: ReportDimension, findings: ReportFinding[], width: number)
   const basis = `${d.followed} of ${d.checked} best practices ${STATUS_WORDS.followed} · ${d.notFollowed} ${STATUS_WORDS.notFollowed} · ${d.uncovered} ${STATUS_WORDS.uncovered} · ${d.notRun} ${STATUS_WORDS.notChecked}`
   out.push(...wrapText(d.notes > 0 ? `${basis} · ${d.notes} ${d.notes === 1 ? 'note' : 'notes'}` : basis, width, 2, 4))
   if (d.rating === null && d.notRatedReason !== undefined) out.push(...wrapText(`${STATUS_WORDS.notRated}: ${d.notRatedReason}`, width, 2, 4))
-  for (const f of findings.filter((x) => x.dimension === d.id && x.shown)) {
-    const pct = `${f.confidence}%`
-    out.push(...wrapText(`${SEV[f.severity]} ${pct.padStart(4)}  ${f.title}`, width, 2, 8))
+  // Counted findings first, then the ones at low confidence (listed, not counted).
+  const mine = findings.filter((x) => x.dimension === d.id)
+  for (const f of [...mine.filter((x) => x.status === 'not-followed'), ...mine.filter((x) => x.status === 'uncovered')]) {
+    const note = f.status === 'uncovered' ? ' (not counted)' : ''
+    out.push(...wrapText(`${SEV[f.severity]} ${confidenceText(f.confidenceLevel, f.confidence)}${note}  ${f.title}`, width, 2, 8))
     if (f.fix !== null) out.push(...wrapText(`fix: ${f.fix}`, width, 8, 13))
   }
+  // A note that fired is said by its words (it is never counted).
+  for (const c of d.checks.filter((x) => x.status === 'note')) out.push(...wrapText(`Note: ${c.practice}`, width, 2, 4))
   for (const n of d.notChecked) {
     const what = n.reason === REASON.rulebookNotLoaded && n.checks > 0 ? `${n.reason}, ${n.checks} checks` : n.file !== undefined ? `${n.reason} ${n.file}` : n.reason
     out.push(...wrapText(`Not checked: ${what}`, width, 2, 4))
@@ -85,7 +96,7 @@ export function renderReport(report: Report, opts: { columns?: number; account?:
   const out: string[] = []
   const tag = report.tier === 'pro' ? ' [Pro]' : ''
   out.push(sides('AGENT SETUP REPORT', `ShipGuard${report.appVersion ? ` ${report.appVersion}` : ''}${tag}`, width))
-  out.push(...wrapText(`Listed: findings at ${report.options.threshold}% confidence or more. The rest are counted as uncovered.`, width, 0, 0))
+  out.push(...wrapText(`Confidence: high ${report.options.highFrom}% and up, medium ${report.options.mediumFrom} to ${report.options.highFrom - 1}%, low under ${report.options.mediumFrom}%. A low Pro finding is listed, not counted.`, width, 0, 0))
   if (report.tier === 'pro') {
     const loaded = !report.dimensions.some((d) => d.notChecked.some((n) => n.reason === REASON.rulebookNotLoaded))
     out.push(`Rulebook: ${loaded ? 'loaded' : 'not loaded'}`)
@@ -97,11 +108,10 @@ export function renderReport(report: Report, opts: { columns?: number; account?:
   if (ch !== null) out.push(...wrapText(ch, width, 0, 2))
   const move = movementText(report)
   if (move !== null) out.push(...wrapText(move, width, 0, 2))
-  if (report.upgrade !== null) {
-    out.push(...wrapText(`With Pro: ${report.upgrade.areas} more areas${report.upgrade.checks !== undefined ? `, ${report.upgrade.checks} more checks` : ''}`, width, 0, 2))
-  }
+  const adds = [report.upgrade?.areas !== undefined ? `${report.upgrade.areas} more ${report.upgrade.areas === 1 ? 'area' : 'areas'}` : null, report.upgrade?.checks !== undefined ? `${report.upgrade.checks} more checks` : null].filter((x) => x !== null)
+  if (adds.length > 0) out.push(...wrapText(`With Pro: ${adds.join(', ')}`, width, 0, 2))
   if (opts.account !== undefined) out.push(...wrapText(accountPlainLine(opts.account), width, 0, 2))
-  if (ch !== null || report.upgrade !== null || opts.account !== undefined) out.push('')
+  if (ch !== null || adds.length > 0 || opts.account !== undefined) out.push('')
   out.push(...SCREEN_CLOSING)
   return out
 }
