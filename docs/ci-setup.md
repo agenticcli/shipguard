@@ -51,10 +51,10 @@ Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard scan --json
 ## Claude Code
 
 ```bash
-shipguard hook --target claude
+npx @agenticcli/shipguard setup
 ```
 
-Adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so talking does not get a push past it. An agent that edits the hook entry in `.claude/settings.json` removes it, so require the CI check as well. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/l/gh-docs-guide-claude).
+`setup` finds Claude Code, Codex, Cursor, git and CI in your project. For Claude Code it adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so talking does not get a push past it. An agent that edits the hook entry in `.claude/settings.json` removes it, so require the CI check as well. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/l/gh-docs-guide-claude).
 
 ## Codex and Cursor
 

@@ -5,10 +5,10 @@ ShipGuard by AgenticCLI is the security scanner your coding agent runs before ev
 ## 1. Run a scan (no install, no account)
 
 ```bash
-npx @agenticcli/shipguard scan
+npx @agenticcli/shipguard scan full
 ```
 
-Run it from the root of your project. You need Node.js 20 or newer. The scan runs on your machine and prints a list of findings and a verdict.
+Run it from the root of your project. You need Node.js 20 or newer. `scan full` checks your code and your agent setup in one command, on your machine. It prints a list of findings, a verdict for the code and each agent area rated out of 10. `scan` alone checks the code; `scan agents` checks the agent setup.
 
 ## 2. Read the verdict
 
@@ -37,12 +37,18 @@ ShipGuard informs; you choose whether it blocks. Add `--strict` to make it exit 
 shipguard scan --strict
 ```
 
-Or let ShipGuard set up the gate for your agent:
+Or let ShipGuard set up the gate for your agent. One command finds Claude Code, Codex, Cursor, git and CI:
+
+```bash
+npx @agenticcli/shipguard setup
+```
+
+Claude Code gets a hook plus a CLAUDE.md block. Codex and Cursor get an AGENTS.md note plus the git hook. To preview, or to set up one thing only:
 
 ```bash
 shipguard setup --dry-run         # see every file it would write; nothing is written
 shipguard setup --agent claude    # Claude Code hook + CLAUDE.md block
-shipguard setup --agent codex     # AGENTS.md block + git hooks (Cursor too)
+shipguard setup --agent codex     # AGENTS.md note + git hook (--agent cursor for Cursor)
 shipguard setup --agent ci        # GitHub Actions workflow
 shipguard uninstall               # take it out again
 ```
