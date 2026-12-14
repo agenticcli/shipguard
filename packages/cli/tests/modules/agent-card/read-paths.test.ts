@@ -57,6 +57,22 @@ describe('--what-it-reads lists every reader path', () => {
     }
   })
 
+  it('names every git file read inside a plugin folder: HEAD, the branch file HEAD names, and packed-refs', () => {
+    const j = allReadJson()
+    for (const p of ['.claude/plugins/<marketplace folder>/.git/HEAD', '.claude/plugins/<marketplace folder>/.git/refs/heads/*', '.claude/plugins/<marketplace folder>/.git/packed-refs']) {
+      expect(j.reads.some((r) => r.scope === 'home' && r.path === p && r.use === 'read'), p).toBe(true)
+    }
+  })
+
+  it('names the walk up the parent folders that looks for a git root: presence only, the first one found ends it', () => {
+    const j = allReadJson()
+    const walk = j.reads.find((r) => r.scope === 'project' && r.path.startsWith('../.git'))
+    expect(walk?.use).toBe('checked')
+    expect(walk?.path).toMatch(/never including the home folder/)
+    expect(walk?.what).toMatch(/before any consent/)
+    expect(walk?.what).toMatch(/first one found/)
+  })
+
   it('the JSON carries the same paths, the key files and the written files', () => {
     const j = allReadJson()
     expect(j.reads.length).toBe(readPaths().length)
@@ -74,7 +90,8 @@ describe('--what-it-reads lists every reader path', () => {
 /** A path a reader builds inline: it must be in the list (exactly, below a listed folder, or a listed folder below it). */
 function inList(token: string, listed: string[]): boolean {
   return listed.some((p) => {
-    const pattern = p.replace(/\/$/, '')
+    // The marketplace folder word stands for a folder name, like a star.
+    const pattern = p.replace(/\/$/, '').replace(/<marketplace folder>/g, '*')
     // A pattern with a star matches whole, or as the start or end of the inline path (a reader joins a folder and a tail).
     if (pattern.includes('*')) return new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(token) || pattern.startsWith(token) || pattern.endsWith(`/${token}`)
     return token === pattern || token.startsWith(`${pattern}/`) || pattern.startsWith(`${token}/`)
@@ -94,20 +111,39 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
 }
 
+/** Every dotted path literal in one source text that is not in the list (and not a known non-read). */
+function unlistedIn(src: string, listed: string[]): string[] {
+  const out: string[] = []
+  for (const m of src.matchAll(/(?:\$\{[A-Za-z.]+\}\/|['"`])(?:~\/)?(\.[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)?(?:\/[A-Za-z0-9_*{}.-]+)*)/g)) {
+    const token = m[1]!.replace(/\/$/, '')
+    if (NOT_A_READ.has(token) || token.includes('{')) continue
+    if (!inList(token, listed)) out.push(token)
+  }
+  return out
+}
+
 describe('a path a reader names inline is in the list', () => {
-  it('every dotted path literal in the reader sources is listed', () => {
-    const listed = [...readPaths().map((p) => p.path), ...KEY_FILE_PATHS.map((e) => e.name)]
+  const listed = [...readPaths().map((p) => p.path), ...KEY_FILE_PATHS.map((e) => e.name)]
+
+  it('the scan itself: a planted unlisted path is caught, a listed one and a folder below a listed one are not', () => {
+    expect(unlistedIn("const p = join(home, '.madeup-agent/settings.json')", listed)).toEqual(['.madeup-agent/settings.json'])
+    expect(unlistedIn("const p = join(home, `.madeup-agent`)", listed)).toEqual(['.madeup-agent'])
+    expect(unlistedIn("const p = join(root, '.mcp.json')", listed)).toEqual([])
+    expect(unlistedIn("const p = join(root, '.claude/skills/x/SKILL.md')", listed)).toEqual([])
+    expect(unlistedIn("const p = join(root, '.localhost')", listed)).toEqual([])
+  })
+
+  it('every dotted path literal in the reader sources is listed (and the scan sees a real number of them)', () => {
     const files = [...sourceFiles(join(SRC, 'modules/agent-card')), join(SRC, 'commands/agents.ts'), join(SRC, 'commands/agents-rows.ts')]
     const missing = new Set<string>()
+    let seen = 0
     for (const f of files) {
       if (f.endsWith('read-paths.ts') || f.endsWith('cred-presence.ts')) continue
       const src = readFileSync(f, 'utf-8')
-      for (const m of src.matchAll(/(?:\$\{[A-Za-z.]+\}\/|['"`])(?:~\/)?(\.[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)?(?:\/[A-Za-z0-9_*{}.-]+)*)/g)) {
-        const token = m[1]!.replace(/\/$/, '')
-        if (NOT_A_READ.has(token) || token.includes('{')) continue
-        if (!inList(token, listed)) missing.add(`${token}  (${f.slice(SRC.length + 1)})`)
-      }
+      seen += (src.match(/['"`]\.[A-Za-z]/g) ?? []).length
+      for (const token of unlistedIn(src, listed)) missing.add(`${token}  (${f.slice(SRC.length + 1)})`)
     }
+    expect(seen).toBeGreaterThan(20)
     expect([...missing]).toEqual([])
   })
 })

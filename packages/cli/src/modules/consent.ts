@@ -8,6 +8,11 @@
  * random key made on first use), so a file written by hand is refused.
  *
  * Honest limit: a local agent can open a pseudo-terminal, so no text says consent "cannot be faked".
+ * The key sits next to the consent file (both 0600 in a 0700 folder, and a file others can read is refused),
+ * so the proof stops a hand-written or edited file, a file copied from another machine and another user's
+ * reach; it does not stop a program running as the same user, which can read the key, or can answer the
+ * question itself on a pseudo-terminal. A keyring would not change that for a same-user program, and ShipGuard
+ * has no native keyring dependency, so the key stays a private file.
  */
 import { createInterface } from 'node:readline/promises'
 import { randomBytes } from 'node:crypto'
@@ -35,10 +40,14 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
     'and the agent versions from their install links. It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
     'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
+  'session-history-read':
+    "ShipGuard will now read your coding agent's saved session files from the last 14 days (in ~/.claude/projects) to count tool calls, " +
+    'tool servers used, permission refusals and hook refusals. It may show counts and names, never the text of a session. Only counts are kept, in your project\'s findings file (no names are saved), and nothing is sent. ' +
+    'Allow? [y/N] ',
 }
 
 /** Scopes whose question waits as long as the person needs (a person ran the command and is reading it). */
-const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read'])
+const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read', 'session-history-read'])
 
 export interface ConsentDeps {
   /** The config folder; default ~/.config/shipguard. */

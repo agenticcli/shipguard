@@ -53,7 +53,9 @@ describe('safeServerText', () => {
     const t0 = Date.now()
     safeServerText('a.'.repeat(4000) + '!', 100)
     safeServerText('a-'.repeat(4000) + '.zz', 100)
-    expect(Date.now() - t0).toBeLessThan(1000)
+    safeServerText('a@'.repeat(4000) + '!', 100)
+    // Linear scan: about 1 ms. A per-position rescan took about 200 ms, which a loaded full-suite run pushed past the old 1000 ms limit.
+    expect(Date.now() - t0).toBeLessThan(100)
   })
   it('survives very large hostile input quickly', () => {
     const t0 = Date.now()

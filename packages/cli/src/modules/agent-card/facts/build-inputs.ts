@@ -4,6 +4,7 @@
  * Nothing here judges anything: entries are parsed and kept in memory for the producers, then dropped.
  */
 import { lstatSync } from 'node:fs'
+import { posix } from 'node:path'
 import { readInsideProject, type ReachReader, type ResolveContext } from '../axes.js'
 import { claudeJsonSlice, type ClaudeJsonSlice } from './claude-json.js'
 import { asObject, type ClaudeLayer, type ClaudeLayers } from '../mode.js'
@@ -79,18 +80,22 @@ function serversOf(table: unknown, agent: AgentId, scope: Scope, file: string, i
 }
 
 /** Hook groups of an event -> groups map. Long form `{ matcher, hooks: [...] }` and the short form (a group that is itself a hook). */
-function hooksOf(table: unknown, agent: AgentId, scope: RawHook['scope'], file: string, into: RawHook[]): boolean {
+function hooksOf(table: unknown, agent: AgentId, scope: RawHook['scope'], file: string, into: RawHook[], abs?: string): boolean {
   if (table === undefined) return true
   if (!isObject(table)) return false
   let ok = true
   for (const [event, groups] of Object.entries(table)) {
     if (!Array.isArray(groups)) continue // a trust record or another non-list entry is not a hook list
-    for (const g of groups) {
-      if (!isObject(g)) { ok = false; continue }
+    groups.forEach((g, group) => {
+      if (!isObject(g)) { ok = false; return }
       const matcher = typeof g['matcher'] === 'string' ? g['matcher'] : null
       const list = Array.isArray(g['hooks']) ? g['hooks'] : [g]
-      for (const h of list) if (isObject(h)) into.push({ agent, scope, file, event, matcher, hook: h })
-    }
+      list.forEach((h, handler) => {
+        // A matcher that is not text is a hook Codex would refuse: it gets no place, so no hash is worked out for it.
+        const slot = abs !== undefined && (g['matcher'] === undefined || typeof g['matcher'] === 'string') && Array.isArray(g['hooks']) ? { slot: { abs, group, handler } } : {}
+        if (isObject(h)) into.push({ agent, scope, file, event, matcher, hook: h, ...slot })
+      })
+    })
   }
   return ok
 }
@@ -162,19 +167,21 @@ export function buildFactInputs(o: BuildInputsOptions): FactInputs {
   }
 
   // Codex: `[mcp_servers]` and `[hooks]` of every config layer, plus `hooks.json` next to the user and project config.
-  if (o.codexLayers === null) { serversOk = false; hooksOk = false }
-  else {
+  // No Codex layers = Codex is not installed: it adds no entry and the lists stay complete (a Codex file that could not be read still makes them incomplete).
+  if (o.codexLayers !== null) {
     for (const l of codexLayerList(o.codexLayers)) {
       if (l.state === 'unreadable') { serversOk = false; hooksOk = false; continue }
       if (l.state !== 'ok') continue
       const scope = CODEX_SCOPE[l.layer] ?? 'user'
       if (!serversOf(l.toml['mcp_servers'], 'codex', scope, l.file, servers)) serversOk = false
-      if (!hooksOf(l.toml['hooks'], 'codex', scope === 'system' || scope === 'local' ? 'user' : scope, l.file, hooks)) hooksOk = false
+      // Only the user's and the project's own files can hold a hook a person trusted; system and managed hooks need no trust.
+      const abs = l.layer === 'user' ? `${ctx.home}/.codex/config.toml` : l.layer === 'project' ? posix.resolve(ctx.projectRoot, l.file) : undefined
+      if (!hooksOf(l.toml['hooks'], 'codex', scope === 'system' || scope === 'local' ? 'user' : scope, l.file, hooks, abs)) hooksOk = false
     }
   }
   for (const [scope, abs, file] of [['user', `${ctx.home}/.codex/hooks.json`, '~/.codex/hooks.json'], ['project', `${ctx.projectRoot}/.codex/hooks.json`, '.codex/hooks.json']] as const) {
     const hj = readJson(reader, abs)
-    if (hj.state === 'bad' || (hj.state === 'ok' && !hooksOf(hj.value['hooks'], 'codex', scope, file, hooks))) hooksOk = false
+    if (hj.state === 'bad' || (hj.state === 'ok' && !hooksOf(hj.value['hooks'], 'codex', scope, file, hooks, abs))) hooksOk = false
   }
 
   return {

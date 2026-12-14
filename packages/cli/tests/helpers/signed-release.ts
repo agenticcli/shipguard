@@ -32,6 +32,8 @@ export interface FakeRule {
   action?: 'block' | 'warn'
   /** Default 'pro'. A release needs at least one 'free' rule. */
   tier?: 'free' | 'pro'
+  /** The manifest framework of the rule. Default 'generic'. A module token (for example the rows token) names its own. */
+  framework?: string
   guidance?: { fix: string; why: string }
 }
 
@@ -52,6 +54,11 @@ export async function signedGuidanceRelease(opts: {
   noDigests?: boolean
   /** The stack names the request carried (default `['generic']`): the signed envelope is bound to them. */
   frameworks?: string[]
+  /**
+   * Which rules the server DELIVERS (default: all). The manifest always lists every rule; the delivered list and the signed
+   * expected list hold only these. Used to fake a rows-only answer (token rules only) next to an older server's bigger one.
+   */
+  deliver?: (rule: FakeRule) => boolean
 }): Promise<SignedFixture> {
   const seq = Math.floor(Math.random() * 1e6) + 100
   const scanId = opts.scanId ?? `scan-${seq}`
@@ -60,16 +67,17 @@ export async function signedGuidanceRelease(opts: {
   const bk = await keypair(`g-bk-${seq}`, 'bundle')
   const rules = opts.rules.map((r) => {
     const obj = {
-      action: r.action ?? 'block', blocking: (r.action ?? 'block') === 'block', confidence: 'HIGH', enabled: true, flags: '', framework: 'generic',
+      action: r.action ?? 'block', blocking: (r.action ?? 'block') === 'block', confidence: 'HIGH', enabled: true, flags: '', framework: r.framework ?? 'generic',
       id: r.id, matcherType: 'pattern', pattern: r.pattern, severity: 'high', tier: r.tier ?? 'pro', title: r.title,
       ...(r.fileGlob ? { fileGlob: r.fileGlob } : {}),
     }
     return { r, obj, hash: hex('shipguard-rule-v1\x00' + canonicalJson(obj)) }
   })
+  const delivered = rules.filter(({ r }) => (opts.deliver ?? (() => true))(r))
   const manifest = {
     protocolVersion: '1', releaseId: `rel-${seq}`, releaseSequence: seq, corpusRuleCount: rules.length,
     rules: rules.map(({ r, obj, hash }) => ({
-      id: obj.id, executableHash: hash, enabled: true, framework: 'generic', tier: obj.tier, severity: 'high', matcherType: 'pattern', title: obj.title,
+      id: obj.id, executableHash: hash, enabled: true, framework: obj.framework, tier: obj.tier, severity: 'high', matcherType: 'pattern', title: obj.title,
       flags: '', sourceYamlDigest: hex('y' + obj.id),
       ...(r.guidance && !opts.noDigests ? { guidanceDigest: guidanceDigest(r.guidance.fix, r.guidance.why) } : {}),
     })),
@@ -88,14 +96,14 @@ export async function signedGuidanceRelease(opts: {
   const requestDigest = hex(canonicalJson({ frameworks, options, scanId }))
   const selection = { tiers: ['free', 'pro'], categories: null }
   const envBase: Record<string, unknown> = {
-    exp: now + 600, expectedRuleSet: rules.map(({ obj, hash }) => ({ id: obj.id, executableHash: hash })), frameworks, iat: now, kid: bk.kid,
+    exp: now + 600, expectedRuleSet: delivered.map(({ obj, hash }) => ({ id: obj.id, executableHash: hash })), frameworks, iat: now, kid: bk.kid,
     manifestDigest, options, protocolVersion: '2', releaseId: manifest.releaseId, requestDigest, scanId, sequence: seq, selection,
   }
   const bundleEnvelope = { ...envBase, signature: await bk.sign('shipguard-bundle-v1\x00' + canonicalJson(envBase)) }
   const ownTexts = Object.fromEntries(rules.filter(({ r }) => r.guidance).map(({ r }) => [r.id, r.guidance]))
   const sent = opts.sentGuidance === undefined ? ownTexts : opts.sentGuidance
   const response: Record<string, unknown> = {
-    fullManifest: manifest, corpusAttestation, freshnessTok, selectedRules: rules.map(({ obj }) => obj), bundleEnvelope,
+    fullManifest: manifest, corpusAttestation, freshnessTok, selectedRules: delivered.map(({ obj }) => obj), bundleEnvelope,
     ...(sent !== null ? { guidance: sent } : {}),
   }
   const floorPath = path.join(os.tmpdir(), `sg-guidance-floor-${seq}.json`)

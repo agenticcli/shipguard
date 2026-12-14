@@ -31,7 +31,7 @@ export type ReportJsonDimension = Omit<ReportDimension, 'checks' | 'high' | 'ifH
 
 const finding = (f: ReportFinding): ReportFinding => ({
   id: f.id, ids: [...f.ids], dimension: f.dimension, practice: f.practice, title: f.title, status: f.status, severity: f.severity,
-  confidence: f.confidence, confidenceBasis: f.confidenceBasis, ...(f.sample !== undefined ? { sample: f.sample } : {}), shown: f.shown, ...(f.reason ? { reason: f.reason } : {}), fix: f.fix, ...(f.docUrl ? { docUrl: f.docUrl } : {}),
+  confidenceLevel: f.confidenceLevel, ...(f.confidence !== undefined ? { confidence: f.confidence } : {}), ...(f.sample !== undefined ? { sample: f.sample } : {}), fix: f.fix, ...(f.docUrl ? { docUrl: f.docUrl } : {}),
   evidence: { path: f.evidence.path, ...(f.evidence.key !== undefined ? { key: f.evidence.key } : {}) }, state: f.state, source: f.source,
 })
 
@@ -52,7 +52,7 @@ export const PAID_CHECKS_NOTE =
  * The report as it is stored in the findings file. Paid rules are never kept on disk: a served check is written without
  * its served text (title, practice, fix, advisory and document link), whatever its status. What stays is its id, area,
  * status, severity, confidence and basis, and the evidence from the person's own setup (which file, which key). A served
- * check that is followed, clear, skipped, ignored or below the threshold is its id and status only. Checks that come from
+ * check that is followed, clear, skipped, ignored or at low confidence (listed, not counted) is its id and status only. Checks that come from
  * the public code stay in full. `servedIds` are the ids of every served row this run.
  */
 export function reportForDisk(json: ReportJson, servedIds: ReadonlySet<string>): ReportJson {
@@ -67,9 +67,9 @@ export function reportForDisk(json: ReportJson, servedIds: ReadonlySet<string>):
     findings: json.findings
       .filter((f) => !(f.source === 'row' && f.status !== 'not-followed'))
       .map((f): ReportJsonFinding => (f.source !== 'row' ? f : {
-        id: f.id, ids: f.ids, dimension: f.dimension, status: f.status, severity: f.severity, confidence: f.confidence,
-        confidenceBasis: f.confidenceBasis, ...(f.sample !== undefined ? { sample: f.sample } : {}), shown: f.shown,
-        ...(f.reason ? { reason: f.reason } : {}), evidence: f.evidence, state: f.state, source: f.source,
+        id: f.id, ids: f.ids, dimension: f.dimension, status: f.status, severity: f.severity, confidenceLevel: f.confidenceLevel,
+        ...(f.confidence !== undefined ? { confidence: f.confidence } : {}), ...(f.sample !== undefined ? { sample: f.sample } : {}),
+        evidence: f.evidence, state: f.state, source: f.source,
       })),
   }
 }

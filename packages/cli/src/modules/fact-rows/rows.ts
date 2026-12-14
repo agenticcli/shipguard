@@ -5,7 +5,7 @@
  * no plan text: what a row says comes from the server, and a row that is not served does not exist here.
  *
  * Fail closed: an entry that is not base64url, not JSON, or not exactly the row shape (schema/agent-reach.json, definition `row`
- * plus the optional `when`, `match`, `package`, `advisory`, `area`, `practice`, `confidence`) is ignored and counted, never
+ * plus the optional `when`, `match`, `package`, `advisory`, `area`, `practice`, `confidence`, `title`) is ignored and counted, never
  * half-applied. A top-level field this version does not know is dropped and the row kept, so a newer rulebook still loads. Rows live in memory only
  * for the run; this module never touches the file system.
  */
@@ -16,7 +16,7 @@ export const ROW_RULE_PREFIX = 'sgmod-fact-rows.rows.'
 export const MAX_ROWS = 2000
 const MAX_ENTRY_CHARS = 8192
 /** The fields a served row may carry. A field not in this list is dropped (a newer rulebook may add one); the row stays. */
-const ROW_KEYS = ['id', 'agent', 'modes', 'versionScope', 'axis', 'status', 'severity', 'fix', 'vendorDoc', 'when', 'match', 'package', 'advisory', 'area', 'practice', 'confidence'] as const
+const ROW_KEYS = ['id', 'agent', 'modes', 'versionScope', 'axis', 'status', 'severity', 'fix', 'vendorDoc', 'when', 'match', 'package', 'advisory', 'area', 'practice', 'confidence', 'title'] as const
 const AREA = /^[a-z][a-z-]{0,31}$/
 const TEXT_MAX = 600
 
@@ -46,7 +46,9 @@ export interface FactRow {
   area?: string
   /** The practice the row checks; rows that share it count as one practice in the report. */
   practice?: string
-  /** A measured confidence, 1 to 100. Absent: the report uses its starting value for the row's basis. */
+  /** A short plain headline for the finding, up to 120 characters. Absent: the report writes a plain line from the row's area. */
+  title?: string
+  /** A measured confidence, a whole percent from 0 to 99 (never 100). Absent: not yet measured (medium, counted). */
   confidence?: number
 }
 
@@ -139,8 +141,14 @@ export function validateRow(raw: unknown): FactRow | null {
   }
   if (v.area !== undefined) { if (typeof v.area !== 'string' || !AREA.test(v.area)) return null; row.area = v.area }
   if (v.practice !== undefined) { const p = label(v.practice, 64); if (p === null) return null; row.practice = p }
+  if (v.title !== undefined) {
+    if (!str(v.title, 120)) return null
+    const t = safeServerText(v.title, 120, { keepFileNames: true })
+    if (t === null) return null
+    row.title = t
+  }
   if (v.confidence !== undefined) {
-    if (typeof v.confidence !== 'number' || !Number.isInteger(v.confidence) || v.confidence < 1 || v.confidence > 100) return null
+    if (typeof v.confidence !== 'number' || !Number.isInteger(v.confidence) || v.confidence < 0 || v.confidence > 99) return null
     row.confidence = v.confidence
   }
   // A row must say what it matches on: an axis cell alone, a plain fact alone, a package alone, or an axis cell together with a

@@ -34,6 +34,8 @@ export interface RowShape {
   area?: string
   practice?: string
   confidence?: number
+  /** Copied from the served row when present: the plain headline for a finding. */
+  title?: string
 }
 export interface RowMatch extends RowShape {
   status: 'open' | 'clear'
@@ -114,6 +116,7 @@ const shape = (row: FactRow): RowShape => ({
   ...(row.area !== undefined && { area: row.area }),
   ...(row.practice !== undefined && { practice: row.practice }),
   ...(row.confidence !== undefined && { confidence: row.confidence }),
+  ...(row.title !== undefined && { title: row.title }),
 })
 
 const skip = (row: FactRow, reason: SkipReason): SkippedRow => ({ ...shape(row), reason })
