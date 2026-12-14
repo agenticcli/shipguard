@@ -20,6 +20,7 @@ import {
 import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
+import { realProgressSink, startProgress, type Progress, type ProgressSink } from './agents-progress.js'
 
 declare const __SHIPGUARD_VERSION__: string | undefined
 
@@ -135,6 +136,8 @@ export interface AgentsDeps {
   reader?: ReachReader
   /** Replaces the sign-in check and the signed rows fetch (tests). */
   rows?: RowsDeps
+  /** Replaces where the progress line is written (tests). Default: stderr. */
+  progress?: ProgressSink
 }
 
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
@@ -142,13 +145,28 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (o.whatItReads) {
     return o.json ? { lines: [], json: allReadJson(), gathered: null } : { lines: allReadLines(), json: null, gathered: null }
   }
+  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  // The one-line progress text: terminal only, never with --json, never when piped (see agents-progress.ts).
+  const progress = startProgress(deps.progress ?? realProgressSink(), scr.isTTY && o.json !== true)
+  try {
+    return await runAgentsWith(o, deps, scr, progress)
+  } finally {
+    progress.done()
+  }
+}
+
+async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<ScreenDeps>, progress: Progress): Promise<{ lines: string[]; json: unknown | null; gathered: Gathered | null }> {
   let refusal: string | null = null
   let refusalReason: string | null = null
+  progress.step('Reading agent settings...')
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
+      // The question needs the line to itself: the progress text is erased first and comes back after the answer.
+      progress.done()
       // `--json` is for a program reading the output: it never waits for an answer (a stored yes still counts).
       const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(o.json ? { isTerminal: () => false } : {}) })
+      progress.step('Reading agent settings...')
       if (!r.ok) {
         refusal = consentRefusedLine(r.reason)
         refusalReason = r.reason.toLowerCase().replace(/_/g, '-')
@@ -167,8 +185,10 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
   const sink: RowsSink = {}
   const rowsDeps: RowsDeps = { ...deps.rows, sink: deps.rows?.sink ?? sink }
+  progress.step('Checking the rules for your plan...')
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null, check.state), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
+  progress.step('Building the report...')
   // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
   // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
   // is not known gets the Free report.
@@ -206,7 +226,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   }
   // One screen: the Squares screen on a terminal of 80 columns or more, the plain report block anywhere else. What the older
   // blocks printed (reach table, rows, doors, setup lines) is in the findings file and in `--json`.
-  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  progress.done()
   const wide = scr.isTTY && scr.columns >= MEDIUM_COLUMNS
   const changed = check.state === 'changes' ? renderChanges(check.report, now) : []
   // The lines that stay besides the report: the changes since approval, a rulebook that did not load, a home folder that was not read.
