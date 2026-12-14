@@ -2,6 +2,8 @@
 
 ## 0.16.2 - 2026-12-14
 
+- Fixed: when no shell start-up file is found (another shell, or none), the start-up check now says nothing instead of "followed".
+- Changed: `agents --what-it-reads` lists each shell start-up file on its own line and now names the ShipGuard sign-in file and plan record it opens when you are signed in.
 - Added: `shipguard agents` now reads the descriptions your tool servers carry, on disk only, and notes hidden characters, hidden markup, wording that tells the agent to ignore its rules, and descriptions that name a key or password path. It does not start any server.
 - Added: `agents` notes how your install tools are set up (for example a waiting period before new package versions are installed, and install scripts). It does not open your key files.
 - Added: `agents` looks at your installed plugins, from file names and settings only: where a plugin came from, whether it follows a moving version, whether it changed since you installed it, and whether an update adds an install script. Plugin code is never run.

@@ -193,10 +193,9 @@ function above(e: Entry, rel: string): boolean {
 describe('--what-it-reads covers every path one agents run touches, with the right kind', () => {
   it('opened content needs a read entry; names and types need any entry; key and env files are never opened', async () => {
     const list = allReadJson()
-    // One entry may name several files with commas (`a.yml, b.yml`): each is matched on its own.
-    const entries: Entry[] = [...list.reads, ...list.paths.map((p) => ({ scope: p.scope, path: p.path, use: 'checked' }))].flatMap((e) =>
-      /^[^ ]+(, [^ ]+)+$/.test(e.path) ? e.path.split(', ').map((path) => ({ ...e, path })) : [e],
-    )
+    // Every entry names one path: a joined list of names would not be a path in the JSON.
+    const entries: Entry[] = [...list.reads, ...list.paths.map((p) => ({ scope: p.scope, path: p.path, use: 'checked' }))]
+    expect(entries.filter((e) => /^[^ ]+(, [^ ]+)+$/.test(e.path)).map((e) => e.path)).toEqual([])
     // The command's own files, written by it (named in the list apart from the reads).
     const writes = new Set(list.writes.flatMap((w) => [join(project, w), join(home, '.config', 'shipguard', w)]))
     trace.opened.clear()
