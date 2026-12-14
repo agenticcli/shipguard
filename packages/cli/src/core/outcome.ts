@@ -898,3 +898,10 @@ export function buildScanEnvelope(i: ScanEnvelopeInput): Record<string, unknown>
   return out
 }
 
+
+/** The words after `Exit 1: --strict stopped this run:` on the screen. No pass or fail words. */
+export function strictStopReason(i: { regressionBlocks: boolean; blockingCount: number; degraded: boolean }): string {
+  if (i.regressionBlocks) return '--check-regressions found that a rule that was clear before now has a finding'
+  if (i.blockingCount > 0) return `${i.blockingCount} blocking ${i.blockingCount === 1 ? 'finding' : 'findings'}`
+  return i.degraded ? 'the scan did not finish' : 'too many high findings together'
+}

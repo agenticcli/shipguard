@@ -53,7 +53,7 @@ import { emitError, setExitCode } from '../utils/exit.js'
 import {
   CORE_LINE, SCHEMA_VERSION, buildErrorEnvelope, buildScanEnvelope, buildVerdictJson, buildPlanJson,
   buildNextSteps, agentFixable, buildCoverageJson, buildDegradedReasons, buildNotScanned, decideAgentAction, blockingOccurrences,
-  computeSinceLastRun, readLastRun, writeLastRun, maxRepeatRuns, REPEAT_LABELS, stackDisplayName,
+  computeSinceLastRun, strictStopReason, readLastRun, writeLastRun, maxRepeatRuns, REPEAT_LABELS, stackDisplayName,
 } from '../core/outcome.js'
 import type { ErrorCode, ExtraErrorFields, SinceLastRun } from '../core/outcome.js'
 import { buildRerunCommand } from '../core/rerun.js'
@@ -479,11 +479,11 @@ async function runAgentsView(ctx: { cwd: string; startTime: number; opts: Record
   const { cwd, opts } = ctx
   try {
     const out = await runAgents(
-      { json: Boolean(opts.json), week: Boolean(opts.week), whatItReads: Boolean(opts.whatItReads) },
+      { json: Boolean(opts.json), week: Boolean(opts.week), whatItReads: Boolean(opts.whatItReads), general: Boolean(opts.general), quiet: Boolean(opts.quiet) },
       ctx.projectGiven ? { projectDir: cwd } : {},
     )
     if (opts.pro && out.outcome && out.outcome.paid.state !== 'loaded') {
-      const why = out.outcome.paid.state === 'not-loaded' ? out.outcome.paid.reason : 'you are not signed in'
+      const why = opts.general ? 'general rules only (--general)' : out.outcome.paid.state === 'not-loaded' ? out.outcome.paid.reason : 'you are not signed in'
       // No telemetry ping here: an agents run is never counted as a scan.
       emitError(buildErrorEnvelope({ code: 'RULEBOOK_UNREACHABLE', message: `--pro needs the full rulebook for the agent setup, and it did not load (${why}).`, cliVersion: CLI_VERSION }), { machine: Boolean(opts.json) })
       return
@@ -749,7 +749,7 @@ async function runScan(ctx: {
   const agentsProgress = startProgress(realProgressSink(), Boolean(process.stdout.isTTY) && !machineOutput && !quiet)
   if (mode === 'full') {
     const scr = realScreen()
-    agentsPrep = await prepareAgents({ json: Boolean(opts.json) }, {}, scr, agentsProgress)
+    agentsPrep = await prepareAgents({ json: Boolean(opts.json), quiet: quiet || machineOutput }, {}, scr, agentsProgress)
     agentsProgress.done()
   }
 
@@ -1399,7 +1399,7 @@ async function runScan(ctx: {
     if (agentsOutcome) extras.push(...agentsOutcome.notes)
     extras.push(...machine.lines)
     if (scanOptions.strict && exitCode === EXIT_CODES.BLOCKED) {
-      const reason = regressionBlocks ? '--check-regressions found a rule that passed before and now fails' : blockingCount > 0 ? `${blockingCount} blocking ${blockingCount === 1 ? 'finding' : 'findings'}` : result.degraded === true ? 'the scan did not finish' : 'too many high findings together'
+      const reason = strictStopReason({ regressionBlocks, blockingCount, degraded: result.degraded === true })
       extras.push(`Exit 1: --strict stopped this run: ${reason}. Fix the items above, or use shipguard ignore with a reason.`)
     }
 

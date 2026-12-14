@@ -101,6 +101,10 @@ export interface AgentsOptions {
   whatItReads?: boolean
   /** Look back over the last 7 days of session files (own consent; counts and names only). */
   week?: boolean
+  /** `--general`: general rules only, so no rulebook request is sent for the paid rows. */
+  general?: boolean
+  /** `--quiet`: no progress text and no question, even at a terminal (a stored yes still counts). */
+  quiet?: boolean
 }
 
 /** What the terminal can show. Every field defaults to the real terminal; tests pass their own. */
@@ -201,10 +205,10 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   }
   const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
   // The one-line progress text: terminal only, never with --json, never when piped (see agents-progress.ts).
-  const progress = startProgress(deps.progress ?? realProgressSink(), scr.isTTY && o.json !== true)
+  const progress = startProgress(deps.progress ?? realProgressSink(), scr.isTTY && o.json !== true && o.quiet !== true)
   try {
     const prep = await prepareAgents(o, deps, scr, progress)
-    const out = await finishAgents(prep, (local, rowsDeps) => loadPaidRowsAndAccount(local, rowsDeps, deps.homeDir))
+    const out = await finishAgents(prep, (local, rowsDeps) => loadPaidRowsAndAccount(local, rowsDeps, deps.homeDir, o.general === true))
     if (o.json) {
       // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
       if (out.notWritten !== null) logger.warn(out.notWritten)
@@ -219,8 +223,9 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
 }
 
 /** The rows request of `scan agents` on its own, and the account it tells. */
-async function loadPaidRowsAndAccount(local: LocalFacts, rowsDeps: RowsDeps, homeDir: string | undefined): Promise<{ paid: PaidRowsView; account: AccountView }> {
-  const paid = await loadPaidRows(local, rowsDeps, homeDir)
+async function loadPaidRowsAndAccount(local: LocalFacts, rowsDeps: RowsDeps, homeDir: string | undefined, general: boolean): Promise<{ paid: PaidRowsView; account: AccountView }> {
+  // `--general` sends no request at all: the rows are off, as for a signed-out run.
+  const paid: PaidRowsView = general ? { state: 'off' } : await loadPaidRows(local, rowsDeps, homeDir)
   return { paid, account: await readAccountView(paid, rowsDeps, homeDir) }
 }
 
@@ -232,21 +237,24 @@ export async function prepareAgents(o: AgentsOptions, deps: AgentsDeps, scr: Req
   let refusal: string | null = null
   let refusalReason: string | null = null
   progress.step('Reading agent settings...')
+  // `--json` and `--quiet` are for a program or a script reading the output: they never wait for an answer.
+  const noAsk = o.json === true || o.quiet === true
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
       // The question needs the line to itself: the progress text is erased first and comes back after the answer.
       progress.done()
-      // `--json` is for a program reading the output: it never waits for an answer (a stored yes still counts).
-      const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(o.json ? { isTerminal: () => false } : {}) })
+      // A stored yes still counts.
+      const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(noAsk ? { isTerminal: () => false } : {}) })
       progress.step('Reading agent settings...')
       if (!r.ok) {
-        // `--json` never asks, even on a real terminal: say that, not "needs a person at a terminal".
-        const jsonAtTerminal = o.json === true && r.reason === 'NOT_A_TERMINAL' && process.stdin.isTTY === true && process.stdout.isTTY === true
-        refusal = jsonAtTerminal
-          ? 'Home folder not read: --json never asks the question. Run `shipguard scan agents` without --json and answer it; the answer is kept for later --json runs.'
+        // `--json` and `--quiet` never ask, even on a real terminal: say that, not "needs a person at a terminal".
+        const flag = o.json === true ? '--json' : '--quiet'
+        const neverAsked = noAsk && r.reason === 'NOT_A_TERMINAL' && process.stdin.isTTY === true && process.stdout.isTTY === true
+        refusal = neverAsked
+          ? `Home folder not read: ${flag} never asks the question. Run \`shipguard scan agents\` without ${flag} and answer it; the answer is kept for later ${flag} runs.`
           : consentRefusedLine(r.reason)
-        refusalReason = jsonAtTerminal ? 'json-never-asks' : r.reason.toLowerCase().replace(/_/g, '-')
+        refusalReason = neverAsked ? (o.json === true ? 'json-never-asks' : 'quiet-never-asks') : r.reason.toLowerCase().replace(/_/g, '-')
       }
       return r.ok
     })
@@ -257,7 +265,7 @@ export async function prepareAgents(o: AgentsOptions, deps: AgentsDeps, scr: Req
     deps.historyConsent ??
     (async (): Promise<boolean> => {
       if (hasConsent('session-history-read')) return true
-      if (hasDeclined('session-history-read') || o.json === true || detectAgent() !== 'none') return false
+      if (hasDeclined('session-history-read') || noAsk || detectAgent() !== 'none') return false
       // The question needs the line to itself, as for the home folder.
       progress.done()
       const r = await recordConsent('session-history-read', { rememberDecline: true })

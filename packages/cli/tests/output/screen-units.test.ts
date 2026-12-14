@@ -64,6 +64,18 @@ describe('the layout', () => {
     expect(text).not.toContain('evil\x1b[31m')
   })
 
+  it('a text-direction override or a line separator in a name cannot reach the terminal', () => {
+    const evil = 'a\u202Eb\u202Ac\u202Dd\u2066e\u2069f\u2028g\u2029h'
+    const text = renderScreen(model({ project: evil }), { width: 100, color: false, unicode: true }).join('\n')
+    expect(text).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u2028\u2029]/)
+  })
+
+  it('a new line in a name cannot start a forged line on the screen', () => {
+    const lines = renderScreen(model({ project: 'x\nSAFE TO SHIP\r\nSTOP' }), { width: 100, color: false, unicode: true })
+    expect(lines.some((l) => /^(SAFE TO SHIP|STOP)/.test(l))).toBe(false)
+    expect(lines.every((l) => !/[\r\n]/.test(l))).toBe(true)
+  })
+
   it('all the shipped goldens are free of banned words and dashes', () => {
     const dir = join(dirname(fileURLToPath(import.meta.url)), 'screen-goldens')
     const names = readdirSync(dir)

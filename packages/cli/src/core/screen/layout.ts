@@ -107,8 +107,8 @@ const SGR: Record<Cls, string> = {
 
 function toString(l: Line, color: boolean): string {
   const out = l.map(([cls, text]) => {
-    // A control character cannot get through: the only escape bytes in the output are the ones painted here.
-    const t = text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')
+    // A control character, a line separator or a text-direction override cannot get through: the only escape bytes in the output are the ones painted here.
+    const t = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202A-\u202E\u2066-\u2069]/g, '?')
     return color && SGR[cls] !== '' ? `\x1b[${SGR[cls]}m${t}\x1b[0m` : t
   }).join('')
   return out.replace(/\s+$/, '')
