@@ -99,7 +99,7 @@ describe('the hook text', () => {
 })
 
 describe('the built CLI, Free (screen, JSON and hook-style quiet use the same words)', () => {
-  it('a clean repo: screen and JSON carry the same two lines', async () => {
+  it('a clean repo: the JSON carries the two lines; the screen has no pass wording and shows the code card instead', async () => {
     const dir = mkTree({ 'package.json': '{"name":"x"}', 'src/a.ts': 'export const a = 1\n' })
     const json = (await runCli(['scan', '--json'], { cwd: dir })).json!
     const c = json.rules.checked as { line: string; passed: number; passedLine: string }
@@ -107,8 +107,9 @@ describe('the built CLI, Free (screen, JSON and hook-style quiet use the same wo
     expect(c.passedLine).toBe(`${c.passed} rules passed; webhook and route checks found nothing`)
     expect(c.passed).toBe(json.rules.applied)
     const screen = (await runCli(['scan'], { cwd: dir })).stdout.split('\n')
-    expect(screen).toContain(c.line)
-    expect(screen).toContain(c.passedLine)
+    expect(screen).not.toContain(c.line)
+    expect(screen).not.toContain(c.passedLine)
+    expect(screen.some((l) => l.startsWith('╭─ 1 · CODE'))).toBe(true)
   })
 
   it('a repo with a finding: no lines on the screen, none in the JSON', async () => {

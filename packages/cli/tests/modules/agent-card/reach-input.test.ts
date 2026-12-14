@@ -45,9 +45,9 @@ describe('agents wiring', () => {
     expect(validateAgentReach((out.json as { agentReach: unknown }).agentReach)).toEqual([])
   })
 
-  it('the screen is 46 columns at most and prints nothing about a setup that was never approved', async () => {
+  it('the screen is 72 columns at most and prints nothing about a setup that was never approved', async () => {
     const out = await runAgents({}, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
-    expect(out.lines.every((l) => l.length <= 46)).toBe(true)
+    expect(out.lines.every((l) => l.length <= 72)).toBe(true)
     expect(out.lines.join('\n')).not.toContain('since you approved')
   })
 

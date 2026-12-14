@@ -123,18 +123,16 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true })
 })
 
-describe('D-19: the first-Pro receipt matches what the screen shows', () => {
-  it('counts only the shown findings of the rulebook rule, and marks each of them', async () => {
+describe('D-19: the Pro marker matches what the screen shows', () => {
+  it('marks exactly the shown findings of the rulebook rule with the word Pro', async () => {
     await scanCommand().parseAsync(['node', 'scan', '--pro'])
     const screen = out.join('\n')
-    // Fail-before: "Findings from them: 17 (marked [Pro rule] above)."
-    expect(screen).toContain('Findings from them: 2 (marked [Pro rule] above).')
-    // Fail-before: neither line carried the marker.
-    expect(screen).toMatch(/shown1\.ts:1 .*\[Pro rule\]/)
-    expect(screen).toMatch(/shown2\.ts:1 .*\[Pro rule\]/)
-    // The marker is on exactly the receipt's findings: the general-rule finding and the hidden ones stay unmarked.
-    expect(screen.match(/\[Pro rule\]/g)).toHaveLength(2 + 1) // two finding lines + the receipt sentence
-    expect(screen).not.toMatch(/general\.ts.*\[Pro rule\]/)
+    // The finding lines of the rulebook rule end with the word Pro (right-aligned).
+    expect(screen).toMatch(/shown1\.ts:1 .*\sPro$/m)
+    expect(screen).toMatch(/shown2\.ts:1 .*\sPro$/m)
+    // The marker is on exactly those findings: the general-rule finding and the hidden ones stay unmarked.
+    expect(screen.match(/^(CRIT|HIGH|MED|LOW) .*\sPro$/gm)).toHaveLength(2)
+    expect(screen).not.toMatch(/general\.ts.*\sPro$/m)
     expect(screen).not.toContain('hidden0.ts')
   })
 })

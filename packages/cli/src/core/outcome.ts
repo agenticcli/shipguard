@@ -823,6 +823,12 @@ export interface ScanEnvelopeInput {
   agentSetup?: AgentSetupReport
   /** The machine check (modules/agent-inventory/machine.ts): `consent`, what was read, the warnings kept apart from the repo findings. Always present on a scan. */
   machine?: MachineReport
+  /** The view this run was: code, pr or full (additive; `scan agents` has its own object). */
+  mode?: string
+  /** One entry per screen area: counts only (additive). */
+  areas?: readonly unknown[]
+  /** `full` only: the agent setup object, as `scan agents --json` prints it. */
+  agentsReport?: unknown
   /** Result fields kept as additive 0.12 keys (stateStatus etc.). */
   legacy: {
     stateStatus?: string
@@ -871,6 +877,9 @@ export function buildScanEnvelope(i: ScanEnvelopeInput): Record<string, unknown>
     ...(i.modules ? { modules: i.modules } : {}),
     ...(i.agentSetup ? { agentSetup: i.agentSetup } : {}),
     ...(i.machine ? { machine: i.machine } : {}),
+    ...(i.mode !== undefined ? { mode: i.mode } : {}),
+    ...(i.areas !== undefined ? { areas: i.areas } : {}),
+    ...(i.agentsReport !== undefined ? { agentsReport: i.agentsReport } : {}),
     // Deprecated aliases for the whole 0.13.x line (gone in schema "8").
     recommendation: i.verdictValue,
     riskScore: i.riskScore,

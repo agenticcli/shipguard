@@ -75,6 +75,11 @@ if (rawArgs[0] === '?') {
   process.argv = [process.argv[0], process.argv[1], 'help']
 }
 
+// `shipguard scan agents approve` is the approve command of the agents view (never a folder named "approve").
+if (rawArgs[0] === 'scan' && rawArgs[1] === 'agents' && rawArgs[2] === 'approve') {
+  process.argv = [process.argv[0], process.argv[1], 'agents', 'approve', ...rawArgs.slice(3)]
+}
+
 program
   .name('shipguard')
   .description(`${CORE_LINE}. The security scanner your coding agent runs before every push and merge.`)

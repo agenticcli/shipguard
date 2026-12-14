@@ -79,8 +79,8 @@ describe('used vs granted', () => {
     expect(r.uvg.allowRules?.neverUsed.sort()).toEqual(['Bash(python3)', 'Bash(zzprog)', 'Read'])
     expect(r.uvg.servers?.neverUsed).toEqual(['zzsrv'])
     expect(r.uvg.skills?.neverUsed).toEqual(['zz-loose'])
-    const flat = r.text.replace(/\s+/g, '')
-    for (const k of KEYS) expect(flat).toContain(`fix:Made-upfixfor${k}.`)
+    // The fix text is in --json only.
+    for (const k of KEYS) expect(JSON.stringify(r.paid.open)).toContain(`Made-up fix for ${k}.`)
     expect(r.text).toContain('Session history: 5 sessions read')
     expect(r.text).not.toContain(CANARY)
   })

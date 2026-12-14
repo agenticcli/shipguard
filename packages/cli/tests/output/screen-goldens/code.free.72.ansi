@@ -1,0 +1,27 @@
+[1;97mShipGuard · scan code[0m
+[1mFree plan[0m[90m · signed out[0m
+[90mdemo-app · 5 files · 14 Dec[0m
+[32m■[0m no issue  [91mH [0m[33mM [0m[94mL[0m not followed  [90m-[0m not checked
+[36m╭─ [0m[1;97m1 · CODE[0m[90m  5 areas · general rules [0m[36m──────────────────────────────────[0m[36m╮[0m
+[36m│ [0mKeys and secrets  [90m -[0m    [32m●●●[0m[90m*[0m [32m■[0m[32m■[0m[32m■[0m[32m■[0m[32m■[0m [32m■[0m[32m■[0m[32m■[0m[32m■[0m[32m■[0m [32m■[0m[32m■[0m[90m +3[0m    [90m0 found[0m           [36m │[0m
+[36m│ [0mAuth and routes   [90m -[0m    [33m●●○[0m[90m*[0m [90m-[0m[32m■[0m                   [90m0 found[0m           [36m │[0m
+[36m│ [0mPayments, webhooks[90m -[0m    [90m●○○[0m[90m*[0m [32m■[0m[94mL[0m[90m-[0m                  [94m1 low[0m             [36m │[0m
+[36m│ [0mDatabase          [90m -[0m    [32m●●●[0m[90m*[0m [90m-[0m[90m-[0m[90m-[0m[90m-[0m[90m-[0m [32m■[0m[32m■[0m[90m-[0m            [90m0 found[0m           [36m │[0m
+[36m│ [0mDeploy and config [90m -[0m    [33m●●○[0m[90m*[0m [32m■[0m[90m-[0m[90m-[0m[90m-[0m[90m-[0m [90m-[0m[90m-[0m[90m-[0m[90m-[0m[90m-[0m [90m-[0m[94mL[0m[90m +3[0m    [94m1 low[0m             [36m │[0m
+[36m╰──────────────────────────────────────────────────────────────────────╯[0m
+[36m╭─ [0m[1;97m2 · PACKAGES[0m[90m  known flaws in pinned versions [0m[36m───────────────────────[0m[36m╮[0m
+[36m│ [0mPackage flaw checks come with Pro.                                  [36m │[0m
+[36m│ [0m[90mThe general rules have no known-flaw checks for packages.[0m           [36m │[0m
+[36m╰──────────────────────────────────────────────────────────────────────╯[0m
+
+[1;97mTop findings[0m[90m   2 of 2[0m
+[94mLOW  [0m[32m●●●[0m[90m*[0m [1m.env file exists but .env.example is missing[0m
+[94mLOW  [0m[90m●○○[0m[90m*[0m [1mNo duplicate-delivery check on the webhook[0m
+
+[90mVerified by rescan: 0 of 0 fixed, 0 new, 0 ignored (first run, nothing[0m
+[90m  to compare)[0m
+
+[1;97mSummary  [0m[1m2 findings[0m  [94m2 low[0m
+         [90mBlocks a push: [0m[32mnone[0m[90m · [0m[90mnext: review the report[0m
+Free plan, signed out · sign in: [36mshipguard login[0m
+[90msee what Pro adds: [0m[36mshipguard upgrade[0m

@@ -1,6 +1,6 @@
 {
   "name": "@agenticcli/shipguard",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "description": "Open source security scanner your coding agent runs before every push. Checks AI-written code and your agent setup. For Claude Code, Codex, Cursor.",
   "type": "module",
   "main": "./dist/cli.js",

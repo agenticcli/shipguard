@@ -40,9 +40,12 @@ const confidenceFields = (c: Confidence): Pick<ReportFinding, 'confidenceLevel' 
   confidenceLevel: c.level, ...(c.percent !== undefined ? { confidence: c.percent } : {}), ...(c.sample !== undefined ? { sample: c.sample } : {}),
 })
 
+/** The level a check carries for the screen. */
+const checkConf = (c: Confidence): Pick<ReportCheck, 'confidenceLevel' | 'confidence'> => ({ confidenceLevel: c.level, ...(c.percent !== undefined ? { confidence: c.percent } : {}) })
+
 /** Free checks are always counted, whatever their confidence; each takes the measure the levels file holds for its id. */
 function fromCode(c: CodeCheck, levels: Levels): { entry: Entry; notChecked?: { reason: string; file?: string } } {
-  const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
+  const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed', ...checkConf(confidenceOf(levels[c.id])) }
   // A note is a Free check that said something: it is its own status, never "followed", and it is not counted.
   if (c.note === true) return { entry: { check: { ...check, status: 'note', note: true }, dimension: c.dimension } }
   if (!c.ran) {
@@ -119,7 +122,7 @@ function groupEntry(g: Group): Entry | null {
   const counted = best.level !== 'low'
   const practice = rowName(namingRow(rated), g.dimension)
   if (open.length === 0) {
-    const check: ReportCheck = { id: ids[0]!, practice, status: counted ? 'followed' : 'uncovered', ...(counted ? {} : { reason: LOW_REASON }) }
+    const check: ReportCheck = { id: ids[0]!, practice, status: counted ? 'followed' : 'uncovered', ...checkConf(best), ...(counted ? {} : { reason: LOW_REASON }) }
     return { dimension: g.dimension, check }
   }
   const severity = rated.reduce<Severity>((s, r) => (SEVERITY_ORDER[r.severity!] < SEVERITY_ORDER[s] ? r.severity! : s), rated[0]!.severity!)
@@ -131,7 +134,7 @@ function groupEntry(g: Group): Entry | null {
     fix: withFix ? safeServed(withFix.fix) : null, ...(url ? { docUrl: url } : {}),
     evidence: g.ev, state: 'new', source: 'row',
   }
-  return { dimension: g.dimension, finding, check: { id: ids[0]!, practice, status, ...(counted ? {} : { reason: LOW_REASON }) } }
+  return { dimension: g.dimension, finding, check: { id: ids[0]!, practice, status, ...checkConf(best), ...(counted ? {} : { reason: LOW_REASON }) } }
 }
 
 function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>): { entries: Entry[]; notChecked: Array<{ dimension: DimensionId; reason: string }>; notApplicable: number } {

@@ -132,6 +132,9 @@ export interface ReportCheck {
   reason?: string
   /** true when the check is a note (status `note`): it said something that fired, and it is never counted as followed or not followed. */
   note?: boolean
+  /** How sure the check is, for the screen (not in the findings file): the level, and the measured percent when something was measured. */
+  confidenceLevel?: Level
+  confidence?: number
 }
 
 export interface ReportFinding {

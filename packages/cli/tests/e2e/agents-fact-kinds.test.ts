@@ -36,10 +36,10 @@ function expectOpenAndClear(r: { paid: Paid; text: string }, open: string, clear
   expect(r.paid.open.map((x) => x.id)).toEqual([open])
   expect(r.paid.clear.map((x) => x.id)).toEqual([clear])
   expect(r.paid.open[0]!.evidence).toBe(evidence)
-  // On the screen: the open row prints its fix as a finding; the clear row prints nothing.
-  if (!onScreen) return // change rows are in the changes lines and the JSON, not in a report area
-  expect(r.text).toContain(`fix: Made-up fix for ${open}.`)
+  // The fix text of a served row is in --json only (the screen has no fix line); the clear row has none on the screen.
+  expect(JSON.stringify(r.paid.open)).toContain(`Made-up fix for ${open}.`)
   expect(r.text).not.toContain(`Made-up fix for ${clear}`)
+  if (!onScreen) return // change rows are in the changes lines and the JSON, not in a report area
 }
 
 describe('served rows by fact kind', () => {

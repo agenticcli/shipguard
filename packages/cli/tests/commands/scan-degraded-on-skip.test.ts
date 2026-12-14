@@ -102,9 +102,9 @@ describe('scan degrades on oversized-file skip', () => {
     const fixture = mkOversizedFixture('secret-bundle.js')
     const { code, stdout } = runCli(['scan', fixture])
     expect(code).toBe(0)
-    // The screen must name the file so the user knows WHAT was not scanned, and why.
-    expect(stdout).toMatch(/ - secret-bundle\.js {2}too large/)
-    expect(stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 0 findings · /)
+    // The screen counts what was not checked and why; the report and --json name the file.
+    expect(stdout).toMatch(/^Not checked: 1 file \(.*too large.*\) · /mi)
+    expect(stdout.split('\n')[0]).toBe('ShipGuard · scan code')
   })
 
   it('--json: an oversized file is listed in coverage.notScanned with the FILE_TOO_LARGE code and class note', () => {

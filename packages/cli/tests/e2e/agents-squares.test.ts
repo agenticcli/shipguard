@@ -1,5 +1,5 @@
 /**
- * `shipguard agents` on a terminal: the Squares screen, the plain block on a narrow one, and the account block and
+ * `shipguard scan agents` on a terminal: the wide and the narrow screen, the plan words and the last line, and the
  * `account` / `upgrade` objects in the three states. Runs the command code in this process. Every name here is made up.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -17,199 +17,181 @@ vi.setConfig({ testTimeout: 60_000 })
 afterAll(() => removeSandboxes())
 afterEach(() => { delete process.env['SHIPGUARD_SAFE_MODE'] })
 
-const WIDE = { isTTY: true, columns: 100, rows: 30, color: false, unicode: true } as const
+const WIDE = { isTTY: true, columns: 120, rows: 30, color: false, unicode: true } as const
+const AT_100 = { isTTY: true, columns: 100, rows: 30, color: false, unicode: true } as const
 const MEDIUM = { isTTY: true, columns: 80, rows: 24, color: false, unicode: true } as const
 const NARROW = { isTTY: true, columns: 60, rows: 24, color: false, unicode: true } as const
 
 const signedInFree = (): RowsDeps => ({ signedIn: () => true, fetchRules: async () => { throw new ProFetchError('PLAN_INACTIVE', 'no plan') } })
-const accountLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith(' ') && /not signed in|Signed in|Sign-in could not|Pro plan|Pro checks|Try Pro/.test(l))
+/** The plan words at the top and the last line of the screen. */
+const planLines = (lines: string[]): string[] => lines.filter((l) => /^(ShipGuard|Free plan|Pro plan|Signed in|see what Pro adds)/.test(l))
+const lastLine = (lines: string[]): string => lines.at(-1)!
 
-describe('the Squares screen on a terminal', () => {
-  it('wide: one screen with the area rows, the sign-in line and the call to action, nothing wider than the terminal', async () => {
+describe('the agents screen on a terminal', () => {
+  it('wide: cards with the area rows, top findings, one summary line and one last line, nothing wider than the screen', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb, { screen: WIDE })
-    const screen = lines.slice(lines.findIndex((l) => l.startsWith(' ShipGuard · agent setup report')))
-    expect(screen.length).toBeGreaterThan(10)
-    expect(screen.length).toBeLessThanOrEqual(30)
-    for (const l of screen) expect(Array.from(l).length).toBeLessThanOrEqual(100)
-    expect(screen.some((l) => /^ Agent permissions\s/.test(l))).toBe(true)
-    expect(screen.some((l) => /^ Found /.test(l))).toBe(true)
-    expect(accountLines(screen)).toEqual([
-      ' Free run, not signed in. To sign in: shipguard login',
-      ' Try Pro: shipguard upgrade',
-    ])
-    expect(screen.at(-1)).toBe(' Findings file  .shipguard/agents-report.json  →  fix details: shipguard agents --json')
+    expect(lines.length).toBeGreaterThan(10)
+    for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(100)
+    expect(lines[0]).toBe('ShipGuard · scan agents   Free plan · signed out')
+    expect(lines.some((l) => /^│ Agent permissions\s/.test(l))).toBe(true)
+    expect(lines.some((l) => /^Top findings\s+\d+ of \d+ · all in \.shipguard\/agents-report\.json$/.test(l))).toBe(true)
+    expect(lines.filter((l) => l.startsWith('Summary'))).toHaveLength(1)
+    expect(lastLine(lines)).toBe('Free plan, signed out · sign in: shipguard login · see what Pro adds: shipguard upgrade')
   })
 
-  it('medium: 80x24 keeps the same sections inside the narrower frame', async () => {
+  it('at exactly 100 columns the wide screen is drawn one column short', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const { lines } = await runInProcess(sb, { screen: MEDIUM })
-    const screen = lines.slice(lines.findIndex((l) => l.startsWith(' ShipGuard · agent setup report')))
-    expect(screen.length).toBeLessThanOrEqual(24)
-    for (const l of screen) expect(Array.from(l).length).toBeLessThanOrEqual(80)
-    expect(accountLines(screen)[0]).toBe(' Free run, not signed in. To sign in: shipguard login')
-    expect(accountLines(screen).at(-1)).toBe(' Try Pro: shipguard upgrade')
+    const { lines } = await runInProcess(sb, { screen: AT_100 })
+    const widest = Math.max(...lines.map((l) => Array.from(l).length))
+    expect(widest).toBe(99)
   })
 
-  it('narrow: the plain block, with one account line', async () => {
+  it('80 columns and 60 columns: the narrow screen, 72 wide, with a two-line last part', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const { lines } = await runInProcess(sb, { screen: NARROW })
-    expect(lines.some((l) => l.startsWith('AGENT SETUP REPORT'))).toBe(true)
-    expect(lines.join(' ').replace(/\s+/g, ' ')).toContain('Free run, not signed in. Sign in: shipguard login')
+    for (const screen of [MEDIUM, NARROW]) {
+      const { lines } = await runInProcess(sb, { screen })
+      for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(72)
+      expect(lines[0]).toBe('ShipGuard · scan agents')
+      expect(lines.at(-2)).toBe('Free plan, signed out · sign in: shipguard login')
+      expect(lastLine(lines)).toBe('see what Pro adds: shipguard upgrade')
+    }
   })
 
-  it('no terminal (an agent or a pipe): the plain block, with the sign-in and Try Pro line a terminal gets', async () => {
+  it('no terminal (an agent or a pipe): the same screen in the narrow layout, no colour, with the sign-in and upgrade pointers', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb)
-    expect(lines.some((l) => l.startsWith('AGENT SETUP REPORT'))).toBe(true)
-    expect(lines.join(' ').replace(/\s+/g, ' ')).toMatch(/not signed in\. Sign in: shipguard login\. Try Pro: shipguard upgrade/)
+    expect(lines[0]).toBe('ShipGuard · scan agents')
+    expect(lines.join('\n')).not.toMatch(/\x1b/)
+    expect(lines.at(-2)).toBe('Free plan, signed out · sign in: shipguard login')
   })
 
-  it('signed in on Free: says so, then what Pro adds and how to try it', async () => {
+  it('signed in on Free: says so, with the upgrade pointer and no sign-in pointer', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb, { screen: WIDE, rows: signedInFree() })
-    expect(accountLines(lines)[0]).toBe(' Signed in (plan: Free).')
-    expect(accountLines(lines).at(-1)).toBe(' Try Pro: shipguard upgrade')
-    expect(lines.join('\n')).not.toContain('not signed in')
+    expect(lines[0]).toBe('ShipGuard · scan agents   Free plan · signed in')
+    expect(lastLine(lines)).toBe('Free plan, signed in · see what Pro adds: shipguard upgrade')
+    expect(lines.join('\n')).not.toContain('signed out')
   })
 
-  it('signed in on Pro: the plan line only, no upgrade line, no count when none is known', async () => {
+  it('signed in on Pro: the plan words only, no upgrade pointer, no count when none is known', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb, { screen: WIDE, rows: servedRows(DEMO_ROWS).deps })
-    expect(accountLines(lines)).toEqual([' Pro plan'])
-    expect(lines.join('\n')).not.toMatch(/Try Pro|Pro checks/)
+    expect(lines[0]).toBe('ShipGuard · scan agents   Pro plan · signed in')
+    expect(lastLine(lines)).toBe('Pro plan, signed in · this run used 1')
+    expect(lines.join('\n')).not.toMatch(/see what Pro adds/)
   })
 
-  it('signed in on Pro with a usage sentence from the signed plan document: printed as sent', async () => {
+  it('signed in on Pro with only a usage sentence in the signed plan document: no number is made up', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month') }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(accountLines(lines)).toEqual([' Pro plan · 10 of 1000 scans used this month'])
+    expect(lastLine(lines)).toBe('Pro plan, signed in · this run used 1')
   })
 
-  it('signed in on Pro with the two scan numbers in the signed plan document: shown as used/allowance, in the screen and in the JSON', async () => {
+  it('signed in on Pro with the two scan numbers in the signed plan document: shown as used of allowed, in the screen and in the JSON', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month', { used: 10, allowance: 1000 }) }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(accountLines(lines)).toEqual([' Pro plan · 10/1000 rulebook scans used this month'])
+    expect(lastLine(lines)).toBe('Pro plan, signed in · 10 of 1,000 rulebook scans this month · this run used 1')
+    const narrow = await runInProcess(sb, { screen: MEDIUM, rows })
+    expect(lastLine(narrow.lines)).toBe('Pro plan, signed in · 10 of 1,000 rulebook scans')
     const asJson = await runInProcess(sb, { json: true, rows })
     expect((asJson.json as { account: unknown }).account).toEqual({ signedIn: true, plan: 'pro', scansUsed: 10, scansAllowance: 1000 })
   })
 
-  it('numbers from the server only: another allowance is printed as sent, and missing numbers keep the usage sentence', async () => {
+  it('numbers from the server only: another allowance is printed as sent, and missing numbers print none', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const other: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead(undefined, { used: 3, allowance: 7 }) }
-    expect(accountLines((await runInProcess(sb, { screen: WIDE, rows: other })).lines)).toEqual([' Pro plan · 3/7 rulebook scans used this month'])
+    expect(lastLine((await runInProcess(sb, { screen: WIDE, rows: other })).lines)).toBe('Pro plan, signed in · 3 of 7 rulebook scans this month · this run used 1')
     const none: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month') }
     const j = (await runInProcess(sb, { json: true, rows: none })).json as { account: Record<string, unknown> }
     expect(j.account).toEqual({ signedIn: true, plan: 'pro' })
   })
 
-  it('signed in, rows not loaded, plan not known: treated as Free: the Free report and one "could not be verified" line', async () => {
+  it('signed in, rows not loaded, plan not known: treated as Free: the Free report, "plan not verified" and no upgrade pointer', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    // The plan is not known, so the account block makes no claim about it: one line, no call to action.
-    expect(accountLines(lines)).toEqual([' Sign-in could not be verified (offline): this is a Free report.'])
-    expect(lines.join('\n')).not.toContain('Signed in.')
-    expect(lines.join('\n')).toContain(' ShipGuard · agent setup report · Free')
+    // The plan is not known, so the screen makes no claim about it: no call to action.
+    expect(lines[0]).toBe('ShipGuard · scan agents   Plan not verified · signed in')
+    expect(lastLine(lines)).toBe('Signed in, plan not verified')
     expect(lines.join('\n')).not.toContain('rulebook not loaded')
+    expect(lines.some((l) => /^│ Sandbox\s+Pro\s+checks in Pro/.test(l))).toBe(true)
   })
 
-  it('signed in on Pro, rows not loaded: the Pro report, "rulebook not loaded", no upgrade line', async () => {
+  it('signed in on Pro, rows not loaded: the Pro report, "rulebook not loaded" in the Pro areas and one plain line', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') }, cachedPlan: async () => proPlanRead() }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
     const text = lines.join('\n')
-    expect(text).toContain(' ShipGuard · agent setup report · Pro')
-    expect(text).toMatch(/rulebook not loaded/i)
-    expect(text).not.toMatch(/Try Pro|Pro checks/)
-    expect(accountLines(lines)).toEqual([' Pro plan'])
+    expect(lines[0]).toBe('ShipGuard · scan agents   Pro plan · signed in')
+    expect(lines.filter((l) => /^│ (Sandbox|Network and writes|Sub-agents)\s+-\/10\s+rulebook not loaded/.test(l))).toHaveLength(3)
+    expect(text).toMatch(/Paid rows were not loaded/)
+    expect(text).not.toMatch(/see what Pro adds/)
   })
 
-  it('signed in on Free: the same Free report as a signed-out run, plus the one signed-in line', async () => {
+  it('signed in on Free: the same Free screen as a signed-out run, apart from the plan words', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     await runInProcess(sb, { screen: WIDE })
-    // Both of these have an earlier run, so both carry the movement line.
     const out = await runInProcess(sb, { screen: WIDE })
     const free = await runInProcess(sb, { screen: WIDE, rows: signedInFree() })
-    const strip = (ls: string[]): string[] => ls.filter((l) => !/not signed in|Signed in/.test(l))
-    expect(strip(free.lines)).toEqual(strip(out.lines))
+    const body = (ls: string[]): string[] => ls.slice(1, -1)
+    expect(body(free.lines)).toEqual(body(out.lines))
+    expect(planLines(free.lines)).not.toEqual(planLines(out.lines))
   })
 })
 
-describe('one screen on a wide terminal', () => {
-  const AREAS = ['Agent permissions', 'MCP security', 'Hooks', 'Keys within reach', 'Sandbox', 'Network and writes', 'Sub-agents', 'Plugins and skills', 'Known flaws']
+describe('one agents screen', () => {
+  const AREAS = ['Agent permissions', 'MCP security', 'Hooks', 'Keys within reach', 'Environment variables']
+  const PRO_AREAS = ['Sandbox', 'Network and writes', 'Sub-agents', 'Plugins and skills', 'Known flaws', 'Changes since approval']
 
-  const CLOSING = [/layered defense/, /single source of truth/, /coding agent/]
-  const closingText = (lines: string[]): string => lines.join(' ').replace(/\s+/g, ' ')
-
-  // The 30-line limit is for the report block itself. On a first interactive run the consent question and the
-  // telemetry notice print around it and are not counted; never cut the report to make those fit.
-  it('the report block is at most 30 lines for the demo project, each area once, and none of the older blocks', async () => {
+  it('each Free area once with its marks, each Pro-only area once as a grey Pro row, the findings file named once', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb, { screen: WIDE })
-    expect(lines.length).toBeLessThanOrEqual(30)
-    for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
-    // The four Free areas are one line each. A fired note takes a row, so the dim Pro-only rows may share one "Pro only:" line, which names them.
-    const proOnly = lines.filter((l) => l.startsWith(' Pro only:'))
-    for (const area of AREAS) {
-      const own = lines.filter((l) => new RegExp(`^ ${area}\\s`).test(l))
-      if (own.length === 0) expect(proOnly.length, area).toBe(1)
-      else expect(own, area).toHaveLength(1)
-    }
-    expect(lines.some((l) => /^ Notes?: /.test(l))).toBe(true)
-    const text = lines.join('\n')
-    expect(text).not.toMatch(/AGENT SETUP REPORT|AGENT SETUP IN THIS PROJECT|key files? that usually hold keys|starts in manual mode/)
-    // The findings file line appears once.
+    for (const area of AREAS) expect(lines.filter((l) => new RegExp(`^│ ${area}\\s+\\d+/10`).test(l)), area).toHaveLength(1)
+    for (const area of PRO_AREAS) expect(lines.filter((l) => new RegExp(`^│ ${area}\\s+Pro\\s+checks in Pro`).test(l)), area).toHaveLength(1)
     expect(lines.filter((l) => l.includes('.shipguard/agents-report.json'))).toHaveLength(1)
+    // Nothing on a Free screen counts Pro checks or draws a hollow dot: no signed data carries those numbers yet.
+    expect(lines.filter((l) => l.startsWith('│')).join('\n')).not.toMatch(/○|\d+ checks?\b/)
   })
 
-  it('the Pro screen also ends with the layered-defense statement and stays at most 30 lines', async () => {
+  it('never says pass, fail, safe, unsafe, verdict, score or grade, and uses no em or en dash', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
-    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month') }
-    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(lines.length).toBeLessThanOrEqual(30)
-    expect(lines.some((l) => /Pro plan/.test(l))).toBe(true)
-    for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
+    for (const screen of [WIDE, NARROW]) {
+      const text = (await runInProcess(sb, { screen })).lines.join('\n')
+      expect(text).not.toMatch(/\b(pass|passed|fail|failed|safe|unsafe|verdict|score|grade)\b/i)
+      expect(text).not.toMatch(/[–—]/)
+    }
   })
 
-  it('the 80-column screen carries the statement too, in at most 24 lines', async () => {
-    const sb = makeSandbox('demo')
-    await saveConsent(sb)
-    const { lines } = await runInProcess(sb, { screen: MEDIUM })
-    expect(lines.length).toBeLessThanOrEqual(24)
-    for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
-  })
-
-  it('carries the changes since approval as one line inside the screen', async () => {
+  it('carries the changes since approval as one line before the summary', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     await approveNow(sb, new Date().toISOString())
     writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(python3 *)', 'Bash(node *)'] } }))
     const { lines } = await runInProcess(sb, { screen: WIDE })
-    expect(lines.length).toBeLessThanOrEqual(30)
     expect(lines.filter((l) => /since you approved/.test(l))).toHaveLength(1)
+    expect(lines.findIndex((l) => /since you approved/.test(l))).toBeLessThan(lines.findIndex((l) => l.startsWith('Summary')))
   })
 
   it('says the home folder was not read once, when it was not', async () => {
     const sb = makeSandbox('demo')
     const { lines } = await runInProcess(sb, { screen: WIDE, consent: async () => false })
-    expect(lines.length).toBeLessThanOrEqual(30)
     expect(lines.filter((l) => /Home folder not read/.test(l))).toHaveLength(1)
   })
 })
@@ -254,7 +236,8 @@ describe('--json: account and upgrade', () => {
     expect(body.upgrade).toEqual({ areasAdded: 6, how: 'shipguard upgrade' })
     expect(body.report.upgrade).toEqual({ areas: 6 })
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(accountLines(lines).some((l) => /^ Pro checks 6 more areas/.test(l))).toBe(true)
+    // The screen draws no count of what Pro adds (no signed source carries per-area numbers yet): it points to `shipguard upgrade`.
+    expect(lastLine(lines)).toBe('Free plan, signed in · see what Pro adds: shipguard upgrade')
   })
 
   it('signed in on Pro: an account object and no upgrade object; both numbers only when sent', async () => {

@@ -193,6 +193,8 @@ export async function scan(
   proRules?: QualityGateRule[],
   onProgress?: (current: number, total: number, file: string) => void,
   modules?: ActiveModules,
+  /** Filled with the paths the rules ran over (real and virtual files), for the screen's per-area checks. Never printed as a list. */
+  ran?: { paths: string[] },
 ): Promise<ScanResultWithMeta> {
   const cwd = process.cwd()
   const policy = await loadPolicy(cwd)
@@ -363,6 +365,7 @@ export async function scan(
   const realRulable = reservedReal.size > 0 ? files.map((f) => (isVirtualPath(f.relativePath) ? { ...f, relativePath: `/${f.relativePath}` } : f)) : files
   const ruleFiles = realRulable.some((f) => f.chunk === true) ? realRulable.filter((f) => f.chunk !== true) : realRulable
   const moduleFiles = virtualFiles.length > 0 ? [...ruleFiles, ...virtualFiles] : ruleFiles
+  if (ran) ran.paths = moduleFiles.map((f) => f.relativePath)
 
   // Free-tier findings. Apply inline suppression  so
   // `// shipguard-ignore: <ruleId> -- <reason>` works on free findings too, not

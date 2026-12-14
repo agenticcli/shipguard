@@ -25,11 +25,13 @@ afterAll(cleanupTrees)
 const project = (files: Record<string, string | Buffer>): string => mkTree({ 'package.json': '{"name":"app"}', ...files }, { git: true })
 
 describe('B-17 / B-29: one verdict for screen, JSON, --strict and the gate', () => {
-  it('a blocking finding is DO NOT SHIP everywhere and --strict exits 1', async () => {
+  it('a blocking finding blocks a push everywhere and --strict exits 1', async () => {
     const dir = project({ 'lib/stripe.ts': stripe })
     const human = await runCli(['scan', dir, '--strict'], { env })
     expect(human.code).toBe(1)
-    expect(human.stdout.split('\n')[0]).toMatch(/^DO NOT SHIP · 1 blocking/)
+    expect(human.stdout.split('\n')[0]).toBe('ShipGuard · scan code')
+    expect(human.stdout).toMatch(/Blocks a push: 1 finding/)
+    expect(human.stdout).toMatch(/^Exit 1: --strict stopped this run: 1 blocking finding\./m)
     expect(human.stdout).not.toContain('Nothing here blocks a push')
     const j = (await runCli(['scan', dir, '--json'], { env })).json!
     expect(j.verdict).toMatchObject({ value: 'DO_NOT_SHIP', reason: 'BLOCKING_FINDINGS', blockingCount: 1 })
@@ -37,11 +39,11 @@ describe('B-17 / B-29: one verdict for screen, JSON, --strict and the gate', () 
     expect(j.agentAction).toBe('fix_and_rerun')
   })
 
-  it('non-blocking findings only: REVIEW BEFORE SHIP, never "no rule matched", --strict exits 0', async () => {
+  it('non-blocking findings only: nothing blocks a push, never "no rule matched", --strict exits 0', async () => {
     const dir = project({ [WARN_FILE]: WARN })
     const human = await runCli(['scan', dir, '--strict'], { env })
     expect(human.code).toBe(0)
-    expect(human.stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 1 finding, 0 blocking/)
+    expect(human.stdout).toMatch(/^Summary  1 finding[\s\S]*Blocks a push: none/m)
     expect(human.stdout).not.toContain('no rule matched')
     const j = (await runCli(['scan', dir, '--json'], { env })).json!
     expect(j.verdict).toMatchObject({ value: 'REVIEW_BEFORE_SHIP', blockingCount: 0 })
@@ -81,19 +83,14 @@ describe('S-02: one not-scanned count on screen and in JSON, every file named', 
     })
     const human = await runCli(['scan', dir], { env })
     const j = (await runCli(['scan', dir, '--json'], { env })).json!
-    const m = /(\d+) of (\d+) files were not scanned/.exec(human.stdout.split('\n')[0])
+    // the screen says how many files were not checked and where the list is; the JSON names every file
+    const m = /^Not checked: (\d+) files? /m.exec(human.stdout)
     expect(m, human.stdout).not.toBeNull()
     const jm = /(\d+) of (\d+) files were not scanned/.exec(j.verdict.summary)
     expect(jm, j.verdict.summary).not.toBeNull()
-    expect([jm![1], jm![2]]).toEqual([m![1], m![2]])
-    // the numbers add up: not scanned + scanned = total
-    expect(Number(m![1]) + j.coverage.scanned).toBe(Number(m![2]))
-    // every file is named on screen and in the JSON
-    for (const name of ['latin1.txt', 'blob.dat']) {
-      expect(human.stdout, name).toContain(name)
-      expect(JSON.stringify(j.coverage.notScanned), name).toContain(name)
-    }
-    expect(human.stdout).not.toContain('names are in the JSON')
+    expect(jm![1]).toBe(m![1])
+    expect(Number(m![1]) + j.coverage.scanned).toBe(Number(jm![2]))
+    for (const name of ['latin1.txt', 'blob.dat']) expect(JSON.stringify(j.coverage.notScanned), name).toContain(name)
   })
 })
 
@@ -103,7 +100,7 @@ describe('A-03: stdout starts with the verdict; one write notice on stderr, once
     const home = mkdtempSync(join(tmpdir(), 'sg-home-'))
     const homeEnv = { ...env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), SHIPGUARD_TELEMETRY: '', DO_NOT_TRACK: '' } // usage pings on: the notice names them
     const run1 = await runCli(['scan', dir], { env: homeEnv })
-    expect(run1.stdout.split('\n')[0]).toMatch(/^(SAFE TO SHIP|REVIEW BEFORE SHIP|DO NOT SHIP) · /)
+    expect(run1.stdout.split('\n')[0]).toBe('ShipGuard · scan code')
     expect(run1.stdout).not.toContain('ShipGuard by AgenticCLI')
     expect(run1.stderr).toContain('wrote .shipguard/ (reports, history; ignored by git) and ~/.config/shipguard/ (usage-ping id)')
     const run2 = await runCli(['scan', dir], { env: homeEnv })
@@ -152,7 +149,7 @@ describe('E-09: Ignored (N) counts a finding ignored with shipguard ignore', () 
     const ig = await runCli(['ignore', 'deployment_docker_unpinned_image', '--file', 'Dockerfile', '--reason', 'test fixture, not a real image'], { cwd: dir, env })
     expect(ig.code, ig.stderr).toBe(0)
     const human = await runCli(['scan', dir], { env })
-    expect(human.stdout.split('\n')[0]).toMatch(/^SAFE TO SHIP · 0 findings/)
+    expect(human.stdout).toMatch(/^Summary  0 findings/m)
     expect(human.stdout).not.toContain('Also found')
     const report = readFileSync(join(dir, '.shipguard/reports/latest.md'), 'utf-8')
     expect(report).toMatch(/## Ignored \(1\)\n- (high|medium) Dockerfile:1.*reason: test fixture, not a real image/)
@@ -195,7 +192,7 @@ describe('B-35: a read-only project gets ONE plain warning, no raw system errors
     try {
       const r = await runCli(['scan', dir], { env: { ...env, HOME: home } })
       expect(r.code).toBe(0)
-      expect(r.stdout.split('\n')[0]).toMatch(/^SAFE TO SHIP/)
+      expect(r.stdout.split('\n')[0]).toBe('ShipGuard · scan code')
       expect(r.stderr).not.toMatch(/EACCES|Report generation failed|permission denied, mkdir/)
       expect(r.stderr.match(/Could not save ShipGuard's files in this project/g)).toHaveLength(1)
       expect(r.stderr).toContain('(permission denied)')
