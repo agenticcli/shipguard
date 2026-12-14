@@ -14,7 +14,13 @@ export function wrapText(text: string, width: number, first: number, rest: numbe
   let line = ' '.repeat(first)
   let empty = true
   const room = (): number => width - len(line)
-  for (const raw of text.split(/\s+/).filter((w) => w !== '')) {
+  // A command to copy ("shipguard login") is one unit: it never splits across two lines.
+  const words = text.split(/\s+/).filter((w) => w !== '')
+  const units: string[] = []
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === 'shipguard' && i + 1 < words.length) { units.push(`shipguard ${words[i + 1]}`); i++ } else units.push(words[i]!)
+  }
+  for (const raw of units) {
     let word = raw
     for (;;) {
       const need = (empty ? 0 : 1) + len(word)

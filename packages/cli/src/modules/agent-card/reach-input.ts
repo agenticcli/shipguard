@@ -51,6 +51,8 @@ export interface Gathered {
   homeStatus: 'read' | 'no-consent'
   /** The folder every project file was read from: the nearest parent holding a `.git` entry, else the folder the command ran in. */
   projectRoot: string
+  /** true when the command ran in the home folder itself: there is no project, so no findings file is written. */
+  noProject: boolean
   /** Doors between agents. null when the home folder was not read: a door cannot be judged from the project part alone. */
   doors: DoorsResultWithNotSeen | null
   /** What the project's own files add (names and hashes only). */
@@ -161,16 +163,22 @@ function noLinkedParents(inner: ReachReader, projectDir: string): ReachReader {
   }
 }
 
-/** Without a yes, only paths inside the project can be read. */
-function projectOnly(inner: ReachReader, projectDir: string): ReachReader {
+/**
+ * Without a yes, only paths inside the project can be read. A project folder that holds the home folder (a workspace above it)
+ * still does not open the home folder: everything under home waits for the yes.
+ */
+function projectOnly(inner: ReachReader, projectDir: string, homeDir: string): ReachReader {
   const why = NO_CONSENT_WHY
+  const home = homeDir.replace(/(.)\/+$/, '$1')
+  const holdsHome = home !== projectDir && inside(projectDir, home)
+  const open = (p: string): boolean => inside(projectDir, p) && !(holdsHome && inside(home, p))
   return {
-    readText: (p: string): TextRead => (inside(projectDir, p) ? inner.readText(p) : { state: 'unreadable', why }),
-    readLink: (p: string) => (inside(projectDir, p) ? inner.readLink(p) : null),
+    readText: (p: string): TextRead => (open(p) ? inner.readText(p) : { state: 'unreadable', why }),
+    readLink: (p: string) => (open(p) ? inner.readLink(p) : null),
     // Outside the project nothing is looked at: "other" and "unreadable" are never read as "missing" or "none".
-    pathKind: (p: string): PathKind => (inside(projectDir, p) ? inner.pathKind(p) : 'other'),
-    ...(inner.readLarge === undefined ? {} : { readLarge: (p: string): TextRead => (inside(projectDir, p) ? inner.readLarge!(p) : { state: 'unreadable', why }) }),
-    ...(inner.listDir === undefined ? {} : { listDir: (p: string): DirList => (inside(projectDir, p) ? inner.listDir!(p) : { state: 'unreadable', why }) }),
+    pathKind: (p: string): PathKind => (open(p) ? inner.pathKind(p) : 'other'),
+    ...(inner.readLarge === undefined ? {} : { readLarge: (p: string): TextRead => (open(p) ? inner.readLarge!(p) : { state: 'unreadable', why }) }),
+    ...(inner.listDir === undefined ? {} : { listDir: (p: string): DirList => (open(p) ? inner.listDir!(p) : { state: 'unreadable', why }) }),
   }
 }
 
@@ -557,10 +565,11 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   // One run is one snapshot: every path is asked of the disk once, whoever asks (the checks, the lock facts, the paid-row facts).
   const base = cachedReader(given.reader ?? fsReader)
   const projectRoot = projectRootOf(base, given.projectDir, given.homeDir)
-  // Run from the home folder (or a folder that holds it) there is no project: every file under home is a home file, read only
-  // with consent. The project readers get a path that holds nothing, so no home value is ever taken as a project value.
+  // Run from the home folder itself there is no project: every file under home is a home file, read only with consent. The
+  // project readers get a path that holds nothing, so no home value is ever taken as a project value. A workspace folder that
+  // holds the home folder is a project (its own files are read); the files under home inside it still wait for the yes.
   const homeTrimmed = given.homeDir.replace(/(.)\/+$/, '$1')
-  const noProject = inside(projectRoot.replace(/(.)\/+$/, '$1'), homeTrimmed)
+  const noProject = projectRoot.replace(/(.)\/+$/, '$1') === homeTrimmed
   const opts: GatherOptions = { ...given, projectDir: noProject ? NO_PROJECT_DIR : projectRoot }
   const platform = opts.platform ?? process.platform
   const presence = await collectKeyFilePresence({
@@ -570,7 +579,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     deps: { ...(opts.presence ?? {}), platform: opts.presence?.platform ?? platform },
   })
   const homeStatus = presence.homeStatus
-  const reader = noLinkedParents(homeStatus === 'read' ? base : projectOnly(base, opts.projectDir), opts.projectDir)
+  const reader = noLinkedParents(homeStatus === 'read' ? base : projectOnly(base, opts.projectDir, opts.homeDir), opts.projectDir)
   const rows = [...presence.project, ...(presence.home ?? [])]
   const k = refs(rows, opts.projectDir, opts.homeDir)
   const ctx: ResolveContext = { home: opts.homeDir, projectRoot: opts.projectDir, platform, keyFiles: k.found }
@@ -626,6 +635,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     project: projectSetup(claude.facts as ClaudeFacts, reader, opts.projectDir, homeStatus),
     homeStatus,
     projectRoot,
+    noProject,
     doors,
     adds,
     report: {

@@ -126,7 +126,7 @@ export function allReadLines(): string[] {
   ]
   for (const scope of ['project', 'home', 'system'] as const) {
     lines.push(SCOPE_TITLE[scope])
-    for (const p of all.filter((x) => x.scope === scope)) lines.push(`  ${p.path}  (${USE_WORD[p.use]}: ${p.what})`)
+    for (const p of all.filter((x) => x.scope === scope)) lines.push(`  ${scope === 'home' ? '~/' : ''}${p.path}  (${USE_WORD[p.use]}: ${p.what})`)
   }
   lines.push(
     'Also: the names (never the values) of key-like variables in your shell, and the agent versions from their install links.',

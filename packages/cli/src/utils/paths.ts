@@ -118,15 +118,17 @@ export function refuseWrite(root: string, path: string, what: string): boolean {
  * ignores the folder, itself included (the same file `setup` writes). Idempotent; never throws; writes nothing through a
  * symbolic link. Call it wherever ShipGuard is about to put a file in `.shipguard/`.
  */
-export function ensureShipguardDirIgnored(root: string): void {
+export function ensureShipguardDirIgnored(root: string): boolean {
   try {
-    if (pathEscapeReason(root, '.shipguard/.gitignore') !== null) return
+    if (pathEscapeReason(root, '.shipguard/.gitignore') !== null) return false
     const dir = resolve(root, '.shipguard')
     mkdirSync(dir, { recursive: true })
     const ignore = resolve(dir, '.gitignore')
     if (!existsSync(ignore)) writeFileSync(ignore, '*\n', { encoding: 'utf-8', mode: 0o600 })
+    return true
   } catch (err) {
     if (!saveProblem(err)) logger.warn(`Could not write .shipguard/.gitignore: ${err instanceof Error ? err.message : err}`)
+    return false
   }
 }
 
