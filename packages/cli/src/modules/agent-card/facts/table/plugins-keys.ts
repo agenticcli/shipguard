@@ -22,6 +22,20 @@ export const PLUGINS_KEYS_LINES: readonly TableLine[] = [
   {
     fact: 'key.subprocess-env-scrub', source: 'claude', path: ['env', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB'], op: 'value', unset: 'off', map: scrubWord, expect: 'off',
   },
+  // Do the agents update themselves? Claude Code: the `DISABLE_AUTOUPDATER` setting and the release channel (default latest).
+  // Codex: the startup update check (default on). Neutral words: which one is a gap is left to the served rows.
+  {
+    fact: 'plugin.claude-auto-update-disabled', source: 'claude', path: ['env', 'DISABLE_AUTOUPDATER'], op: 'value', unset: 'false',
+    map: (v) => (v === true || v === 1 || v === '1' || (typeof v === 'string' && v.toLowerCase() === 'true') ? 'true' : 'false'), expect: 'false',
+  },
+  {
+    fact: 'plugin.claude-update-channel', source: 'claude', path: ['autoUpdatesChannel'], op: 'value', unset: 'latest',
+    map: (v) => (typeof v === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(v) ? v.toLowerCase() : null), expect: 'latest',
+  },
+  {
+    fact: 'plugin.codex-update-check', source: 'codex', path: ['check_for_update_on_startup'], op: 'value', unset: 'true',
+    map: (v) => (typeof v === 'boolean' ? String(v) : null), expect: 'false',
+  },
   // A Codex tool server handed every variable of the machine's environment (a wildcard). How many names count as too many is
   // left to the served rows: see the count steps in code/plugins-keys.ts.
   {

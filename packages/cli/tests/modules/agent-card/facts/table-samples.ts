@@ -138,6 +138,18 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
     good: { file: 'missing' },
   },
   // plugins and keys
+  'fact:plugin.claude-auto-update-disabled [claude] env.DISABLE_AUTOUPDATER': {
+    bad: { settings: { env: { DISABLE_AUTOUPDATER: '0' } } },
+    good: { settings: { env: { DISABLE_AUTOUPDATER: '1' } } },
+  },
+  'fact:plugin.claude-update-channel [claude] autoUpdatesChannel': {
+    bad: { settings: { autoUpdatesChannel: 'latest' } },
+    good: { settings: { autoUpdatesChannel: 'stable' } },
+  },
+  'fact:plugin.codex-update-check [codex] check_for_update_on_startup': {
+    bad: { toml: { check_for_update_on_startup: false } },
+    good: { toml: { check_for_update_on_startup: true } },
+  },
   'fact:key.subprocess-env-scrub [claude] env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB': {
     bad: { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '0' } } },
     good: { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' } } },

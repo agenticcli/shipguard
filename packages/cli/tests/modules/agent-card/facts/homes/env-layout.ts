@@ -29,7 +29,8 @@ export const ENV_LAYOUT_HOME: HomePart = {
   bad: {
     [`${P}/.github/workflows/zz-env.yml`]: BAD_FLOW,
     [`${P}/.claude/settings.local.json`]: J({ env: { ZZ_LAYER: 'one' } }),
-    [`${HOME}/.claude/settings.json`]: J({ env: { ZZ_LAYER: 'two' }, apiKeyHelper: 'zzzz9999zzzz9999zzzz9999zzzz9999' }),
+    [`${HOME}/.claude/settings.json`]: J({ env: { ZZ_LAYER: 'two', DISABLE_AUTOUPDATER: '0' }, apiKeyHelper: 'zzzz9999zzzz9999zzzz9999zzzz9999', autoUpdatesChannel: 'latest' }),
+    [`${HOME}/.codex/config.toml`]: 'check_for_update_on_startup = false\n',
     [`${HOME}/.bashrc`]: 'export ZZ_API_TOKEN=zzzz9999zzzz9999zzzz\n',
     [`${P}/Dockerfile`]: 'ENV ZZ_SECRET_KEY=zzzz9999zzzz9999zzzz\n',
     [`${P}/docker-compose.yml`]: 'services:\n  a:\n    environment:\n      - ZZ_PASSWORD=zzzz9999zzzz\n',
@@ -37,7 +38,8 @@ export const ENV_LAYOUT_HOME: HomePart = {
   clean: {
     [`${P}/.github/workflows/zz-env.yml`]: CLEAN_FLOW,
     [`${P}/.claude/settings.local.json`]: J({ env: { ZZ_LAYER: 'one' } }),
-    [`${HOME}/.claude/settings.json`]: J({ env: { ZZ_LAYER: 'one' }, apiKeyHelper: '/usr/local/bin/zz-fetch-key' }),
+    [`${HOME}/.claude/settings.json`]: J({ env: { ZZ_LAYER: 'one', DISABLE_AUTOUPDATER: '1' }, apiKeyHelper: '/usr/local/bin/zz-fetch-key', autoUpdatesChannel: 'stable' }),
+    [`${HOME}/.codex/config.toml`]: 'check_for_update_on_startup = true\n',
     [`${HOME}/.bashrc`]: 'export ZZ_API_TOKEN="$(zz-get-token)"\nexport ZZ_MODE=fast\n',
     [`${P}/Dockerfile`]: 'ARG ZZ_SECRET_KEY\n',
     [`${P}/docker-compose.yml`]: 'services:\n  a:\n    environment:\n      - ZZ_PASSWORD=${ZZ_PASSWORD}\n',
@@ -56,5 +58,8 @@ export const ENV_LAYOUT_HOME: HomePart = {
     'env.workflow-action-not-pinned': { bad: 'true', clean: 'false' },
     'env.workflow-token-scope-broad': { bad: 'true', clean: 'false' },
     'key.api-key-helper-literal': { bad: 'true', clean: 'false' },
+    'plugin.claude-auto-update-disabled': { bad: 'false', clean: 'true' },
+    'plugin.claude-update-channel': { bad: 'latest', clean: 'stable' },
+    'plugin.codex-update-check': { bad: 'false', clean: 'true' },
   },
 }

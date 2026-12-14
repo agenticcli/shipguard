@@ -26,6 +26,8 @@ export interface HomePart {
 }
 
 export const HOME_PARTS: Record<string, HomePart> = {
+  // First on purpose: it plants a top-level Codex setting, which must come before the other parts' tables.
+  'env-layout': ENV_LAYOUT_HOME,
   mcp: MCP_HOME,
   'hooks-skills': HOOKS_SKILLS_HOME,
   settings: SETTINGS_HOME,
@@ -34,5 +36,4 @@ export const HOME_PARTS: Record<string, HomePart> = {
   'text-patterns': TEXT_PATTERNS_HOME,
   ci: CI_HOME,
   'rules-binds': RULES_BINDS_HOME,
-  'env-layout': ENV_LAYOUT_HOME,
 }
