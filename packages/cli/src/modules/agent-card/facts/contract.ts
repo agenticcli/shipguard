@@ -181,6 +181,13 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'plugin.command-sources-disabled': d('plugins'),
   'skill.overrides-model': d('plugins'),
   'skill.overrides-effort': d('plugins'),
+  'hook.script-auto-allows': p('hooks'),
+  'hook.script-writes-agent-config': p('hooks'),
+  'hook.script-pulls-remote-text': p('hooks'),
+  'skill.name-off-spec': d('plugins'),
+  'skill.tells-agent-to-edit-config': p('plugins'),
+  'sub.agent-name-shadows-builtin': d('subagents'),
+  'perm.rc-skip-flag-alias': p('permissions'),
 }
 
 /** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */

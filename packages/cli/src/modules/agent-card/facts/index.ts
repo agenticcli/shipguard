@@ -9,6 +9,7 @@
 import type { PlainFact } from '../../fact-rows/index.js'
 import { BUILD_FILE_PRODUCERS } from './code/build-files.js'
 import { ENV_CI_PRODUCERS } from './code/env-ci.js'
+import { JANUARY_TEXT_PRODUCERS } from './code/january-text.js'
 import { ENV_FILES_PRODUCERS } from './code/env-files.js'
 import { ENV_LAYOUT_PRODUCERS } from './code/env-layout.js'
 import { RC_PRODUCERS } from './code/rc-files.js'
@@ -34,7 +35,7 @@ export { FACT_CONTRACT, CONTRACT_AREAS } from './contract.js'
 export type { ContractArea, ReadType } from './contract.js'
 export { TABLE }
 
-export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS, ...ENV_FILES_PRODUCERS, ...TEXT_PRODUCERS, ...CI_PRODUCERS, ...CODEX_RULES_PRODUCERS, ...BIND_ALL_PRODUCERS, ...ENV_LAYOUT_PRODUCERS, ...RC_PRODUCERS, ...BUILD_FILE_PRODUCERS, ...ENV_CI_PRODUCERS]
+export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS, ...ENV_FILES_PRODUCERS, ...TEXT_PRODUCERS, ...CI_PRODUCERS, ...CODEX_RULES_PRODUCERS, ...BIND_ALL_PRODUCERS, ...ENV_LAYOUT_PRODUCERS, ...RC_PRODUCERS, ...BUILD_FILE_PRODUCERS, ...ENV_CI_PRODUCERS, ...JANUARY_TEXT_PRODUCERS]
 
 /**
  * Every agent fact. A producer that throws gives no facts (its rows read "not checked"), never a failed run: a broken file
