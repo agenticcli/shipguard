@@ -7,6 +7,7 @@
 import { posix } from 'node:path'
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { readInsideProject } from '../../axes.js'
+import { KEY_FILE_PATHS } from '../../cred-presence.js'
 import { splitWords } from '../../launch-forms.js'
 import type { FactInputs, FactProducer } from '../inputs.js'
 import { launchesAgentWithSkipFlag, logicalLines } from './startup-ci.js'
@@ -56,6 +57,23 @@ function hookScriptPath(command: string, projectRoot: string): string | null {
   return rel === '' || rel.startsWith('/') ? null : posix.join(projectRoot, rel)
 }
 
+const KEY_SUFFIX = /\.(?:pem|key|p12|pfx|ppk|jks|keystore)$/
+const SSH_KEY_NAME = /^id_(?:rsa|dsa|ecdsa|ed25519)/
+
+/**
+ * A project path that is an env file or a key file by name (any `.env*` name, the listed key files, private key suffixes).
+ * Such a file is never opened, whatever names it: the answer is "not checked", not a read.
+ */
+export function isEnvOrKeyPath(rel: string): boolean {
+  const lower = rel.toLowerCase()
+  const base = lower.split('/').pop() ?? ''
+  if (base.startsWith('.env') || KEY_SUFFIX.test(base) || SSH_KEY_NAME.test(base)) return true
+  return KEY_FILE_PATHS.some((e) => {
+    const p = e.rel.toLowerCase()
+    return e.kind === 'directory' ? lower.startsWith(`${p}/`) || lower.includes(`/${p}/`) : lower === p || lower.endsWith(`/${p}`)
+  })
+}
+
 interface ScriptRead { texts: string[]; complete: boolean }
 const hookCache = new WeakMap<FactInputs, ScriptRead>()
 
@@ -73,6 +91,7 @@ function readHookScripts(i: FactInputs): ScriptRead {
     const abs = hookScriptPath(command, i.projectRoot)
     if (abs === null || seen.has(abs)) continue
     seen.add(abs)
+    if (isEnvOrKeyPath(posix.relative(i.projectRoot, abs))) { res.complete = false; continue }
     if (seen.size > MAX_HOOK_SCRIPTS) { res.complete = false; break }
     const t = readInsideProject(i.reader, i.projectRoot, abs)
     if (t.state === 'ok') res.texts.push(t.text)

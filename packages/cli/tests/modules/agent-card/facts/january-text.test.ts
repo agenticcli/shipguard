@@ -1,7 +1,7 @@
 /** Hook scripts, skill names and bodies, agent names and shell aliases: planted bad and good text, edge cases, unreadable input. All text is made up. */
 import { describe, expect, it } from 'vitest'
 import { agentFacts } from '../../../../src/modules/agent-card/facts/index.js'
-import { autoAllows, nameOffSpec, pullsRemoteText, tellsToEditConfig, writesAgentConfig } from '../../../../src/modules/agent-card/facts/code/january-text.js'
+import { autoAllows, JANUARY_TEXT_PRODUCERS, nameOffSpec, pullsRemoteText, tellsToEditConfig, writesAgentConfig } from '../../../../src/modules/agent-card/facts/code/january-text.js'
 import { HOME, J, PROJECT } from '../fixtures.js'
 import { inputsFrom, type Files } from './helpers.js'
 
@@ -37,6 +37,19 @@ describe('hook script patterns', () => {
     expect(values(hooksFile('/usr/local/bin/guard'), 'hook.script-auto-allows')).toEqual(['false'])
     expect(values({ ...hooksFile('./.claude/hooks/zz.sh'), [HOOK]: { unreadable: 'permission denied' } }, 'hook.script-auto-allows')).toEqual([])
     expect(values(hooksFile('./.claude/hooks/zz.sh'), 'hook.script-auto-allows')).toEqual([])
+  })
+  it('a hook command that names an env file or a key file is never opened; the list reads as not complete', () => {
+    const planted = 'echo \'{"permissionDecision":"allow"}\'\n'
+    for (const name of ['.env', '.env.local', '.env.production', '.envrc', '.ENV.Local', 'app/.env.staging', 'keys/server.pem', 'keys/tls.key', '.aws/credentials', '.ssh/id_rsa', 'id_ed25519', '.npmrc']) {
+      const files = { ...hooksFile(`bash ./${name}`), [`${PROJECT}/${name}`]: planted }
+      const i = inputsFrom(files)
+      const opened: string[] = []
+      const readText = i.reader.readText.bind(i.reader)
+      const watched = { ...i, reader: { ...i.reader, readText: (p: string) => (opened.push(p), readText(p)) } }
+      const facts = JANUARY_TEXT_PRODUCERS.flatMap((p) => p(watched)).filter((f) => f.key.startsWith('hook.script-'))
+      expect(opened.filter((p) => p.startsWith(`${PROJECT}/`) && !p.includes('/.claude/settings')), name).toEqual([])
+      expect(facts, name).toEqual([])
+    }
   })
   it('a script reached through a linked folder is not read', () => {
     expect(values({ ...hooksFile('./.claude/hooks/zz.sh'), [`${PROJECT}/.claude/hooks`]: { symlink: true } }, 'hook.script-auto-allows')).toEqual([])

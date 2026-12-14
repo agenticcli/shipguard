@@ -87,7 +87,8 @@ beforeAll(() => {
   put(join(project, 'docker-compose.yml'), 'services: {}\n')
   put(join(home, '.zshenv'), '# made up\n')
   put(join(home, '.bashrc'), '# made up\n')
-  put(join(project, '.claude', 'settings.local.json'))
+  // A hook that names an env file: the file must never be opened, whatever the hook command is.
+  put(join(project, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'bash ./.env.local' }] }] } }))
   put(join(project, '.claude', 'agents', 'a.md'), '---\nname: a\n---\nmade up\n')
   put(join(project, '.claude', 'skills', 's', 'SKILL.md'), '---\nname: s\n---\nmade up\n')
   put(join(project, '.claude', 'commands', 'c.md'), 'made up\n')
