@@ -112,9 +112,11 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
     })))
   }
 
-  const layerBase = { id: 'permissions.policy-layer', dimension: 'permissions', practice: 'See the organization policy layer', basis: 'direct' } as const
-  if (agents.length === 0) out.push(noAgents(layerBase))
-  else out.push(agents.some((a) => a.managedLayer === 'not-visible') ? notRun(layerBase, REASON.notSeen) : ran(layerBase))
+  // The policy layer is a note, never counted: a layer that is delivered by a server or a device cannot be seen from disk, so the run
+  // can only say it may exist. It can never be "not followed". Said only when an agent's layer was not visible.
+  if (agents.some((a) => a.managedLayer === 'not-visible')) {
+    out.push({ id: 'permissions.policy-layer', dimension: 'permissions', practice: 'An organization policy layer may apply that this run cannot see', basis: 'direct', ran: true, note: true })
+  }
 
   const anyBase = { id: 'permissions.run-anything', dimension: 'permissions', practice: 'No always-allow rule that runs any program', basis: 'direct' } as const
   if (agents.length === 0) out.push(noAgents(anyBase))

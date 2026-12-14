@@ -65,6 +65,8 @@ function areaLines(d: ReportDimension, findings: ReportFinding[], width: number)
     out.push(...wrapText(`${SEV[f.severity]} ${confidenceText(f.confidenceLevel, f.confidence)}${note}  ${f.title}`, width, 2, 8))
     if (f.fix !== null) out.push(...wrapText(`fix: ${f.fix}`, width, 8, 13))
   }
+  // A note that fired is said by its words (it is never counted).
+  for (const c of d.checks.filter((x) => x.status === 'note')) out.push(...wrapText(`Note: ${c.practice}`, width, 2, 4))
   for (const n of d.notChecked) {
     const what = n.reason === REASON.rulebookNotLoaded && n.checks > 0 ? `${n.reason}, ${n.checks} checks` : n.file !== undefined ? `${n.reason} ${n.file}` : n.reason
     out.push(...wrapText(`Not checked: ${what}`, width, 2, 4))
