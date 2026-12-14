@@ -257,6 +257,23 @@ describe('no transcript text leaves the history files', () => {
     expect(findLeaks('history', out, { secrets: secretSeeds() })).toEqual([])
   })
 
+  it('seeded secrets typed as the first word of an allow rule never reach the screen, the JSON or the findings file', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    // A rule label is `Bash(<first word>)`: a word that has the shape of a key is dropped, never shown.
+    const seeds = secretSeeds().filter((s) => /^[A-Za-z0-9_.-]+$/.test(s.value))
+    expect(seeds.length).toBeGreaterThan(3)
+    put(sb, '.claude/settings.json', J({ permissions: { allow: ['Read', 'Bash(zzprog *)', ...seeds.map((s) => `Bash(${s.value} --flag)`), ...seeds.map((s) => `Bash(${s.value}:*)`)] } }))
+    plantBadHistory(sb)
+    const r = await run(sb, true)
+    expect(r.uvg.read).toBe(true)
+    // The plain rules are still judged; the key-shaped ones are not listed.
+    expect(r.uvg.allowRules?.neverUsed.sort()).toEqual(['Bash(python3)', 'Bash(zzprog)', 'Read'])
+    const file = readFileSync(join(sb.project, '.shipguard', 'agents-report.json'), 'utf8')
+    const out = r.text + J(r.uvg) + J(r.paid) + file
+    expect(findLeaks('allow-rule', out, { secrets: seeds })).toEqual([])
+  })
+
   it('the built command: not on screen, not in the JSON, not in the findings file, not in any request', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)

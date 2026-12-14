@@ -2,8 +2,8 @@
  * modules/install-guard: facts about how tool servers, hooks and project packages are installed and started.
  *
  * Static only. Files are read as text and parsed in memory: nothing is run, no registry is asked, no package is looked up.
- * `.npmrc` is a key file and is never opened, so npm's own install settings are not read (the facts that need them give no
- * answer for an npm project). Facts are yes/no; no command, package name, version or script text ever leaves this file.
+ * `.npmrc` and `bunfig.toml` are key files and are never opened, so npm's and bun's own install settings are not read (the facts
+ * that need them give no answer for an npm or bun project). Facts are yes/no; no command, package name, version or script text ever leaves this file.
  * Which answer is bad lives in the served rows, never here.
  */
 import type { PlainFact } from '../fact-rows/index.js'
@@ -120,16 +120,15 @@ function releaseAge(i: FactInputs): PlainFact[] {
   const { pkg } = project(i)
   if (!pkg) return []
   const ws = fileText(i, 'pnpm-workspace.yaml')
-  const bun = fileText(i, 'bunfig.toml')
   const kind = (n: string): string => i.reader.pathKind(`${i.projectRoot}/${n}`)
   const pm = typeof pkg['packageManager'] === 'string' ? pkg['packageManager'] : ''
   const isPnpm = ws !== null || kind('pnpm-lock.yaml') === 'file' || pm.startsWith('pnpm@') || obj(pkg['pnpm']) !== null
-  const isBun = bun !== null || kind('bun.lock') === 'file' || kind('bun.lockb') === 'file' || pm.startsWith('bun@')
+  // bunfig.toml can hold registry tokens, so it is a key file and is never opened: a bun project's own setting is not read.
+  const isBun = kind('bunfig.toml') !== 'missing' || kind('bun.lock') === 'file' || kind('bun.lockb') === 'file' || pm.startsWith('bun@')
   if (!isPnpm && !isBun) return []
   const inPkg = Number(obj(pkg['pnpm'])?.['minimumReleaseAge']) > 0
   const inWs = typeof ws === 'string' && /^minimumReleaseAge:\s*[1-9]/m.test(ws)
-  const inBun = typeof bun === 'string' && /^\s*minimumReleaseAge\s*=\s*[1-9]/m.test(bun)
-  return yesNo('install.release-age.set', inPkg || inWs || inBun, ws !== 'unreadable' && bun !== 'unreadable')
+  return yesNo('install.release-age.set', inPkg || inWs, ws !== 'unreadable' && !isBun)
 }
 
 /** Every dependency spec of the project, or null when the file lists no dependencies at all. */

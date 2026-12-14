@@ -15,6 +15,7 @@ import type { PlainFact } from '../fact-rows/index.js'
 import type { FactInputs, FactProducer, RawServer } from '../agent-card/facts/inputs.js'
 import { hasInvisible } from '../agent-card/facts/code/startup-instr.js'
 import { isEnvOrKeyPath } from '../agent-card/cred-presence.js'
+import { readInsideProject } from '../agent-card/axes.js'
 
 const MAX_TEXTS = 500
 const MAX_TEXT_CHARS = 20_000
@@ -173,7 +174,8 @@ function gather(i: FactInputs): Gathered {
   const sources = sourceFilesOf(i, i.servers.items)
   if (sources.skipped) g.complete = false
   for (const abs of sources.files) {
-    const t = i.reader.readText(abs)
+    // A link in any folder above the file is never followed: it reads as a link (not checked).
+    const t = readInsideProject(i.reader, i.projectRoot, abs)
     if (t.state === 'missing') continue
     if (t.state !== 'ok') { g.complete = false; continue }
     for (const lit of literalsOf(t.text)) {

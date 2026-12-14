@@ -73,6 +73,7 @@ export const KEY_FILE_PATHS: readonly KeyFileEntry[] = [
   project('env-file', '.env.production'),
   project('env-file', '.envrc'),
   project('npm', '.npmrc'),
+  project('bun', 'bunfig.toml'),
 ]
 
 const KEY_SUFFIX = /\.(?:pem|key|p12|pfx|ppk|jks|keystore)$/
