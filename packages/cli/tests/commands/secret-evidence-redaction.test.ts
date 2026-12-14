@@ -16,7 +16,7 @@
  * Every secret is assembled from fragments at runtime so this source file holds no
  * scannable key. DISCIPLINE: behavioral test.
  */
-import { spawnSync, execSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -25,12 +25,13 @@ import { dirname, resolve, join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { keyFindingIdentity, loadOrCreateSalt } from '../../src/core/history/finding-key.js'
+import { buildVariant } from '../helpers/recorded-cli.js'
 
 const require = createRequire(import.meta.url)
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const pkgRoot = resolve(__dirname, '../../')
-const distCli = resolve(pkgRoot, 'dist/cli.js')
+let distCli = resolve(pkgRoot, 'dist/cli.js')
 
 const SECRETS = {
   stripe: 'sk_' + 'live_Zq8vKm3RtY7pLd2WxN5bHc4J',
@@ -111,7 +112,8 @@ function distIsStale(): boolean {
 beforeAll(() => {
   // Rebuild when dist is missing OR older than any source/rule file — a stale binary would
   // let this test pass or fail against code that is not the code under review.
-  if (distIsStale()) execSync('npx tsup', { cwd: pkgRoot, stdio: 'inherit' })
+  // A stale build is rebuilt into this test's own folder: the shared dist/ is never rewritten while other test files use it.
+  if (distIsStale()) distCli = buildVariant('dev', 'secret-evidence-redaction')
 
   root = mkdtempSync(join(tmpdir(), 'shipguard-redaction-'))
   project = join(root, 'project')

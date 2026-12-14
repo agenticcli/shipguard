@@ -18,17 +18,18 @@ describe('Free agent checks', () => {
     expect(h.module.built).toBe(false)
     expect(h.getSetup()).toBeUndefined()
   })
-  it('keeps the counts and only the unpinned-package fact; no Pro fact, no server list, no user-level line', async () => {
+  it('keeps the counts and the plain facts of the project files; no server list, no user-level line', async () => {
     const h = createFreeAgentChecks({ built: true })
     expect(h.module.token).toBeUndefined()
     await h.module.collect!(ctx)
     const s = h.getSetup()!
-    expect(s.rows).toEqual([{ id: 'mcp.unpinned-package|.mcp.json|mcpServers.db', kind: 'mcp.unpinned-package', file: '.mcp.json', key: 'mcpServers.db', value: 'npx mcp-db', tier: 'free' }])
+    expect(s.rows.map((r) => r.kind).sort()).toEqual(['claude.hooks.disabled', 'claude.permissions.bypass', 'mcp.unpinned-package'])
+    expect(s.rows.find((r) => r.kind === 'mcp.unpinned-package')).toEqual({ id: 'mcp.unpinned-package|.mcp.json|mcpServers.db', kind: 'mcp.unpinned-package', file: '.mcp.json', key: 'mcpServers.db', value: 'npx mcp-db' })
     expect(s.set.counts).toEqual({ settings: 1, skills: 0, plugins: 0, mcpFiles: 1, instructions: 0 })
     const text = s.lines.join('\n')
     expect(text).toContain('MCP server runs a package with no pinned version')
-    expect(text).not.toMatch(/bypass|hooks|credential|MCP servers:|on this machine|hunter2/)
-    expect(setupJson(s, null, 'none').factRows).toHaveLength(1)
+    expect(text).not.toMatch(/credential|MCP servers:|on this machine|hunter2/)
+    expect(setupJson(s, null, 'none').factRows).toHaveLength(3)
   })
 })
 
@@ -40,22 +41,22 @@ describe('Free allow-any-shell fact', () => {
   }
   it('a bare Bash or Bash(*) allow rule is shown in Free; a scoped rule is not', async () => {
     const s = await run({ permissions: { allow: ['Bash(*)', 'Read'] } })
-    expect(s.rows.map((r) => [r.kind, r.value, r.tier])).toEqual([['claude.permissions.allow-all', 'Bash', 'free']])
+    expect(s.rows.map((r) => [r.kind, r.value])).toEqual([['claude.permissions.allow-all', 'Bash']])
     expect(s.lines.join('\n')).toContain('allow every use of a tool')
     expect((await run({ permissions: { allow: ['Bash(git status)'] } })).rows).toEqual([])
   })
-  it('the other Claude facts stay Pro: bypass is not shown in Free', async () => {
-    expect((await run({ permissions: { defaultMode: 'bypassPermissions' } })).rows).toEqual([])
+  it('every plain fact is shown in Free: the code holds no plan map, Pro detail comes only from served rows', async () => {
+    expect((await run({ permissions: { defaultMode: 'bypassPermissions' } })).rows.map((r) => r.kind)).toEqual(['claude.permissions.bypass'])
   })
 })
 
 describe('Pro inventory facts', () => {
-  it('shows every tier, never a secret value, and the facts are part of the compared set', async () => {
+  it('shows every fact, never a secret value, and the facts are part of the compared set', async () => {
     const h = createAgentInventory({ built: true })
     await h.module.collect!(ctx)
     const s = h.getSetup([], [])!
-    expect(s.rows.map((r) => [r.kind, r.tier]).sort()).toEqual([
-      ['claude.hooks.disabled', 'pro'], ['claude.permissions.bypass', 'pro'], ['mcp.unpinned-package', 'free'],
+    expect(s.rows.map((r) => [r.kind]).sort()).toEqual([
+      ['claude.hooks.disabled'], ['claude.permissions.bypass'], ['mcp.unpinned-package'],
     ])
     expect(JSON.stringify(s)).not.toContain('hunter2')
     expect(s.set.facts.filter((f) => f.key.startsWith('fact|'))).toHaveLength(3)

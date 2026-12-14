@@ -34,7 +34,7 @@ npx --yes @agenticcli/shipguard@0.15.3 scan --strict
 ```
 
 - With `--strict`, exit 0 means the scan finished with no blocking finding, and exit 1 means a blocking finding or an unfinished scan. Exit 2 is a config error and exit 3 is a runtime error.
-- For machine-readable output add `--json` and read the `recommendation` field (`SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP`, `DO_NOT_SHIP`). Do not treat exit 0 alone as "safe" when `--strict` is off.
+- For machine-readable output add `--json` and read the `verdict.value` field, also available as `recommendation` (`SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP`, `DO_NOT_SHIP`). Do not treat exit 0 alone as "safe" when `--strict` is off.
 - Fix blocking findings (real keys) first, then re-run the scan. The re-run lists what is still there; it does not prove a fix. Report the warnings, without changing code for them unless asked.
 - Never run a `shipguard` program from inside the project folder (for example `./node_modules/.bin/shipguard`). Use the one on PATH or the pinned `npx` command above.
 
@@ -43,4 +43,7 @@ npx --yes @agenticcli/shipguard@0.15.3 scan --strict
 - The scan ran on their machine and no code was uploaded.
 - What was found, which files changed to fix it, and anything they must do themselves, such as rotating a leaked key.
 - If the scan prints an agent setup list or a change line (Pro), show it: it names the MCP servers, skills, settings and instruction files this repo's agents use, and what changed since the last scan. Free prints "agent setup not checked here" now and then.
+- Repeat the `Verified by rescan` line from the scan. A warning marked `agentFixable` is fixed only when the user asks, by changing the code, never by adding an ignore.
+- Do not add a `shipguard-ignore` comment to clear a critical finding. Ask the user.
+- Do not run `shipguard scan --machine` or `shipguard agent-inventory` yourself. A person runs them in their own terminal.
 - Product usage telemetry is on by default and has no code, paths or file contents. It is turned off with `shipguard telemetry disable`, `SHIPGUARD_TELEMETRY=0` or `DO_NOT_TRACK=1`.

@@ -8,6 +8,11 @@ describe('safeServerText', () => {
   it('passes plain text through', () => {
     expect(safeServerText('Cancelled. Stays active until the end.', 200)).toBe('Cancelled. Stays active until the end.')
   })
+  it('removes every invisible character the escape step knows (soft hyphen, invisible operators, fillers, line separator, supplement selectors)', () => {
+    for (const ch of ['­', '⁡', '⁤', '͏', 'ᅟ', 'ᅠ', 'ㅤ', 'ﾠ', '￹', '￻', ' ', '\u{E0100}']) {
+      expect(safeServerText(`a${ch}b`, 50)).toBe('a b')
+    }
+  })
   it('strips ANSI colour, cursor and OSC link escape sequences completely', () => {
     expect(safeServerText('a\u001b[31mred\u001b[0m b', 50)).toBe('a red b')
     expect(safeServerText('x\u001b]8;;https://evil.example\u0007link\u001b]8;;\u0007y', 50)).not.toMatch(/[\u001b\u0007]|evil/)

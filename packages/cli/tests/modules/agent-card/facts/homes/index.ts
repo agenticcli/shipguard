@@ -1,0 +1,30 @@
+/**
+ * The everything-bad home and its clean twin, one part per area. Each area file is edited by one owner only.
+ *
+ * A part plants files in the bad home and in the clean twin, and states, by hand, the value each fact key must read in
+ * both. Parts are merged: JSON files deep-merge, other text is joined. Codex TOML parts must use their own tables.
+ */
+import type { Files } from '../helpers.js'
+import { HOOKS_SKILLS_HOME } from './hooks-skills.js'
+import { MCP_HOME } from './mcp.js'
+import { PLUGINS_KEYS_HOME } from './plugins-keys.js'
+import { SETTINGS_HOME } from './settings.js'
+import { STARTUP_HOME } from './startup.js'
+
+export interface HomePart {
+  bad: Files
+  clean: Files
+  /** File modes (lstat) for planted files, by absolute path. */
+  badModes?: Record<string, number>
+  cleanModes?: Record<string, number>
+  /** Per fact key: the value read in the bad home and in the clean twin. Written by hand, never computed. */
+  expect: Record<string, { bad: string; clean: string }>
+}
+
+export const HOME_PARTS: Record<string, HomePart> = {
+  mcp: MCP_HOME,
+  'hooks-skills': HOOKS_SKILLS_HOME,
+  settings: SETTINGS_HOME,
+  startup: STARTUP_HOME,
+  'plugins-keys': PLUGINS_KEYS_HOME,
+}

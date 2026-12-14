@@ -76,11 +76,13 @@ describe('spawned CLI never attempts a telemetry send from tests', () => {
   it('spawnSync with no env option at all -> zero attempts', () => {
     reset()
     process.env.NODE_OPTIONS = nodeOpts()
+    let error: Error | undefined
     try {
-      spawnSync('node', [distCli, 'scan', project, '--json', '--quiet'], { cwd: project, encoding: 'utf-8' })
+      error = spawnSync('node', [distCli, 'scan', project, '--json', '--quiet'], { cwd: project, encoding: 'utf-8', timeout: 25_000, killSignal: 'SIGKILL' }).error
     } finally {
       delete process.env.NODE_OPTIONS
     }
+    expect(error, 'the scan did not end in time').toBeUndefined()
     expect(attempts()).toEqual([])
   }, 30_000)
 
@@ -88,7 +90,7 @@ describe('spawned CLI never attempts a telemetry send from tests', () => {
     reset()
     process.env.NODE_OPTIONS = nodeOpts()
     try {
-      execSync(`node ${distCli} scan ${project} --json --quiet`, { cwd: project, stdio: 'pipe' })
+      execSync(`node ${distCli} scan ${project} --json --quiet`, { cwd: project, stdio: 'pipe', timeout: 25_000, killSignal: 'SIGKILL' })
     } catch {
       // A nonzero scan exit is irrelevant here; only telemetry attempts are asserted.
     } finally {

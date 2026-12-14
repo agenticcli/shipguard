@@ -1,5 +1,6 @@
 import { Command, Option } from 'commander'
 import { existsSync, statSync } from 'node:fs'
+import { scanFolderAlive } from '../utils/cwd-guard.js'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ensureShipguardDirIgnored, refuseWrite, saveFailed, saveProblem } from '../utils/paths.js'
@@ -8,6 +9,8 @@ import { generateReport } from '../core/report.js'
 import { toSarif } from '../core/sarif.js'
 import { loadPolicy, PolicyFileError } from '../core/policy.js'
 import { isGitRepo } from '../core/git.js'
+import { visibleEscapes } from '../core/safe-text.js'
+import { readManifest } from '../core/manifest-read.js'
 import { logger } from '../utils/logger.js'
 import { goLink } from '../core/links.js'
 import {
@@ -37,6 +40,8 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
+import { scanAgentBlock } from '../modules/agent-card/reach-input.js'
+import { orderScanOutput } from '../modules/agent-card/screen.js'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
 import { allFixedLine, computeVerified, notCompared, readBaseline, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeBaseline, writeTracking } from '../core/tracking.js'
 import type { Verified } from '../core/tracking.js'
@@ -508,6 +513,44 @@ function checkScanPath(absPath: string): { code: 'PATH_NOT_FOUND' | 'PATH_NOT_A_
   return isDir ? null : { code: 'PATH_NOT_A_DIRECTORY', message: `Scan path is not a directory: ${absPath}` }
 }
 
+/** A name from package.json as shown in the header: hidden characters (line breaks, tab, ESC) as visible escapes, at most 80 characters, a cut ends in "…". */
+const HEADER_NAME_MAX = 80
+function shownName(name: string): string {
+  // One character at a time, in its shown form: the cut falls between whole characters, so an emoji (two UTF-16 units)
+  // and a visible escape such as \x1b are never split. The shown text is counted in characters, not UTF-16 units.
+  let full = ''
+  let prefix = ''
+  let count = 0
+  for (const ch of name) {
+    const unit = visibleEscapes(ch)
+    count += Array.from(unit).length
+    if (count > HEADER_NAME_MAX) return `${prefix}…`
+    full += unit
+    if (count <= HEADER_NAME_MAX - 1) prefix = full
+  }
+  return full
+}
+
+/**
+ * The name in the scan header. A name written in shipguard.policy.yml wins; with no policy file the default
+ * policy's placeholder name is never shown: use the package name, else the folder name.
+ */
+function headerName(cwd: string, policyName: string): string {
+  if (existsSync(join(cwd, 'shipguard.policy.yml'))) return policyName
+  // Guarded read: a linked, non-regular or oversized package.json is not opened (the reader warns once).
+  const text = readManifest(cwd, 'package.json')
+  if (text !== null) {
+    try {
+      const name = (JSON.parse(text) as { name?: unknown } | null)?.name
+      if (typeof name === 'string' && name.trim() !== '') return shownName(name.trim())
+    } catch {
+      // Fixed text on purpose: a parse error from the runtime repeats a piece of the file.
+      logger.debug('header name: package.json has no readable name')
+    }
+  }
+  return basename(cwd) || policyName
+}
+
 async function runScan(ctx: {
   cwd: string
   /** The folder the command was run from (before any chdir): the re-run command is relative to it. */
@@ -621,7 +664,7 @@ async function runScan(ctx: {
   // Print header (skip in machine-output and --quiet modes)
   if (!machineOutput && !quiet) {
     logger.divider()
-    logger.info(`ShipGuard — scanning ${policy.project.name}`)
+    logger.info(`ShipGuard — scanning ${headerName(cwd, policy.project.name)}`)
     logger.info(`Scan path: ${cwd}`)
     if (scanOptions.changedOnly && inGitRepo) {
       logger.info('Mode: changed files only')
@@ -1153,8 +1196,25 @@ async function runScan(ctx: {
     } catch (error) {
       // Loud. A failed report write never changes the verdict or the exit
       // code, but it is never swallowed either.
-      if (!saveProblem(error)) logger.error(`Report generation failed: ${error instanceof Error ? error.message : error}`)
+      // A folder that is gone is reported once, by the check just below, which ends the run.
+      if (!saveProblem(error) && scanFolderAlive(cwd)) logger.error(`Report generation failed: ${error instanceof Error ? error.message : error}`)
     }
+  }
+
+  // The folder being scanned was removed or moved during the scan: its result cannot be trusted. A runtime error (exit 3) with
+  // one plain line on stderr; no recommendation is printed, and --json gets the error object, never a result that reads as a pass.
+  if (!scanFolderAlive(cwd)) {
+    return failWith(
+      buildErrorEnvelope({
+        code: 'INTERNAL_ERROR',
+        message: 'The folder being scanned no longer exists (removed or moved during the scan), so the result is not trusted.',
+        cliVersion: CLI_VERSION,
+        runId: scanId,
+        cause: 'the scan folder disappeared while the scan ran',
+        fix: 'Run the scan again on a folder that stays in place',
+      }),
+      { startTime, projectDir: cwd, opts, policy },
+    )
   }
 
   // Warnings that carry a command go to stderr, one line each: stdout line 1 stays the verdict. The JSON
@@ -1193,7 +1253,7 @@ async function runScan(ctx: {
 
     // First-run write notice: ONCE, on stderr (stdout line 1 stays the verdict; not in --json/--sarif/--quiet)
     const isTTY = Boolean(process.stdout.isTTY)
-    const writeNotice = welcomeBanner()
+    const writeNotice = welcomeBanner(undefined, { policy, projectDir: cwd })
     if (writeNotice && !saveFailed()) process.stderr.write(`${writeNotice}\n`)
 
     // Free-to-Pro line (one shared 7-day counter per repo) and the first-Pro receipt: after the result, terminal only.
@@ -1259,7 +1319,9 @@ async function runScan(ctx: {
       columns: isTTY ? (process.stdout.columns ?? 100) : undefined,
       nothingToCheck: Boolean(result.coverage?.changed?.nothingToCheck),
     })
-    console.log(screen)
+    // The project agent block (when this project adds something an agent can use) prints above the result.
+    const agentBlock = await scanAgentBlock(cwd, homedir())
+    console.log(agentBlock.length > 0 ? orderScanOutput({ header: [], block: agentBlock, result: [screen] }).slice(1).join('\n') : screen)
 
     if (pitch.mark && pitch.lines.length > 0) markMoment(nctx, 'screenPitch', rk)
     if (receiptOut.length > 0 && acctId !== null) markMoment(nctx, 'receiptShown', acctId)

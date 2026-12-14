@@ -31,10 +31,13 @@ describe('scan folder removed while the scan runs', () => {
     mkdirSync(join(dir, 'src'), { recursive: true })
     writeFileSync(join(dir, 'package.json'), '{"name":"x"}')
     writeFileSync(join(dir, 'src', 'a.js'), 'const a = 1\n')
+    // Its own empty home: the run never reads this machine's real home (a signed-in login would make it wait on a token refresh).
+    const home = mkdtempSync(join(tmpdir(), 'sg-vanish-home-'))
+    dirs.push(home)
     const res = await spawnNode(distCli, ['scan', '--json'], {
       cwd: dir,
       timeoutMs: 20_000, // kills the child process group if the bug is back
-      env: { PATH: process.env.PATH, NODE_OPTIONS: `--require=${preload}`, SG_VANISH_DIR: dir },
+      env: { PATH: process.env.PATH, HOME: home, NODE_OPTIONS: `--require=${preload}`, SG_VANISH_DIR: dir },
     })
     expect(res.timedOut, 'scan hung after its folder was removed').toBe(false)
     expect(res.code).toBe(3)
