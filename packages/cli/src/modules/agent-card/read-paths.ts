@@ -55,7 +55,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: 'compose.yaml', use: 'read', what: 'environment and args entries are looked at for secrets typed in' },
   { scope: 'home', path: '.bashrc, .bash_profile, .profile, .zshrc, .zprofile', use: 'read', what: 'export lines are looked at for secrets typed in, and agent start lines for skip-checks flags (nothing from a line is kept or shown)' },
   { scope: 'home', path: '.zshenv', use: 'read', what: 'export lines are looked at for secrets typed in, and agent start lines for skip-checks flags (nothing from a line is kept or shown)' },
-  { scope: 'project', path: '<script named by a project hook setting>', use: 'read', what: 'a script inside the project that a hook runs is read for auto-allow output, writes to agent config and fetched text handed to the agent; at most 20 scripts' },
+  { scope: 'project', path: '<script named by a project hook setting>', use: 'read', what: 'a script inside the project that a hook runs is read for auto-allow output, writes to agent config and fetched text handed to the agent; at most 20 scripts; a name that is an env file or a key file is never opened' },
   { scope: 'project', path: 'root folder file names (example, secret-manager and secrets-note files)', use: 'listed', what: 'file names only; env files are never opened' },
   { scope: 'project', path: '.sops.yaml', use: 'listed', what: 'its name only: a secret manager is set up' },
   { scope: 'project', path: '.sops.yml', use: 'listed', what: 'its name only: a secret manager is set up' },
