@@ -130,16 +130,18 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(text).not.toMatch(/not rated/)
   })
 
-  it('few checks read, no file unreadable: rated on what ran, with the basis beside the rating; a raised minCoverage can refuse', () => {
+  it('few checks read, no file unreadable: rated on what ran, with the basis beside the rating; there is no coverage floor', () => {
     // Four of the five tool-server checks cannot run here: the launch of one server is not understood, so its version cannot be judged.
     const s = servers({ approvedWithoutAsking: true, servers: [{ name: 'made-up', versionNotFixed: false, launchUnknown: true, tokenTypedIn: false }] })
     const input = base({ localFacts: facts({ servers: s }) })
     const d1 = area(buildReport(input), 'mcp')
     expect(d1.rating).not.toBeNull()
     expect(d1.checked).toBeLessThan(d1.total)
-    const d = area(buildReport({ ...input, options: { minCoverage: 1 } }), 'mcp')
-    expect(d.rating).toBeNull()
-    expect(d.notRatedReason).toMatch(/fewer than 100%/)
+    expect(d1.rating).toBe(Math.floor((10 * d1.followed) / d1.checked))
+    // A coverage floor or a cap handed in as an option is not a thing any more: it changes nothing.
+    const stale = { ...input, options: { minCoverage: 1, highCap: 5 } } as unknown as typeof input
+    expect(area(buildReport(stale), 'mcp').rating).toBe(d1.rating)
+    expect(Object.keys(buildReport(input).options)).toEqual(['threshold'])
   })
 
   it('Codex full access with never-ask opens the mode check; asking or a narrower sandbox does not', () => {
@@ -149,13 +151,14 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(modeOf('workspace-write + never')).toBe(false)
   })
 
-  it('the high cap, when on, holds an area with a listed high finding at the cap; off gives no cap', () => {
+  it('an area with a listed high finding is rated followed divided by checked: no cap', () => {
     const f = facts({ agents: [agent({ mode: 'bypassPermissions' })] })
-    expect(area(buildReport(base({ localFacts: f })), 'permissions').rating).toBe(8)
-    expect(area(buildReport(base({ localFacts: f, options: { highCap: null } })), 'permissions').rating).toBe(8)
-    expect(area(buildReport(base({ localFacts: f, options: { highCap: 5 } })), 'permissions').rating).toBe(5)
-    // the cap never raises a rating and never applies without a high finding
-    expect(area(buildReport(base({ options: { highCap: 5 } })), 'permissions').rating).toBe(10)
+    const d = area(buildReport(base({ localFacts: f })), 'permissions')
+    expect(d.high).toBeGreaterThan(0)
+    expect(d.rating).toBe(8)
+    expect(d.rating).toBe(Math.floor((10 * d.followed) / d.checked))
+    const stale = base({ localFacts: f, options: { highCap: 5 } }) as unknown as ReturnType<typeof base>
+    expect(area(buildReport(stale), 'permissions').rating).toBe(8)
   })
 
   it('a finding below the threshold is uncovered: neither followed nor not followed, and not listed', () => {

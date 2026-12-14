@@ -9,12 +9,12 @@
  *   not checked  the check could not run (a fixed reason); it counts in the total and never in what ran
  * Every check starts at a named confidence (100 for a direct read, a named percent for a pattern); an eval measure replaces it.
  * The rating is floor(10 x followed / checked), where checked = followed + not followed. An area is not rated only when
- * nothing in it could be checked (minCoverage can raise that bar). There is no overall rating.
+ * nothing in it could be checked. No cap, no coverage floor. There is no overall rating.
  */
 import { NOT_APPLICABLE_REASONS, type RowShape } from '../fact-rows/engine.js'
 import { codeChecks, type CodeCheck, type InfoLine } from './checks.js'
 import { confidenceOf, type Basis } from './confidence.js'
-import { CHECK_START_CONFIDENCE, HIGH_CAP, MIN_COVERAGE, PATTERN_START_CONFIDENCE, RATING_MAX, REASON, THRESHOLD } from './constants.js'
+import { CHECK_START_CONFIDENCE, PATTERN_START_CONFIDENCE, RATING_MAX, REASON, THRESHOLD } from './constants.js'
 import { DIMENSIONS, dimensionDef, dimensionOfRow, rowBasis } from './dimensions.js'
 import { safeName, safeServed } from './text.js'
 import type {
@@ -29,7 +29,7 @@ interface Entry {
   finding?: ReportFinding
 }
 
-type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold' | 'minCoverage'>> & { highCap: number | null }
+type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold'>>
 
 function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<ReportInput['options']>['measures']>): { entry: Entry; notChecked?: { reason: string; file?: string } } {
   const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
@@ -167,18 +167,16 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
 
 const count = (list: ReportCheck[], s: CheckStatus, notes = false): number => list.filter((c) => c.status === s && (c.note === true) === notes).length
 
-function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, o: Resolved, capped: boolean, noChecks = 'no checks here'): { rating: number | null; reason?: string } {
+function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, noChecks = 'no checks here'): { rating: number | null; reason?: string } {
   if (d.total === 0) return { rating: null, reason: noChecks }
   const lowConfidence = `${d.uncovered} of ${d.total} checks under the confidence threshold`
   if (d.checked === 0) return { rating: null, reason: d.uncovered > 0 && d.uncovered >= d.notRun ? lowConfidence : 'no check ran' }
-  if (d.checked / d.total < o.minCoverage) return { rating: null, reason: `fewer than ${Math.round(o.minCoverage * 100)}% of the checks ran` }
-  const raw = Math.floor((RATING_MAX * d.followed) / d.checked)
-  return { rating: capped && o.highCap !== null ? Math.min(raw, o.highCap) : raw }
+  return { rating: Math.floor((RATING_MAX * d.followed) / d.checked) }
 }
 
 export function buildReport(input: ReportInput): Report {
   const opts = input.options ?? {}
-  const o: Resolved = { threshold: opts.threshold ?? THRESHOLD, minCoverage: opts.minCoverage ?? MIN_COVERAGE, highCap: opts.highCap === undefined ? HIGH_CAP : opts.highCap }
+  const o: Resolved = { threshold: opts.threshold ?? THRESHOLD }
   const measures = opts.measures ?? {}
   const pro = input.tier === 'pro'
 
@@ -232,12 +230,11 @@ export function buildReport(input: ReportInput): Report {
     }
     const checked = followed + notFollowed
     const total = checked + uncovered + notRun
-    const capped = mine.some((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed')
     // A Pro area with no row and no check here: the rulebook did load (a run without it is "rulebook not loaded" below) and has nothing for this area.
-    const r = rate({ followed, checked, uncovered, notRun, total }, o, capped, def.tier === 'pro' ? REASON.noChecksLoaded : undefined)
-    // What the rating would be with every listed high-severity practice followed: the same rule, no cap, a pure derivation.
+    const r = rate({ followed, checked, uncovered, notRun, total }, def.tier === 'pro' ? REASON.noChecksLoaded : undefined)
+    // What the rating would be with every listed high-severity practice followed: the same rule, a pure derivation.
     const high = mine.filter((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed').length
-    const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }, o, false).rating
+    const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }).rating
     // A Pro area whose rulebook is not loaded has nothing rated: its code checks (if any) never stand in for the rows.
     const unrated = rulebookMissing && (def.tier === 'pro' || total === 0)
     // A rating rests on what was really checked. A file that could not be read does not hold the rating: the checks that ran
@@ -267,7 +264,7 @@ export function buildReport(input: ReportInput): Report {
   return {
     version: 1,
     tier: input.tier,
-    options: { threshold: o.threshold, minCoverage: o.minCoverage, highCap: o.highCap },
+    options: { threshold: o.threshold },
     dimensions,
     findings,
     upgrade: pro ? null : { ...(opts.proAreas !== undefined ? { areas: opts.proAreas } : {}), ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
