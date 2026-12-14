@@ -88,6 +88,8 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
       if (u) return u
       const cell = a.axes[axis]
       if (!cell.judged || cell.value === null) return { state: 'not-run', reason: REASON.notSeen }
+      // A program that runs unasked inside a sandbox that holds it is confined: its writes and network have their own cells.
+      if (axis === 'runPrograms' && cell.sandboxed === true) return { state: 'closed' }
       return cell.value === 'silent' ? { state: 'open' } : { state: 'closed' }
     })
     out.push(combine(states, base, (idx) => ({

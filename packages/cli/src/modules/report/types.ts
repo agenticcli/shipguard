@@ -22,7 +22,8 @@ export interface ReportAgent {
   /** The starting mode, or null when it has more than one answer or was not read. */
   mode: string | null
   managedLayer: 'read' | 'none-found' | 'not-visible'
-  axes: Record<AxisKey, { judged: boolean; value: CellValue | null }>
+  /** `sandboxed` is true only when the agent's own sandbox holds the run inside it, so a silent run there is not an open run. */
+  axes: Record<AxisKey, { judged: boolean; value: CellValue | null; sandboxed?: boolean }>
   /** Effective always-allow rules that run any program (the rule text; it is masked before it leaves the report). */
   runAnything: string[]
   /** Settings files of this agent that could not be read: every check they feed did not run. */

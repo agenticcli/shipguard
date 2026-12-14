@@ -129,10 +129,11 @@ describe('report wording', () => {
       }
     }
   })
-  it('two agents with open settings read "Claude Code and Codex run programs without asking"', async () => {
+  it('a title names only the agents that really run programs unasked: Codex in a workspace sandbox is left out', async () => {
     const sb = makeSandbox('demo')
     const text = JSON.stringify((await runInProcess(sb, { json: true })).json)
     expect(text).not.toMatch(/Claude Code, Codex (runs|starts|reads|writes|reaches)/)
-    expect(text).toContain('Claude Code and Codex run programs without asking')
+    expect(text).toContain('Claude Code runs programs without asking')
+    expect(text).not.toContain('Claude Code and Codex run programs without asking')
   })
 })
