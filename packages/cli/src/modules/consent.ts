@@ -39,16 +39,16 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     '~/.codex/config.toml, the MCP servers in ~/.claude.json and ~/.cursor/mcp.json. It reads only those files, shows setting names and file paths (never values), and sends nothing. Allow it? [y/N] ',
   'agent-reach-read':
     "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
-    'and the agent versions from their install links. It also opens your shell start-up files (~/.bashrc, ~/.bash_profile, ~/.profile, ~/.zshrc, ~/.zprofile, ~/.zshenv) ' +
-    'and the scripts inside your home skill folders (for unpinned installs and risky shell), and checks export values for keys typed in. ' +
+    'and the agent versions from their install links. It also opens your shell start-up files (~/.bashrc, ~/.bash_profile, ~/.profile, ~/.zshrc, ~/.zprofile, ~/.zshenv), ' +
+    'your git settings (~/.gitconfig, ~/.config/git/config) and the scripts inside your home skill folders (for unpinned installs and risky shell), and checks export values for keys typed in. ' +
     'Values are checked in memory and never kept, shown or sent: only a yes or no comes out. ' +
     'It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
     'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
   'session-history-read':
     "ShipGuard will now read all of your coding agent's saved session files (in ~/.claude/projects, a very large history only in part), " +
     'and it reads them again on every `shipguard agents` run, including --json runs, which never ask. ' +
-    'From each line it takes only the tool name, the tool server name, the skill name and the first word of each shell command (never the arguments), ' +
-    'plus permission and hook refusals, to count what you used and to compare it with what your settings allow. ' +
+    'From each line it takes only the tool name, the tool server name, the skill name, the sub-agent type name, the guard script name inside a hook command and the first word of each shell command (never the arguments), ' +
+    'plus permission and hook refusals, to count what you used and to compare it with what your settings allow. Full list: shipguard agents --what-it-reads. ' +
     'It may show counts and names: no message, command argument, path or file content is kept, shown or sent. ' +
     'Only counts are kept, in your project\'s findings file (no names are saved), and nothing is sent. Nothing leaves this machine. ' +
     'Allow? [y/N] ',

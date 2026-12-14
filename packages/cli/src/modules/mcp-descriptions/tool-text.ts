@@ -200,6 +200,8 @@ const yesNo = (key: string, hit: boolean, canSayFalse: boolean): PlainFact[] =>
   hit ? [{ kind: 'fact', key, value: 'true' }] : canSayFalse ? [{ kind: 'fact', key, value: 'false' }] : []
 
 export const toolTextFacts: FactProducer = (i) => {
+  // A linked folder above a source file is found by splitting the path on `/`; that misses Windows paths, so nothing is said there.
+  if (i.platform === 'win32') return []
   const g = gather(i)
   const out: PlainFact[] = []
   const anyServer = i.servers.items.length > 0
