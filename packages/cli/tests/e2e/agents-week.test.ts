@@ -63,6 +63,7 @@ describe('agents --week', () => {
     expect(look.comparison).not.toBeNull()
     expect(look.codex?.status).toBe('not-read-yet')
     const text = flat((await run(sb)).lines)
+    expect(text).toContain('Codex session history: not checked (the Codex session reader is not built yet')
     expect(text).toContain('Last 7 days: 1 session, 5 tool calls, 1 permission refusal, 1 hook refusal; tool calls up on the week before.')
     expect(text).toContain('Counts and names only.')
     expect(text).not.toMatch(/[–—]/)

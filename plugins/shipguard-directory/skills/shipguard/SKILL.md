@@ -12,7 +12,7 @@ ShipGuard is an open source CLI security scanner (Apache-2.0). It runs on this m
 Before you run `git push`, `git merge` or `gh pr merge`, commit your work, then run the check from the project folder:
 
 ```
-npx --yes @agenticcli/shipguard@0.16.2 gate --host claude
+npx --yes @agenticcli/shipguard@0.16.3 gate --host claude
 ```
 
 Always keep the `@agenticcli` scope and the version, because the unscoped npm package named `shipguard` is a different project. If `shipguard` is already installed on the PATH, `shipguard gate --host claude` does the same. Never run a `shipguard` program from inside the project folder (for example `./node_modules/.bin/shipguard`).
@@ -30,7 +30,7 @@ Never skip the check, use `--no-verify`, or add an ignore entry to get past a bl
 When the user asks to check the repo, or whether the app is safe to ship, scan from the project folder:
 
 ```
-npx --yes @agenticcli/shipguard@0.16.2 scan --strict
+npx --yes @agenticcli/shipguard@0.16.3 scan --strict
 ```
 
 - With `--strict`, exit 0 means the scan finished with no blocking finding, and exit 1 means a blocking finding or an unfinished scan. Exit 2 is a config error and exit 3 is a runtime error.
@@ -42,7 +42,7 @@ npx --yes @agenticcli/shipguard@0.16.2 scan --strict
 This skill relies on you running the check. A hook runs it by itself before every push, even if nobody remembers. After the first scan in a project, offer the user the hook. Only run this command if the user says yes, because it adds a hook to their project settings. You have no terminal to confirm in, so the command needs `--yes`; without it, it exits 2 with `CONFIRMATION_REQUIRED`:
 
 ```
-npx --yes @agenticcli/shipguard@0.16.2 setup --agent claude --yes
+npx --yes @agenticcli/shipguard@0.16.3 setup --agent claude --yes
 ```
 
 The same hook is also available as a Claude Code plugin from the AgenticCLI marketplace. The install lines are in the README.

@@ -123,6 +123,9 @@ describe('the module reads and computes only', () => {
   })
 
   it('the Codex reader is a typed stub that says it is not read yet', () => {
-    expect(readCodexSessions()).toEqual({ status: 'not-read-yet' })
+    const r = readCodexSessions()
+    expect(r.status).toBe('not-read-yet')
+    expect(r.reason).toMatch(/^Codex session history: not checked \(/)
+    expect(r.reason).not.toMatch(/[–—]/)
   })
 })

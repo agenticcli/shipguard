@@ -6,6 +6,8 @@
  */
 import type { CodexRead } from './types.js'
 
+export const CODEX_NOT_CHECKED = 'Codex session history: not checked (the Codex session reader is not built yet, so Codex use is not counted).'
+
 export function readCodexSessions(): CodexRead {
-  return { status: 'not-read-yet' }
+  return { status: 'not-read-yet', reason: CODEX_NOT_CHECKED }
 }

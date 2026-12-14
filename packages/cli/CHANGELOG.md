@@ -1,5 +1,10 @@
 # @agenticcli/shipguard
 
+## 0.16.3 - 2026-12-14
+
+- Added: `agents` reads more of your settings (more single switches shown as table lines), the hook scripts your settings launch, skill and agent names and text, and your shell aliases, for the same checks as before. It does not open your key files.
+- Changed: the weekly line now says "Codex session history: not checked" with the reason, because ShipGuard does not read Codex session history yet. Codex use is not counted, and no number is shown for it.
+
 ## 0.16.2 - 2026-12-14
 
 - Added: `shipguard agents` now reads the descriptions your tool servers carry, on disk only, and notes hidden characters, hidden markup, wording that tells the agent to ignore its rules, and descriptions that name a key or password path. It does not start any server.

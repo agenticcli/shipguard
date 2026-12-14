@@ -200,7 +200,8 @@ export interface WeekComparison {
   keyed: KeyedChange[]
 }
 
-/** The Codex reader is not built: this is what a caller gets so the report can say so. */
+/** The Codex reader is not built: this is what a caller gets so the report can say so, with the reason in plain words. */
 export interface CodexRead {
   status: 'not-read-yet'
+  reason: string
 }

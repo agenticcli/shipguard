@@ -30,7 +30,7 @@ shipguard scan --strict
 If `shipguard` is not installed, use the pinned package. Always keep the `@agenticcli` scope and the version, because the unscoped npm package named `shipguard` is a different project:
 
 ```
-npx --yes @agenticcli/shipguard@0.16.2 scan --strict
+npx --yes @agenticcli/shipguard@0.16.3 scan --strict
 ```
 
 - With `--strict`, exit 0 means the scan finished with no blocking finding, and exit 1 means a blocking finding or an unfinished scan. Exit 2 is a config error and exit 3 is a runtime error.

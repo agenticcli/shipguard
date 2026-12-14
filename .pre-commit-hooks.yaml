@@ -4,7 +4,7 @@
 - id: shipguard
   name: ShipGuard
   description: Local check for leaked keys, with warnings for routes, migrations, payment webhooks and deploy settings.
-  entry: npx -y @agenticcli/shipguard@0.16.2 scan --strict
+  entry: npx -y @agenticcli/shipguard@0.16.3 scan --strict
   language: system
   pass_filenames: false
   always_run: true

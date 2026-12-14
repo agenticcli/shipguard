@@ -11,6 +11,7 @@ import { hasConsent, recordConsent } from '../modules/consent.js'
 import { detectAgent } from '../core/telemetry.js'
 import { logger } from '../utils/logger.js'
 import { DEFAULT_LIMITS, compareWeeks, readCodexSessions, readSessions, summarizeWeek } from '../modules/session-history/index.js'
+import type { CodexRead } from '../modules/session-history/index.js'
 import type { ReadReport, SetupFacts, WeekComparison, WeekSummary } from '../modules/session-history/index.js'
 import type { SessionReader } from '../modules/session-history/index.js'
 
@@ -50,7 +51,7 @@ export interface Coverage {
 export type LookBack =
   | { status: 'no-consent'; reason: string; message: string }
   | { status: 'failed'; message: string }
-  | { status: 'no-data'; coverage: Coverage; codex: { status: 'not-read-yet' } }
+  | { status: 'no-data'; coverage: Coverage; codex: CodexRead }
   | {
     status: 'read'
     window: { since: string; until: string }
@@ -58,7 +59,7 @@ export type LookBack =
     thisWeek: WeekSummary
     lastWeek: WeekSummary | null
     comparison: WeekComparison | null
-    codex: { status: 'not-read-yet' }
+    codex: CodexRead
   }
 
 export interface LookBackResult {
@@ -170,7 +171,7 @@ export async function runLookBack(setup: SetupFacts, o: WeekOptions, deps: WeekD
     if (thisWeek.totals.sessions === 0) return { lookBack: { status: 'no-data', coverage, codex }, line: null, note: null }
     const window = { since: new Date(nowMs - 7 * DAY_MS).toISOString(), until: new Date(nowMs).toISOString() }
     const comparison = lastWeek !== null ? compareWeeks(thisWeek, lastWeek) : null
-    return { lookBack: { status: 'read', window, coverage, thisWeek, lastWeek, comparison, codex }, line: weekLine(thisWeek, lastWeek, coverage), note: null }
+    return { lookBack: { status: 'read', window, coverage, thisWeek, lastWeek, comparison, codex }, line: `${weekLine(thisWeek, lastWeek, coverage) ?? ''} ${codex.reason}`.trim(), note: null }
   } catch (err) {
     logger.debug(`agents --week: look-back failed: ${(err as Error).message}`)
     const message = 'Look-back not read: the session files could not be read.'
