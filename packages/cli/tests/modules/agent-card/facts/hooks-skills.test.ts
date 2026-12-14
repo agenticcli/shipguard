@@ -140,6 +140,30 @@ describe('skill facts', () => {
     expect(vals(skill('body', 'allowed-tools: Read, Grep\n'), 'skill.implicit-with-write-tools')).toEqual(['false'])
     expect(vals(skill('body', 'allowed-tools: &x Bash\n'), 'skill.implicit-with-write-tools')).toEqual([])
   })
+  it.each([
+    ['a bare Bash entry', 'allowed-tools: Bash\n', 'true'],
+    ['Bash among others', 'allowed-tools: Read, Grep, Bash\n', 'true'],
+    ['Bash with a star', 'allowed-tools: Bash(*)\n', 'true'],
+    ['Bash with a spaced star', 'allowed-tools: Read, Bash( * )\n', 'true'],
+    ['Bash with star colon star, quoted in a list', 'allowed-tools: [Read, "Bash(*:*)"]\n', 'true'],
+    ['a list on lines', 'allowed-tools:\n  - Read\n  - Bash\n', 'true'],
+    ['named commands only', 'allowed-tools: Read, Grep, Bash(git status:*), Bash(npm test:*)\n', 'false'],
+    ['a star inside a longer command', 'allowed-tools: Bash(git *)\n', 'false'],
+    ['no Bash at all', 'allowed-tools: Read, Grep\n', 'false'],
+    ['no allowed-tools line', 'description: made up\n', 'false'],
+    ['a longer tool name that starts with Bash', 'allowed-tools: Bashful, Bash2, MyBash\n', 'false'],
+  ])('skill-broad-tools: %s', (_name, fm, expected) => {
+    expect(vals(skill('body', fm), 'skill-broad-tools')).toEqual([expected])
+  })
+  it('skill-broad-tools says nothing when the list cannot be read for sure, and only looks at skills', () => {
+    expect(vals(skill('body', 'allowed-tools: &x Bash\n'), 'skill-broad-tools')).toEqual([])
+    const agentFile: Files = { [`${PROJECT}/.claude/agents/zz.md`]: '---\nname: zz\nallowed-tools: Bash\n---\nbody\n' }
+    expect(vals({ ...agentFile, ...skill('body', 'allowed-tools: Read\n') }, 'skill-broad-tools')).toEqual(['false'])
+  })
+  it('skill-broad-tools is true when one skill of several is broad', () => {
+    const two: Files = { ...skill('body', 'allowed-tools: Read\n'), [`${PROJECT}/.claude/skills/zy/SKILL.md`]: '---\nname: zy\nallowed-tools: Bash\n---\nbody\n' }
+    expect(vals(two, 'skill-broad-tools')).toEqual(['true'])
+  })
   it('skill.dir-link-escapes reads false when every folder was listed and no link was found', () => {
     expect(vals(skill('body'), 'skill.dir-link-escapes')).toEqual(['false'])
   })

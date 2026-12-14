@@ -8,12 +8,12 @@ import { CONTRACT_AREAS, contractKeyText, FACT_CONTRACT } from '../../../../src/
 
 describe('fact contract', () => {
   it('the key list is pinned', () => {
-    expect(Object.keys(FACT_CONTRACT).length).toBe(102)
-    expect(createHash('sha256').update(contractKeyText()).digest('hex')).toBe('a9df4234b77e2f802f00dc170f89fad85d42bceb4b7bd5ed2de09a8f7808793c')
+    expect(Object.keys(FACT_CONTRACT).length).toBe(103)
+    expect(createHash('sha256').update(contractKeyText()).digest('hex')).toBe('5f510b02a4af109d926a6e3bfb3ffb4e2a565bfa346ded43d88a9060b38d05ae')
   })
 
-  it('every key is dotted (the seven older one-word keys excepted), plain and has a known area and read type', () => {
-    const oneWord = new Set(['key-file-project-found', 'key-file-home-found', 'sandbox-unsandboxed-retry-open', 'sandbox-fail-open', 'hook-fetch-pipe', 'server-version-not-fixed', 'server-token-typed-in'])
+  it('every key is dotted (the eight one-word keys excepted), plain and has a known area and read type', () => {
+    const oneWord = new Set(['key-file-project-found', 'key-file-home-found', 'sandbox-unsandboxed-retry-open', 'sandbox-fail-open', 'hook-fetch-pipe', 'server-version-not-fixed', 'server-token-typed-in', 'skill-broad-tools'])
     for (const [key, e] of Object.entries(FACT_CONTRACT)) {
       expect(key).toMatch(oneWord.has(key) ? /^[a-z][a-z0-9-]*$/ : /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/)
       expect(key.length).toBeLessThanOrEqual(64)

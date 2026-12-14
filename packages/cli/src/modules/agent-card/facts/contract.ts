@@ -129,7 +129,7 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'plugin.part': d('plugins'),
   'plugin.bin-shadows-path': d('plugins'),
   'plugin.installed-commit-stale': d('plugins'),
-  // Older plain keys, given by agent-card/row-facts.ts (one word, no dot)
+  // One-word keys (no dot): the first seven are given by agent-card/row-facts.ts, the last by the skill producer
   'key-file-project-found': d('keys'),
   'key-file-home-found': d('keys'),
   'sandbox-unsandboxed-retry-open': d('sandbox'),
@@ -137,6 +137,7 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'hook-fetch-pipe': p('hooks'),
   'server-version-not-fixed': p('mcp'),
   'server-token-typed-in': p('mcp'),
+  'skill-broad-tools': p('plugins'),
 }
 
 /** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */
