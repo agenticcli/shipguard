@@ -414,7 +414,9 @@ export function buildCoverageJson(
     : { discovered: filesScanned, scanned: filesScanned, truncated: false, mode: 'full' }
   return {
     ...named,
-    complete: reasons.length === 0,
+    // Stop-class reasons only (the same set that makes `degraded` true): a note-class file (unknown binary, symlink) stays
+    // listed in `notScanned` with class "note" and does not make coverage incomplete, so complete:false never goes with proceed.
+    complete: reasons.every((r) => degradeClassOf(r.code) !== 'stop'),
     notScanned: buildNotScanned(coverage, reasons),
     ignoredTestValues,
   }

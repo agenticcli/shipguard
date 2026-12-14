@@ -111,7 +111,7 @@ describe('setupJson', () => {
 // A secret typed where a NAME or a package spec belongs must not reach any output; ordinary names stay as they are.
 describe('a key in a name or spec slot', () => {
   const everything = (s: ReturnType<typeof buildSetup>): string => JSON.stringify({ rows: s.rows, set: s.set, lines: s.lines })
-  const fact = (kind: Fact['kind'], key: string, value: string): Fact => ({ kind, file: '.mcp.json', key, value, tier: 'pro' })
+  const fact = (kind: Fact['kind'], key: string, value: string): Fact => ({ kind, file: '.mcp.json', key, value })
 
   it('a server named after a key: the name, the fact line, the screen line and the row key hold no part of it', () => {
     const key = fakeRealFormatKey('google')

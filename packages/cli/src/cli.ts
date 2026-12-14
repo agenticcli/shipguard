@@ -12,11 +12,13 @@ import { upgradeCommand } from './commands/upgrade.js'
 import { historyCommand } from './commands/history.js'
 import { hookCommand } from './commands/hook.js'
 import { setupCommand } from './commands/setup.js'
+import { agentsCommand } from './commands/agents.js'
 import { uninstallCommand } from './commands/uninstall.js'
 import { schemaCommand } from './commands/schema.js'
 import { feedbackCommand, rateCommand } from './commands/feedback.js'
 import { telemetryCommand } from './commands/telemetry.js'
-import { CLI_VERSION, sendLifecycleEvent, setGateKind } from './core/telemetry.js'
+import { CLI_VERSION, setGateKind } from './core/telemetry.js'
+import { installFirstRunPing } from './core/first-run-ping.js'
 import { announceSafeMode } from './core/telemetry-config.js'
 import { installStreamErrorHandlers, exitWhenDrained, emitError } from './utils/exit.js'
 import { installCiStderrPrefix } from './utils/ci-prefix.js'
@@ -110,12 +112,7 @@ program.hook('preAction', () => {
   const kind = process.env.SHIPGUARD_GATE_KIND
   if (kind) setGateKind(kind)
 })
-program.hook('preAction', async (_thisCommand, actionCommand) => {
-  // `gate` (also `gate --supports`) makes zero network calls: no first-run ping.
-  if (actionCommand.name() === 'gate') return
-  if (actionCommand.name() === 'telemetry' || actionCommand.parent?.name() === 'telemetry') return
-  await sendLifecycleEvent('cli_first_run', { cliVersion: CLI_VERSION }, { projectDir: process.cwd() })
-})
+installFirstRunPing(program)
 
 // Use exitOverride so that Commander errors throw instead of calling process.exit.
 // This lets us intercept unknown-command errors and emit a friendly message with
@@ -157,6 +154,7 @@ addSubcommand(ignoreCommand())
 addSubcommand(historyCommand())
 addSubcommand(hookCommand())
 addSubcommand(setupCommand())
+addSubcommand(agentsCommand())
 addSubcommand(uninstallCommand())
 addSubcommand(schemaCommand())
 addSubcommand(feedbackCommand())
@@ -211,7 +209,7 @@ function levenshtein(a: string, b: string): number {
 // The commands of 0.13. The six in NEW_COMMAND_NAMES (core/command-names.ts, one list for every command) are
 // registered by their own modules; a name here without a registered command answers UNKNOWN_COMMAND until then.
 const ALL_COMMAND_NAMES: readonly string[] = [
-  'scan', 'init', 'login', 'logout', 'history', 'hook', 'schema', 'feedback', 'rate', 'telemetry', 'help',
+  'scan', 'init', 'login', 'logout', 'history', 'hook', 'schema', 'feedback', 'rate', 'telemetry', 'help', 'agents',
   ...NEW_COMMAND_NAMES,
   ...MODULE_COMMAND_NAMES,
 ]

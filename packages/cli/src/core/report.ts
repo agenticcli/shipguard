@@ -1,5 +1,5 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises'
-import { dirname, basename, join } from 'node:path'
+import { dirname, basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Finding, ScanResult } from '@agenticcli/shared'
 import { effectiveRecommendation, VERDICT_WORDS } from './verdict.js'
@@ -275,17 +275,22 @@ export async function generateReport(
   }
 
   assertCwdAlive()
-  await mkdir(dir, { recursive: true })
-  await mkdir(join(dir, RUNS_SUBDIR), { recursive: true })
+  // Absolute paths from here on: a recursive mkdir of a RELATIVE path never ends when the working folder is removed
+  // right after the check above (it climbs and retries for ever). An absolute path cannot loop; the check after the
+  // writes then turns a removed folder into an error (exit 3) instead of a silently re-created tree.
+  const absDir = resolve(dir)
+  await mkdir(absDir, { recursive: true })
+  await mkdir(join(absDir, RUNS_SUBDIR), { recursive: true })
   // Run-scoped files first: the pointer must never name a file that does not exist yet.
   await Promise.all([
-    writeAtomic(runMdPath, mdContent),
-    writeAtomic(runJsonPath, jsonContent),
+    writeAtomic(resolve(runMdPath), mdContent),
+    writeAtomic(resolve(runJsonPath), jsonContent),
   ])
   await Promise.all([
-    writeAtomic(outputPath, mdContent),
-    writeAtomic(jsonPath, JSON.stringify(pointer, null, 2) + '\n'),
+    writeAtomic(resolve(outputPath), mdContent),
+    writeAtomic(resolve(jsonPath), JSON.stringify(pointer, null, 2) + '\n'),
   ])
+  assertCwdAlive()
 
   return { mdPath: outputPath, jsonPath, runMdPath, runJsonPath }
 }

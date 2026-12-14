@@ -72,7 +72,7 @@ describe('Codex config.toml facts', () => {
 })
 
 describe('MCP server facts', () => {
-  const free = (f: Array<{ tier: string; kind: string; value: string }>) => f.filter((x) => x.tier === 'free')
+  const free = (f: Array<{ kind: string; value: string }>) => f.filter((x) => x.kind === 'mcp.unpinned-package')
   it('npx and uvx without a pinned version are the Free fact', () => {
     const f = mcp({ mcpServers: {
       a: { command: 'npx', args: ['-y', '@acme/mcp-db'] },
@@ -81,7 +81,7 @@ describe('MCP server facts', () => {
       d: { command: 'npx', args: ['--package=mcp-x@^1.2.0', 'mcp-x'] },
     } })
     expect(free(f).map((x) => x.value)).toEqual(['npx @acme/mcp-db', 'npx mcp-files@latest', 'uvx mcp-server-git', 'npx mcp-x@^1.2.0'])
-    expect(f.every((x) => x.tier === 'free' && x.kind === 'mcp.unpinned-package')).toBe(true)
+    expect(f.every((x) => x.kind === 'mcp.unpinned-package')).toBe(true)
   })
   it('an exact version, a path, a URL, a binary or an unknown flag is not a fact', () => {
     expect(mcp({ mcpServers: {
@@ -102,7 +102,7 @@ describe('MCP server facts', () => {
       h: { type: 'http', url: 'https://x.example.com', headers: { Authorization: 'Bearer abc.def.ghi' } },
     } })
     expect(f.map((x) => x.key).sort()).toEqual(['mcpServers.h.headers.Authorization', 'mcpServers.s.args.--api-key', 'mcpServers.s.env.GITHUB_TOKEN'])
-    expect(f.every((x) => x.kind === 'mcp.inline-credential' && x.value === 'present' && x.tier === 'pro')).toBe(true)
+    expect(f.every((x) => x.kind === 'mcp.inline-credential' && x.value === 'present')).toBe(true)
     expect(JSON.stringify(f)).not.toMatch(/ghp_|sk-live|abc\.def/)
   })
   it('a pointer to a secret store or another variable, and an unset marker, is not an inline credential', () => {

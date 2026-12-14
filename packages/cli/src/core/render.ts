@@ -17,6 +17,7 @@ import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { goLink } from './links.js'
 import { isSafeMode } from './telemetry-config.js'
+import { telemetryState } from './telemetry.js'
 import type { Finding, ScanResult, Recommendation } from '@agenticcli/shared'
 import { effectiveRecommendation, VERDICT_WORDS } from './verdict.js'
 import { fixGuidance, firstSentence, orderFindings, realStacks, stackDisplayName } from './fix-guidance.js'
@@ -545,7 +546,10 @@ function getShipguardConfigDir(): string {
 /** The one shared write notice. */
 export const WRITE_NOTICE = 'wrote .shipguard/ (reports, history; ignored by git) and ~/.config/shipguard/ (usage-ping id)'
 
-export function welcomeBanner(configDir?: string): string {
+/** The write notice for a run with usage pings off: disk writes only, nothing about a usage ping. */
+export const WRITE_NOTICE_NO_PING = 'wrote .shipguard/ (reports, history; ignored by git) and ~/.config/shipguard/ (first-run marker)'
+
+export function welcomeBanner(configDir?: string, telemetry: { policy?: unknown; projectDir?: string } = {}): string {
   // Safe mode writes nothing under ~/.config: no marker, and no banner either.
   if (isSafeMode()) return ''
   const dir = configDir ?? getShipguardConfigDir()
@@ -562,7 +566,9 @@ export function welcomeBanner(configDir?: string): string {
     // Non-fatal: if we can't write the marker, just show the text every time
   }
 
-  return WRITE_NOTICE
+  // Usage pings are off (environment, `telemetry disable`, project policy): the notice still names what was written, but not a usage-ping id.
+  // The same decision the ping itself uses, so no id is named when none will be written.
+  return telemetryState({ configDir: dir, policy: telemetry.policy, projectDir: telemetry.projectDir }) === 'on' ? WRITE_NOTICE : WRITE_NOTICE_NO_PING
 }
 
 // ---------------------------------------------------------------------------

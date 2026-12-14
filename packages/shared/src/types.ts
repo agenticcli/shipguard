@@ -475,8 +475,8 @@ export interface AgentSetupReport {
   /** The one line that lists what the agent setup holds, the same words the screen and the hook text print. Absent for Free (it does not list). */
   list?: string
   facts: string[]
-  /** The exact agent-config facts (parsed settings and MCP files): never a secret value, never blocking. `tier` = who sees it. */
-  factRows: Array<{ id: string; kind: string; file: string; key: string; value: string; tier: 'free' | 'pro' }>
+  /** The exact agent-config facts (parsed settings and MCP files): never a secret value, never blocking. */
+  factRows: Array<{ id: string; kind: string; file: string; key: string; value: string }>
   change: string | null
   changeBasis: 'last-scan' | 'none'
 }

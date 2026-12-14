@@ -20,8 +20,8 @@ import { detectCi } from '../core/telemetry.js'
 import { logger } from '../utils/logger.js'
 import type { ConsentScope } from './types.js'
 
-const CONSENT_FILE = 'consent.json'
-const KEY_FILE = 'consent.key'
+export const CONSENT_FILE = 'consent.json'
+export const KEY_FILE = 'consent.key'
 const MAX_BYTES = 8 * 1024
 
 export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
@@ -31,7 +31,14 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
   'machine-settings-read':
     'ShipGuard can check a short fixed list of agent settings on this machine: your Claude Code settings (~/.claude/settings.json and the managed settings file), ' +
     '~/.codex/config.toml, the MCP servers in ~/.claude.json and ~/.cursor/mcp.json. It reads only those files, shows setting names and file paths (never values), and sends nothing. Allow it? [y/N] ',
+  'agent-reach-read':
+    "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
+    'and the agent versions from their install links. It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
+    'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
 }
+
+/** Scopes whose question waits as long as the person needs (a person ran the command and is reading it). */
+const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read'])
 
 export interface ConsentDeps {
   /** The config folder; default ~/.config/shipguard. */
@@ -41,8 +48,10 @@ export interface ConsentDeps {
   isTerminal?: () => boolean
   /** Ask the question and return the person's answer; null = no answer in time (counts as no, nothing is stored). */
   ask?: (question: string) => Promise<boolean | null>
-  /** How long the default question waits for an answer (default 20 s). */
+  /** How long the default question waits for an answer (default 20 s). Ignored for a scope that has no timeout. */
   timeoutMs?: number
+  /** Where the default question reads and writes (tests). Default: stdin and stderr. */
+  io?: { input: NodeJS.ReadableStream; output: NodeJS.WritableStream }
   /** Store a "no" so the same question is not asked again by a scan (default: not stored). */
   rememberDecline?: boolean
 }
@@ -106,26 +115,42 @@ export type RecordConsentResult = { ok: true } | { ok: false; reason: 'NOT_A_TER
 /** A question left unanswered this long is a "no" (a stuck run must not wait for ever on a question nobody sees). */
 export const ASK_TIMEOUT_MS = 20_000
 
-/** Ask on the terminal. Returns the answer, or null when nothing was answered in time (nothing is stored then). */
+/**
+ * Ask on the terminal. Returns the answer, or null when nothing was answered in time (nothing is stored then).
+ * `timeoutMs` null = wait without a limit; then a closed input or Ctrl-C counts as "no" so the question cannot hang.
+ */
 export async function askOnTerminal(
   question: string,
-  timeoutMs: number = ASK_TIMEOUT_MS,
+  timeoutMs: number | null = ASK_TIMEOUT_MS,
   io: { input: NodeJS.ReadableStream; output: NodeJS.WritableStream } = { input: process.stdin, output: process.stderr },
 ): Promise<boolean | null> {
   const rl = createInterface({ input: io.input, output: io.output })
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), timeoutMs)
+  const timer = timeoutMs === null ? null : setTimeout(() => ctl.abort(), timeoutMs)
   try {
+    if (timeoutMs === null) {
+      const closed = new Promise<boolean>((resolve) => rl.once('close', () => resolve(false)))
+      rl.once('SIGINT', () => rl.close())
+      const asked = rl.question(question).then(
+        (answer) => /^y(es)?$/i.test(answer.trim()),
+        (err: unknown) => {
+          // The question was cut short (input closed): that is a "no".
+          logger.debug(`consent question ended without an answer: ${err instanceof Error ? err.message : String(err)}`)
+          return false
+        },
+      )
+      return await Promise.race([asked, closed])
+    }
     const answer = await rl.question(question, { signal: ctl.signal })
     return /^y(es)?$/i.test(answer.trim())
   } catch (err) {
     if (ctl.signal.aborted) {
-      io.output.write(`\nNo answer in ${Math.round(timeoutMs / 1000)} seconds: counted as no.\n`)
+      io.output.write(`\nNo answer in ${Math.round((timeoutMs ?? 0) / 1000)} seconds: counted as no.\n`)
       return null
     }
     throw err
   } finally {
-    clearTimeout(timer)
+    if (timer !== null) clearTimeout(timer)
     rl.close()
   }
 }
@@ -136,7 +161,8 @@ const defaultIsTerminal = (): boolean => Boolean(process.stdin.isTTY) && Boolean
 export async function recordConsent(scope: ConsentScope, deps: ConsentDeps = {}): Promise<RecordConsentResult> {
   const isTerminal = deps.isTerminal ?? defaultIsTerminal
   if (!isTerminal()) return { ok: false, reason: 'NOT_A_TERMINAL' }
-  const answered = await (deps.ask ?? ((q) => askOnTerminal(q, deps.timeoutMs)))(CONSENT_QUESTIONS[scope])
+  const waitMs = NO_TIMEOUT_SCOPES.has(scope) ? null : (deps.timeoutMs ?? ASK_TIMEOUT_MS)
+  const answered = await (deps.ask ?? ((q) => askOnTerminal(q, waitMs, deps.io)))(CONSENT_QUESTIONS[scope])
   if (answered === null) return { ok: false, reason: 'TIMED_OUT' }
   const dir = deps.dir ?? getConfigDir()
   const at = new Date((deps.now ?? Date.now)()).toISOString()

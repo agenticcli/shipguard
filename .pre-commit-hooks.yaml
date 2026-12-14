@@ -3,8 +3,8 @@
 # so Node.js 20+ and network access for npx must already be available.
 - id: shipguard
   name: ShipGuard
-  description: Deterministic local check for secrets, auth, migrations, payments and deploy config.
-  entry: npx -y @agenticcli/shipguard@0.15.3 scan --strict
+  description: Local check for leaked keys, with warnings for routes, migrations, payment webhooks and deploy settings.
+  entry: npx -y @agenticcli/shipguard@0.16.0 scan --strict
   language: system
   pass_filenames: false
   always_run: true

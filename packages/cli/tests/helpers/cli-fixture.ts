@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawnNode, type SpawnResult } from './spawn-cli.js'
+import { killLiveGroups, spawnNode, type SpawnResult } from './spawn-cli.js'
 import { cleanPath } from '../../src/core/safe-text.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -47,11 +47,13 @@ export function mkTree(files: FileMap, opts: { git?: boolean } = {}): string {
 }
 
 export function cleanupTrees(): void {
+  // A child still running in a tree must not see its folder removed: end every live child first.
+  killLiveGroups()
   for (const d of trees.splice(0)) {
     try {
       rmSync(d, { recursive: true, force: true })
-    } catch {
-      /* best-effort temp cleanup */
+    } catch (err) {
+      console.warn(`cli-fixture: could not remove ${d}: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 }

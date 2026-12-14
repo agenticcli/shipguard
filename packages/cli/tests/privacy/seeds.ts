@@ -159,3 +159,34 @@ export function findLeaks(
 export function formatLeaks(leaks: Leak[]): string {
   return leaks.map((l) => `${l.channel}: ${l.kind} ${l.detail}`).join('\n')
 }
+
+/**
+ * Plugin record files of the home folder (read by the plugin facts): every secret seed planted in the fields a record can
+ * carry (a commit field, a source address, a token). Keyed by path below the home folder. No seed may reach any output.
+ */
+export function pluginRecordCarriers(): Record<string, string> {
+  const all = secretSeeds().filter((s) => !s.value.includes('\n'))
+  const plugins: Record<string, unknown> = {}
+  const markets: Record<string, unknown> = {}
+  for (const [n, s] of all.entries()) {
+    plugins[`seed-${n}@seed-market-${n}`] = [{ scope: 'user', installPath: `.claude/plugins/cache/seed-${n}`, gitCommitSha: s.value, token: s.value }]
+    markets[`seed-market-${n}`] = { source: { source: 'git', url: `https://example.com/${s.value}.git` }, autoUpdate: true, token: s.value }
+  }
+  return {
+    '.claude/plugins/installed_plugins.json': JSON.stringify({ version: 2, plugins }),
+    '.claude/plugins/known_marketplaces.json': JSON.stringify(markets),
+  }
+}
+
+// ---- startup-code readers: one canary file per reader (a seeded secret inside a project file the reader opens) ------------
+
+/** Project-relative files the startup readers open. Each holds a seeded secret value as a comment; no output may carry it. */
+export const STARTUP_CANARY_FILES = [
+  '.github/workflows/zz-canary.yml',
+  '.devcontainer/devcontainer.json',
+  '.codex/agents/zz-canary.toml',
+  '.git/config',
+  '.gitattributes',
+  'AGENTS.md',
+  'CLAUDE.local.md',
+] as const
