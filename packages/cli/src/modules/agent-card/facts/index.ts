@@ -14,6 +14,8 @@ import { PLUGINS_KEYS_PRODUCERS } from './code/plugins-keys.js'
 import { PLUGINS_SHELF_PRODUCERS } from './code/plugins-shelf.js'
 import { SETTINGS_PRODUCERS } from './code/settings.js'
 import { STARTUP_PRODUCERS } from './code/startup.js'
+import { BIND_ALL_PRODUCERS } from './code/bind-all.js'
+import { CODEX_RULES_PRODUCERS } from './code/codex-rules.js'
 import { CI_PRODUCERS } from './code/startup-ci.js'
 import { TEXT_PRODUCERS } from './code/text-facts.js'
 import type { FactInputs, FactProducer } from './inputs.js'
@@ -28,7 +30,7 @@ export { FACT_CONTRACT, CONTRACT_AREAS } from './contract.js'
 export type { ContractArea, ReadType } from './contract.js'
 export { TABLE }
 
-export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS, ...ENV_FILES_PRODUCERS, ...TEXT_PRODUCERS, ...CI_PRODUCERS]
+export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS, ...ENV_FILES_PRODUCERS, ...TEXT_PRODUCERS, ...CI_PRODUCERS, ...CODEX_RULES_PRODUCERS, ...BIND_ALL_PRODUCERS]
 
 /**
  * Every agent fact. A producer that throws gives no facts (its rows read "not checked"), never a failed run: a broken file

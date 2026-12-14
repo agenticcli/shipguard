@@ -29,6 +29,7 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'mcp.docker.home-mount': p('mcp'),
   'mcp.launch.arg-url-plain-http': p('mcp'),
   'mcp.launch.arg-path-broad': p('mcp'),
+  'mcp.launch.bind-all-interfaces': p('mcp'),
   'mcp.remote.plain-http': d('mcp'),
   'mcp.remote.auth-config-absent': d('mcp'),
   'mcp.remote.oauth-scopes-unset': d('mcp'),
@@ -57,6 +58,7 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'perm.allow.program-flag': p('permissions'),
   'perm.allow.prefix-no-space': p('permissions'),
   'perm.bash-deny-present': d('permissions'),
+  'perm.codex-rule.broad-allow': p('permissions'),
   'perm.rule-of-two.legs': p('permissions'),
   // Sub-agents
   'sub.agent-mode-mix': d('subagents'),
