@@ -8,8 +8,8 @@ import { CONTRACT_AREAS, contractKeyText, FACT_CONTRACT } from '../../../../src/
 
 describe('fact contract', () => {
   it('the key list is pinned', () => {
-    expect(Object.keys(FACT_CONTRACT).length).toBe(109)
-    expect(createHash('sha256').update(contractKeyText()).digest('hex')).toBe('58be0800924a92c539f4ad2f6e8aadd1e7ffa28a60495b3d97d1e4065d294d22')
+    expect(Object.keys(FACT_CONTRACT).length).toBe(118)
+    expect(createHash('sha256').update(contractKeyText()).digest('hex')).toBe('daa1fdb9289f68efc7453ce6e3bfbd4d0fd179cacbbe4f312ee8cccf9ff03ccf')
   })
 
   it('every key is dotted, plain and has a known area and read type', () => {

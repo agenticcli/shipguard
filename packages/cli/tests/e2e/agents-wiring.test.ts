@@ -188,7 +188,7 @@ describe('--json and repeatability', () => {
     const r = await runAgents(sb, ['--json'])
     expect(r.code).toBe(0)
     const body = JSON.parse(r.stdout) as Record<string, unknown>
-    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade'])
+    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade', 'usedVsGranted'])
     expect(validateDefinition('report', body['report'])).toEqual([])
     expect(validateDefinition('agentSetup', body['agentSetup'])).toEqual([])
     expect(validateDefinition('doors', body['doors'])).toEqual([])

@@ -123,7 +123,8 @@ describe('a run started by a coding agent', () => {
 
   it('without a marker, the same terminal and the same "y" store the consent and read the home folder', async () => {
     const sb = makeSandbox('demo')
-    const r = await runAgents(sb, [], { pty: { input: 'y\n' }, env: none })
+    // The second line answers the separate session-history question (no).
+    const r = await runAgents(sb, [], { pty: { input: 'y\n', later: 'n\n' }, env: none })
     expect(r.code).toBe(0)
     expect(r.stdout).not.toContain('Home folder not read')
     expect(r.stdout).toContain('Codex')

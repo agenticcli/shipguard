@@ -10,6 +10,8 @@ import {
 } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine } from '../modules/agent-card/cred-presence.js'
+import { hasConsent, hasDeclined, recordConsent } from '../modules/consent.js'
+import { historyNote } from '../modules/chat-logs/facts.js'
 import { allReadJson, allReadLines, FINDINGS_FILE } from '../modules/agent-card/read-paths.js'
 import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
@@ -133,6 +135,8 @@ export interface AgentsDeps {
   homeDir?: string
   /** Replaces the question (tests). Default: the stored consent, else the terminal question. */
   consent?: () => Promise<boolean>
+  /** Replaces the session history question (tests). Default: the stored yes, else the terminal question. */
+  historyConsent?: () => Promise<boolean>
   lockDir?: string
   print?: (text: string) => void
   now?: () => Date
@@ -179,7 +183,15 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
       }
       return r.ok
     })
-  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, ...(deps.reader ? { reader: deps.reader } : {}) })
+  // The session history has its own question, asked only after the home yes. `--json` and an agent run never ask: a stored yes counts.
+  const historyConsent =
+    deps.historyConsent ??
+    (async (): Promise<boolean> => {
+      if (hasConsent('session-history-read')) return true
+      if (hasDeclined('session-history-read') || o.json === true || detectAgent() !== 'none') return false
+      return (await recordConsent('session-history-read', { rememberDecline: true })).ok
+    })
+  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, historyConsent, ...(deps.reader ? { reader: deps.reader } : {}) })
   const now = deps.now ? deps.now() : new Date()
   const check = checkSetup(g.setup, deps.lockDir ? { dir: deps.lockDir } : {})
   // The home folder was or was not read: said outright in the JSON too, with the reason when the question was refused.
@@ -230,7 +242,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
-    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}),
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}), usedVsGranted: g.usedVsGranted,
   }
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
@@ -266,6 +278,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   if (projectUnread.length > 0) notes.push(`The project's ${projectUnread.join(', ')} could not be read, so they are not counted.`)
   // A lock that cannot be trusted or read is said once; "no approved setup yet" and "all quiet" print nothing.
   if (UNTRUSTED_LOCK.includes(check.state)) notes.push(renderCheckLines(check, now).filter((l) => l !== APPROVE_HINT).join(' '))
+  if (g.usedVsGranted.read) notes.push(historyNote(g.usedVsGranted))
   if (wide) {
     // The Squares screen carries the findings file line, unless the file was not written.
     const header = { agents: g.report.localFacts.agents.map((a) => a.name), project: projectText(deps.projectDir ?? process.cwd(), deps.homeDir ?? homedir()), when: whenText(now) }

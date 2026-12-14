@@ -81,6 +81,8 @@ export interface InProcOptions {
   rows?: RowsDeps
   json?: boolean
   consent?: () => Promise<boolean>
+  /** The session history question (default in tests: not allowed). */
+  historyConsent?: () => Promise<boolean>
   now?: Date
   /** The terminal the screen is drawn for. Default: no terminal (the plain block), whatever the test runner is. */
   screen?: ScreenDeps
@@ -89,7 +91,7 @@ export interface InProcOptions {
 /** Run the command code in the sandbox (home folder read unless `consent` says no). */
 export async function runInProcess(sb: Sandbox, o: InProcOptions = {}): Promise<{ lines: string[]; json: unknown }> {
   const deps: AgentsDeps = {
-    projectDir: sb.project, homeDir: sb.home, consent: o.consent ?? (async () => true), lockDir: sb.configDir,
+    projectDir: sb.project, homeDir: sb.home, consent: o.consent ?? (async () => true), historyConsent: o.historyConsent ?? (async () => false), lockDir: sb.configDir,
     now: () => o.now ?? new Date('2026-12-14T10:00:00.000Z'),
     rows: o.rows ?? { signedIn: () => false },
     screen: o.screen ?? { isTTY: false },

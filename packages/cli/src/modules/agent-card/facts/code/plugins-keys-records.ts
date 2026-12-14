@@ -13,6 +13,9 @@ export interface InstalledPlugin {
   sha: string | null
   /** The install folder, only when it lies under the plugins folder of the home folder; else null. */
   folder: string | null
+  /** The record's install and last-update times, only when each is a plain ISO time; else null. */
+  installedAt: string | null
+  lastUpdated: string | null
 }
 
 export interface KnownMarketplace {
@@ -38,6 +41,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 
 /** Marketplaces the vendor itself runs. The record names them; a third party cannot take these names. */
 export const OFFICIAL_MARKETPLACES: ReadonlySet<string> = new Set(['claude-plugins-official', 'claude-code-plugins', 'anthropic-agent-skills'])
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
+const isoTime = (v: unknown): string | null => (typeof v === 'string' && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v)) ? v : null)
 
 const cache = new WeakMap<FactInputs, PluginRecords>()
 
@@ -76,7 +82,7 @@ export function pluginRecords(i: FactInputs): PluginRecords {
           const sha = typeof r['gitCommitSha'] === 'string' && /^[0-9a-f]{40}$/.test(r['gitCommitSha']) ? r['gitCommitSha'] : null
           const p = r['installPath']
           const folder = typeof p === 'string' && p.startsWith(`${root}/`) && !p.includes('..') ? p : null
-          out.installed.push({ name, marketplace, sha, folder })
+          out.installed.push({ name, marketplace, sha, folder, installedAt: isoTime(r['installedAt']), lastUpdated: isoTime(r['lastUpdated']) })
         }
       }
     }

@@ -36,8 +36,9 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     'and the agent versions from their install links. It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
     'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
   'session-history-read':
-    "ShipGuard will now read your coding agent's saved session files from the last 14 days (in ~/.claude/projects) to count tool calls, " +
-    'tool servers used, permission refusals and hook refusals. It keeps only counts and names, never the text of a session, and stores and sends nothing. ' +
+    "ShipGuard will now read your coding agent's saved session files (in ~/.claude/projects) to count tool calls, the tool servers and skills you used, " +
+    'permission refusals and hook refusals, and to compare what you used with what your settings allow. ' +
+    'It keeps only counts and names: no message, command text, path or file content is kept, shown, saved or sent. Nothing leaves this machine. ' +
     'Allow? [y/N] ',
 }
 

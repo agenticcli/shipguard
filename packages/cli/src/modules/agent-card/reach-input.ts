@@ -31,6 +31,8 @@ import { cachedReader } from './read-cache.js'
 import { agentLabel, renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
 import type { LocalFacts, PlainFact } from '../fact-rows/engine.js'
 import { hasConsent } from '../consent.js'
+import { readHistory } from '../chat-logs/history.js'
+import { historyFacts, usedVsGranted, type UsedVsGrantedJson } from '../chat-logs/facts.js'
 import { logger } from '../../utils/logger.js'
 
 export interface GatherOptions {
@@ -39,6 +41,8 @@ export interface GatherOptions {
   platform?: NodeJS.Platform
   /** true when the person said yes to reading the home folder. Asked after the project part, before the home part. */
   consent: () => Promise<boolean>
+  /** true when the person said yes to reading the session history (a separate question, asked only after the home yes). Absent = no. */
+  historyConsent?: () => Promise<boolean>
   reader?: ReachReader
   presence?: PresenceDeps
 }
@@ -49,6 +53,8 @@ export interface Gathered {
   setup: SetupFacts
   project: ProjectSetup
   homeStatus: 'read' | 'no-consent'
+  /** What the session history shows was used, set against what the settings grant (names and counts only), or why it was not read. */
+  usedVsGranted: UsedVsGrantedJson
   /** The folder every project file was read from: the nearest parent holding a `.git` entry, else the folder the command ran in. */
   projectRoot: string
   /** Doors between agents. null when the home folder was not read: a door cannot be judged from the project part alone. */
@@ -612,7 +618,12 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     versions: { 'claude-code': versionOf('claude-code'), codex: versionOf('codex') },
     claudeJson: home.claudeJson ?? { state: 'missing' },
   })
-  const plainFacts = hasClaude || hasCodex ? agentFacts(factInputs) : []
+  // Session history: only after the home yes and its own yes, Claude Code only; names and counts, then dropped.
+  let usedGranted: UsedVsGrantedJson = { read: false, reason: !homeOk ? 'home-folder-not-read' : !hasClaude ? 'no-claude-code' : 'not-allowed' }
+  if (homeOk && hasClaude && opts.historyConsent !== undefined && (await opts.historyConsent())) {
+    usedGranted = usedVsGranted(factInputs, readHistory(`${opts.homeDir}/.claude/projects`))
+  }
+  const plainFacts = [...(hasClaude || hasCodex ? agentFacts(factInputs) : []), ...(usedGranted.read ? historyFacts(usedGranted) : [])]
   const agentPkgs = hasClaude || hasCodex ? agentPackages(factInputs) : []
   let doors: DoorsResultWithNotSeen | null = null
   const projectAddsRead: ProjectAdds = readProjectAdds(reader, opts.projectDir)
@@ -625,6 +636,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     setup: setupFacts(claude.facts as ClaudeFacts, entries, projectRoot, adds),
     project: projectSetup(claude.facts as ClaudeFacts, reader, opts.projectDir, homeStatus),
     homeStatus,
+    usedVsGranted: usedGranted,
     projectRoot,
     doors,
     adds,
