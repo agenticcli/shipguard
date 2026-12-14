@@ -2,7 +2,7 @@
  * agents-week.ts: `shipguard agents --week`, the look-back over the last 7 days of the coding agent's own session files.
  *
  * Own consent (session-history-read), asked on a terminal only: `--json`, a pipe and a coding agent never ask (a stored yes counts).
- * Counts and names only: no session text is kept, nothing is written, nothing is sent. The Codex reader is not built and says so.
+ * Counts and names only: no session text is kept; the findings file keeps counts only (no names); nothing is sent. The Codex reader is not built and says so.
  * Stops at the 120 second budget or the 5,000 file cap and says "partial week".
  */
 import { homedir } from 'node:os'

@@ -85,6 +85,24 @@ describe('used vs granted', () => {
     expect(r.text).not.toContain(CANARY)
   })
 
+  it('the findings file holds the used-versus-granted counts only: no rule, server or skill name', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    plantGrants(sb)
+    plantBadHistory(sb)
+    const r = await run(sb, true)
+    // The JSON on the screen path still names them (shown, not stored).
+    expect(r.uvg.servers?.neverUsed).toEqual(['zzsrv'])
+    const file = readFileSync(join(sb.project, '.shipguard', 'agents-report.json'), 'utf8')
+    for (const n of ['zzprog', 'zzsrv', 'zz-loose', 'python3']) expect(file).not.toContain(n)
+    const disk = (JSON.parse(file) as { usedVsGranted: { read: boolean; sessions: number; allowRules: unknown; servers: unknown; skills: unknown } }).usedVsGranted
+    expect(disk.read).toBe(true)
+    expect(disk.sessions).toBe(5)
+    expect(disk.allowRules).toEqual({ granted: 3, neverUsed: 3, judged: true })
+    expect(disk.servers).toEqual({ granted: 1, neverUsed: 1, judged: true })
+    expect(disk.skills).toEqual({ granted: 1, neverUsed: 1, judged: true })
+  })
+
   it('1, 4 and 5 sessions: the never-used rows are not checked below 5, open at 5', async () => {
     for (const [n, expectOpen] of [[1, false], [4, false], [5, true]] as const) {
       const sb = makeSandbox('demo')

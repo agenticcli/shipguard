@@ -103,7 +103,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'home', path: '.agents/.skill-lock.json', use: 'read', what: 'where loose skills came from (skill names only)' },
   { scope: 'project', path: 'skills-lock.json', use: 'read', what: 'where loose skills came from (skill names only)' },
   { scope: 'home', path: '.claude/projects/', use: 'listed', what: 'file permission bits only; the files are never opened, except after your own separate yes (next lines)' },
-  { scope: 'home', path: '.claude/projects/*/*.jsonl', use: 'read', what: 'only after your own session-history yes: session files are read line by line for counts and names (tool, tool server, skill, hook and sub-agent names, first word of a shell command); with --week the files touched in the last 14 days; no session text is kept, stored or sent' },
+  { scope: 'home', path: '.claude/projects/*/*.jsonl', use: 'read', what: 'only after your own session-history yes: session files are read line by line for counts and names (tool, tool server, skill, hook and sub-agent names, first word of a shell command); with --week the files touched in the last 14 days; no session text is kept or sent, and the findings file keeps counts only (no names)' },
   { scope: 'home', path: '.claude/projects/*/*/subagents/agent-*.jsonl', use: 'read', what: 'only after your own session-history yes: sub-agent session files, same counts and names only' },
   { scope: 'home', path: '.claude/projects/*/*/subagents/agent-*.meta.json', use: 'read', what: 'only after your own session-history yes: the sub-agent type name' },
   { scope: 'home', path: '.codex/sessions/', use: 'listed', what: 'file permission bits only; the files are never opened' },
