@@ -46,7 +46,7 @@ Setup lists every file before it writes and asks you to confirm. Without a termi
 
 ## Example output
 
-A real run of version 0.15.0 on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route. Version 0.15.3 adds a `Verified by rescan` line before `Next:` and lists files it could not read under `Not scanned`:
+A real run (captured with 0.15.0) on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route. Since 0.15.3 the output also has a `Verified by rescan` line before `Next:` and lists files it could not read under `Not scanned`:
 
 ```text
 DO NOT SHIP · 2 blocking of 4 findings · 3 files, 13 general rules, 0.2s

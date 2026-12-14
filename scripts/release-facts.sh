@@ -84,7 +84,9 @@ read_changelog() {
 doc_files() {
   local f
   for f in README.md REBUILD.md packages/cli/README.md .pre-commit-hooks.yaml; do [[ -f "$ROOT/$f" ]] && echo "$ROOT/$f"; done
-  find "$ROOT/docs" "$ROOT/packages/cli/docs" -type f -name '*.md' 2>/dev/null | LC_ALL=C sort
+  find "$ROOT/docs" "$ROOT/packages/cli/docs" -type f -name '*.md' 2>/dev/null | LC_ALL=C sort || true
+  # The agent plugins pin the CLI they fetch with npx (hook, skills, READMEs); a stale pin there is a stale release.
+  find "$ROOT/plugins" -type f \( -name '*.md' -o -name '*.sh' \) 2>/dev/null | LC_ALL=C sort || true
 }
 # Pinned-version shapes, each is a full semver that must be the release version.
 PIN_PATTERNS=(
@@ -118,18 +120,20 @@ check_locations() {
     ERRORS+=("docs/security/shipguard.openvex.json is missing")
   fi
   # Pinned versions in README / docs / REBUILD.md (REBUILD.md must have some: a guard that matches nothing is blind)
-  local rebuild_hits=0
+  local rebuild_hits=0 plugin_hits=0
   while read -r f; do
     for p in "${PIN_PATTERNS[@]}"; do
       while read -r m; do
         [[ -n "$m" ]] || continue
         ver="$(printf '%s\n' "${m#*:}" | grep -oE "$SEMVER" | head -1)"
         [[ "$f" == "$ROOT/REBUILD.md" ]] && rebuild_hits=$((rebuild_hits+1))
+        [[ "$f" == "$ROOT/plugins/"* ]] && plugin_hits=$((plugin_hits+1))
         [[ "$ver" == "$VERSION" ]] || ERRORS+=("${f#"$ROOT"/}:${m%%:*} pins $ver, expected $VERSION")
       done < <(grep -noE -e "$p" "$f" || true)
     done
   done < <(doc_files)
   [[ "$rebuild_hits" -gt 0 ]] || ERRORS+=("REBUILD.md has no pinned version to check (--branch vX, rebuild-verify.sh X, ...): the check would be blind")
+  [[ ! -d "$ROOT/plugins" || "$plugin_hits" -gt 0 ]] || ERRORS+=("plugins/ has no pinned version to check (@agenticcli/shipguard@X): the check would be blind")
 }
 
 run_check() {
