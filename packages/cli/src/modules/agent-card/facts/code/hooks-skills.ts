@@ -2,6 +2,7 @@
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { fmKnown, toolName, toolTokens, type FmValue } from '../../depth-common.js'
 import type { FactInputs, FactProducer, RawMarkdown } from '../inputs.js'
+import { codexHookHash, codexHookLabel } from './codex-hook-hash.js'
 import { scanSkillLinks } from './hooks-skills-links.js'
 import { bodyPipesToShell, hasShellInjection } from './hooks-skills-text.js'
 
@@ -52,6 +53,35 @@ const httpUnrestricted: FactProducer = (i) => {
   return [fact('hook.http.unrestricted', 'true')]
 }
 
+/**
+ * A hook Codex was told to trust whose hook has changed since: the trust record in the user config (`hooks.state`, keyed by
+ * the hook's file, event and place) holds a hash that is not the hash of the hook as it is written now. Codex skips such a
+ * hook until it is trusted again. A record with no matching hook, or a hook with no record, is not "stale"; a hook the hash
+ * cannot be worked out for, while no other hook is stale, leaves the fact out. Only a yes or no is kept, never a hash.
+ */
+const codexTrustStale: FactProducer = (i) => {
+  const user = i.codexLayers?.user
+  if (i.codexLayers === null || user === undefined || !i.homeRead || i.platform === 'win32' || user.state !== 'ok') return []
+  const hooksTable = user.toml['hooks']
+  const records = hooksTable !== null && typeof hooksTable === 'object' && !Array.isArray(hooksTable) ? hooksTable['state'] : undefined
+  if (records === undefined) return i.hooks.complete ? [fact('hook.codex.trust-hash-stale', 'false')] : []
+  if (!isPlainObject(records)) return []
+  const recorded = records as Record<string, unknown>
+  let unknown = false
+  for (const h of i.hooks.items) {
+    if (h.agent !== 'codex' || h.slot === undefined) continue
+    const label = codexHookLabel(h.event)
+    const record = label === null ? undefined : recorded[`${h.slot.abs}:${label}:${h.slot.group}:${h.slot.handler}`]
+    if (!isPlainObject(record)) continue
+    const trusted = (record as Record<string, unknown>)['trusted_hash']
+    if (typeof trusted !== 'string') continue
+    const now = codexHookHash(h.event, h.matcher, h.hook, i.platform)
+    if (now === null) unknown = true
+    else if (now !== trusted) return [fact('hook.codex.trust-hash-stale', 'true')]
+  }
+  return unknown || !i.hooks.complete ? [] : [fact('hook.codex.trust-hash-stale', 'false')]
+}
+
 const pipeToShell: FactProducer = (i) => yesNo('skill.pipe-to-shell', i.markdown.items.some((m) => bodyPipesToShell(m.body)), i.markdown.complete)
 
 /** A skill body holds shell injection and no settings file turns skill shell execution off. */
@@ -89,4 +119,4 @@ const dirLinkEscapes: FactProducer = (i) => {
   return yesNo('skill.dir-link-escapes', s.escapes, s.complete)
 }
 
-export const HOOKS_SKILLS_PRODUCERS: readonly FactProducer[] = [hookRepoCount, matcherBashOnly, httpUnrestricted, pipeToShell, shellInjection, frontmatterHooks, implicitWithWrite, dirLinkEscapes]
+export const HOOKS_SKILLS_PRODUCERS: readonly FactProducer[] = [hookRepoCount, matcherBashOnly, httpUnrestricted, codexTrustStale, pipeToShell, shellInjection, frontmatterHooks, implicitWithWrite, dirLinkEscapes]

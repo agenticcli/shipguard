@@ -63,6 +63,52 @@ describe('hook facts', () => {
     expect(vals(settings(http, { allowedHttpHookUrls: ['https://example.test/*'] }), 'hook.http.unrestricted')).toEqual(['false'])
     expect(vals(settings(cmd('./a.sh')), 'hook.http.unrestricted')).toEqual(['false'])
   })
+  describe('hook.codex.trust-hash-stale', () => {
+    const KEY = 'hook.codex.trust-hash-stale'
+    // The hashes are ones Codex 0.177.1 printed for this hook and for another.
+    const THIS = 'sha256:775a1a39423c99333a34296e0b7c23c35bd26a3f709d4df4fbb3d15304ae8adc'
+    const OTHER = 'sha256:65f88c378f287741bd683c759c7306a773bbb410594d61f7a39b723f8ab8eb45'
+    const hook = (command = 'python3 /tmp/user.py', extra = ''): string => `[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "${command}"\n${extra}`
+    const record = (hash: unknown, file = `${HOME}/.codex/config.toml`, slot = 'session_start:0:0'): string => `\n[hooks.state."${file}:${slot}"]\ntrusted_hash = ${JSON.stringify(hash)}\n`
+    const user = (text: string): Files => ({ [`${HOME}/.codex/config.toml`]: text })
+    it('true when the record holds the hash of a hook that has since changed', () => {
+      expect(vals(user(hook() + record(OTHER)), KEY)).toEqual(['true'])
+      expect(vals(user(hook('python3 /tmp/edited.py') + record(THIS)), KEY)).toEqual(['true'])
+    })
+    it('false when the record matches the hook as written now, or no record exists', () => {
+      expect(vals(user(hook() + record(THIS)), KEY)).toEqual(['false'])
+      expect(vals(user(hook()), KEY)).toEqual(['false'])
+    })
+    it('a record for a slot with no hook is not a stale hook', () => {
+      expect(vals(user(hook() + record(OTHER, `${HOME}/.codex/config.toml`, 'session_start:3:0')), KEY)).toEqual(['false'])
+      expect(vals(user(hook() + record(OTHER, '/elsewhere/config.toml')), KEY)).toEqual(['false'])
+    })
+    it('trust records in a project file are not read (Codex keeps them in the user config only)', () => {
+      const project = { [`${PROJECT}/.codex/config.toml`]: hook() + record(OTHER, `${PROJECT}/.codex/config.toml`) }
+      expect(vals(mergeFiles(user('model = "x"\n'), project), KEY)).toEqual(['false'])
+    })
+    it('a project hook is checked against the record in the user config', () => {
+      const project = { [`${PROJECT}/.codex/config.toml`]: hook() }
+      const rec = user(record(OTHER, `${PROJECT}/.codex/config.toml`))
+      expect(vals(mergeFiles(project, rec), KEY)).toEqual(['true'])
+    })
+    it('a hooks.json hook is checked the same way', () => {
+      const json = { [`${HOME}/.codex/hooks.json`]: J({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'python3 /tmp/user.py' }] }] } }) }
+      expect(vals(mergeFiles(json, user(record(THIS, `${HOME}/.codex/hooks.json`))), KEY)).toEqual(['false'])
+      expect(vals(mergeFiles(json, user(record(OTHER, `${HOME}/.codex/hooks.json`))), KEY)).toEqual(['true'])
+    })
+    it('nothing when the home folder was not read, the user config is unreadable, or a record has no text hash', () => {
+      expect(vals(user(hook() + record(OTHER)), KEY, { homeRead: false })).toEqual([])
+      expect(vals({ [`${HOME}/.codex/config.toml`]: { unreadable: 'denied' } }, KEY)).toEqual([])
+      expect(vals(user(hook() + record(7)), KEY)).toEqual(['false'])
+    })
+    it('nothing when the hash cannot be worked out for a recorded hook (a field this scan does not know)', () => {
+      expect(vals(user(hook('python3 /tmp/user.py', 'zz_future_field = true\n') + record(OTHER)), KEY)).toEqual([])
+    })
+    it('a hook whose command was not read is not "stale"', () => {
+      expect(vals(user('[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ntype = "command"\n' + record(OTHER)), KEY)).toEqual([])
+    })
+  })
   it('table lines: in-project script, onFailure, notify', () => {
     expect(vals(settings(cmd('./a.sh')), 'hook.script.in-project')).toEqual(['true'])
     expect(vals(settings(cmd('./a.sh', 'Bash', { onFailure: 'block' })), 'hook.guard.on-failure-not-block')).toEqual(['false'])
