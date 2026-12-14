@@ -101,7 +101,7 @@ export interface ReportOptions {
   rulebookChecks?: Partial<Record<DimensionId, number>>
   /** From the last signed descriptor: how many checks Pro adds. Printed in the upgrade line only when given. */
   proChecks?: number
-  /** From the last signed descriptor: how many areas Pro adds. Printed in the upgrade line only when given (never counted from a local table). */
+  /** From the last signed descriptor: that the plan data names the areas Pro adds. The line prints only when given; the number printed is the count of Pro areas the report lists. */
   proAreas?: number
 }
 

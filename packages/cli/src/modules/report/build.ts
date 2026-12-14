@@ -269,7 +269,9 @@ export function buildReport(input: ReportInput): Report {
     options: { highFrom: HIGH_FROM, mediumFrom: MEDIUM_FROM },
     dimensions,
     findings,
-    upgrade: pro ? null : { ...(opts.proAreas !== undefined ? { areas: opts.proAreas } : {}), ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
+    // The plan data says whether to show what Pro adds; the area count is the Pro areas this report names and lists, so the number
+    // always equals the list beside it.
+    upgrade: pro ? null : { ...(opts.proAreas !== undefined ? { areas: DIMENSIONS.filter((d) => d.tier === 'pro').length } : {}), ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
     changes: input.changes ? { state: input.changes.state, headlines: input.changes.headlines.length, quiet: input.changes.quiet.count } : null,
     rows: rowCounts,
     lastRun,

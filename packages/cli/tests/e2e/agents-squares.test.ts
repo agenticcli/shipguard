@@ -243,10 +243,11 @@ describe('--json: account and upgrade', () => {
     } as unknown as PlanRead
     const rows: RowsDeps = { ...signedInFree(), cachedPlan: async () => plan }
     const body = (await runInProcess(sb, { json: true, rows })).json as Body & { report: { upgrade: unknown } }
-    expect(body.upgrade).toEqual({ areasAdded: 3, how: 'shipguard upgrade' })
-    expect(body.report.upgrade).toEqual({ areas: 3 })
+    // The plan data (3 names) says what Pro adds; the count printed is the 6 Pro areas the report lists.
+    expect(body.upgrade).toEqual({ areasAdded: 6, how: 'shipguard upgrade' })
+    expect(body.report.upgrade).toEqual({ areas: 6 })
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(accountLines(lines).some((l) => /^ Pro checks 3 more areas/.test(l))).toBe(true)
+    expect(accountLines(lines).some((l) => /^ Pro checks 6 more areas/.test(l))).toBe(true)
   })
 
   it('signed in on Pro: an account object and no upgrade object; both numbers only when sent', async () => {

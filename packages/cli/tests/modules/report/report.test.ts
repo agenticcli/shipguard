@@ -281,9 +281,10 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
     // No counts given: nothing is computed from a local table, so there is no count line at all.
     expect(buildReport(base()).upgrade).toEqual({})
     expect(render(buildReport(base())).join('\n')).not.toContain('With Pro:')
-    expect(render(buildReport(base({ options: { proAreas: 5 } }))).join('\n')).toContain('With Pro: 5 more areas')
+    // The area count is the Pro areas the report lists (6 today), whatever number the plan data gave.
+    expect(render(buildReport(base({ options: { proAreas: 5 } }))).join('\n')).toContain('With Pro: 6 more areas')
     expect(render(buildReport(base({ options: { proAreas: 5 } }))).join('\n')).not.toMatch(/more checks/)
-    expect(render(buildReport(base({ options: { proAreas: 5, proChecks: 70 } }))).join('\n')).toContain('With Pro: 5 more areas, 70 more checks')
+    expect(render(buildReport(base({ options: { proAreas: 5, proChecks: 70 } }))).join('\n')).toContain('With Pro: 6 more areas, 70 more checks')
     expect(render(buildReport(base({ options: { proChecks: 70 } }))).join('\n')).toContain('With Pro: 70 more checks')
     expect(buildReport(base({ tier: 'pro', rows: 'not-loaded' })).upgrade).toBeNull()
   })

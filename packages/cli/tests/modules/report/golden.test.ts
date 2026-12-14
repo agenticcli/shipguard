@@ -52,7 +52,7 @@ describe('golden: a Free report', () => {
       '    followed · 0 uncovered · 0 not checked',
       '  not rated: no checks here',
       '',
-      'With Pro: 5 more areas, 20 more checks',
+      'With Pro: 6 more areas, 20 more checks',
       '',
       'One layer of a layered defense, not the',
       'single source of truth: your coding agent',
@@ -74,7 +74,7 @@ describe('golden: a Free report', () => {
       ['permissions.run-anything', 'high', 'medium', undefined, 'not-followed'],
       ['keys.files', 'medium', 'medium', undefined, 'not-followed'],
     ])
-    expect(j.upgrade).toEqual({ areas: 5, checks: 20 })
+    expect(j.upgrade).toEqual({ areas: 6, checks: 20 })
   })
 })
 

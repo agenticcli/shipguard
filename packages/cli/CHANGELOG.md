@@ -12,7 +12,8 @@
 - Added: when a trusted Codex hook has changed since you trusted it, the Hooks area says so.
 - Changed: an area is shown as "not rated" only when nothing in it could be checked. When one file of an area cannot be read, the area is rated from the checks that did run and the unread file is named.
 - Changed: the screen shows the whole "one layer of a layered defense" closing sentence.
-- Changed: the "With Pro" line appears only when the signed plan data gives the number of extra areas; the CLI no longer carries its own count.
+- Changed: the "With Pro" line appears only when the signed plan data names the extra areas, and the number it prints is always the number of Pro areas the report lists beside it.
+- Fixed: a Free report shows the Pro-only "Changes since approval" area as one dim "Pro only" line like the other Pro areas, never as a rated row.
 - Changed: from your main agent config file, `agents` keeps only the few named keys its checks use. The state files it writes (consent, lock) are now written through a temporary file and renamed. `--what-it-reads` also lists the plugin branch file and the parent-folder git root lookup.
 - Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
 - Changed: `agents` writes nothing into your home folder except the release floor file under `~/.shipguard`, and only on a signed-in fetch of your rules. A folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
