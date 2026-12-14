@@ -2,6 +2,8 @@
 
 ## 0.16.3 - 2026-12-14
 
+- Fixed: a hook command that names an env file or a key file never makes `agents` open that file. The hook checks read "not checked" instead.
+- Changed: `--week` says "not-read" (not "failed") in `--json` when the session files cannot be read, and always tells you Codex session history is not checked, also when there are no Claude Code sessions.
 - Added: `agents` reads more of your settings (more single switches shown as table lines), the hook scripts your settings launch, skill and agent names and text, and your shell aliases, for the same checks as before. It does not open your key files.
 - Changed: the weekly line now says "Codex session history: not checked" with the reason, because ShipGuard does not read Codex session history yet. Codex use is not counted, and no number is shown for it.
 

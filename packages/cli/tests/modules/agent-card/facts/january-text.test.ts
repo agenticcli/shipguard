@@ -98,6 +98,10 @@ describe('shell aliases', () => {
     expect(values(rc("alias cc='claude --dangerously-skip-permissions'\n"), 'perm.rc-skip-flag-alias')).toEqual(['true'])
     expect(values(rc("alias cc='claude'\nexport ZZ_MODE=fast\n"), 'perm.rc-skip-flag-alias')).toEqual(['false'])
   })
+  it('no start-up file found gives no answer (a fish or other-shell user has none here)', () => {
+    expect(values({}, 'perm.rc-skip-flag-alias')).toEqual([])
+    expect(values({ [`${HOME}/.profile`]: 'export ZZ_MODE=fast\n' }, 'perm.rc-skip-flag-alias')).toEqual(['false'])
+  })
   it('no yes for the home folder gives no answer; an unreadable file gives no answer', () => {
     expect(values(rc("alias cc='claude --dangerously-skip-permissions'\n"), 'perm.rc-skip-flag-alias', { homeRead: false })).toEqual([])
     expect(values({ [`${HOME}/.zshrc`]: { unreadable: 'permission denied' } }, 'perm.rc-skip-flag-alias')).toEqual([])

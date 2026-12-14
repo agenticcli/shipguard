@@ -105,6 +105,21 @@ describe('agents --week', () => {
     expect((await run(sb)).lines.join('\n')).not.toContain('Last 7 days')
   })
 
+  it('no Claude Code sessions: the screen still says Codex session history is not checked, once', async () => {
+    const sb = makeSandbox('demo')
+    const text = flat((await run(sb)).lines)
+    expect(text).not.toContain('Last 7 days')
+    expect(text.split('Codex session history: not checked').length - 1).toBe(1)
+  })
+
+  it('a session read that fails says not-read in the JSON, never a word the report avoids', async () => {
+    const sb = makeSandbox('demo')
+    const broken = { kind: () => Promise.reject(new Error('made-up read problem')), list: () => Promise.reject(new Error('made-up read problem')) } as unknown as SessionReader
+    const j = await run(sb, { json: true }, { reader: broken })
+    expect(lookOf(j.json).status).toBe('not-read')
+    expect(JSON.stringify(lookOf(j.json))).not.toMatch(/failed/i)
+  })
+
   it('a refused question: nothing is opened, one plain line, JSON says why', async () => {
     const sb = makeSandbox('demo')
     plantThisWeek(sb)

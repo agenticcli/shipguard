@@ -50,7 +50,7 @@ export interface Coverage {
 
 export type LookBack =
   | { status: 'no-consent'; reason: string; message: string }
-  | { status: 'failed'; message: string }
+  | { status: 'not-read'; message: string }
   | { status: 'no-data'; coverage: Coverage; codex: CodexRead }
   | {
     status: 'read'
@@ -168,13 +168,14 @@ export async function runLookBack(setup: SetupFacts, o: WeekOptions, deps: WeekD
       if (!coverageOf(prev.report, maxFiles, left).partial) lastWeek = summarizeWeek(prev.sessions, facts)
     }
     const codex = readCodexSessions()
-    if (thisWeek.totals.sessions === 0) return { lookBack: { status: 'no-data', coverage, codex }, line: null, note: null }
+    // No weekly line, but a person who asked for --week is still told Codex use is not checked.
+    if (thisWeek.totals.sessions === 0) return { lookBack: { status: 'no-data', coverage, codex }, line: null, note: codex.reason }
     const window = { since: new Date(nowMs - 7 * DAY_MS).toISOString(), until: new Date(nowMs).toISOString() }
     const comparison = lastWeek !== null ? compareWeeks(thisWeek, lastWeek) : null
     return { lookBack: { status: 'read', window, coverage, thisWeek, lastWeek, comparison, codex }, line: `${weekLine(thisWeek, lastWeek, coverage) ?? ''} ${codex.reason}`.trim(), note: null }
   } catch (err) {
     logger.debug(`agents --week: look-back failed: ${(err as Error).message}`)
     const message = 'Look-back not read: the session files could not be read.'
-    return { lookBack: { status: 'failed', message }, line: null, note: message }
+    return { lookBack: { status: 'not-read', message }, line: null, note: message }
   }
 }
