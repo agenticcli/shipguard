@@ -15,6 +15,8 @@
 - Changed: the "With Pro" line appears only when the signed plan data gives the number of extra areas; the CLI no longer carries its own count.
 - Changed: from your main agent config file, `agents` keeps only the few named keys its checks use. The state files it writes (consent, lock) are now written through a temporary file and renamed. `--what-it-reads` also lists the plugin branch file and the parent-folder git root lookup.
 - Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
+- Changed: `agents` never writes into your home folder, and a folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
+- Changed: the pinned install commands in the plugin guides now follow the package version.
 
 ## 0.16.0 - 2026-12-14
 
