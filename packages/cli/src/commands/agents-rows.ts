@@ -131,7 +131,8 @@ export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, h
   if (paid.state === 'loaded') plan = 'pro'
   else if (status !== undefined && status !== 'unsupported') plan = hasPaidPlan(status) ? 'pro' : 'free'
   else if (deps.sink?.errorCode === 'PLAN_INACTIVE') plan = 'free'
-  if (plan !== 'pro') return { signedIn: true, plan }
+  const proAreas = server?.proAdds?.areas.length
+  if (plan !== 'pro') return { signedIn: true, plan, ...(proAreas !== undefined && proAreas > 0 ? { proAreas } : {}) }
   return {
     signedIn: true,
     plan,

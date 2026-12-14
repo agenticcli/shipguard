@@ -5,7 +5,6 @@
  * and the counts of what Pro adds are passed in by the caller (they come from the signed plan data). Never an email address,
  * an account id or a key: the only thing about the account that is printed is the plan name.
  */
-import { DIMENSIONS } from './dimensions.js'
 import { safeName } from './text.js'
 
 /** The real command names (src/commands/login.ts and upgrade.ts). */
@@ -25,11 +24,14 @@ export interface AccountView {
   /** Rulebook scans used and the monthly allowance. Both must be given to print the count. */
   scansUsed?: number
   scansAllowance?: number
+  /** How many areas Pro adds, from the signed plan data. Absent when the data gave none (nothing is counted from a local table). */
+  proAreas?: number
   /** The server's own usage sentence (already cleaned), used only when the two numbers above are not both given. */
   usageText?: string
 }
 
-export interface UpgradeCounts { areas: number; checks?: number }
+/** What Pro adds, from the signed plan data. A count that was not given is left out, never worked out from a local table. */
+export interface UpgradeCounts { areas?: number; checks?: number }
 
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
 
@@ -47,9 +49,10 @@ function proLine(a: AccountView, dot: string): string {
   return `${name} plan`
 }
 
-/** What Pro adds, in counts only. `areaNames` (optional) lists the areas. */
-function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, short: boolean): string {
-  const areas = u?.areas ?? DIMENSIONS.filter((d) => d.tier === 'pro').length
+/** What Pro adds, in counts only; null when the plan data gave no count. `areaNames` (optional) lists the areas. */
+function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, short: boolean): string | null {
+  const areas = u?.areas
+  if (areas === undefined) return null
   const where = `${areas} more ${areas === 1 ? 'area' : 'areas'}`
   const what = u?.checks !== undefined ? `${u.checks} more best practices in ${where}` : where
   const names = areaNames !== undefined && areaNames.length > 0 ? `: ${areaNames.join(', ')}` : ''
@@ -65,7 +68,8 @@ export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { ar
   if (a.signedIn && a.plan === 'pro') return [proLine(a, dot)]
   if (a.signedIn && a.plan === null) return [NOT_VERIFIED]
   const first = a.signedIn ? 'Signed in (plan: Free).' : `Free run, not signed in. To sign in: ${LOGIN_COMMAND}`
-  return [first, addsLine(u, opts.areaNames, opts.short === true), `Try Pro: ${UPGRADE_COMMAND}`]
+  const adds = addsLine(u, opts.areaNames, opts.short === true)
+  return [first, ...(adds !== null ? [adds] : []), `Try Pro: ${UPGRADE_COMMAND}`]
 }
 
 /** The one line in the plain block. */
@@ -87,6 +91,5 @@ export function accountJson(a: AccountView): AccountJson {
 /** The upgrade object for `--json`: present for anyone not on Pro. */
 export function upgradeJson(a: AccountView, u: UpgradeCounts | null): UpgradeJson | null {
   if (a.signedIn && a.plan === 'pro') return null
-  const areas = u?.areas ?? DIMENSIONS.filter((d) => d.tier === 'pro').length
-  return { areasAdded: areas, ...(u?.checks !== undefined ? { practicesAdded: u.checks } : {}), how: UPGRADE_COMMAND }
+  return { ...(u?.areas !== undefined ? { areasAdded: u.areas } : {}), ...(u?.checks !== undefined ? { practicesAdded: u.checks } : {}), how: UPGRADE_COMMAND }
 }

@@ -8,6 +8,7 @@ import { validateDefinition } from '../modules/agent-card/schema-check.js'
 import { approveNow, makeSandbox, removeSandboxes, saveConsent } from './helpers/agents-harness.js'
 import { DEMO_ROWS, proPlanRead, runInProcess, servedRows } from './helpers/agents-inproc.js'
 import type { RowsDeps } from '../../src/commands/agents-rows.js'
+import type { PlanRead } from '../../src/core/plan.js'
 import { ProFetchError } from '../../src/core/pro-scanner.js'
 
 vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
@@ -36,7 +37,6 @@ describe('the Squares screen on a terminal', () => {
     expect(screen.some((l) => /^ Found /.test(l))).toBe(true)
     expect(accountLines(screen)).toEqual([
       ' Free run, not signed in. To sign in: shipguard login',
-      expect.stringMatching(/^ Pro checks 5 more areas/),
       ' Try Pro: shipguard upgrade',
     ])
     expect(screen.at(-1)).toBe(' Findings file  .shipguard/agents-report.json  →  fix details: shipguard agents --json')
@@ -194,7 +194,7 @@ describe('--json: account and upgrade', () => {
     await saveConsent(sb)
     const body = (await runInProcess(sb, { json: true })).json as Body
     expect(body.account).toEqual({ signedIn: false, plan: null })
-    expect(body.upgrade).toEqual({ areasAdded: 5, how: 'shipguard upgrade' })
+    expect(body.upgrade).toEqual({ how: 'shipguard upgrade' })
     expect(validateDefinition('account', body.account)).toEqual([])
     expect(validateDefinition('upgrade', body.upgrade)).toEqual([])
   })
@@ -205,6 +205,28 @@ describe('--json: account and upgrade', () => {
     const body = (await runInProcess(sb, { json: true, rows: signedInFree() })).json as Body
     expect(body.account).toEqual({ signedIn: true, plan: 'free' })
     expect(body.upgrade?.['how']).toBe('shipguard upgrade')
+  })
+
+  it('signed in on Free with plan data that lists the areas Pro adds: the area count comes from that data, on the screen and in --json', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const plan = {
+      token: null, live: false,
+      block: {
+        status: 'cached', reason: null, command: 'shipguard upgrade', link: null,
+        server: {
+          fetchedAt: '2026-12-14T09:00:00.000Z', validUntil: '2026-12-15T09:00:00.000Z', label: 'Free', account: { status: 'none', text: null },
+          usage: null, limit: null, capabilities: null, refreshAfter: null, updateNotice: null, offer: null,
+          proAdds: { planName: null, rules: null, stacks: [], areas: ['zz-one', 'zz-two', 'zz-three'] },
+        },
+      },
+    } as unknown as PlanRead
+    const rows: RowsDeps = { ...signedInFree(), cachedPlan: async () => plan }
+    const body = (await runInProcess(sb, { json: true, rows })).json as Body & { report: { upgrade: unknown } }
+    expect(body.upgrade).toEqual({ areasAdded: 3, how: 'shipguard upgrade' })
+    expect(body.report.upgrade).toEqual({ areas: 3 })
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    expect(accountLines(lines).some((l) => /^ Pro checks 3 more areas/.test(l))).toBe(true)
   })
 
   it('signed in on Pro: an account object and no upgrade object; both numbers only when sent', async () => {

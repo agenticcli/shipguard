@@ -252,14 +252,13 @@ export function buildReport(input: ReportInput): Report {
   const now = new Set(findings.flatMap((f) => f.ids))
   const lastRun = input.lastRun ? { at: safeName(input.lastRun.at), fixed: [...before].filter((id) => !now.has(id)).map((id) => safeName(id)).sort() } : null
 
-  const proAreas = DIMENSIONS.filter((d) => d.tier === 'pro').length
   return {
     version: 1,
     tier: input.tier,
     options: { threshold: o.threshold, minCoverage: o.minCoverage, highCap: o.highCap },
     dimensions,
     findings,
-    upgrade: pro ? null : { areas: proAreas, ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
+    upgrade: pro ? null : { ...(opts.proAreas !== undefined ? { areas: opts.proAreas } : {}), ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
     changes: input.changes ? { state: input.changes.state, headlines: input.changes.headlines.length, quiet: input.changes.quiet.count } : null,
     rows: rowCounts,
     lastRun,

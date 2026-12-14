@@ -7,7 +7,7 @@ describe('golden: a Free report', () => {
     buildReport(base({
       localFacts: { ...base().localFacts, agents: [agent({ axes: { ...agent().axes, runPrograms: { judged: true, value: 'silent' } }, runAnything: ['Bash(cp *)'] })] },
       keyFiles: { project: [keyFile({ exists: true, mode: '0644', ownerOnly: false })], home: null },
-      options: { version: '0.16.0', proChecks: 20 },
+      options: { version: '0.16.0', proAreas: 5, proChecks: 20 },
     }))
 
   it('renders exactly this', () => {

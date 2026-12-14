@@ -38,7 +38,7 @@ describe('the report block, Free, built command', () => {
     for (const a of areaLines(lines)) expect(a).toMatch(/(\d+\/10|not rated)/)
     expect(block.some((l) => /^ {2}(HIGH|MED|LOW) \d+% /.test(l))).toBe(true)
     expect(block.some((l) => l.startsWith('  Not checked: '))).toBe(true)
-    expect(block).toContain('With Pro: 5 more areas')
+    expect(block.join('\n')).not.toContain('With Pro:')
     expect(block.join(' ').replace(/\s+/g, ' ')).toContain('One layer of a layered defense, not the single source of truth: your coding agent validates.')
     expect(block.slice(-3)).toEqual(['', 'Findings for your coding agent:', `  ${FILE}`])
     for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(46)
@@ -299,7 +299,7 @@ describe('the report block, Pro, in this process', () => {
     await saveConsent(sb)
     const j = (await runInProcess(sb, { json: true })).json as { report: ReportJson }
     expect(j.report.tier).toBe('free')
-    expect(j.report.upgrade).toEqual({ areas: 5 })
+    expect(j.report.upgrade).toEqual({})
   })
 
   it('three identical Pro runs are identical', async () => {

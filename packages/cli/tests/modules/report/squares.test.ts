@@ -75,7 +75,6 @@ describe('golden frames: Free', () => {
         " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
@@ -110,7 +109,6 @@ describe('golden frames: Free', () => {
         " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
@@ -264,10 +262,8 @@ describe('golden frames: Pro', () => {
 describe('the account block, three states', () => {
   const accountLinesOf = (lines: string[]): string[] => plain(lines).filter((l) => /not signed in|Signed in|Pro checks|Try Pro|Pro plan/.test(l))
   const sizes: Array<[number, number]> = [[100, 30], [80, 24]]
-  // The line saying what Pro adds is given up first when rows run out (80x24 with three findings kept).
-  const adds = (columns: number, rows: number): string[] => rows < 30 && columns === 80 ? [] : [columns === 100
-    ? ' Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.'
-    : ' Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.']
+  // The line saying what Pro adds is printed only when the signed plan data gave a count (a report built here gives none).
+  const adds = (_columns: number, _rows: number): string[] => []
 
   for (const [columns, rows] of sizes) {
     it(`signed out, ${columns}x${rows}: the sign-in command, then what Pro adds and how to try it`, () => {
