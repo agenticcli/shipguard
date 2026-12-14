@@ -2,17 +2,25 @@
 
 **The security scanner your coding agent runs before every push and merge. On your machine. Flat price, no seats.**
 
-Check code against a rulebook before you ship. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
+Check your code and your agent setup before you push. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
 
-A real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
+With the hook set up (or `--strict`), a real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
+
+A second check rates the setup your coding agent runs with, area by area, out of 10 (5 areas in Free, 11 with Pro). There is no single overall number, and an agent finding never stops a push.
 
 **Open source CLI. Your code never leaves your machine.** ShipGuard never sends code, file paths or file contents. It sends product usage telemetry to help us understand how people use it and make the next release better. You can switch it off any time: `shipguard telemetry disable` or `DO_NOT_TRACK=1`. [What is sent](https://github.com/agenticcli/shipguard/blob/main/docs/privacy.md)
 
 ## Quickstart
 
 ```bash
-# Zero install: scan right now
-npx @agenticcli/shipguard scan
+# Zero install: check your code and your agent setup in one command
+npx @agenticcli/shipguard scan full
+
+# Or one part at a time: scan (code only) or scan agents (agent setup only)
+npx @agenticcli/shipguard scan agents
+
+# Then set it up once: your agent checks every push
+npx @agenticcli/shipguard setup
 
 # Or install globally
 npm install -g @agenticcli/shipguard
@@ -29,7 +37,9 @@ ShipGuard is a security scanner, not a code reviewer and not a full SAST tool. I
 ## Usage
 
 ```bash
-shipguard scan            # Scan current project (rich output; verdict in JSON `verdict.value`)
+shipguard scan            # Check the code (same as scan code; verdict in JSON `verdict.value`)
+shipguard scan full       # Check the code and the agent setup together
+shipguard scan agents     # Check the agent setup only: each area rated out of 10
 shipguard scan --strict   # Exit 1 on a real leaked key, a committed .env file or an unfinished scan (opt-in)
 shipguard scan --write-baseline <file>   # Save what a scan found
 shipguard scan --baseline <file>         # Show what is fixed, new or ignored since that file
@@ -37,26 +47,25 @@ shipguard scan --machine  # After one yes from a person at a terminal, check a f
 shipguard agent-inventory # Count agent settings, skills and MCP servers (same rule as --machine)
 shipguard scan --json     # Machine-readable output for agents/CI
 shipguard scan --quiet    # One-line verdict only
-shipguard scan --pro      # Download the full current rulebook for this scan (needs login)
-shipguard login           # Sign in (Pro accounts run rulebook scans)
+shipguard scan --pro      # Download the full rulebook for this scan (needs login; uses one rulebook scan)
+shipguard login           # Sign in (Pro: the full rulebook and 1,000 rulebook scans a month)
 shipguard init            # Create shipguard.policy.yml
 shipguard ignore          # Record a reasoned exception in shipguard.policy.yml (a critical finding can only be ignored by a person at a terminal)
 shipguard status          # Sign-in, plan and usage
 shipguard upgrade         # What a plan would add for this repo
-shipguard hook            # Install the hook at the merge boundary (git / claude / ci)
-shipguard setup           # Set up the gate for your agent (--dry-run lists every file first)
+shipguard setup           # The one setup command: finds Claude Code, Codex, Cursor, git and CI (--dry-run lists every file first)
+shipguard hook --target ci  # Write a GitHub Actions workflow
 shipguard uninstall       # Remove what setup wrote and name what stays
 shipguard schema --json   # The machine-readable contract: verdict values, exit codes, limits
 ```
 
 ### Run it where merges happen
 
-ShipGuard never blocks on its own. Installing a hook is the deliberate act that turns the
-stop on:
+A plain scan never blocks on its own. Setting up the hook, or adding `--strict`, is the deliberate act that lets a real leaked key stop the push:
 
 ```bash
-shipguard hook                    # git pre-push + pre-merge-commit
-shipguard hook --target claude    # Claude Code hook, runs outside the model
+shipguard setup                   # Claude Code: a hook that runs outside the model, plus the git hook
+                                  # Codex and Cursor: a note in AGENTS.md plus the git hook
 shipguard hook --target ci        # GitHub Actions workflow
 ```
 

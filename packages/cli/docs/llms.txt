@@ -1,15 +1,18 @@
 # ShipGuard by AgenticCLI
-> The security scanner your coding agent runs before every push and merge. One command checks a project for leaked keys and secrets and lists warnings for routes, payment webhooks, database migrations and deploy settings. It runs on your machine and gives the same findings every run for the same code, ShipGuard version and rulebook version. Check code against a rulebook before you ship. Rules come down; your code never goes up.
+> The security scanner your coding agent runs before every push and merge. One command checks a project's code and your agent setup: it looks for leaked keys and secrets and lists warnings for routes, payment webhooks, database migrations and deploy settings. It runs on your machine and gives the same findings every run for the same code, ShipGuard version and rulebook version. Rules come down; your code never goes up.
 
-ShipGuard is not a code reviewer and not a full SAST tool. It uses plain pattern rules (no AI model). It informs: the verdict is in the JSON `verdict.value` field, also available as `recommendation` (SAFE_TO_SHIP, REVIEW_BEFORE_SHIP, DO_NOT_SHIP). The exit code is 0 whenever the scan completes; add --strict to make it exit 1 on a blocking result. A real leaked key stops the push (exit 1 with --strict), and so does a committed .env file. Everything else is a warning. A re-run lists what is still there. After a fix, a rescan prints `Verified by rescan: N of N fixed, M new, K ignored`. A critical finding can only be ignored by a person at a terminal with `shipguard ignore`; an agent never clears one with an ignore comment.
+ShipGuard is not a code reviewer and not a full SAST tool. It uses plain pattern rules (no AI model). It informs: the verdict is in the JSON `verdict.value` field, also available as `recommendation` (SAFE_TO_SHIP, REVIEW_BEFORE_SHIP, DO_NOT_SHIP). The exit code is 0 whenever the scan completes; add --strict to make it exit 1 on a blocking result. With the hook set up or --strict, a real leaked key stops the push (exit 1 with --strict), and so does a committed .env file. Everything else is a warning. Agent setup findings never stop a push. A re-run lists what is still there. After a fix, a rescan prints `Verified by rescan: N of N fixed, M new, K ignored`. A critical finding can only be ignored by a person at a terminal with `shipguard ignore`; an agent never clears one with an ignore comment.
 
 ## Install
-npx @agenticcli/shipguard scan
+npx @agenticcli/shipguard scan full
+npx @agenticcli/shipguard setup
 npm install -g @agenticcli/shipguard
 
 ## Commands
 shipguard init: initialize policy file
-shipguard scan: scan project for risks
+shipguard scan: check the code (same as scan code)
+shipguard scan full: check the code and the agent setup together
+shipguard scan agents: check the agent setup only; each area rated out of 10, no single overall number
 shipguard scan --changed: scan only changed files (not for CI: a clean checkout has nothing to compare)
 shipguard scan --strict: exit code 1 on a blocking result or an unfinished scan (opt-in hard gate, free on every plan)
 shipguard scan --report: generate Markdown report
@@ -20,8 +23,8 @@ shipguard scan --baseline <file>: show what is fixed, new or ignored since that 
 shipguard scan --machine: after one yes from a person at a terminal, check a fixed list of agent settings files on this machine; an agent that runs it is never asked, a person has to run it
 shipguard agent-inventory: count agent settings, skills and MCP servers; same rule as --machine
 shipguard ignore: record a reasoned exception in shipguard.policy.yml; a critical finding can only be ignored by a person at a terminal
-shipguard hook: install a git hook (--target claude or --target ci for Claude Code or GitHub Actions)
-shipguard setup: set up the gate for your agent (claude, codex, cursor, ci); --dry-run lists every file first; without a terminal (an agent, CI) add --yes or it exits 2 with CONFIRMATION_REQUIRED (same for hook and uninstall)
+shipguard hook --target ci: write a GitHub Actions workflow
+shipguard setup: the one setup command; finds Claude Code, Codex, Cursor, git and CI (Codex and Cursor get a note in AGENTS.md plus the git hook); --dry-run lists every file first; without a terminal (an agent, CI) add --yes or it exits 2 with CONFIRMATION_REQUIRED (same for hook and uninstall)
 shipguard uninstall: remove what setup wrote and name what stays
 shipguard history: show recent local scan history for this repo (read-only)
 shipguard login, status, upgrade: sign in, show your plan and usage, show what a plan adds
@@ -31,7 +34,8 @@ shipguard schema --json: the machine-readable contract: verdicts, exit codes, li
 ## What it checks
 - Keys and secrets (these stop a push): leaked API keys (including npm, DigitalOcean, Shopify and PyPI tokens) and private key blocks, committed .env files, secrets exposed through NEXT_PUBLIC_ variables
 - Warnings (listed, they do not stop a push): admin and API routes without a login check, Stripe and Razorpay webhooks without a signature check, destructive SQL migrations, risky deploy settings
-- Agent setup: Free checks for an MCP server started from a package with no pinned version and for Claude settings that allow every use of Bash or PowerShell. Pro lists the MCP servers, skills, plugins, settings and instruction files your agents use, says what changed since the last scan (on your machine and in the hook, not in CI) and checks 10 kinds of risky setting
+- Agent setup: each area is rated out of 10 by how many of its checks your setup follows. Free rates 5 areas (agent permissions, MCP security, hooks, keys within reach, environment variables). Pro rates 11: it adds sandbox, network and outside writes, sub-agents, plugins and skills, known flaws and changes since approval
+- Pro known flaws: a known flaw in your pinned Next.js version and in the MCP packages your agent uses. Pro includes everything in Free; new rules arrive without a CLI upgrade
 - A clean result lists the checks that ran and says "N rules passed; webhook and route checks found nothing"
 - Agent rules: scan with --json --strict, read agentAction and nextSteps, fix a warning marked agentFixable only when the user asks (by changing the code, never with an ignore), and repeat the Verified by rescan line to the user
 
@@ -42,7 +46,7 @@ SaaS founders shipping with Claude Code, Codex and Cursor
 Your code never leaves your machine. ShipGuard never sends code, file paths or file contents. It sends product usage telemetry to help improve the product. Switch it off: `shipguard telemetry disable` or DO_NOT_TRACK=1. Details: https://github.com/agenticcli/shipguard/blob/main/docs/privacy.md
 
 ## Plans
-Free: the general rules and one agent setup check, unlimited, no account. Pro: the agent setup guard and the full rulebook (rulebook scans); prices at https://agenticcli.dev/pricing
+Free: the general rules and 5 agent areas, unlimited, no account; a Free run never uses a rulebook scan. Pro: the full rulebook, 11 agent areas and 1,000 rulebook scans a month (each run that downloads the full rulebook uses one); prices at https://agenticcli.dev/pricing
 
 ## License
 Apache License 2.0 (open source CLI; free to use, change and share, including commercially). The ShipGuard and AgenticCLI names are not part of the license.
