@@ -1,0 +1,24 @@
+{
+  "note": "Every place a test can skip, with how many and why. A new skip, or one removed, fails tests/meta/skip-list.test.ts until this list is changed in the same commit.",
+  "skips": [
+    { "file": "tests/commands/scan-binary-strings.test.ts", "count": 1, "reason": "needs real photo, pdf and video files from the host (SHIPGUARD_TEST_HOST_ASSETS); a made-up copy of that check always runs" },
+    { "file": "tests/commands/scan-changed-git-warnings.test.ts", "count": 1, "reason": "not run on Windows: platform-specific git and file behavior" },
+    { "file": "tests/commands/scan-changed-symlink-skipped.test.ts", "count": 1, "reason": "not run on Windows: symbolic links need a privilege there" },
+    { "file": "tests/commands/scan-changed-unreadable-dir.test.ts", "count": 1, "reason": "not run on Windows or as a root user: folder permissions cannot be taken away" },
+    { "file": "tests/commands/scan-linebreak-dir-name.test.ts", "count": 1, "reason": "not run on Windows: a folder name cannot hold a line break there" },
+    { "file": "tests/commands/scan-undecodable-dir-name.test.ts", "count": 1, "reason": "Windows and macOS: the file system rewrites such names" },
+    { "file": "tests/commands/strict-json-shell-pipe.test.ts", "count": 1, "reason": "not run on Windows: uses a bash pipe" },
+    { "file": "tests/core/framework.test.ts", "count": 3, "reason": "Python stack detection is switched off until that stack ships (PYTHON_STACKS_ON)" },
+    { "file": "tests/core/git-safe-flags.test.ts", "count": 4, "reason": "not run on Windows: uses git filter drivers and a POSIX shell" },
+    { "file": "tests/core/history/node-version-message.test.ts", "count": 1, "reason": "runs only where a real Node 20 is installed (developer machines with nvm); CI on Node 22 or newer skips it" },
+    { "file": "tests/e2e/agents-json-runs.test.ts", "count": 1, "reason": "needs strace (traces every network call of the whole command); not run where strace is missing" },
+    { "file": "tests/e2e/agents-key-files.test.ts", "count": 3, "reason": "needs strace (traces every file the command opens); the placeholder test names the gap when strace is missing" },
+    { "file": "tests/e2e/agents-ping-consent.test.ts", "count": 3, "reason": "needs strace (traces the order of network calls); the placeholder test names the gap when strace is missing" },
+    { "file": "tests/gate/gate-config-errors-e2e.test.ts", "count": 1, "reason": "a root user can enter any folder" },
+    { "file": "tests/gate/target.test.ts", "count": 1, "reason": "not a skip: the text 'ci.skip' inside a git push option under test" },
+    { "file": "tests/integration/xrepo-realpath.test.ts", "count": 3, "reason": "needs a second repository checkout and its tools next to this one; the file prints why when it cannot run" },
+    { "file": "tests/modules/agent-card/facts/open-clear.test.ts", "count": 1, "reason": "not run on Windows: file mode and link checks do not apply there" },
+    { "file": "tests/utils/fs-special-files.test.ts", "count": 1, "reason": "not run on Windows: uses named pipes" },
+    { "file": "tests/utils/fs-symlink-covered.test.ts", "count": 2, "reason": "not run on Windows: symbolic links need a privilege there" }
+  ]
+}
