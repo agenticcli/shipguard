@@ -414,7 +414,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const total = report.dimensions.reduce((n, d) => n + d.total, 0)
   const followed = report.dimensions.reduce((n, d) => n + d.followed, 0)
   const notFollowed = report.dimensions.reduce((n, d) => n + d.notFollowed, 0)
-  // A note is a check that says something without being followed or not (it is not counted in the totals); its text is in the findings file.
+  // A note is a check that says something without being followed or not (it is not counted in the totals); its words are listed under the totals and in the findings file.
   const noteCount = report.dimensions.reduce((n, d) => n + d.notes, 0)
   const notesPart: Seg[] = noteCount > 0 ? [seg('dim', ` ${dot} ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}`)] : []
   const totalsFull: Line = [
@@ -441,6 +441,10 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     const texts = withReasons ? notCheckedTexts : notCheckedTexts.map((t, i) => (i === 0 && t.startsWith('Not checked') ? `Not checked ${notRun}` : t))
     return texts.length === 0 ? [] : wrapText(texts.join(` ${dot} `), cols - 1, 1, withReasons ? 3 : 1).map((t): Line => [seg('', t)])
   }
+
+  // A note that fired is said by its words, not only counted. All of them share one row where they fit, to spare the screen rows.
+  const noteWords = report.dimensions.flatMap((d) => d.checks.filter((c) => c.status === 'note').map((c) => safeName(c.practice, 200)))
+  const firedNotes: Line[] = noteWords.length === 0 ? [] : wrapText(`${noteWords.length === 1 ? 'Note' : 'Notes'}: ${noteWords.join(` ${dot} `)}`, cols - 1, 1, 3).map((t): Line => [seg('dim', t)])
 
   const ifHigh = ifHighLines(report, o, cols, wide ? 2 : 1)
 
@@ -506,6 +510,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     out.push(...(optional.ifHigh ? ifHigh : []), totals)
     if (movement !== null) out.push(movement)
     out.push(...notCheckedAt(optional.reasons))
+    out.push(...firedNotes)
     const accountBlock = accountAt2(optional.detail, optional.tryPro)
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
     out.push(...noteLines)

@@ -121,7 +121,7 @@ export interface ReportInput {
 // Output
 // ---------------------------------------------------------------------------------------------
 
-export type CheckStatus = 'followed' | 'not-followed' | 'uncovered' | 'not-checked'
+export type CheckStatus = 'followed' | 'not-followed' | 'uncovered' | 'not-checked' | 'note'
 
 export interface ReportCheck {
   id: string
@@ -130,7 +130,7 @@ export interface ReportCheck {
   status: CheckStatus
   /** Why it did not run (a fixed reason), or why it is uncovered. */
   reason?: string
-  /** true when the check is a note (a row with no severity): it is not rated. */
+  /** true when the check is a note (status `note`): it said something that fired, and it is never counted as followed or not followed. */
   note?: boolean
 }
 

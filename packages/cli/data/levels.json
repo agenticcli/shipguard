@@ -1,1 +1,282 @@
-{}
+{
+ "generic.secrets.anthropic-api-key": {
+  "correct": 11,
+  "counted": true,
+  "level": "high",
+  "n": 11,
+  "percent": 80
+ },
+ "generic.secrets.aws-access-key": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "generic.secrets.azure-storage-key": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "generic.secrets.db-connection-string": {
+  "correct": 13,
+  "counted": true,
+  "level": "high",
+  "n": 13,
+  "percent": 83
+ },
+ "generic.secrets.gcp-service-account-key": {
+  "correct": 13,
+  "counted": true,
+  "level": "high",
+  "n": 13,
+  "percent": 83
+ },
+ "generic.secrets.github-token": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "generic.secrets.huggingface-token": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "generic.secrets.openai-api-key": {
+  "correct": 13,
+  "counted": true,
+  "level": "high",
+  "n": 13,
+  "percent": 83
+ },
+ "generic.secrets.private-key-pem": {
+  "correct": 12,
+  "counted": true,
+  "level": "high",
+  "n": 12,
+  "percent": 82
+ },
+ "generic.secrets.resend-api-key": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "generic.secrets.slack-token": {
+  "correct": 13,
+  "counted": true,
+  "level": "high",
+  "n": 13,
+  "percent": 83
+ },
+ "generic.secrets.stripe-live-key": {
+  "correct": 12,
+  "counted": true,
+  "level": "high",
+  "n": 12,
+  "percent": 82
+ },
+ "keys.claude-env-not-scrubbed": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "keys.claude-login-file-open": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "keys.codex-env-inherit-all": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "keys.codex-login-file-open": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "keys.env-file-mode-open": {
+  "correct": 9,
+  "counted": true,
+  "level": "high",
+  "n": 9,
+  "percent": 77
+ },
+ "keys.env-file-not-ignored": {
+  "correct": 9,
+  "counted": true,
+  "level": "high",
+  "n": 9,
+  "percent": 77
+ },
+ "keys.env-read-not-denied": {
+  "correct": 9,
+  "counted": true,
+  "level": "high",
+  "n": 9,
+  "percent": 77
+ },
+ "keys.files": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "keys.server-env-inherit-all": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "nextjs.secrets.env-public-prefix-secret": {
+  "correct": 11,
+  "counted": true,
+  "level": "high",
+  "n": 11,
+  "percent": 80
+ },
+ "permissions.bash-deny": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.cell.network": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.cell.readKeyFiles": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.cell.runPrograms": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.cell.writeOutsideProject": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.door.a": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.door.b": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.mode": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "permissions.policy-layer": {
+  "correct": 5,
+  "counted": false,
+  "level": "medium",
+  "n": 5,
+  "percent": 65
+ },
+ "permissions.run-anything": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.approved-without-asking": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.hook-fetch-pipe": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.hook-repo-count": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.launch-unknown": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.skill-pipe-to-shell": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.token-typed-in": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.version-not-fixed": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ },
+ "servers.wildcard-approval": {
+  "correct": 10,
+  "counted": true,
+  "level": "high",
+  "n": 10,
+  "percent": 79
+ }
+}

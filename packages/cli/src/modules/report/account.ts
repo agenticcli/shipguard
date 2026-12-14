@@ -86,16 +86,16 @@ export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { ar
 export function accountPlainLine(a: AccountView, dot = '·'): string {
   if (a.signedIn && a.plan === 'pro') return proLine(a, dot)
   if (a.signedIn && a.plan === null) return notVerifiedLine(a)
-  return a.signedIn ? `Signed in (plan: Free). Try Pro: ${UPGRADE_COMMAND}` : `Free run, not signed in. Sign in: ${LOGIN_COMMAND}`
+  return a.signedIn ? `Signed in (plan: Free). Try Pro: ${UPGRADE_COMMAND}` : `Free run, not signed in. Sign in: ${LOGIN_COMMAND}. Try Pro: ${UPGRADE_COMMAND}`
 }
 
-export interface AccountJson { signedIn: boolean; plan: 'free' | 'pro' | null; scansUsed?: number; scansAllowance?: number }
+export interface AccountJson { signedIn: boolean; plan: 'free' | 'pro' | null; scansUsed?: number; scansAllowance?: number; login?: string }
 export interface UpgradeJson { areasAdded?: number; practicesAdded?: number; how: string }
 
-/** The account object for `--json`: the tier word and, only when both are known, the two scan numbers. */
+/** The account object for `--json`: the tier word, only when both are known the two scan numbers, and the sign-in command while signed out. */
 export function accountJson(a: AccountView): AccountJson {
   const both = isCount(a.scansUsed) && isCount(a.scansAllowance)
-  return { signedIn: a.signedIn, plan: a.plan, ...(both ? { scansUsed: a.scansUsed!, scansAllowance: a.scansAllowance! } : {}) }
+  return { signedIn: a.signedIn, plan: a.plan, ...(both ? { scansUsed: a.scansUsed!, scansAllowance: a.scansAllowance! } : {}), ...(!a.signedIn ? { login: LOGIN_COMMAND } : {}) }
 }
 
 /** The upgrade object for `--json`: present for anyone not on Pro. */

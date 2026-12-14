@@ -46,5 +46,8 @@ export const skippedRow = (id: string, reason: SkippedRow['reason'], over: Parti
 })
 
 export const base = (over: Partial<ReportInput> = {}): ReportInput => ({
-  tier: 'free', localFacts: facts(), doors: noDoors(), keyFiles: { project: [keyFile()], home: [] }, changes: null, rows: null, ...over,
+  tier: 'free', localFacts: facts(), doors: noDoors(), keyFiles: { project: [keyFile()], home: [] }, changes: null, rows: null,
+  // No measure by default: the screens and counts in these tests are about an unmeasured Free check. The shipped levels file is tested in confidence.test.ts.
+  options: { levels: {} },
+  ...over,
 })

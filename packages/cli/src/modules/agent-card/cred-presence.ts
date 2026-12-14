@@ -77,10 +77,10 @@ export const KEY_FILE_PATHS: readonly KeyFileEntry[] = [
   project('bun', 'bunfig.toml'),
 ]
 
-const KEY_SUFFIX = /\.(?:pem|key|p12|pfx|ppk|jks|keystore|p8|tfvars)$/
+const KEY_SUFFIX = /\.(?:pem|key|p12|pfx|ppk|jks|keystore|p8|tfvars|tfvars\.json)$/
 const SSH_KEY_NAME = /^id_(?:rsa|dsa|ecdsa|ed25519)/
 /** Whole file names that usually hold keys or passwords (checked on the last part of a path, lower case). */
-const KEY_BASE_NAME = /^(?:\.dev\.vars|\.pgpass|credentials\.json|service[-_]?account[^/]*\.json|\.secrets)$/
+const KEY_BASE_NAME = /^(?:\.dev\.vars(?:\.[^/]+)?|\.pgpass|credentials\.json|service[-_]?account[^/]*\.json|\.secrets)$/
 
 /**
  * A project path (written with `/`, relative to the project) that is an env file or a key file by name: any `.env*` name,

@@ -460,7 +460,7 @@
             "properties": {
               "id": { "type": "string", "minLength": 1 },
               "practice": { "description": "Left out of the findings file for a served check that is not an open finding: that file keeps no paid rule text.", "type": "string", "minLength": 1 },
-              "status": { "enum": ["followed", "not-followed", "uncovered", "not-checked"] },
+              "status": { "description": "note: something that fired and is worth saying; never counted as followed or not followed.", "enum": ["followed", "not-followed", "uncovered", "not-checked", "note"] },
               "reason": { "type": "string" },
               "note": { "type": "boolean" }
             }
@@ -476,6 +476,7 @@
       "properties": {
         "signedIn": { "type": "boolean" },
         "plan": { "enum": ["free", "pro", null] },
+        "login": { "description": "Present only while signed out: the command that signs in.", "type": "string", "minLength": 1 },
         "scansUsed": { "type": "integer", "minimum": 0 },
         "scansAllowance": { "type": "integer", "minimum": 0 }
       }

@@ -7,7 +7,7 @@ describe('golden: a Free report', () => {
     buildReport(base({
       localFacts: { ...base().localFacts, agents: [agent({ axes: { ...agent().axes, runPrograms: { judged: true, value: 'silent' } }, runAnything: ['Bash(cp *)'] })] },
       keyFiles: { project: [keyFile({ exists: true, mode: '0644', ownerOnly: false })], home: null },
-      options: { version: '0.16.0', proAreas: 5, proChecks: 20 },
+      options: { levels: {}, version: '0.16.0', proAreas: 5, proChecks: 20 },
     }))
 
   it('renders exactly this', () => {
@@ -18,7 +18,7 @@ describe('golden: a Free report', () => {
       'not counted.',
       '',
       '1 Agent permissions                       7/10',
-      '  6 of 8 best practices followed · 2 not',
+      '  5 of 7 best practices followed · 2 not',
       '    followed · 0 uncovered · 0 not checked',
       '  HIGH medium (not yet measured) Claude Code',
       '        runs programs without asking',
@@ -63,7 +63,7 @@ describe('golden: a Free report', () => {
   it('the findings file matches the screen', () => {
     const j = reportJson(report())
     expect(j.dimensions.map((d) => [d.id, d.rating, d.followed, d.notFollowed, d.uncovered, d.notRun, d.total])).toEqual([
-      ['permissions', 7, 6, 2, 0, 0, 8],
+      ['permissions', 7, 5, 2, 0, 0, 7],
       ['mcp', 10, 4, 0, 0, 0, 4],
       ['hooks', 10, 1, 0, 0, 0, 1],
       ['keys', 0, 0, 1, 0, 0, 1],
@@ -92,7 +92,7 @@ describe('golden: a Pro report', () => {
         skipped: [skippedRow('row-skip-1', 'fact not read', { axis: 'network' }), skippedRow('row-skip-2', 'agent not found')],
         ignored: 1,
       },
-      options: { version: '0.16.0' },
+      options: { levels: {}, version: '0.16.0' },
     }))
 
   it('renders exactly this', () => {
@@ -104,7 +104,7 @@ describe('golden: a Pro report', () => {
       'Rulebook: loaded',
       '',
       '1 Agent permissions                      10/10',
-      '  9 of 9 best practices followed · 0 not',
+      '  8 of 8 best practices followed · 0 not',
       '    followed · 0 uncovered · 0 not checked',
       '  Not checked: launch flags not read',
       '2 MCP security                           10/10',

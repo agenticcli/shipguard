@@ -7,6 +7,8 @@
  *   uncovered    a served row at low confidence (under 50): listed, never counted as followed or not followed. A Free check at low
  *                confidence is still counted. A check nobody has measured is medium and is counted.
  *   not checked  the check could not run (a fixed reason); it counts in the total and never in what ran
+ *   note         something that fired and is worth saying (a Free note, or a served row with no severity): shown by its words, listed
+ *                in the findings and in the saved file as a note, and never counted as followed or not followed
  * Confidence is the Wilson lower bound of verified examples, from the levels file (Free checks) or the row's own `confidence`
  * (served rows); see confidence.ts.
  * The rating is floor(10 x followed / checked), where checked = followed + not followed. An area is not rated only when
@@ -41,7 +43,8 @@ const confidenceFields = (c: Confidence): Pick<ReportFinding, 'confidenceLevel' 
 /** Free checks are always counted, whatever their confidence; each takes the measure the levels file holds for its id. */
 function fromCode(c: CodeCheck, levels: Levels): { entry: Entry; notChecked?: { reason: string; file?: string } } {
   const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
-  if (c.note === true) return { entry: { check: { ...check, note: true }, dimension: c.dimension } }
+  // A note is a Free check that said something: it is its own status, never "followed", and it is not counted.
+  if (c.note === true) return { entry: { check: { ...check, status: 'note', note: true }, dimension: c.dimension } }
   if (!c.ran) {
     check.status = 'not-checked'
     check.reason = c.reason!
@@ -98,15 +101,16 @@ function rowName(r: ReportOpenRow, d: DimensionId): string {
 /** The row that names a group: the first one that carries a title, else the first one. */
 const namingRow = (rows: ReportOpenRow[]): ReportOpenRow => rows.find((r) => safeServed(r.title, 120) !== null) ?? rows[0]!
 
-/** One group of rows with the same evidence becomes one best practice: one check, and one finding when it is not followed. */
-function groupEntry(g: Group): Entry {
+/** One group of rows with the same evidence becomes one best practice: one check, and one finding when it is not followed. A note that did not fire is nothing (null). */
+function groupEntry(g: Group): Entry | null {
   const rows = [...g.rows].sort(byId)
   const ids = rows.map((r) => r.id)
   const open = rows.filter((r) => r.status === 'open')
   const rated = (open.length > 0 ? open : rows).filter((r) => r.severity !== undefined)
   const text = rowName(namingRow(rows), g.dimension)
-  // A row with no severity is a note: it is not a finding, and it does not count as followed.
-  if (rated.length === 0) return { dimension: g.dimension, check: { id: ids[0]!, practice: text, status: 'followed', note: true } }
+  // A row with no severity is a note: it is not a finding, and it is never counted as followed or not followed. It is shown only when it
+  // fired (a row is open); a clear note has nothing to say.
+  if (rated.length === 0) return open.length > 0 ? { dimension: g.dimension, check: { id: ids[0]!, practice: text, status: 'note', note: true } } : null
 
   // The best-measured row decides how sure the group is: the evidence is the same, so one trusted row is enough.
   const scored = rated.map((r) => ({ r, conf: rowConfidence(r) }))
@@ -164,11 +168,14 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>): { 
     entries.push({ dimension: d, check: { id: r.id, practice: safeName(r.id), status: 'not-checked', reason } })
     notChecked.push({ dimension: d, reason })
   }
-  for (const g of groups.values()) entries.push(groupEntry(g))
+  for (const g of groups.values()) {
+    const e = groupEntry(g)
+    if (e !== null) entries.push(e)
+  }
   return { entries, notChecked, notApplicable }
 }
 
-const count = (list: ReportCheck[], s: CheckStatus, notes = false): number => list.filter((c) => c.status === s && (c.note === true) === notes).length
+const count = (list: ReportCheck[], s: CheckStatus): number => list.filter((c) => c.status === s).length
 
 function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, noChecks = 'no checks here'): { rating: number | null; reason?: string } {
   if (d.total === 0) return { rating: null, reason: noChecks }
@@ -222,7 +229,7 @@ export function buildReport(input: ReportInput): Report {
     const notFollowed = count(list, 'not-followed')
     const uncovered = count(list, 'uncovered')
     let notRun = count(list, 'not-checked')
-    const notes = count(list, 'followed', true)
+    const notes = count(list, 'note')
     const notChecked = [...(notRunByDim.get(def.id)?.values() ?? [])]
     let rulebookChecks: number | undefined
     if (rulebookMissing) {

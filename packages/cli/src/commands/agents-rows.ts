@@ -87,7 +87,7 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
   if (isSafeMode()) return { state: 'off' }
   if (!(deps.signedIn ?? (() => defaultSignedIn(homeDir)))()) return { state: 'off' }
   try {
-    // Rows only: the token alone, no general rule set. The server does not count this request against the scan allowance.
+    // Rows only: the token alone, no general rule set. It still uses one monthly scan: every Pro rulebook download does (a Free run never uses one).
     const frameworks = withTokens([], [ROWS_TOKEN]).frameworks
     const rules = await (deps.fetchRules ?? ((f, u, s) => defaultFetch(f, u, s, deps.sink)))(frameworks, deps.apiUrl ?? DEFAULT_API_URL, randomUUID())
     // The module's own switch rule must be in the verified reply; without it the rows are not used at all.
