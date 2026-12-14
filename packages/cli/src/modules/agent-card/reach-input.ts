@@ -621,7 +621,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   // Session history: only after the home yes and its own yes, Claude Code only; names and counts, then dropped.
   let usedGranted: UsedVsGrantedJson = { read: false, reason: !homeOk ? 'home-folder-not-read' : !hasClaude ? 'no-claude-code' : 'not-allowed' }
   if (homeOk && hasClaude && opts.historyConsent !== undefined && (await opts.historyConsent())) {
-    usedGranted = usedVsGranted(factInputs, readHistory(`${opts.homeDir}/.claude/projects`))
+    usedGranted = usedVsGranted(factInputs, await readHistory(`${opts.homeDir}/.claude/projects`))
   }
   const plainFacts = [...(hasClaude || hasCodex ? agentFacts(factInputs) : []), ...(usedGranted.read ? historyFacts(usedGranted) : [])]
   const agentPkgs = hasClaude || hasCodex ? agentPackages(factInputs) : []

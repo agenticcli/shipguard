@@ -42,6 +42,25 @@ export function cleanName(raw: unknown): string {
   return text
 }
 
+/** A name as it is, or null when it cannot be shown safely (a fixed stand-in word is never returned). Used where an odd name is dropped, not counted. */
+export function plainName(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > NAME_CAP) return null
+  const n = cleanName(raw)
+  return n === NO_NAME || n === ODD_NAME || n === SECRET_NAME ? null : n
+}
+
+/** The first word of each segment of a shell command (split at && || ; | and a new line), as a plain name. Words only, never an argument. */
+export function commandWords(cmd: string): string[] {
+  const out: string[] = []
+  for (const seg of cmd.slice(0, 20_000).split(/&&|\|\||;|\||\n/)) {
+    const t = seg.trim().split(/\s+/).find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x))
+    if (t === undefined || t === '') continue
+    const w = plainName(t.replace(/^["'(]+/, '').replace(/^.*\//, ''))
+    if (w !== null) out.push(w)
+  }
+  return out
+}
+
 /** The same, remembered for the length of one read (the same few names repeat on millions of lines). */
 export function nameCache(limit = 20000): (raw: unknown) => string {
   const seen = new Map<string, string>()

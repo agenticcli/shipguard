@@ -3,7 +3,7 @@
  * dropped as soon as it is read. A line is parsed only when a cheap text test says it can hold something we count. Pure apart
  * from the counters it owns.
  */
-import { NO_NAME, dateOf } from './names.js'
+import { NO_NAME, commandWords, dateOf, plainName } from './names.js'
 import type { HookDenialCount, HookErrorCount, ReadSkipped, SessionCounts } from './types.js'
 
 const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
@@ -16,6 +16,9 @@ const PERMISSION_REFUSED_RE = /^(?:Permission to use \S{1,80} has been denied|Th
 const BRACKET_RE =/^: \[([^\]]{0,400})\]/
 const SCRIPT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}\.(?:sh|py|js|mjs|cjs|ts|rb|pl)$/
 const START_TOOLS = new Set(['Agent', 'Task'])
+// A command or skill the person started by typing its name: only the name is taken, by pattern, never the message.
+const COMMAND_TAG = '<command-name>'
+const COMMAND_RE = /<command-name>\/?([A-Za-z0-9_.:-]{1,64})<\/command-name>/
 /** Ids remembered for the repeat check and for naming a result's tool. */
 const ID_LIMIT = 500_000
 const UNSPECIFIED = 'unspecified'
@@ -63,6 +66,10 @@ export class FileCounter {
   private readonly tools = new Map<string, number>()
   private readonly mcp = new Map<string, Map<string, number>>()
   private readonly starts = new Map<string, number>()
+  /** Skills started (the Skill tool or a typed command name), by name; also the part after the last colon. */
+  private readonly skills = new Map<string, number>()
+  /** The first word of each shell command, by word. */
+  private readonly commands = new Map<string, number>()
   private readonly errors = new Map<string, number>()
   private readonly permissionRefusals = new Map<string, number>()
   private readonly denials = new Map<string, HookDenialCount>()
@@ -83,6 +90,7 @@ export class FileCounter {
 
   /** One line of the file. */
   line(text: string): void {
+    if (text.includes(COMMAND_TAG) && !text.includes('"isCompactSummary":true')) this.typedCommand(text)
     if (!WANTED.some((w) => text.includes(w))) {
       // Not parsed: only the time (the first `"timestamp":"` key) is read, so a session's span and days stay true.
       const at = text.indexOf(TIME_KEY)
@@ -122,6 +130,24 @@ export class FileCounter {
     if (o.type === 'assistant' && content) this.countCalls(content, day)
     else if (o.type === 'user' && content) this.countResults(content)
     else if (o.type === 'system' && o.subtype === 'stop_hook_summary') this.countStopHooks(o)
+  }
+
+  /** A typed command name (`<command-name>/name</command-name>`): the name only, when the line's own time is inside the window. */
+  private typedCommand(text: string): void {
+    const m = COMMAND_RE.exec(text)
+    const name = m === null ? null : plainName(m[1])
+    const k = text.indexOf(TIME_KEY)
+    const at = k >= 0 ? text.slice(k + TIME_KEY.length, k + TIME_KEY.length + 24) : ''
+    if (name !== null && TS_RE.test(at) && at >= this.env.sinceIso && at < this.env.untilIso) bump(this.skills, name)
+  }
+
+  /** The skill a Skill tool call starts: the full name and the part after the last colon. */
+  private countSkill(input: unknown): void {
+    const s = isObj(input) ? plainName(input.skill) : null
+    if (s === null) return
+    bump(this.skills, s)
+    const tail = s.slice(s.lastIndexOf(':') + 1)
+    if (tail !== s && tail !== '') bump(this.skills, tail)
   }
 
   /** Marks activity at an ISO time; false when the time is not a time or is outside the window. */
@@ -181,6 +207,10 @@ export class FileCounter {
         bump(per, tool)
       } else {
         bump(this.tools, full)
+      }
+      if (block.name === 'Skill') this.countSkill(block.input)
+      else if (block.name === 'Bash' && isObj(block.input) && typeof block.input.command === 'string') {
+        for (const w of commandWords(block.input.command)) bump(this.commands, w)
       }
       if (typeof block.name === 'string' && START_TOOLS.has(block.name)) {
         const kind = isObj(block.input) ? block.input.subagent_type : undefined
@@ -265,6 +295,8 @@ export class FileCounter {
       ),
       hookErrors: [...this.hookErrs.values()].sort(byName),
       days: sortedObject(this.days),
+      ...(this.skills.size > 0 ? { skills: sortedObject(this.skills) } : {}),
+      ...(this.commands.size > 0 ? { commands: sortedObject(this.commands) } : {}),
     }
   }
 }

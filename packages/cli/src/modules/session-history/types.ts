@@ -52,6 +52,10 @@ export interface SessionCounts {
   hookErrors: HookErrorCount[]
   /** Tool calls per day. A day with lines but no call is present with 0. */
   days: Record<DateKey, number>
+  /** Skills started (the Skill tool, or a typed command name), by name. Present only when there is one. */
+  skills?: Record<string, number>
+  /** The first word of each shell command, by word. Present only when there is one. */
+  commands?: Record<string, number>
 }
 
 /** Everything the reader left out is counted here. Nothing is dropped silently. */

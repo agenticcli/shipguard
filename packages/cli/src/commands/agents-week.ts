@@ -24,6 +24,8 @@ export interface WeekDeps {
   /** Replaces the question (tests). Default: the stored consent, else the terminal question (never with --json). */
   consent?: () => Promise<boolean>
   reader?: SessionReader
+  /** The answer to the same question already given in this run (the history question): asked once, never twice. */
+  asked?: { ok: boolean; reason: string }
   /** The settings folder the consent is kept in (tests). Default: the user's own. */
   consentDir?: string
   /** Replaces the read limits (tests). */
@@ -127,6 +129,10 @@ export async function runLookBack(setup: SetupFacts, o: WeekOptions, deps: WeekD
     (async (): Promise<boolean> => {
       const dir = deps.consentDir !== undefined ? { dir: deps.consentDir } : {}
       if (hasConsent('session-history-read', dir)) return true
+      if (deps.asked !== undefined) {
+        if (!deps.asked.ok) refused = deps.asked.reason
+        return deps.asked.ok
+      }
       if (detectAgent() !== 'none') {
         refused = 'AGENT_MODE'
         return false

@@ -184,12 +184,19 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
       return r.ok
     })
   // The session history has its own question, asked only after the home yes. `--json` and an agent run never ask: a stored yes counts.
+  // One question per run: the answer is kept for the look-back, so `--week` never asks the same thing twice.
+  let asked: { ok: boolean; reason: string } | undefined
   const historyConsent =
     deps.historyConsent ??
     (async (): Promise<boolean> => {
       if (hasConsent('session-history-read')) return true
       if (hasDeclined('session-history-read') || o.json === true || detectAgent() !== 'none') return false
-      return (await recordConsent('session-history-read', { rememberDecline: true })).ok
+      // The question needs the line to itself, as for the home folder.
+      progress.done()
+      const r = await recordConsent('session-history-read', { rememberDecline: true })
+      progress.step('Reading agent settings...')
+      asked = { ok: r.ok, reason: r.ok ? '' : r.reason }
+      return r.ok
     })
   const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, historyConsent, ...(deps.reader ? { reader: deps.reader } : {}) })
   const now = deps.now ? deps.now() : new Date()
@@ -215,7 +222,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
       serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name),
       toolsAllowedWithoutAsking: [], subagentFiles: [],
     }
-    week = await runLookBack(facts, { json: o.json === true }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...deps.week })
+    week = await runLookBack(facts, { json: o.json === true }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...(asked !== undefined ? { asked } : {}), ...deps.week })
     progress.step('Building the report...')
   } else progress.step('Building the report...')
   // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
