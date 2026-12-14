@@ -17,6 +17,8 @@
     { "file": "tests/gate/gate-config-errors-e2e.test.ts", "count": 1, "reason": "a root user can enter any folder" },
     { "file": "tests/gate/target.test.ts", "count": 1, "reason": "not a skip: the text 'ci.skip' inside a git push option under test" },
     { "file": "tests/integration/xrepo-realpath.test.ts", "count": 3, "reason": "needs a second repository checkout and its tools next to this one; the file prints why when it cannot run" },
+    { "file": "tests/modules/agent-card/facts/ci-patterns.test.ts", "count": 3, "reason": "not a skip: the fact key 'trust.ci.skip-flag' under test" },
+    { "file": "tests/modules/agent-card/facts/homes/ci.ts", "count": 1, "reason": "not a skip: the fact key 'trust.ci.skip-flag' in a fixture table" },
     { "file": "tests/modules/agent-card/facts/open-clear.test.ts", "count": 1, "reason": "not run on Windows: file mode and link checks do not apply there" },
     { "file": "tests/utils/fs-special-files.test.ts", "count": 1, "reason": "not run on Windows: uses named pipes" },
     { "file": "tests/utils/fs-symlink-covered.test.ts", "count": 2, "reason": "not run on Windows: symbolic links need a privilege there" }

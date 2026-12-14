@@ -16,6 +16,7 @@ import { dirname, basename } from 'node:path'
 import type { PlainFact } from '../fact-rows/index.js'
 import type { FactInputs, FactProducer } from '../agent-card/facts/inputs.js'
 import { OFFICIAL_MARKETPLACES, pluginRecords, type InstalledPlugin } from '../agent-card/facts/code/plugins-keys-records.js'
+import { originRecorded } from '../agent-card/facts/code/text-facts.js'
 import { classifyHooks, classifyPluginSource } from './launch-pins.js'
 
 const fact = (key: string, value: boolean): PlainFact[] => [{ kind: 'fact', key, value: value ? 'true' : 'false' }]
@@ -189,6 +190,8 @@ function skillOriginUnrecorded(i: FactInputs): PlainFact[] {
   }
   let unknown = false
   for (const m of loose) {
+    // Recorded when the skill's own front matter names a source and a version, or a skills lock file names it with a source.
+    if (originRecorded(m)) continue
     const lock = locks[m.scope]
     if (lock === null) { unknown = true; continue }
     if (!lock.has(basename(dirname(m.abs)))) return fact(key, true)

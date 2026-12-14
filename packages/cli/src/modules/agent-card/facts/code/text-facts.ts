@@ -85,7 +85,7 @@ const SOURCE_KEY = /^(?:source|origin|repository|repo|homepage|url|marketplace)$
 const VERSION_KEY = /^(?:version|commit|ref|sha)$/i
 
 /** The front matter (or its nested `metadata` text) names where the skill came from and which version it is. */
-function originRecorded(m: RawMarkdown): boolean {
+export function originRecorded(m: RawMarkdown): boolean {
   const keys = Object.keys(m.fm.raw)
   const nested = Object.entries(m.fm.raw).filter(([k]) => k === 'metadata').map(([, v]) => v).join('\n')
   const hasSource = keys.some((k) => SOURCE_KEY.test(k)) || /(?:^|\s)(?:source|origin|repository|homepage)\s*:/im.test(nested)
@@ -93,12 +93,7 @@ function originRecorded(m: RawMarkdown): boolean {
   return hasSource && hasVersion
 }
 
-/** At least one skill on the machine records no source or no version. */
-const originUnrecorded: FactProducer = (i) => {
-  const list = skills(i)
-  const hit = list.some((m) => !m.fm.broken && !originRecorded(m))
-  return yesNo('skill.origin-unrecorded', hit, i.markdown.complete && list.every((m) => !m.fm.broken))
-}
+// `skill.origin-unrecorded` is produced in modules/plugin-cache/facts.ts: a skill counts as recorded when its front matter or a skills lock file names it.
 
 /** Every instruction file text of the project plus the skill, command and agent bodies. */
 const instructionTexts = (i: FactInputs): { texts: string[]; complete: boolean } => {
@@ -144,5 +139,5 @@ const agentWritable: FactProducer = (i) => {
 }
 
 export const TEXT_PRODUCERS: readonly FactProducer[] = [
-  hiddenBlock, credentialRead, sendsOut, scriptUnpinned, scriptRisky, originUnrecorded, authorityClaim, fetchAndRun, agentWritable,
+  hiddenBlock, credentialRead, sendsOut, scriptUnpinned, scriptRisky, authorityClaim, fetchAndRun, agentWritable,
 ]
