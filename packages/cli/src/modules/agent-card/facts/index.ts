@@ -7,6 +7,8 @@
  * Facts are neutral: a name, yes/no, a short word or a number. Which value is bad lives in the served rows, never here.
  */
 import type { PlainFact } from '../../fact-rows/index.js'
+import { installFacts } from '../../install-guard/install-facts.js'
+import { toolTextFacts } from '../../mcp-descriptions/tool-text.js'
 import { ENV_FILES_PRODUCERS } from './code/env-files.js'
 import { HOOKS_SKILLS_PRODUCERS } from './code/hooks-skills.js'
 import { MCP_PRODUCERS } from './code/mcp.js'
@@ -28,6 +30,9 @@ export { TABLE }
 
 export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS, ...ENV_FILES_PRODUCERS]
 
+/** Producers that live in their own module folders. */
+const MODULE_PRODUCERS: readonly FactProducer[] = [toolTextFacts, installFacts]
+
 /**
  * Every agent fact. A producer that throws gives no facts (its rows read "not checked"), never a failed run: a broken file
  * must not stop the scan.
@@ -40,7 +45,7 @@ export function agentFacts(i: FactInputs): PlainFact[] {
     if (!seen.has(id)) { seen.add(id); out.push(f) }
   }
   try { for (const f of runTable(TABLE, i)) add(f) } catch { /* the table gives nothing; its rows read not checked */ }
-  for (const produce of FACT_PRODUCERS) {
+  for (const produce of [...FACT_PRODUCERS, ...MODULE_PRODUCERS]) {
     try { for (const f of produce(i)) add(f) } catch { /* this producer gives nothing */ }
   }
   return out

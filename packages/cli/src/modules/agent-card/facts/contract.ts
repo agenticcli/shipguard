@@ -38,6 +38,22 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'mcp.project-servers-present': d('mcp'),
   'mcp.name.shadowed': d('mcp'),
   'mcp.server.count': d('mcp'),
+  // Tool text on disk (modules/mcp-descriptions)
+  'mcp.text.invisible-chars': p('mcp'),
+  'mcp.text.hidden-markup': p('mcp'),
+  'mcp.text.override-wording': p('mcp'),
+  'mcp.text.names-secret-path': p('mcp'),
+  'mcp.text.broad-claim': p('mcp'),
+  'mcp.text.strings-read': d('mcp'),
+  // How servers and packages are installed and started (modules/install-guard)
+  'install.server.unpinned': p('mcp'),
+  'install.hook.registry-run-unpinned': p('hooks'),
+  'install.script.lifecycle-in-project': d('startup'),
+  'install.script.allow-all-builds': d('plugins'),
+  'install.release-age.set': d('plugins'),
+  'install.lockfile.absent': d('plugins'),
+  'install.dep.git-source-unpinned': d('plugins'),
+  'install.dep.wildcard-version': d('plugins'),
   // Hooks
   'hook.repo.count': d('hooks'),
   'hook.script.in-project': p('hooks'),

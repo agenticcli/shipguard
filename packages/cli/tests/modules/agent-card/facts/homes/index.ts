@@ -6,10 +6,12 @@
  */
 import type { Files } from '../helpers.js'
 import { HOOKS_SKILLS_HOME } from './hooks-skills.js'
+import { INSTALL_HOME } from './install.js'
 import { MCP_HOME } from './mcp.js'
 import { PLUGINS_KEYS_HOME } from './plugins-keys.js'
 import { SETTINGS_HOME } from './settings.js'
 import { STARTUP_HOME } from './startup.js'
+import { TOOL_TEXT_HOME } from './tool-text.js'
 
 export interface HomePart {
   bad: Files
@@ -27,4 +29,6 @@ export const HOME_PARTS: Record<string, HomePart> = {
   settings: SETTINGS_HOME,
   startup: STARTUP_HOME,
   'plugins-keys': PLUGINS_KEYS_HOME,
+  'tool-text': TOOL_TEXT_HOME,
+  install: INSTALL_HOME,
 }
