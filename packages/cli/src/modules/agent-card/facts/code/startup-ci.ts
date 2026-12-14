@@ -11,18 +11,26 @@ import { readScripts } from './text-facts.js'
 const fact = (key: string, value: string): PlainFact => ({ kind: 'fact', key, value })
 const yesNo = (key: string, hit: boolean, complete: boolean): PlainFact[] => (hit ? [fact(key, 'true')] : complete ? [fact(key, 'false')] : [])
 
+const MAX_JOINED = 8192
+
 /** Lines without comment-only lines, with a trailing backslash joined to the next line (one command per entry). */
 export function logicalLines(text: string): string[] {
   const out: string[] = []
-  let cur = ''
+  // Parts are collected and joined once; only the new raw line is tested for a trailing backslash (linear in the text).
+  let parts: string[] = []
+  let size = 0
+  const flush = (): void => { out.push(parts.join('')); parts = []; size = 0 }
   for (const raw of text.split(/\r?\n/)) {
-    if (cur === '' && raw.trim().startsWith('#')) continue
-    const joined = cur + raw
-    if (/\\\s*$/.test(joined)) { cur = joined.replace(/\\\s*$/, ' '); continue }
-    out.push(joined)
-    cur = ''
+    if (parts.length === 0 && raw.trim().startsWith('#')) continue
+    const trimmed = raw.trimEnd()
+    const continued = trimmed.endsWith('\\')
+    const part = continued ? `${trimmed.slice(0, -1)} ` : raw
+    parts.push(part)
+    size += part.length
+    // A joined line is cut at this size so one endless continued run cannot grow without bound; the rest starts a new line.
+    if (!continued || size >= MAX_JOINED) flush()
   }
-  if (cur !== '') out.push(cur)
+  if (parts.length > 0) flush()
   return out
 }
 

@@ -14,6 +14,19 @@ describe('lines', () => {
   it('joins continued lines and drops comment lines', () => {
     expect(logicalLines('a \\\n  b\n# c\nd')).toEqual(['a    b', 'd'])
   })
+  it('is fast on a very long run of continued lines (linear, not quadratic)', () => {
+    const text = '\\\n'.repeat(131072)
+    const t0 = Date.now()
+    const out = logicalLines(text)
+    expect(Date.now() - t0).toBeLessThan(1500)
+    expect(out.length).toBeGreaterThan(0)
+  })
+  it('caps one joined line: a longer run is split, nothing is dropped, and a command after it is still seen', () => {
+    const out = logicalLines('x \\\n'.repeat(20000) + 'claude --dangerously-skip-permissions')
+    expect(out.every((l) => l.length <= 8192 + 8)).toBe(true)
+    expect(out.length).toBeGreaterThan(1)
+    expect(out.some((l) => l.includes('claude --dangerously-skip-permissions'))).toBe(true)
+  })
 })
 
 describe('claude print mode without --bare', () => {

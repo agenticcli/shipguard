@@ -2,6 +2,7 @@
 
 ## 0.16.3 - 2026-12-14
 
+- Fixed: the check that joins continued lines (a trailing backslash) in CI files, Dockerfiles and hook scripts could take seconds on a very long run of them; it is now linear, and one joined line is cut at 8 KB.
 - Fixed: a hook command whose script path is written with a backslash or a drive letter (for example `bash a/..\.env`) is no longer opened, and the hook script checks give no answer on Windows, where such a path could reach an env file or a key file. Those checks read "not checked".
 - Fixed: the hook script check that looks for scripts writing agent settings could take several seconds on a very long line of repeated `open(` calls; it now finishes at once.
 - Fixed: a hook command that names an env file or a key file never makes `agents` open that file. The hook checks read "not checked" instead.
