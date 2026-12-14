@@ -184,6 +184,15 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'instr.authority-claim': p('instructions'),
   'instr.fetch-and-run': p('instructions'),
   'instr.agent-writable': p('instructions'),
+  // One-word keys (no dot): the first seven are given by agent-card/row-facts.ts, the last by the skill producer
+  'key-file-project-found': d('keys'),
+  'key-file-home-found': d('keys'),
+  'sandbox-unsandboxed-retry-open': d('sandbox'),
+  'sandbox-fail-open': d('sandbox'),
+  'hook-fetch-pipe': p('hooks'),
+  'server-version-not-fixed': p('mcp'),
+  'server-token-typed-in': p('mcp'),
+  'skill-broad-tools': p('plugins'),
 }
 
 /** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */

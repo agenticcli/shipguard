@@ -39,10 +39,11 @@ const TLDS = 'com|net|org|io|dev|app|co|xyz|info|biz|ru|cn|tk|top|ly|me|sh|ai|gg
 const URL_PARTS = [
   '\\b[a-z][a-z0-9+.-]{1,15}:\\/\\/\\S*',
   '\\b(?:mailto|javascript|vbscript|data|file|tel|sms|blob|about):\\S*',
-  '[^\\s@]+@[^\\s@]+\\.[a-z]{2,}\\S*',
+  '(?<![^\\s@])[^\\s@]+@[^\\s@]+\\.[a-z]{2,}\\S*', // starts at the start of a token only (linear on long input)
   '\\bwww\\.\\S+',
 ]
-const BARE_DOMAIN = `\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`
+// The match starts only at the start of a name (not inside one), so long dotted input is scanned once, not once per position.
+const BARE_DOMAIN = `(?<![a-z0-9.-])\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`
 const URLS = new RegExp([...URL_PARTS, BARE_DOMAIN].join('|'), 'gi')
 // Same, without the bare-domain rule: for a text whose digest matched the signed release, where `setup.sh` is a file name.
 const URLS_KEEP_FILE_NAMES = new RegExp(URL_PARTS.join('|'), 'gi')
