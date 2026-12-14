@@ -211,7 +211,7 @@
  },
  "permissions.policy-layer": {
   "correct": 5,
-  "counted": true,
+  "counted": false,
   "level": "medium",
   "n": 5,
   "percent": 65

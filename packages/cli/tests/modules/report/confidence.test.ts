@@ -108,6 +108,16 @@ describe('the levels file', () => {
     for (const input of shown) for (const c of codeChecks(input).checks) known.add(c.id)
     for (const id of Object.keys(raw)) expect(known.has(id), id).toBe(true)
   })
+  it('a note is never counted: no note id in the shipped file carries counted: true', () => {
+    const cli = fileURLToPath(new URL('../../..', import.meta.url))
+    const raw = JSON.parse(readFileSync(resolve(cli, 'data/levels.json'), 'utf8')) as Record<string, { counted?: boolean }>
+    const agents = [agent(), agent({ id: 'codex', name: 'Codex', managedLayer: 'not-visible' })]
+    const open = servers({ servers: [{ name: 's', versionNotFixed: false, launchUnknown: false, tokenTypedIn: false }], runsOutsideSandbox: true })
+    const input = base({ localFacts: facts({ agents, servers: open }), keyFiles: { project: [keyFile()], home: [keyFile({ id: 'k2', scope: 'home', exists: true, ownerOnly: true })] } })
+    const noteIds = codeChecks(input).checks.filter((c) => c.note === true).map((c) => c.id)
+    expect(noteIds).toEqual(expect.arrayContaining(['permissions.policy-layer', 'servers.outside-sandbox', 'keys.home-present']))
+    for (const id of noteIds) expect(raw[id]?.counted ?? false, id).toBe(false)
+  })
   it('a measured Free check shows its level and number; one nobody measured stays medium and not yet measured', () => {
     const r = buildReport({ ...freeInput(), options: { levels: SHIPPED_LEVELS } })
     const f = r.findings.find((x) => x.id === 'servers.version-not-fixed')!

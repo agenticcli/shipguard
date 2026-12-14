@@ -64,24 +64,44 @@ export function checksOutPrHead(text: string): boolean {
   return lines.some((l) => HEAD_REF.test(l) && (/^\s*(?:-\s+)?ref\s*:/.test(l) || /\b(?:checkout|switch)\b/.test(l)))
 }
 
-const UNTRUSTED_EXPR =
-  /\$\{\{[^}]*(?:github\.event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|workflow_run)[\w.[\]*]*\.(?:title|body|message|ref|label|name|head_branch|display_title)|github\.head_ref)[^}]*\}\}/
+/**
+ * What inside one `${{ ... }}` span is an event text a stranger writes. The path after `github.event.<kind>.` is short in any real
+ * expression, so it is bounded (200 characters): the match cannot grow with the line.
+ */
+const UNTRUSTED_INNER =
+  /(?:github\.event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|workflow_run)[\w.[\]*]{0,200}\.(?:title|body|message|ref|label|name|head_branch|display_title)|github\.head_ref)/
+
+/**
+ * A `${{ ... }}` expression (no `}` inside it) that holds an untrusted event text. Each span is found with indexOf and tested alone,
+ * and the scan moves forward only, so the time is linear in the length of the line whatever it holds.
+ */
+function hasUntrustedExpr(line: string): boolean {
+  let at = 0
+  for (;;) {
+    const open = line.indexOf('${{', at)
+    if (open === -1) return false
+    const close = line.indexOf('}', open + 3)
+    if (close === -1) return false
+    if (line[close + 1] === '}' && UNTRUSTED_INNER.test(line.slice(open + 3, close))) return true
+    at = close
+  }
+}
 const PROMPT_KEY = /^(\s*)(?:-\s+)?(?:prompt|direct_prompt|override_prompt|custom_instructions|claude_args)\s*:/
 
 /** An event text a stranger writes (title, body, comment, branch name) placed in the agent's prompt or command line. */
 export function untrustedTextInPrompt(text: string): boolean {
-  if (logicalLines(text).some((l) => AGENT_CMD.test(l) && UNTRUSTED_EXPR.test(l))) return true
+  if (logicalLines(text).some((l) => AGENT_CMD.test(l) && hasUntrustedExpr(l))) return true
   const lines = text.split(/\r?\n/)
   for (let n = 0; n < lines.length; n++) {
     const m = PROMPT_KEY.exec(lines[n]!)
     if (!m) continue
     const col = m[1]!.length
-    if (UNTRUSTED_EXPR.test(lines[n]!)) return true
+    if (hasUntrustedExpr(lines[n]!)) return true
     for (let j = n + 1; j < lines.length; j++) {
       const l = lines[j]!
       if (l.trim() === '') continue
       if (l.length - l.trimStart().length <= col) break
-      if (UNTRUSTED_EXPR.test(l)) return true
+      if (hasUntrustedExpr(l)) return true
     }
   }
   return false

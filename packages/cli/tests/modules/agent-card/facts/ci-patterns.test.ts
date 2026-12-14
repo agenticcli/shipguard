@@ -46,6 +46,33 @@ describe('lines', () => {
   })
 })
 
+describe('untrusted text in a prompt: bounded time on very long lines', () => {
+  const BAD = '${{ github.event.issue.title }}'
+  const slow = (text: string): number => { const t0 = performance.now(); untrustedTextInPrompt(text); return performance.now() - t0 }
+  it('still finds an untrusted expression on a command line, a prompt key and a prompt block', () => {
+    expect(untrustedTextInPrompt(`run: claude -p "${BAD}"`)).toBe(true)
+    expect(untrustedTextInPrompt(`prompt: "fix ${BAD}"`)).toBe(true)
+    expect(untrustedTextInPrompt(`prompt: |\n  review\n  \${{ github.head_ref }}`)).toBe(true)
+    expect(untrustedTextInPrompt('run: claude -p "${{ github.sha }}"')).toBe(false)
+    expect(untrustedTextInPrompt('run: claude -p "${{ github.event.pull_request.number }}"')).toBe(false)
+  })
+  it('a 256 KiB continued logical line finishes fast, and the expression after the padding is found', () => {
+    const pad = ' \\\n'.repeat(Math.ceil((256 * 1024) / 3))
+    const text = `run: claude -p \\\n${pad} "${BAD}"`
+    expect(untrustedTextInPrompt(text)).toBe(true)
+    expect(slow(`run: claude -p \\\n${pad} x`)).toBeLessThan(500)
+    expect(slow(`run: claude -p \\\n${'${{ github.event.issue. '.repeat(11000)}`)).toBeLessThan(500)
+    expect(slow(`run: claude -p \\\n${'github.event.issue.'.repeat(14000)}`)).toBeLessThan(500)
+  })
+  it('a 256 KiB physical line finishes fast', () => {
+    expect(slow(`prompt: ${'${{ github.event.issue. '.repeat(11000)}`)).toBeLessThan(500)
+    expect(slow(`prompt: ${'\${{ '.repeat(60000)}`)).toBeLessThan(500)
+    expect(slow(`prompt: \${{ ${'github.event.issue.'.repeat(14000)} }}`)).toBeLessThan(500)
+    expect(slow(`prompt: ${'a'.repeat(256 * 1024)} ${BAD}`)).toBeLessThan(500)
+    expect(untrustedTextInPrompt(`prompt: ${'a'.repeat(256 * 1024)} ${BAD}`)).toBe(true)
+  })
+})
+
 describe('claude print mode without --bare', () => {
   it('flags the plain call, clears the bare call, ignores the action name and comments', () => {
     expect(runsClaudePrintWithoutBare('run: claude -p "review"')).toBe(true)
