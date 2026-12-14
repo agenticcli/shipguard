@@ -11,7 +11,7 @@ import {
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine } from '../modules/agent-card/cred-presence.js'
 import { hasConsent, hasDeclined, recordConsent } from '../modules/consent.js'
-import { historyNote } from '../modules/chat-logs/facts.js'
+import { freeUsedVsGranted, historyNote } from '../modules/chat-logs/facts.js'
 import { allReadJson, allReadLines, FINDINGS_FILE } from '../modules/agent-card/read-paths.js'
 import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
@@ -254,7 +254,9 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
-    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}), usedVsGranted: g.usedVsGranted,
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}),
+    // Names of what was granted but never used are Pro only; a Free run carries the counts and the way to the details.
+    usedVsGranted: tier === 'pro' ? g.usedVsGranted : freeUsedVsGranted(g.usedVsGranted),
   }
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
@@ -291,7 +293,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   if (projectUnread.length > 0) notes.push(`The project's ${projectUnread.join(', ')} could not be read, so they are not counted.`)
   // A lock that cannot be trusted or read is said once; "no approved setup yet" and "all quiet" print nothing.
   if (UNTRUSTED_LOCK.includes(check.state)) notes.push(renderCheckLines(check, now).filter((l) => l !== APPROVE_HINT).join(' '))
-  if (g.usedVsGranted.read) notes.push(historyNote(g.usedVsGranted))
+  if (g.usedVsGranted.read) notes.push(historyNote(g.usedVsGranted, tier === 'pro'))
   if (wide) {
     // The Squares screen carries the findings file line, unless the file was not written.
     const header = { agents: g.report.localFacts.agents.map((a) => a.name), project: projectText(deps.projectDir ?? process.cwd(), deps.homeDir ?? homedir()), when: whenText(now) }

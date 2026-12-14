@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ensureBuilt, makeSandbox, removeSandboxes, runAgents, saveConsent, startCapture, type Sandbox } from './helpers/agents-harness.js'
 import { runInProcess, servedRows } from './helpers/agents-inproc.js'
+import type { RowsDeps } from '../../src/commands/agents-rows.js'
 import { recordConsent } from '../../src/modules/consent.js'
 import { findLeaks, historyCarriers, secretSeeds } from '../privacy/seeds.js'
 
@@ -55,11 +56,13 @@ function plantGoodHistory(sb: Sandbox): void {
 
 interface Paid { open: Array<{ id: string }>; clear: Array<{ id: string }> }
 interface UvG { read: boolean; reason?: string; sessions?: number; complete?: boolean; allowRules?: { neverUsed: string[] }; servers?: { neverUsed: string[] }; skills?: { neverUsed: string[] } }
-async function run(sb: Sandbox, historyConsent: boolean): Promise<{ paid: Paid; uvg: UvG; text: string }> {
-  const served = servedRows(rows)
-  const json = (await runInProcess(sb, { json: true, rows: served.deps, historyConsent: async () => historyConsent })).json as { paidRows: Paid; usedVsGranted: UvG }
-  const screen = await runInProcess(sb, { rows: servedRows(rows).deps, historyConsent: async () => historyConsent })
-  return { paid: json.paidRows, uvg: json.usedVsGranted, text: screen.lines.join(' ').replace(/\s+/g, ' ') }
+/** A Pro run by default (the served rows load); `pro: false` is a Free run (signed out, no rows). */
+const served = (pro: boolean): RowsDeps => (pro ? servedRows(rows).deps : { signedIn: () => false })
+async function run(sb: Sandbox, historyConsent: boolean, pro = true): Promise<{ paid: Paid; uvg: UvG; text: string; raw: unknown }> {
+  const out = await runInProcess(sb, { json: true, rows: served(pro), historyConsent: async () => historyConsent })
+  const json = out.json as { paidRows: Paid; usedVsGranted: UvG }
+  const screen = await runInProcess(sb, { rows: served(pro), historyConsent: async () => historyConsent })
+  return { paid: json.paidRows, uvg: json.usedVsGranted, text: screen.lines.join(' ').replace(/\s+/g, ' '), raw: out.json }
 }
 
 describe('used vs granted', () => {
@@ -154,6 +157,73 @@ describe('used vs granted', () => {
     const r = await run(sb, true)
     expect(r.uvg.read).toBe(true)
     expect(r.text).not.toContain(CANARY)
+  })
+})
+
+describe('used vs granted, Free run: counts only, no names', () => {
+  const NAMES = ['zzprog', 'zzsrv', 'zz-loose', 'python3']
+
+  it('planted bad: no tool, server or skill name in the JSON or on the screen; counts and the way to the details are there', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    plantGrants(sb)
+    plantBadHistory(sb)
+    const r = await run(sb, true, false)
+    const uvg = r.uvg as unknown as { read: boolean; sessions: number; neverUsed: unknown; details: unknown }
+    expect(uvg.read).toBe(true)
+    expect(uvg.sessions).toBe(5)
+    expect(uvg.neverUsed).toEqual({ allowRules: 3, servers: 1, skills: 1 })
+    expect(uvg.details).toEqual({ included: false, how: 'shipguard upgrade' })
+    const asJson = J(r.raw)
+    for (const n of NAMES) { expect(asJson).not.toContain(n); expect(r.text).not.toContain(n) }
+    expect(J(r.uvg)).not.toMatch(/Bash\(|"Read"/)
+    expect(r.text).toContain('Session history: 5 sessions read')
+    expect(r.text).toContain('Granted but never used: 3 allow rules, 1 tool servers, 1 skills.')
+    expect(r.text).toContain('Pro shows the details')
+    expect(r.text).not.toContain('names in --json')
+  })
+
+  it('the findings file holds no name either', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    plantGrants(sb)
+    plantBadHistory(sb)
+    await run(sb, true, false)
+    const file = readFileSync(join(sb.project, '.shipguard', 'agents-report.json'), 'utf8')
+    for (const n of NAMES) expect(file).not.toContain(n)
+  })
+
+  it('planted good: nothing never used, no names, no upsell line', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    plantGrants(sb)
+    plantGoodHistory(sb)
+    const r = await run(sb, true, false)
+    expect((r.uvg as unknown as { neverUsed: unknown }).neverUsed).toEqual({ allowRules: 0, servers: 0, skills: 0 })
+    expect(r.text).toContain('Granted but never used: 0 allow rules, 0 tool servers, 0 skills.')
+    expect(r.text).not.toContain('Pro shows the details')
+  })
+
+  it('too few sessions: the not-checked line, no counts of never used', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    plantGrants(sb)
+    plantBadHistory(sb, 2)
+    const r = await run(sb, true, false)
+    expect((r.uvg as unknown as { neverUsed: unknown }).neverUsed).toEqual({ allowRules: 0, servers: 0, skills: 0 })
+    expect(r.text).toContain('Fewer than 5 sessions read')
+    for (const n of NAMES) expect(J(r.raw)).not.toContain(n)
+  })
+
+  it('Pro is unchanged: names in the JSON, counts and "names in --json" on the screen', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    plantGrants(sb)
+    plantBadHistory(sb)
+    const r = await run(sb, true, true)
+    expect(r.uvg.servers?.neverUsed).toEqual(['zzsrv'])
+    expect(r.text).toContain('(names in --json)')
+    expect(r.text).not.toContain('Pro shows the details')
   })
 })
 
