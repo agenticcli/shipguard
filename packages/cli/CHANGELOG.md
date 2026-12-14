@@ -2,22 +2,23 @@
 
 ## 0.16.3 - 2026-12-14
 
-- Fixed: the check that joins continued lines (a trailing backslash) in CI files, Dockerfiles and hook scripts could take seconds on a very long run of them; it is now linear, and one joined line is cut at 8 KB.
+- Note: 0.16.3 includes the work that was prepared as 0.16.1 and 0.16.2. Those two versions were internal builds and were never published, so every change since 0.16.0 is listed here.
+- Added: the Free checks now show how sure they are from measured examples, for example "high 79%"; the numbers come from a data file shipped in the package. A check nobody has measured yet still reads "medium (not yet measured)".
+- Changed: a note that fired is shown by its words on the screen (the plain block and the wide screen), listed in `--json` and written to the findings file with the status `note`, never "followed". A note is never counted as followed or not followed, and a note that did not fire says nothing.
+- Changed: the organization policy layer is now a note, said only when a layer cannot be seen from your files (a server or device can deliver one). It is no longer counted in the Agent permissions area.
+- Changed: when a coding agent runs `shipguard agents` (no terminal), the plain block now ends with the sign-in line and how to try Pro, as it does on a terminal, and `--json` carries `account.login` (`shipguard login`) while you are signed out.
+- Fixed: the check that joins continued lines (a trailing backslash) in CI files, Dockerfiles and hook scripts could take seconds on a very long run of them; it is now linear, and a skip-permissions flag after any amount of padding on a joined line is found on the line it belongs to.
+- Changed: the notes that said project rules are counted when trust is not set no longer use the word "safe"; they say the rules are counted as if the project were trusted.
 - Fixed: a hook command whose script path is written with a backslash or a drive letter (for example `bash a/..\.env`) is no longer opened, and the hook script checks give no answer on Windows, where such a path could reach an env file or a key file. Those checks read "not checked".
 - Fixed: the hook script check that looks for scripts writing agent settings could take several seconds on a very long line of repeated `open(` calls; it now finishes at once.
 - Fixed: a hook command that names an env file or a key file never makes `agents` open that file. The hook checks read "not checked" instead.
 - Changed: `--week` says "not-read" (not "failed") in `--json` when the session files cannot be read, and always tells you Codex session history is not checked, also when there are no Claude Code sessions.
 - Added: `agents` reads more of your settings (more single switches shown as table lines), the hook scripts your settings launch, skill and agent names and text, and your shell aliases, for the same checks as before. It does not open your key files.
 - Changed: the weekly line now says "Codex session history: not checked" with the reason, because ShipGuard does not read Codex session history yet. Codex use is not counted, and no number is shown for it.
-- Changed: every environment-file check counts in the "Environment variables" area; a check or rule shows how sure it is (a word and, once measured, a percent); a served finding at low confidence is listed and not counted; the "With Pro" area count is the number of Pro areas the report lists; the changes since you approved your setup are their own Pro area, shown to a Free run only as one "Pro only" line; `--week` details are Pro only. See 0.16.1.
-- Changed: the names of allow rules, tool servers and skills that were never used (used versus allowed, on screen, in `--json` and in the findings file) are Pro only. A Free run gets the counts and how to get the details; Pro is unchanged. See 0.16.2.
-
-## 0.16.2 - 2026-12-14
-
 - Fixed: the session history question now also names the sub-agent type names and the guard script name inside a hook command it takes, and points to `shipguard agents --what-it-reads` for the full list.
 - Fixed: the home folder question now also names your git settings files (`~/.gitconfig`, `~/.config/git/config`), opened after your yes; only key names and a yes or no for a stored credential helper are kept.
 - Fixed: on Windows the tool server text check now says nothing, because a linked folder above a server source file is not detected there.
-- Fixed: more files that usually hold keys or passwords are never opened by any reader, by name: `*.p8`, `*.tfvars`, `.dev.vars`, `.pgpass`, `credentials.json`, `service-account*.json` and `.secrets`.
+- Fixed: more files that usually hold keys or passwords are never opened by any reader, by name: `*.p8`, `*.tfvars`, `*.tfvars.json`, `.dev.vars` (and `.dev.vars.<name>`), `.pgpass`, `credentials.json`, `service-account*.json` and `.secrets`.
 - Fixed: `~/.bunfig.toml` can hold registry tokens, so it is now checked by name and permissions only, never opened, like `~/.npmrc`.
 - Fixed: the home folder question now says what a yes opens: your shell start-up files (`~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, `~/.zshenv`) and the scripts inside your home skill folders. Values are checked in memory, never kept, shown or sent; only a yes or no comes out.
 - Fixed: the session history question now says it reads all of your saved session files on every `agents` run, including `--json` runs, and which parts of each line it takes (tool, tool server and skill names, the first word of each shell command, never the arguments).
@@ -25,7 +26,6 @@
 - Fixed: a word in an allow rule such as `Bash(<word> ...)` that has the shape of a key is no longer listed in the used-versus-allowed names.
 - Fixed: `bunfig.toml` can hold registry tokens, so it is now a key file: checked by name and permissions only, never opened. A bun project's own waiting-period setting reads "not checked".
 - Fixed: a tool server source file below a folder that is a link is no longer opened for its tool descriptions.
-- Fixed: the list of files `agents` writes (and the 0.16.1 note) left out your sign-in file. A signed-in run rewrites `~/.config/shipguard/credentials.json`, only when an expired sign-in is renewed; `agents --what-it-reads` now lists it under Written, and no longer says it is "never kept".
 - Fixed: text from the server no longer keeps a web address that follows an underscore, a doubled dot or a dash and a dot (for example `a_b.example.com`).
 - Fixed: when no shell start-up file is found (another shell, or none), the start-up check now says nothing instead of "followed".
 - Changed: `agents --what-it-reads` lists each shell start-up file on its own line and now names the ShipGuard sign-in file and plan record it opens when you are signed in.
@@ -38,17 +38,12 @@
 - Changed: `agents --json` has a `usedVsGranted` block that says whether the history was read, and why not when it was not.
 - Changed: the names of allow rules, tool servers and skills that were never used are Pro only. A Free run prints and writes only the counts and says how to get the details; Pro is unchanged.
 - Fixed: a tool server launch line that names an env file or a key file (any `.env` name, a private key file, a listed key file) is never opened for its tool descriptions; those checks read "not checked".
-- Changed: every environment-file check, old and new, counts in the "Environment variables" area, not in "Keys within reach".
-- Changed: a check or rule shows how sure it is as a word and, once measured, a percent (for example "high 79%"); a served finding at low confidence is listed and not counted; the "With Pro" area count is the number of Pro areas the report lists; the changes since you approved your setup are their own Pro area, and a Free report shows it only as one "Pro only" line. See 0.16.1.
-
-## 0.16.1 - 2026-12-14
-
 - Added: `shipguard agents --week` looks back over the last 7 days of your Claude Code session files and adds one line to the report: sessions, tool calls, permission refusals and hook refusals, and whether tool calls went up or down against the week before. It asks its own question once, at a terminal; a coding agent, `--json` and a pipe never ask. It may show counts and names, never the text of a session. Only counts are kept, in your project's findings file (no names are saved), and nothing is sent. `--json` gets a `lookBack` key with the same counts.
 - Added: if the look-back has to stop early (120 seconds or 5,000 session files), the line says "partial week" and why. When there are no session files from the last 7 days, no weekly line is printed.
 - Added: `shipguard agents --what-it-reads` lists the session files the look-back opens.
 - Added: while `shipguard agents` works on a terminal, one line shows what it is doing. It is never printed with `--json` or when the output is piped.
 - Added: a signed-in Pro account line shows how many rulebook scans you have used out of your allowance (for example 10/1000), from the numbers the server sends. If the server sends none, the usage sentence stays.
-- Changed: `shipguard agents` now asks the server only for its fact rows, so a report no longer counts as one of your scans.
+- Changed: `shipguard agents` now asks the server only for its fact rows, not the general rule set. A signed-in Pro run still uses one of your monthly scans, like any Pro rulebook download; a Free run never uses one.
 - Changed: every request the sign-in and rulebook steps make now gives up after 20 seconds with a plain message. A rulebook request that times out or is refused for too many requests still prints the Free report with one line saying so.
 - Added: when a trusted Codex hook has changed since you trusted it, the Hooks area says so.
 - Changed: an area is shown as "not rated" only when nothing in it could be checked. When one file of an area cannot be read, the area is rated from the checks that did run and the unread file is named.
@@ -57,7 +52,7 @@
 - Fixed: a Free report shows the Pro-only "Changes since approval" area as one dim "Pro only" line like the other Pro areas, never as a rated row.
 - Changed: from your main agent config file, `agents` keeps only the few named keys its checks use. The state files it writes (consent, lock) are now written through a temporary file and renamed. `--what-it-reads` also lists the plugin branch file and the parent-folder git root lookup.
 - Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
-- Changed: `agents` writes only to your project, to the ShipGuard settings folder (`~/.config/shipguard`: your consent answers, their seal and the approval lock) and, on a signed-in fetch of your rules, the release floor file under `~/.shipguard`. The findings file keeps only counts from the look-back, never a tool, server, hook or sub-agent name. A folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
+- Changed: `agents` writes only to your project (the findings file and a one-line `.gitignore` in its `.shipguard` folder), to the ShipGuard settings folder (`~/.config/shipguard`: your consent answers, their seal and the approval lock, and your sign-in file, only when an expired sign-in is renewed) and, on a signed-in fetch of your rules, the release floor file under `~/.shipguard`. It writes nowhere else in your home folder. The findings file keeps only counts from the look-back, never a tool, server, hook or sub-agent name. A folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
 - Changed: the pinned install commands in the plugin guides now follow the package version.
 - Fixed: a Codex setup that runs commands inside a sandbox (for example read-only or workspace-write with approvals on request) now reads "followed" for running programs. A setting ShipGuard cannot judge reads "not checked".
 - Fixed: `agents --what-it-reads` now lists every folder and file the check opens, with the right kind (listed or read), and a test traces the real file opens to keep it that way.
