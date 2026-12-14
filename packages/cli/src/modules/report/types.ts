@@ -106,6 +106,8 @@ export interface ReportOptions {
   rulebookChecks?: Partial<Record<DimensionId, number>>
   /** From the last signed descriptor: how many checks Pro adds. Printed in the upgrade line only when given. */
   proChecks?: number
+  /** From the last signed descriptor: how many areas Pro adds. Printed in the upgrade line only when given (never counted from a local table). */
+  proAreas?: number
 }
 
 export interface ReportInput {
@@ -212,7 +214,7 @@ export interface Report {
   dimensions: ReportDimension[]
   findings: ReportFinding[]
   /** Pro areas a Free report does not show. */
-  upgrade: { areas: number; checks?: number } | null
+  upgrade: { areas?: number; checks?: number } | null
   changes: ReportChanges | null
   /** Served rows by outcome (null when no rows were given). */
   /** `overCap`: served rows past the row cap, not read at all (present only when above zero). */

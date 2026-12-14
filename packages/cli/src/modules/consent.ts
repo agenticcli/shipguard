@@ -40,10 +40,14 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
     'and the agent versions from their install links. It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
     'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
+  'session-history-read':
+    "ShipGuard will now read your coding agent's saved session files from the last 14 days (in ~/.claude/projects) to count tool calls, " +
+    'tool servers used, permission refusals and hook refusals. It keeps only counts and names, never the text of a session, and stores and sends nothing. ' +
+    'Allow? [y/N] ',
 }
 
 /** Scopes whose question waits as long as the person needs (a person ran the command and is reading it). */
-const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read'])
+const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read', 'session-history-read'])
 
 export interface ConsentDeps {
   /** The config folder; default ~/.config/shipguard. */

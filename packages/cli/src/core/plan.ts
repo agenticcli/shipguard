@@ -225,12 +225,19 @@ function mapUsage(value: unknown): PlanServerBlock['usage'] {
   const resetsAt = typeof value['resetsAt'] === 'string' && ISO_TIME.test(value['resetsAt']) && !Number.isNaN(Date.parse(value['resetsAt']))
     ? value['resetsAt']
     : null
+  // Scans used and the allowance: kept only as a pair of whole numbers (allowance above zero, used not above it). Else both are
+  // left out and the usage sentence stays the only count. Nothing is added up or guessed here.
+  const used = value['used']
+  const allowance = value['allowance']
+  const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  const counts = whole(used) && whole(allowance) && allowance > 0 && used <= allowance ? { used, allowance } : {}
   return {
     percent,
     state,
     resetsAt,
     text: safeServerText(value['text'], TEXT_CAPS.usage),
     counted: typeof value['counted'] === 'boolean' ? value['counted'] : null,
+    ...counts,
   }
 }
 

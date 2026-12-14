@@ -20,6 +20,9 @@ import {
 import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
+import { runLookBack, type LookBackResult, type WeekDeps } from './agents-week.js'
+import type { SetupFacts } from '../modules/session-history/index.js'
+import { realProgressSink, startProgress, type Progress, type ProgressSink } from './agents-progress.js'
 
 declare const __SHIPGUARD_VERSION__: string | undefined
 
@@ -88,6 +91,8 @@ function earlierRun(reader: ReachReader, projectRoot: string, tier: 'free' | 'pr
 export interface AgentsOptions {
   json?: boolean
   whatItReads?: boolean
+  /** Look back over the last 7 days of session files (own consent; counts and names only). */
+  week?: boolean
 }
 
 /** What the terminal can show. Every field defaults to the real terminal; tests pass their own. */
@@ -138,6 +143,10 @@ export interface AgentsDeps {
   reader?: ReachReader
   /** Replaces the sign-in check and the signed rows fetch (tests). */
   rows?: RowsDeps
+  /** Replaces where the progress line is written (tests). Default: stderr. */
+  progress?: ProgressSink
+  /** Replaces the look-back's question, files and limits (tests). */
+  week?: Omit<WeekDeps, 'homeDir' | 'now'>
 }
 
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
@@ -145,13 +154,28 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (o.whatItReads) {
     return o.json ? { lines: [], json: allReadJson(), gathered: null } : { lines: allReadLines(), json: null, gathered: null }
   }
+  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  // The one-line progress text: terminal only, never with --json, never when piped (see agents-progress.ts).
+  const progress = startProgress(deps.progress ?? realProgressSink(), scr.isTTY && o.json !== true)
+  try {
+    return await runAgentsWith(o, deps, scr, progress)
+  } finally {
+    progress.done()
+  }
+}
+
+async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<ScreenDeps>, progress: Progress): Promise<{ lines: string[]; json: unknown | null; gathered: Gathered | null }> {
   let refusal: string | null = null
   let refusalReason: string | null = null
+  progress.step('Reading agent settings...')
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
+      // The question needs the line to itself: the progress text is erased first and comes back after the answer.
+      progress.done()
       // `--json` is for a program reading the output: it never waits for an answer (a stored yes still counts).
       const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(o.json ? { isTerminal: () => false } : {}) })
+      progress.step('Reading agent settings...')
       if (!r.ok) {
         // `--json` never asks, even on a real terminal: say that, not "needs a person at a terminal".
         const jsonAtTerminal = o.json === true && r.reason === 'NOT_A_TERMINAL' && process.stdin.isTTY === true && process.stdout.isTTY === true
@@ -174,8 +198,21 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
   const sink: RowsSink = {}
   const rowsDeps: RowsDeps = { ...deps.rows, sink: deps.rows?.sink ?? sink }
+  progress.step('Checking the rules for your plan...')
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null, check.state), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
+  // The look-back (`--week`): its own question, its own read; counts and names only.
+  let week: LookBackResult | null = null
+  if (o.week) {
+    progress.done()
+    const servers = g.report.localFacts.servers
+    const facts: SetupFacts = {
+      serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name),
+      toolsAllowedWithoutAsking: [], subagentFiles: [],
+    }
+    week = await runLookBack(facts, { json: o.json === true }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...deps.week })
+    progress.step('Building the report...')
+  } else progress.step('Building the report...')
   // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
   // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
   // is not known gets the Free report.
@@ -194,13 +231,13 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     keyFiles: g.report.keyFiles,
     changes: check.state === 'changes' ? check.report : null,
     rows: reportRows,
-    options: typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {},
+    options: { ...(typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {}), ...(account.proAreas !== undefined ? { proAreas: account.proAreas } : {}) },
   })
   const upgrade = upgradeJson(account, report.upgrade)
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
-    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}),
   }
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
@@ -214,7 +251,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   }
   // One screen: the Squares screen on a terminal of 80 columns or more, the plain report block anywhere else. What the older
   // blocks printed (reach table, rows, doors, setup lines) is in the findings file and in `--json`.
-  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  progress.done()
   const wide = scr.isTTY && scr.columns >= MEDIUM_COLUMNS
   const changed = check.state === 'changes' ? renderChanges(check.report, now) : []
   // The lines that stay besides the report: the changes since approval, a rulebook that did not load, a home folder that was not read.
@@ -228,6 +265,9 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   }
   if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
   if (refusal) notes.push(refusal)
+  // One weekly line, only when weekly data exists; a refused question is said once.
+  if (week?.line) notes.push(week.line)
+  if (week?.note) notes.push(week.note)
   if (earlier.unusable) notes.push('No earlier run to compare: the last findings file could not be used.')
   // A project file that could not be read or understood is said once, never counted as none.
   const projectUnread = (g.report.localFacts.found ?? []).filter((r) => r.project === null).map((r) => r.kind)
@@ -256,6 +296,7 @@ export function agentsCommand(deps: AgentsDeps = {}): Command {
     .description('Show what each coding agent can reach in this project, and what changed since you approved it')
     .option('--json', 'Machine-readable output')
     .option('--what-it-reads', 'List every path the check looks at, then stop')
+    .option('--week', 'Also count the last 7 days of your agent session files (asks once; counts and names only)')
     .exitOverride()
     .action(async (o: AgentsOptions) => {
       try {

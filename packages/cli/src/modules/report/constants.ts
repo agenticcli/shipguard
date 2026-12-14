@@ -38,8 +38,8 @@ export const REASON = {
   launchFlagsNotRead: 'launch flags not read',
   toolDescriptionsNotRead: 'tool descriptions not read',
   factNotRead: 'skipped: fact not read',
-  /** The one fixed line for what no producer reads yet: servers and hooks that plugins bring, and Codex hook trust. */
-  pluginPartsNotRead: 'plugin servers and hooks, Codex hook trust: not read',
+  /** The one fixed line for what no producer reads yet: servers and hooks that plugins bring. */
+  pluginPartsNotRead: 'plugin servers and hooks: not read',
   /** Followed by the file name. */
   couldNotRead: 'could not read',
 } as const
@@ -53,19 +53,21 @@ export const STATUS_WORDS = {
   notRated: 'not rated',
 } as const
 
-/** Closing lines on every screen report: at most 4 lines, each at most 46 columns. */
+/** The one sentence every report ends with, in these words on every screen form and in the findings file. */
+export const LAYERED_DEFENSE_STATEMENT = 'One layer of a layered defense, not the single source of truth: your coding agent validates.'
+
+/** Closing lines on the plain screen report: the whole statement, at most 4 lines, each at most 46 columns. */
 export const SCREEN_CLOSING: readonly string[] = [
-  'ShipGuard is one layer of defense, not the',
-  'single source of truth. It checks your agent',
-  'setup against best practices and hands the',
-  'findings to your coding agent to validate.',
+  'One layer of a layered defense, not the',
+  'single source of truth: your coding agent',
+  'validates.',
 ]
 
 /** The statement carried in the findings file (`about`) and in any saved report document. */
 export const JSON_ABOUT =
-  'ShipGuard is one layer of a layered defense. From the permissions and access it can read, it checks your agent setup ' +
+  `${LAYERED_DEFENSE_STATEMENT} From the permissions and access it can read, ShipGuard checks your agent setup ` +
   'against best practices and gives this report to your coding agent to review. Run on a schedule, it gives you a baseline ' +
-  'and shows regressions. It is not the single source of truth: have your coding agent validate these findings.'
+  'and shows regressions.'
 
 /** Who is asked to validate the findings. */
 export const JSON_VALIDATE_WITH = 'your coding agent'

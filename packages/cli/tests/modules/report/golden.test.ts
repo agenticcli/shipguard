@@ -7,7 +7,7 @@ describe('golden: a Free report', () => {
     buildReport(base({
       localFacts: { ...base().localFacts, agents: [agent({ axes: { ...agent().axes, runPrograms: { judged: true, value: 'silent' } }, runAnything: ['Bash(cp *)'] })] },
       keyFiles: { project: [keyFile({ exists: true, mode: '0644', ownerOnly: false })], home: null },
-      options: { version: '0.16.0', proChecks: 20 },
+      options: { version: '0.16.0', proAreas: 5, proChecks: 20 },
     }))
 
   it('renders exactly this', () => {
@@ -33,8 +33,8 @@ describe('golden: a Free report', () => {
       '2 MCP security                           10/10',
       '  4 of 4 best practices followed · 0 not',
       '    followed · 0 uncovered · 0 not checked',
-      '  Not checked: plugin servers and hooks, Codex',
-      '    hook trust: not read',
+      '  Not checked: plugin servers and hooks: not',
+      '    read',
       '3 Hooks                        10/10 on 1 of 1',
       '  1 of 1 best practices followed · 0 not',
       '    followed · 0 uncovered · 0 not checked',
@@ -49,10 +49,9 @@ describe('golden: a Free report', () => {
       '',
       'With Pro: 5 more areas, 20 more checks',
       '',
-      'ShipGuard is one layer of defense, not the',
-      'single source of truth. It checks your agent',
-      'setup against best practices and hands the',
-      'findings to your coding agent to validate.',
+      'One layer of a layered defense, not the',
+      'single source of truth: your coding agent',
+      'validates.',
     ])
   })
 
@@ -104,8 +103,8 @@ describe('golden: a Pro report', () => {
       '2 MCP security                           10/10',
       '  4 of 4 best practices followed · 0 not',
       '    followed · 0 uncovered · 0 not checked',
-      '  Not checked: plugin servers and hooks, Codex',
-      '    hook trust: not read',
+      '  Not checked: plugin servers and hooks: not',
+      '    read',
       '3 Hooks                        10/10 on 1 of 1',
       '  1 of 1 best practices followed · 0 not',
       '    followed · 0 uncovered · 0 not checked',
@@ -136,10 +135,9 @@ describe('golden: a Pro report', () => {
       '  HIGH 100% Made-up package has a flaw.',
       '        fix: Made-up fix.',
       '',
-      'ShipGuard is one layer of defense, not the',
-      'single source of truth. It checks your agent',
-      'setup against best practices and hands the',
-      'findings to your coding agent to validate.',
+      'One layer of a layered defense, not the',
+      'single source of truth: your coding agent',
+      'validates.',
     ])
   })
 
@@ -151,18 +149,18 @@ describe('golden: a Pro report', () => {
 describe('golden: the closing statement', () => {
   it('screen wording', () => {
     expect([...SCREEN_CLOSING]).toEqual([
-      'ShipGuard is one layer of defense, not the',
-      'single source of truth. It checks your agent',
-      'setup against best practices and hands the',
-      'findings to your coding agent to validate.',
+      'One layer of a layered defense, not the',
+      'single source of truth: your coding agent',
+      'validates.',
     ])
   })
 
   it('findings file wording', () => {
     expect(JSON_ABOUT).toBe(
-      'ShipGuard is one layer of a layered defense. From the permissions and access it can read, it checks your agent setup ' +
+      'One layer of a layered defense, not the single source of truth: your coding agent validates. ' +
+        'From the permissions and access it can read, ShipGuard checks your agent setup ' +
         'against best practices and gives this report to your coding agent to review. Run on a schedule, it gives you a baseline ' +
-        'and shows regressions. It is not the single source of truth: have your coding agent validate these findings.',
+        'and shows regressions.',
     )
   })
 

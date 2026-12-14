@@ -5,7 +5,6 @@
  * and the counts of what Pro adds are passed in by the caller (they come from the signed plan data). Never an email address,
  * an account id or a key: the only thing about the account that is printed is the plan name.
  */
-import { DIMENSIONS } from './dimensions.js'
 import { safeName } from './text.js'
 
 /** The real command names (src/commands/login.ts and upgrade.ts). */
@@ -14,6 +13,14 @@ export const UPGRADE_COMMAND = 'shipguard upgrade'
 
 /** A stored sign-in whose plan could not be read (offline or no reply): not claimed as signed in; the report is the Free one. */
 const NOT_VERIFIED = 'Sign-in could not be verified (offline): this is a Free report.'
+
+/** The same line when the service answered, but slowly or not at all: the cause is named in plain words. */
+const NOT_VERIFIED_WHY = {
+  timeout: 'Sign-in not verified (no answer in 20 s): this is a Free report.',
+  'rate-limited': 'Sign-in not verified (too many requests, try later): this is a Free report.',
+} as const
+
+const notVerifiedLine = (a: AccountView): string => (a.notVerified !== undefined ? NOT_VERIFIED_WHY[a.notVerified] : NOT_VERIFIED)
 
 /** What the caller knows about the account. Every number is optional: a missing one is left out, never guessed. */
 export interface AccountView {
@@ -25,11 +32,16 @@ export interface AccountView {
   /** Rulebook scans used and the monthly allowance. Both must be given to print the count. */
   scansUsed?: number
   scansAllowance?: number
+  /** How many areas Pro adds, from the signed plan data. Absent when the data gave none (nothing is counted from a local table). */
+  proAreas?: number
   /** The server's own usage sentence (already cleaned), used only when the two numbers above are not both given. */
   usageText?: string
+  /** Why a signed-in plan could not be read, when the rows request was cut off or refused for volume. Default wording: offline. */
+  notVerified?: 'timeout' | 'rate-limited'
 }
 
-export interface UpgradeCounts { areas: number; checks?: number }
+/** What Pro adds, from the signed plan data. A count that was not given is left out, never worked out from a local table. */
+export interface UpgradeCounts { areas?: number; checks?: number }
 
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
 
@@ -47,9 +59,10 @@ function proLine(a: AccountView, dot: string): string {
   return `${name} plan`
 }
 
-/** What Pro adds, in counts only. `areaNames` (optional) lists the areas. */
-function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, short: boolean): string {
-  const areas = u?.areas ?? DIMENSIONS.filter((d) => d.tier === 'pro').length
+/** What Pro adds, in counts only; null when the plan data gave no count. `areaNames` (optional) lists the areas. */
+function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, short: boolean): string | null {
+  const areas = u?.areas
+  if (areas === undefined) return null
   const where = `${areas} more ${areas === 1 ? 'area' : 'areas'}`
   const what = u?.checks !== undefined ? `${u.checks} more best practices in ${where}` : where
   const names = areaNames !== undefined && areaNames.length > 0 ? `: ${areaNames.join(', ')}` : ''
@@ -63,15 +76,16 @@ function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, shor
 export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { areaNames?: string[]; dot?: string; short?: boolean } = {}): string[] {
   const dot = opts.dot ?? '·'
   if (a.signedIn && a.plan === 'pro') return [proLine(a, dot)]
-  if (a.signedIn && a.plan === null) return [NOT_VERIFIED]
+  if (a.signedIn && a.plan === null) return [notVerifiedLine(a)]
   const first = a.signedIn ? 'Signed in (plan: Free).' : `Free run, not signed in. To sign in: ${LOGIN_COMMAND}`
-  return [first, addsLine(u, opts.areaNames, opts.short === true), `Try Pro: ${UPGRADE_COMMAND}`]
+  const adds = addsLine(u, opts.areaNames, opts.short === true)
+  return [first, ...(adds !== null ? [adds] : []), `Try Pro: ${UPGRADE_COMMAND}`]
 }
 
 /** The one line in the plain block. */
 export function accountPlainLine(a: AccountView, dot = '·'): string {
   if (a.signedIn && a.plan === 'pro') return proLine(a, dot)
-  if (a.signedIn && a.plan === null) return NOT_VERIFIED
+  if (a.signedIn && a.plan === null) return notVerifiedLine(a)
   return a.signedIn ? `Signed in (plan: Free). Try Pro: ${UPGRADE_COMMAND}` : `Free run, not signed in. Sign in: ${LOGIN_COMMAND}`
 }
 
@@ -87,6 +101,5 @@ export function accountJson(a: AccountView): AccountJson {
 /** The upgrade object for `--json`: present for anyone not on Pro. */
 export function upgradeJson(a: AccountView, u: UpgradeCounts | null): UpgradeJson | null {
   if (a.signedIn && a.plan === 'pro') return null
-  const areas = u?.areas ?? DIMENSIONS.filter((d) => d.tier === 'pro').length
-  return { areasAdded: areas, ...(u?.checks !== undefined ? { practicesAdded: u.checks } : {}), how: UPGRADE_COMMAND }
+  return { ...(u?.areas !== undefined ? { areasAdded: u.areas } : {}), ...(u?.checks !== undefined ? { practicesAdded: u.checks } : {}), how: UPGRADE_COMMAND }
 }

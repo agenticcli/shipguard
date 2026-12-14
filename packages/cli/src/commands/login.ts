@@ -11,6 +11,7 @@ import { forgetAccountState, getPlanEnv, lastScanHere, planEnvelope, readPlanFre
 import type { FreshPlan } from '../core/plan-client.js'
 import { decideRecommendation, planJson, receiptNote, usageNote } from '../core/plan-lines.js'
 import { hasPaidPlan } from '../core/plan.js'
+import { requestSignal, isTimeoutError, timeoutLine } from '../core/request-timeout.js'
 
 const DEFAULT_API_URL = 'https://agenticcli.dev'
 /** The server's poll `interval` is clamped: never a busy loop, never a wait longer than a minute. */
@@ -35,14 +36,17 @@ async function pollOnce(apiUrl: string, deviceCode: string): Promise<Poll> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ device_code: deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }),
+      signal: requestSignal(),
     })
   } catch (err) {
+    if (isTimeoutError(err)) return { kind: 'failed', why: timeoutLine('The account service') }
     return { kind: 'failed', why: err instanceof Error ? err.message : String(err) }
   }
   let body: Record<string, unknown>
   try {
     body = (await res.json()) as Record<string, unknown>
   } catch (err) {
+    if (isTimeoutError(err)) return { kind: 'failed', why: timeoutLine('The account service') }
     return { kind: 'failed', why: `the account service sent an unreadable answer (${err instanceof Error ? err.message : String(err)})` }
   }
   if (res.ok) {
@@ -105,11 +109,12 @@ export function loginCommand(): Command {
 
       let started: { device_code: string; user_code: string; verification_uri: string; expires_in: number; interval?: number }
       try {
-        const res = await fetch(`${apiUrl}/api/auth/device`, { method: 'POST' })
+        const res = await fetch(`${apiUrl}/api/auth/device`, { method: 'POST', signal: requestSignal() })
         if (!res.ok) return fail('LOGIN_START_FAILED', `could not start sign-in (the account service answered HTTP ${res.status}).`, { json })
         started = (await res.json()) as typeof started
       } catch (err) {
-        return fail('LOGIN_START_FAILED', `could not start sign-in (${err instanceof Error ? err.message : String(err)}).`, { json })
+        const why = isTimeoutError(err) ? timeoutLine('The account service') : err instanceof Error ? err.message : String(err)
+        return fail('LOGIN_START_FAILED', `could not start sign-in (${why}).`, { json })
       }
       const { device_code, user_code, verification_uri } = started
       const expiresIn = typeof started.expires_in === 'number' && started.expires_in > 0 ? started.expires_in : 600
