@@ -78,6 +78,12 @@ describe('the path table', () => {
     // A listed folder is one name: nothing under it is listed.
     expect(KEY_FILE_PATHS.filter((e) => e.rel.startsWith('.config/gcloud/') || e.rel.startsWith('.azure/'))).toEqual([])
   })
+  it('refuses more key-like names by name: .p8, .dev.vars, .pgpass, *.tfvars, credentials.json, service-account*.json, .secrets', () => {
+    for (const p of ['AuthKey_ABC123.p8', 'app/AuthKey.p8', '.dev.vars', 'api/.dev.vars', '.pgpass', 'prod.tfvars', 'infra/terraform.tfvars', 'credentials.json', 'x/Credentials.json', 'service-account.json', 'service-account-prod.json', 'serviceaccount.json', 'svc/service_account_key.json', '.secrets', '.secrets/token.txt', 'app/.secrets/token.txt']) {
+      expect(isEnvOrKeyPath(p), p).toBe(true)
+    }
+    for (const p of ['src/credentials-helper.ts', 'package.json', 'my.secrets.md', 'notes/service-accounts.md', 'tfvars.md']) expect(isEnvOrKeyPath(p), p).toBe(false)
+  })
   it('lists the home bun settings file as a key file: checked by name and mode, never opened', () => {
     expect(KEY_FILE_PATHS.find((e) => e.base === 'home' && e.rel === '.bunfig.toml')).toMatchObject({ kind: 'file' })
   })

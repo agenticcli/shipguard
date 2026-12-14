@@ -4,6 +4,8 @@
 
 - Fixed: the session history question now also names the sub-agent type names and the guard script name inside a hook command it takes, and points to `shipguard agents --what-it-reads` for the full list.
 - Fixed: the home folder question now also names your git settings files (`~/.gitconfig`, `~/.config/git/config`), opened after your yes; only key names and a yes or no for a stored credential helper are kept.
+- Fixed: on Windows the tool server text check now says nothing, because a linked folder above a server source file is not detected there.
+- Fixed: more files that usually hold keys or passwords are never opened by any reader, by name: `*.p8`, `*.tfvars`, `.dev.vars`, `.pgpass`, `credentials.json`, `service-account*.json` and `.secrets`.
 - Fixed: `~/.bunfig.toml` can hold registry tokens, so it is now checked by name and permissions only, never opened, like `~/.npmrc`.
 - Fixed: the home folder question now says what a yes opens: your shell start-up files (`~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, `~/.zshenv`) and the scripts inside your home skill folders. Values are checked in memory, never kept, shown or sent; only a yes or no comes out.
 - Fixed: the session history question now says it reads all of your saved session files on every `agents` run, including `--json` runs, and which parts of each line it takes (tool, tool server and skill names, the first word of each shell command, never the arguments).
