@@ -304,7 +304,8 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
     if (notWritten !== null) lines.push('', ...wrap(notWritten, SCREEN_WIDTH, 0, 2))
     return { lines, json: null, gathered: g }
   }
-  const lines = renderReport(report, { columns: SCREEN_WIDTH, ...(scr.isTTY ? { account } : {}) })
+  // The account line is in the plain block for a person and for an agent alike (an agent has no terminal and still needs the sign-in command).
+  const lines = renderReport(report, { columns: SCREEN_WIDTH, account })
   if (changed.length > 1) lines.push('', ...changed.slice(1))
   for (const n of notes) lines.push('', ...wrap(n))
   lines.push('', ...wrap(notWritten ?? `Findings for your coding agent: ${FINDINGS_FILE}`, SCREEN_WIDTH, 0, 2))

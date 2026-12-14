@@ -84,6 +84,12 @@ describe('the path table', () => {
     }
     for (const p of ['src/credentials-helper.ts', 'package.json', 'my.secrets.md', 'notes/service-accounts.md', 'tfvars.md']) expect(isEnvOrKeyPath(p), p).toBe(false)
   })
+  it('refuses the variants of those names: .dev.vars.<env>, *.tfvars.json, *.auto.tfvars.json', () => {
+    for (const p of ['.dev.vars.staging', 'api/.dev.vars.production', '.DEV.VARS.local', 'terraform.tfvars.json', 'infra/Terraform.tfvars.json', 'prod.auto.tfvars.json', 'a/b/staging.auto.tfvars', 'x.tfvars.json']) {
+      expect(isEnvOrKeyPath(p), p).toBe(true)
+    }
+    for (const p of ['dev.vars.md', 'notes/tfvars.json.md', 'tfvars.json', 'src/dev.vars.ts', 'docs/.dev-vars-guide.md']) expect(isEnvOrKeyPath(p), p).toBe(false)
+  })
   it('lists the home bun settings file as a key file: checked by name and mode, never opened', () => {
     expect(KEY_FILE_PATHS.find((e) => e.base === 'home' && e.rel === '.bunfig.toml')).toMatchObject({ kind: 'file' })
   })

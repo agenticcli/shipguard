@@ -6,7 +6,7 @@
  * or the target of a link. Needs strace: without it the tests are skipped and the reason is printed.
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
@@ -81,6 +81,24 @@ describe.skipIf(!strace.ok)('agents never opens a key file (traced whole command
     const r = await runAgents(sb, [], { trace: OPENS })
     expect(r.code).toBe(0)
     expect(keyFileOpens(sb, r.trace)).toEqual([])
+  })
+
+  it('opens no .dev.vars variant and no .tfvars.json file named by a project hook, while it does read a plain hook script', async () => {
+    const sb = makeSandbox('bare', { keyFiles: false })
+    await saveConsent(sb)
+    const names = ['.dev.vars.staging', 'terraform.tfvars.json', 'prod.auto.tfvars.json']
+    const hooks = [...names, '.claude/hooks/zz.sh'].map((n) => ({ matcher: 'Bash', hooks: [{ type: 'command', command: `bash ./${n}` }] }))
+    mkdirSync(join(sb.project, '.claude/hooks'), { recursive: true })
+    writeFileSync(join(sb.project, '.claude/settings.json'), JSON.stringify({ hooks: { PreToolUse: hooks } }))
+    for (const n of [...names, '.claude/hooks/zz.sh']) writeFileSync(join(sb.project, n), `${FAKE_KEY_TEXT}\n`)
+    const r = await runAgents(sb, [], { trace: OPENS })
+    expect(r.code).toBe(0)
+    const opened = openedPaths(r.trace)
+    // The trace sees the hook reader at work: the plain script is opened ...
+    expect(opened).toContain(`${sb.project}/.claude/hooks/zz.sh`)
+    // ... and the three key-like names are not.
+    for (const n of names) expect(opened.filter((p) => isUnder(p, `${sb.project}/${n}`)), n).toEqual([])
+    expect(r.stdout + r.stderr).not.toContain(FAKE_KEY_TEXT)
   })
 
   it('the trace check catches a real open: a program that reads a fake key file is reported', () => {

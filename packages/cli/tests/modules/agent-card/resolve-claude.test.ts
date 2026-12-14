@@ -614,10 +614,11 @@ describe('project allow rules count only once the project is trusted', () => {
     expect(words(resolve('trusted'))).toEqual(['silent', 'silent', 'silent'])
     expect(words(resolve())).toEqual(['silent', 'silent', 'silent'])
   })
-  it('trust that is not known counts them too (the less safe answer) and says so', () => {
+  it('trust that is not known counts them too and says so, without the word safe', () => {
     expect(words(resolve('unknown'))).toEqual(['silent', 'silent', 'silent'])
     const res = claudeResolver.resolve(memoryReader(allow, linkFor('2.1.200')), ctx({ projectTrust: 'unknown' }))
     expect(res.facts.notes.join(' ')).toMatch(/trust/i)
+    expect(res.facts.notes.join(' ')).not.toMatch(/\bsafe/i)
   })
   it('user and managed allow rules do not depend on project trust', () => {
     const e = claudeResolver.resolve(memoryReader(userSettings({ permissions: { allow: ['Bash(*)'] } }), linkFor('2.1.200')), ctx({ projectTrust: 'untrusted' })).entry

@@ -126,7 +126,7 @@ export interface ClaudeInput {
   projectRoot: string
   keyFiles?: readonly KeyFileRef[]
   managedLayer?: ManagedLayer
-  /** Whether the agent trusts the project folder; absent or "unknown" counts project allow rules (the less safe answer). */
+  /** Whether the agent trusts the project folder; absent or "unknown" counts project allow rules (as if it were trusted). */
   projectTrust?: 'trusted' | 'untrusted' | 'unknown'
 }
 
@@ -658,7 +658,7 @@ export function resolveClaude(input: ClaudeInput): Resolution<ClaudeFacts> {
   const unreadable = input.layers.filter((l) => l.state === 'unreadable')
   const notes = [...start.notes]
   if (input.projectTrust === 'unknown' && input.layers.some((l) => l.state === 'ok' && (l.layer === 'project' || l.layer === 'project-local') && stringList(obj(l.settings['permissions'])['allow']).length > 0)) {
-    notes.push('Whether the project folder is trusted is not known: its allow rules are counted, the less safe answer.')
+    notes.push('Whether the project folder is trusted is not known: its allow rules are counted, as if it were trusted.')
   }
   const mode = start.mode
 

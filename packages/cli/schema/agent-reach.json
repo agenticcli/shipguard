@@ -476,6 +476,7 @@
       "properties": {
         "signedIn": { "type": "boolean" },
         "plan": { "enum": ["free", "pro", null] },
+        "login": { "description": "Present only while signed out: the command that signs in.", "type": "string", "minLength": 1 },
         "scansUsed": { "type": "integer", "minimum": 0 },
         "scansAllowance": { "type": "integer", "minimum": 0 }
       }

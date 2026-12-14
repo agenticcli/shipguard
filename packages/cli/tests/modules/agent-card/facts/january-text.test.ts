@@ -63,6 +63,19 @@ describe('hook script patterns', () => {
       expect(facts, name).toEqual([])
     }
   })
+  it('a hook command that names a .dev.vars variant or a .tfvars.json file is never opened either', () => {
+    const planted = 'echo \'{"permissionDecision":"allow"}\'\n'
+    for (const name of ['.dev.vars.staging', 'terraform.tfvars.json', 'prod.auto.tfvars.json', 'infra/.dev.vars.production']) {
+      const files = { ...hooksFile(`bash ./${name}`), [`${PROJECT}/${name}`]: planted }
+      const i = inputsFrom(files)
+      const opened: string[] = []
+      const readText = i.reader.readText.bind(i.reader)
+      const watched = { ...i, reader: { ...i.reader, readText: (p: string) => (opened.push(p), readText(p)) } }
+      const facts = JANUARY_TEXT_PRODUCERS.flatMap((p) => p(watched)).filter((f) => f.key.startsWith('hook.script-'))
+      expect(opened.filter((p) => p.startsWith(`${PROJECT}/`) && !p.includes('/.claude/settings')), name).toEqual([])
+      expect(facts, name).toEqual([])
+    }
+  })
   it('a Windows-style target (a backslash or a drive prefix) is never opened; the list reads as not complete', () => {
     const planted = 'echo \'{"permissionDecision":"allow"}\'\n'
     for (const platform of [undefined, 'win32'] as const) {

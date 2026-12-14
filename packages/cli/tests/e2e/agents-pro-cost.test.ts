@@ -1,8 +1,9 @@
 /**
  * What a signed-in `shipguard agents` run costs the person, as the command code does it (nothing is stubbed but the network):
  *   - one rulebook request per run, with a fresh scan id each time and the same id as the idempotency key;
- *   - the request asks for the rows token only, which the stubbed server does not count (the number in `X-Credits-Remaining`
- *     is the same before and after); an older server that counts it and sends general rules too still works;
+ *   - the request asks for the rows token only; the stubbed server here does not count it (the number in `X-Credits-Remaining` is the
+ *     same before and after), but the live server does: every Pro rulebook download uses one monthly scan. An older server that sends
+ *     general rules too still works;
  *   - the one file written is the freshness floor in the person's own `.shipguard` folder;
  *   - signed out, or in safe mode, no request is made and nothing is written.
  * The stub is the server's contract, not a measurement of the live server. Every name and text here is made up.

@@ -177,8 +177,8 @@ export interface ResolveContext {
    */
   keyFiles?: readonly KeyFileRef[]
   /**
-   * Whether the agent trusts the project folder. Absent or "unknown" = project allow rules are counted (the less safe
-   * answer); "untrusted" = they are not counted and stay visible as ignored.
+   * Whether the agent trusts the project folder. Absent or "unknown" = project allow rules are counted (as if the project
+   * were trusted); "untrusted" = they are not counted and stay visible as ignored.
    */
   projectTrust?: 'trusted' | 'untrusted' | 'unknown'
 }
