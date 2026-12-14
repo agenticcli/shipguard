@@ -6,7 +6,7 @@ const HOME = '/made/home'
 const PROJ = '/made/home/code/demo'
 
 describe('claudeJsonSlice', () => {
-  it('keeps plain top-level values, this project entry without its servers, and both server lists', () => {
+  it('keeps only the named keys, this project entry without its servers, and both server lists', () => {
     const s = claudeJsonSlice({
       numStartups: 3,
       history: [{ big: 'object' }],
@@ -18,7 +18,8 @@ describe('claudeJsonSlice', () => {
     }, PROJ, HOME)
     expect(s.state).toBe('ok')
     if (s.state !== 'ok') return
-    expect(s.plain).toEqual({ numStartups: 3, project: { allowedTools: ['a'], hasTrustDialogAccepted: true } })
+    // numStartups, history and allowedTools are plain values the checks never use: they are not kept.
+    expect(s.plain).toEqual({ project: { hasTrustDialogAccepted: true } })
     expect(s.servers.map((x) => [x.scope, x.name])).toEqual([['user', 'userone'], ['local', 'localone']])
     expect(s.serversOk).toBe(true)
     expect(s.broadTrust).toBe(false)
