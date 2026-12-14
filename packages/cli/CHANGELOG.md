@@ -25,6 +25,8 @@
 - Changed: a served finding can carry its own short title. Without one the report prints a plain line for its area, never the raw fact name.
 - Changed: a check that was skipped now says which reason applies: fact, mode or version not read.
 - Changed: the report options in `--json` hold only the confidence threshold. There is no cap and no coverage floor: a rating is followed divided by checked.
+- Fixed: `agents --what-it-reads` now lists the files a signed-in run opens: your sign-in file, the cached plan record and the release floor (which is also updated, and said so under "Written"). A test with a made-up signed-in state traces them.
+- Fixed: a note (a practice with no severity) that was skipped no longer adds to an area's totals. Notes are never counted.
 
 ## 0.16.0 - 2026-12-14
 

@@ -8,12 +8,24 @@
  *   - a key file or an env file is never opened.
  * Every name, value and text here is made up.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const trace = vi.hoisted(() => ({ on: false, opened: new Set<string>(), looked: new Set<string>() }))
+// The signed-in run uses the real sign-in check and the default freshness-floor path, both fixed by the home folder when the
+// code loads: point the home folder at a throwaway one before anything loads.
+const fake = vi.hoisted(() => {
+  const fs = process.getBuiltinModule('node:fs')
+  const os = process.getBuiltinModule('node:os')
+  const path = process.getBuiltinModule('node:path')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-reads-'))
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  process.env['HOME'] = home
+  return { root, home }
+})
+vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
 vi.mock('node:fs', async (orig) => {
   const real = await orig<typeof import('node:fs')>()
   const noteLook = (p: unknown): void => {
@@ -27,13 +39,21 @@ vi.mock('node:fs', async (orig) => {
     }
   const writing = real.constants.O_WRONLY | real.constants.O_RDWR | real.constants.O_CREAT
   const open = ((...a: Parameters<typeof real.openSync>) => {
-    const flags = typeof a[1] === 'number' ? a[1] : 0
-    if (trace.on && typeof a[0] === 'string' && (flags & writing) === 0) trace.opened.add(a[0])
+    // Flags come as a number or as a word such as 'wx' or 'r+': any of w, a, x or + opens for writing.
+    const flags = a[1]
+    const writes = typeof flags === 'string' ? /[wax+]/.test(flags) : ((flags ?? 0) & writing) !== 0
+    if (trace.on && typeof a[0] === 'string' && !writes) trace.opened.add(a[0])
     return real.openSync(...a)
   }) as typeof real.openSync
+  // `readFileSync` opens the file inside node itself, where the `openSync` above cannot see it: note it here.
+  const readFile = ((...a: Parameters<typeof real.readFileSync>) => {
+    if (trace.on && typeof a[0] === 'string') trace.opened.add(a[0])
+    return real.readFileSync(...a)
+  }) as typeof real.readFileSync
   return {
     ...real,
     openSync: open,
+    readFileSync: readFile,
     lstatSync: look(real.lstatSync),
     statSync: look(real.statSync),
     readdirSync: look(real.readdirSync),
@@ -47,10 +67,17 @@ vi.setConfig({ testTimeout: 60_000 })
 
 const { runAgents } = await import('../../src/commands/agents.js')
 const { allReadJson } = await import('../../src/modules/agent-card/read-paths.js')
+const { ROWS_TOKEN } = await import('../../src/commands/agents-rows.js')
+const { switchRuleId } = await import('../../src/modules/token.js')
+const { ROW_RULE_PREFIX } = await import('../../src/modules/fact-rows/rows.js')
+const { signedGuidanceRelease } = await import('../helpers/signed-release.js')
+const { DEMO_ROWS, entryOf } = await import('../e2e/helpers/agents-inproc.js')
 
-let root: string
-let home: string
-let project: string
+const root = fake.root
+const home = fake.home
+const project = join(root, 'project')
+const realFetch = globalThis.fetch
+const cleanups: Array<() => void> = []
 
 function put(file: string, text = '{}\n'): void {
   mkdirSync(join(file, '..'), { recursive: true })
@@ -58,10 +85,7 @@ function put(file: string, text = '{}\n'): void {
 }
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'sg-reads-'))
-  home = join(root, 'home')
-  project = join(root, 'project')
-  mkdirSync(home, { recursive: true })
+  expect(process.env['HOME']).toBe(home)
   const sha = 'a'.repeat(40)
   // Project: settings, tool servers, instruction and rule files, workflows, git files, env files, a dev container, agent folders.
   put(join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(ls)'], defaultMode: 'default' } }))
@@ -100,6 +124,14 @@ beforeAll(() => {
   put(join(home, '.npmrc'), 'made up\n')
   put(join(home, '.gitconfig'), '[user]\n')
   put(join(home, '.config', 'git', 'config'), '[user]\n')
+  // A made-up signed-in state: a sign-in file (owner-only, a token with a made-up subject) and a cached plan record that will not verify.
+  const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url')
+  const signInFile = join(home, '.config', 'shipguard', 'credentials.json')
+  put(signInFile, JSON.stringify({ accessToken: `${b64({ alg: 'none' })}.${b64({ sub: 'made-up-subject' })}.TEST_ONLY_FAKE_SIGNATURE`, refreshToken: 'TEST_ONLY_FAKE_REFRESH' }))
+  chmodSync(signInFile, 0o600)
+  const planFile = join(home, '.config', 'shipguard', 'account.jws')
+  put(planFile, 'made-up.plan.record\n')
+  chmodSync(planFile, 0o600)
   const plugins = join(home, '.claude', 'plugins')
   const one = join(plugins, 'cache', 'made-up-market', 'made-up-plugin', '1.0.0')
   const clone = join(plugins, 'marketplaces', 'made-up-market')
@@ -165,20 +197,88 @@ function above(e: Entry, rel: string): boolean {
   return parts.some((_, i) => i < parts.length - 1 && rx(parts.slice(0, i + 1).join('/')).test(rel))
 }
 
+/** The served rows' server: it answers every request with a really signed fake release (throwaway keys, the real verifier). No network. */
+function stubServer(state: 'up' | 'down'): void {
+  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+    if (state === 'down') throw new TypeError('made-up network failure')
+    const body = JSON.parse(String(init?.body ?? '{}')) as { scanId: string; frameworks: string[] }
+    const f = await signedGuidanceRelease({
+      rules: [
+        { id: 'generic.fake.free-rule', title: 'Fake free rule', pattern: 'FAKE_VALUE', tier: 'free' },
+        { id: switchRuleId(ROWS_TOKEN), title: 'rows switch', pattern: 'ON', framework: ROWS_TOKEN },
+        ...DEMO_ROWS.map((r, i) => ({ id: `${ROW_RULE_PREFIX}zz${i}`, title: 'served row', pattern: entryOf(r), framework: ROWS_TOKEN })),
+      ],
+      scanId: body.scanId,
+      frameworks: body.frameworks,
+      deliver: (r) => r.framework === ROWS_TOKEN,
+    })
+    cleanups.push(f.cleanup)
+    const text = JSON.stringify(f.response)
+    return { ok: true, status: 200, headers: { get: (k: string) => (k.toLowerCase() === 'x-credits-remaining' ? '10' : null) }, text: () => Promise.resolve(text), json: () => Promise.resolve(JSON.parse(text)) }
+  }) as unknown as typeof fetch
+}
+afterEach(() => {
+  globalThis.fetch = realFetch
+  for (const c of cleanups.splice(0)) c()
+})
+
+const isFolder = (abs: string): boolean => {
+  try {
+    return statSync(abs).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** Every opened path that is a made-up env file or key file: there must be none. */
+const keyFilesOpened = (): string[] => [...trace.opened].filter((p) => /\/(\.env[^/]*|id_ed25519|credentials|auth\.json|\.npmrc)$/.test(p) && !p.endsWith('/node_modules/auth.json'))
+
+/** Every traced path must be covered by a listed entry of the right kind; returns what is not. */
+interface Writes { has(abs: string): boolean; alsoWritten(abs: string): boolean }
+function uncovered(entries: Entry[], writes: Writes): { unlisted: string[]; wrongKind: string[] } {
+  const wrongKind: string[] = []
+  const unlisted: string[] = []
+  for (const abs of trace.opened) {
+    const r = relative(abs)
+    // A folder opened only to flush it to disk after a write is not a read of anything in it.
+    if (r === null || writes.has(abs) || abs.startsWith(`${root}/lock`) || isFolder(abs)) continue
+    const hit = entries.filter((e) => e.scope === r.scope && names(e, r.rel))
+    if (hit.length === 0) unlisted.push(`opened ${r.scope}:${r.rel}`)
+    else if (!hit.some((e) => e.use === 'read')) wrongKind.push(`opened ${r.scope}:${r.rel} but listed as ${hit.map((e) => `${e.use} (${e.path})`).join(', ')}`)
+  }
+  for (const abs of trace.looked) {
+    const r = relative(abs)
+    if (r === null || r.rel === '' || writes.has(abs) || writes.alsoWritten(abs) || abs.startsWith(`${root}/lock`) || abs.endsWith('/.shipguard')) continue
+    // The walk up from the project folder looks only for a `.git` entry.
+    if (abs.endsWith('/.git') && !abs.startsWith(`${project}/`)) continue
+    if (!entries.some((e) => e.scope === r.scope && (names(e, r.rel) || above(e, r.rel)))) unlisted.push(`looked at ${r.scope}:${r.rel}`)
+  }
+  return { unlisted, wrongKind }
+}
+
+function listed(): { entries: Entry[]; writes: Writes } {
+  const list = allReadJson()
+  // One entry may name several files with commas (`a.yml, b.yml`): each is matched on its own.
+  const entries: Entry[] = [...list.reads, ...list.paths.map((p) => ({ scope: p.scope, path: p.path, use: 'checked' }))].flatMap((e) =>
+    /^[^ ]+(, [^ ]+)+$/.test(e.path) ? e.path.split(', ').map((path) => ({ ...e, path })) : [e],
+  )
+  // The command's own files, written by it (named in the list apart from the reads): in the project, in the settings folder, or (`~/`) in the home folder; <words> stand for any name.
+  const homeWrites = list.writes.filter((w) => w.startsWith('~/')).map((w) => new RegExp(`^${join(home, w.slice(2)).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/<[^>]*>/g, '[^/]+')}$`))
+  const own = new Set(list.writes.filter((w) => !w.startsWith('~/')).flatMap((w) => [join(project, w), join(home, '.config', 'shipguard', w)]))
+  // A file the list says is written in the home folder is still opened for reading when it is (the freshness floor): only its other looks are exempt.
+  return { entries, writes: { has: (abs: string): boolean => own.has(abs), alsoWritten: (abs: string): boolean => homeWrites.some((r) => r.test(abs)) } }
+}
+
+const NOW = (): Date => new Date('2026-12-14T10:00:00.000Z')
+
 describe('--what-it-reads covers every path one agents run touches, with the right kind', () => {
   it('opened content needs a read entry; names and types need any entry; key and env files are never opened', async () => {
-    const list = allReadJson()
-    // One entry may name several files with commas (`a.yml, b.yml`): each is matched on its own.
-    const entries: Entry[] = [...list.reads, ...list.paths.map((p) => ({ scope: p.scope, path: p.path, use: 'checked' }))].flatMap((e) =>
-      /^[^ ]+(, [^ ]+)+$/.test(e.path) ? e.path.split(', ').map((path) => ({ ...e, path })) : [e],
-    )
-    // The command's own files, written by it (named in the list apart from the reads).
-    const writes = new Set(list.writes.flatMap((w) => [join(project, w), join(home, '.config', 'shipguard', w)]))
+    const { entries, writes } = listed()
     trace.opened.clear()
     trace.looked.clear()
     trace.on = true
     try {
-      const out = await runAgents({ json: true }, { projectDir: project, homeDir: home, consent: async () => true, lockDir: join(root, 'lock'), rows: { signedIn: () => false }, now: () => new Date('2026-12-14T10:00:00.000Z') })
+      const out = await runAgents({ json: true }, { projectDir: project, homeDir: home, consent: async () => true, lockDir: join(root, 'lock'), rows: { signedIn: () => false }, now: NOW })
       expect(out.json).toBeTruthy()
     } finally {
       trace.on = false
@@ -188,25 +288,47 @@ describe('--what-it-reads covers every path one agents run touches, with the rig
     for (const f of ['.npm-global/lib/node_modules/@openai/codex/package.json', '.claude/plugins/marketplaces/made-up-market/.git/HEAD', '.claude/plugins/marketplaces/made-up-market/.git/refs/heads/main']) expect(trace.opened.has(join(home, f)), f).toBe(true)
     expect(trace.opened.has(join(root, 'elsewhere', 'lib', 'node_modules', '@anthropic-ai', 'claude-code', 'package.json'))).toBe(true)
 
-    const wrongKind: string[] = []
-    const unlisted: string[] = []
-    for (const abs of trace.opened) {
-      const r = relative(abs)
-      if (r === null || writes.has(abs) || abs.startsWith(`${root}/lock`)) continue
-      const hit = entries.filter((e) => e.scope === r.scope && names(e, r.rel))
-      if (hit.length === 0) unlisted.push(`opened ${r.scope}:${r.rel}`)
-      else if (!hit.some((e) => e.use === 'read')) wrongKind.push(`opened ${r.scope}:${r.rel} but listed as ${hit.map((e) => `${e.use} (${e.path})`).join(', ')}`)
-    }
-    for (const abs of trace.looked) {
-      const r = relative(abs)
-      if (r === null || r.rel === '' || writes.has(abs) || abs.startsWith(`${root}/lock`) || abs.endsWith('/.shipguard')) continue
-      // The walk up from the project folder looks only for a `.git` entry.
-      if (abs.endsWith('/.git') && !abs.startsWith(`${project}/`)) continue
-      if (!entries.some((e) => e.scope === r.scope && (names(e, r.rel) || above(e, r.rel)))) unlisted.push(`looked at ${r.scope}:${r.rel}`)
-    }
+    // Signed out: the sign-in file, the cached plan record and the freshness floor are not touched at all.
+    for (const f of ['.config/shipguard/credentials.json', '.config/shipguard/account.jws', '.shipguard/release-floor.json']) expect(trace.opened.has(join(home, f)), f).toBe(false)
+    const { unlisted, wrongKind } = uncovered(entries, writes)
     expect(unlisted).toEqual([])
     expect(wrongKind).toEqual([])
-    const keys = [...trace.opened].filter((p) => /\/(\.env[^/]*|id_ed25519|credentials|auth\.json|\.npmrc)$/.test(p) && !p.endsWith('/node_modules/auth.json'))
-    expect(keys).toEqual([])
+    expect(keyFilesOpened()).toEqual([])
+  })
+
+  // The real sign-in check (the planted sign-in file in the throwaway home folder) and the real freshness floor in it: no network, no real key.
+  async function signedInRun(server: 'up' | 'down'): Promise<{ paidRows?: { state?: string } } | undefined> {
+    stubServer(server)
+    trace.opened.clear()
+    trace.looked.clear()
+    trace.on = true
+    try {
+      const out = await runAgents({ json: true }, { projectDir: project, homeDir: home, consent: async () => true, lockDir: join(root, 'lock'), rows: {}, now: NOW })
+      return out.json as { paidRows?: { state?: string } } | undefined
+    } finally {
+      trace.on = false
+    }
+  }
+
+  it('signed in, rulebook served: the sign-in file and the freshness floor are opened, and each is listed as read', async () => {
+    const { entries, writes } = listed()
+    const json = await signedInRun('up')
+    expect(json?.paidRows?.state).toBe('loaded')
+    for (const f of ['.config/shipguard/credentials.json', '.shipguard/release-floor.json']) expect(trace.opened.has(join(home, f)), f).toBe(true)
+    const { unlisted, wrongKind } = uncovered(entries, writes)
+    expect(unlisted).toEqual([])
+    expect(wrongKind).toEqual([])
+    expect(keyFilesOpened()).toEqual([])
+  })
+
+  it('signed in, rulebook not reachable: the cached plan record is opened too, and listed as read', async () => {
+    const { entries, writes } = listed()
+    const json = await signedInRun('down')
+    expect(json?.paidRows?.state).toBe('not-loaded')
+    for (const f of ['.config/shipguard/credentials.json', '.config/shipguard/account.jws']) expect(trace.opened.has(join(home, f)), f).toBe(true)
+    const { unlisted, wrongKind } = uncovered(entries, writes)
+    expect(unlisted).toEqual([])
+    expect(wrongKind).toEqual([])
+    expect(keyFilesOpened()).toEqual([])
   })
 })
