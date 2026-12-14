@@ -78,6 +78,9 @@ describe('the path table', () => {
     // A listed folder is one name: nothing under it is listed.
     expect(KEY_FILE_PATHS.filter((e) => e.rel.startsWith('.config/gcloud/') || e.rel.startsWith('.azure/'))).toEqual([])
   })
+  it('lists the home bun settings file as a key file: checked by name and mode, never opened', () => {
+    expect(KEY_FILE_PATHS.find((e) => e.base === 'home' && e.rel === '.bunfig.toml')).toMatchObject({ kind: 'file' })
+  })
   it('lists the bun settings file as a project key file (it can hold registry tokens): checked by name and mode, never opened', () => {
     expect(KEY_FILE_PATHS.find((e) => e.base === 'project' && e.rel === 'bunfig.toml')).toMatchObject({ kind: 'file' })
     expect(isEnvOrKeyPath('bunfig.toml')).toBe(true)

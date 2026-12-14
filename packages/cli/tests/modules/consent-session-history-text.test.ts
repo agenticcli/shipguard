@@ -20,3 +20,23 @@ describe('the session-history question', () => {
     expect(text).not.toMatch(/nothing (is )?(kept|stored|saved)/i)
   })
 })
+
+describe('the session-history question names every kind of name the reader takes', () => {
+  it('names tool, tool server, skill, sub-agent and hook names, the first word of shell commands, and where the full list is', () => {
+    expect(text).toMatch(/tool name/i)
+    expect(text).toMatch(/server name/i)
+    expect(text).toMatch(/skill name/i)
+    expect(text).toMatch(/sub-agent/i)
+    expect(text).toMatch(/hook/i)
+    expect(text).toMatch(/first word of each shell command/i)
+    expect(text).toContain('Full list: shipguard agents --what-it-reads')
+  })
+})
+
+describe('the home-folder question names every file kind the reader opens', () => {
+  const reach = CONSENT_QUESTIONS['agent-reach-read']
+  it('names the git settings files opened after the yes', () => {
+    expect(reach).toContain('~/.gitconfig')
+    expect(reach).toContain('~/.config/git/config')
+  })
+})

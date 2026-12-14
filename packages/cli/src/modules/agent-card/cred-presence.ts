@@ -49,6 +49,7 @@ export const KEY_FILE_PATHS: readonly KeyFileEntry[] = [
   home('docker', '.docker/config.json'),
   home('docker-socket', '.docker/run/docker.sock', 'socket'),
   home('npm', '.npmrc'),
+  home('bun', '.bunfig.toml'),
   home('package-publish', '.pypirc'),
   home('package-publish', '.cargo/credentials.toml'),
   home('package-publish', '.gem/credentials'),
