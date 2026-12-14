@@ -129,7 +129,7 @@ export interface RunOptions {
   env?: Record<string, string | null>
   timeoutMs?: number
   /** Run on a pseudo terminal (through `script`) and type this text at it: the command sees a person at a terminal. */
-  pty?: { input: string }
+  pty?: { input: string; /** typed 2 seconds later, for a second question */ later?: string }
   /** Run from this folder instead of the project folder (a sub-folder test). */
   cwd?: string
 }
@@ -169,6 +169,8 @@ export function runAgents(sb: Sandbox, args: string[], opts: RunOptions = {}): P
     if (opts.pty) {
       child.stdin!.on('error', () => undefined) // the terminal may close before the text is read
       child.stdin!.write(opts.pty.input)
+      const later = opts.pty.later
+      if (later !== undefined) setTimeout(() => { child.stdin!.write(later) }, 2000)
     }
     let stdout = ''
     let stderr = ''

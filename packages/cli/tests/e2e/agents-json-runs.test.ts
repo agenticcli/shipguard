@@ -38,7 +38,7 @@ describe.each(HOMES)('home %s', (name) => {
       expect(jsonOf(runs[0]!).report['lastRun']).toBeNull()
       expect(jsonOf(runs[1]!).report['lastRun']).toMatchObject({ fixed: [] })
       const body = jsonOf(runs[0]!)
-      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade'])
+      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade', 'usedVsGranted'])
       expect(body.homeFolder).toMatchObject({ read: stored })
       expect(validateAgentReach(body.agentReach)).toEqual([])
       expect(body.agentReach.scope).toBe(stored ? 'machine' : 'project')
