@@ -13,7 +13,7 @@ import type { KeyFilePresence } from '../agent-card/cred-presence.js'
 import { REASON } from './constants.js'
 import type { Basis } from './confidence.js'
 import { freeAgentChecks } from './free/index.js'
-import { nameList, safeName } from './text.js'
+import { agree, nameList, safeName } from './text.js'
 import type { DimensionId, ReportAgent, ReportInput, Severity } from './types.js'
 
 export interface CheckHit {
@@ -91,7 +91,7 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
       return cell.value === 'silent' ? { state: 'open' } : { state: 'closed' }
     })
     out.push(combine(states, base, (idx) => ({
-      title: `${names(idx)} ${c.phrase}`, severity: c.severity, evidence: { path: safeName(agents[idx[0]!]!.id), key: axis }, fix: c.fix,
+      title: `${names(idx)} ${agree(idx.length, c.phrase)}`, severity: c.severity, evidence: { path: safeName(agents[idx[0]!]!.id), key: axis }, fix: c.fix,
     })))
   }
 
@@ -105,7 +105,7 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
       // Claude Code bypassPermissions, and Codex full access with never-ask: both start with nothing asked.
       return a.mode === 'bypassPermissions' || a.mode === 'danger-full-access + never' ? { state: 'open' } : { state: 'closed' }
     }), modeBase, (idx) => ({
-      title: `${names(idx)} starts in a mode that asks nothing`, severity: 'high', evidence: { path: safeName(agents[idx[0]!]!.id), key: 'mode' },
+      title: `${names(idx)} ${agree(idx.length, 'starts')} in a mode that asks nothing`, severity: 'high', evidence: { path: safeName(agents[idx[0]!]!.id), key: 'mode' },
       fix: 'Start in a mode that asks before it acts.',
     })))
   }
@@ -124,7 +124,7 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
     }), anyBase, (idx) => {
       const first = agents[idx[0]!]!
       return {
-        title: `${names(idx)} runs any program: ${safeName(maskRule(first.runAnything[0]!))}`, severity: 'high',
+        title: `${names(idx)} ${agree(idx.length, 'runs')} any program: ${safeName(maskRule(first.runAnything[0]!))}`, severity: 'high',
         evidence: { path: safeName(first.id), key: safeName(maskRule(first.runAnything[0]!)) },
         fix: 'Remove the always-allow rule that runs any program, or name the one program it may run.',
       }
@@ -160,6 +160,9 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
 // Servers and hooks
 // ---------------------------------------------------------------------------------------------
 
+/** Files that hold only tool servers or sub-agents, never hooks. */
+const SERVER_ONLY_FILE = /(^|\/)(\.mcp\.json|\.claude\.json|\.claude\/agents)$/
+
 function serverChecks(input: ReportInput): CodeCheck[] {
   const s = input.localFacts.servers
   const bases = [
@@ -174,7 +177,11 @@ function serverChecks(input: ReportInput): CodeCheck[] {
   // The hook check is the "Hooks" area; every tool-server practice is "MCP security".
   const withDim = bases.map((b) => ({ ...b, dimension: b.id === 'servers.hook-fetch-pipe' ? ('hooks' as const) : ('mcp' as const) }))
   const firstUnreadable = s.unreadable[0] !== undefined ? safeName(s.unreadable[0]) : undefined
-  if (!s.read) return withDim.map((b) => (firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : notRun(b, REASON.notSeen)))
+  // The Hooks area names a file that can hold hooks: a tool server list or the sub-agent folder never feeds it.
+  const hookFile = s.unreadable.find((f) => !SERVER_ONLY_FILE.test(f))
+  const firstHookUnreadable = hookFile !== undefined ? safeName(hookFile) : undefined
+  const unreadableFor = (dim: 'mcp' | 'hooks'): string | undefined => (dim === 'hooks' ? firstHookUnreadable : firstUnreadable)
+  if (!s.read) return withDim.map((b) => { const f = unreadableFor(b.dimension); return f !== undefined ? notRun(b, REASON.couldNotRead, f) : notRun(b, REASON.notSeen) })
 
   const where = (file: string | undefined, fallback: string): string => safeName(file ?? fallback)
   const versions = s.servers.filter((x) => x.versionNotFixed)
@@ -214,7 +221,8 @@ function serverChecks(input: ReportInput): CodeCheck[] {
     if (hit) return ran(b, hit)
     // A launch that was not recognized cannot be judged for a fixed version: a clean answer is not proven.
     if (b.id === 'servers.version-not-fixed' && unknown.length > 0) return notRun(b, REASON.notSeen)
-    return firstUnreadable !== undefined ? notRun(b, REASON.couldNotRead, firstUnreadable) : ran(b)
+    const unread = unreadableFor(b.dimension)
+    return unread !== undefined ? notRun(b, REASON.couldNotRead, unread) : ran(b)
   })
   // Servers and hooks start outside the sandbox: said as a note (never rated, never counted), because it is how the sandbox works.
   const noted: CodeCheck[] = s.runsOutsideSandbox && s.servers.length + s.hooks.length > 0
@@ -251,7 +259,7 @@ function keyCheck(input: ReportInput): { check: CodeCheck; info: InfoLine[]; ext
   if (reachable || shared.length > 0) {
     const first = reachable ? inProject[0]! : shared[0]!
     const count = reachable ? inProject.length : shared.length
-    const why = reachable ? ` (${nameList(reads.map((a) => a.name))} reads key files without asking)` : ` (readable by others, mode ${first.mode ?? 'unknown'})`
+    const why = reachable ? ` (${nameList(reads.map((a) => a.name))} ${agree(reads.length, 'reads')} key files without asking)` : ` (readable by others, mode ${first.mode ?? 'unknown'})`
     const fixes = [
       ...(reachable ? ['deny the agent reads of key files, or make it ask first'] : []),
       ...(shared.length > 0 ? ['make the key file readable by you only (for example mode 0600)'] : []),

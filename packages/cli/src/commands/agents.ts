@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
@@ -6,7 +6,7 @@ import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
 import { ensureShipguardDirIgnored, pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
 import {
-  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type ReportInput,
+  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type ReportInput,
 } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine } from '../modules/agent-card/cred-presence.js'
@@ -42,7 +42,8 @@ function writeFindingsFile(projectDir: string, json: unknown): string | null {
   try {
     mkdirSync(join(projectDir, '.shipguard'), { recursive: true })
     // The folder must never be committed by accident: the same one-line ignore file the other commands write (never through a link).
-    ensureShipguardDirIgnored(projectDir)
+    // Without the ignore file in place (a link or a path problem) the folder could be committed: no file is written.
+    if (!ensureShipguardDirIgnored(projectDir)) return 'Findings file not written: .shipguard/.gitignore could not be set up (a link or a path problem), so the folder would not stay out of git.'
     writeFileAtomic(join(projectDir, FINDINGS_FILE), `${JSON.stringify(json, null, 2)}\n`, 0o600)
     return null
   } catch (err) {
@@ -51,6 +52,8 @@ function writeFindingsFile(projectDir: string, json: unknown): string | null {
     return `Findings file not written: ${WRITE_FAILURES[code] ?? 'the folder could not be written'}.`
   }
 }
+
+const NO_PROJECT_LINE = 'Findings file not written: there is no project folder here (the command ran in your home folder). Run it inside a project folder.'
 
 const MAX_EARLIER_FINDINGS = 1000
 const MAX_ID_CHARS = 200
@@ -178,8 +181,12 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
       const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(o.json ? { isTerminal: () => false } : {}) })
       progress.step('Reading agent settings...')
       if (!r.ok) {
-        refusal = consentRefusedLine(r.reason)
-        refusalReason = r.reason.toLowerCase().replace(/_/g, '-')
+        // `--json` never asks, even on a real terminal: say that, not "needs a person at a terminal".
+        const jsonAtTerminal = o.json === true && r.reason === 'NOT_A_TERMINAL' && process.stdin.isTTY === true && process.stdout.isTTY === true
+        refusal = jsonAtTerminal
+          ? 'Home folder not read: --json never asks the question. Run `shipguard agents` without --json and answer it; the answer is kept for later --json runs.'
+          : consentRefusedLine(r.reason)
+        refusalReason = jsonAtTerminal ? 'json-never-asks' : r.reason.toLowerCase().replace(/_/g, '-')
       }
       return r.ok
     })
@@ -234,7 +241,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
       : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored, ...(paid.overCap !== undefined && { overCap: paid.overCap }) } : 'not-loaded'
   // The last run's findings, so each finding is new or still open and the fixed ones are counted. Paid rows that did not load
   // leave nothing to compare (they would all read as fixed).
-  const earlier = tier === 'pro' && reportRows === 'not-loaded' ? { lastRun: null, unusable: false } : earlierRun(deps.reader ?? fsReader, g.projectRoot, tier)
+  const earlier = g.noProject || (tier === 'pro' && reportRows === 'not-loaded') ? { lastRun: null, unusable: false } : earlierRun(deps.reader ?? fsReader, g.projectRoot, tier)
   const report = buildReport({
     tier,
     ...(earlier.lastRun !== null ? { lastRun: earlier.lastRun } : {}),
@@ -254,7 +261,8 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
   // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
-  const notWritten = writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
+  // Run from the home folder itself there is no project: nothing is written there (no `.shipguard` folder in the home folder).
+  const notWritten = g.noProject ? NO_PROJECT_LINE : writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)
