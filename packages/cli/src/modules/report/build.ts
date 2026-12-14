@@ -150,11 +150,18 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
     groups.set(k, g)
   }
   const skippedSeen = new Set<string>()
+  // A practice whose skipped rows are all notes (no severity) is a note: notes are never counted, so it adds nothing.
+  const ratedSkips = new Set<string>()
+  for (const r of rows.skipped) {
+    const d = dimensionOfRow(r)
+    if (d !== 'changes' && r.severity !== undefined) ratedSkips.add(groupKey(d, r))
+  }
   for (const r of rows.skipped) {
     const d = dimensionOfRow(r)
     if (d === 'changes') continue
     if ((NOT_APPLICABLE_REASONS as readonly string[]).includes(r.reason)) { notApplicable++; continue }
     const k = groupKey(d, r)
+    if (!ratedSkips.has(k)) continue
     // A fact that another row did read is not "not read"; the same fact skipped twice is one practice not checked.
     if (groups.has(k) || skippedSeen.has(k)) continue
     skippedSeen.add(k)
