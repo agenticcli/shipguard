@@ -19,8 +19,9 @@ import { KEY_FILE_PATHS, whatItReadsJson as keyFilesJson, whatItReadsLines as ke
 import { TABLE } from './facts/table/index.js'
 import { FILES as INSTRUCTION_FILES } from './facts/code/startup-instr.js'
 import { DEP_ROOTS } from './facts/code/startup-misc.js'
-import { CODEX_INSTALL_LINKS, CODEX_SYSTEM_LINKS, STANDALONE } from './resolve-codex.js'
-import { INSTALL_LINKS, SYSTEM_LINKS } from './version.js'
+import { MANAGED } from '../agent-inventory/machine.js'
+import { CODEX_INSTALL_LINKS, CODEX_PACKAGE, CODEX_PACKAGE_HOME_DIRS, CODEX_SYSTEM_LINKS, STANDALONE } from './resolve-codex.js'
+import { CLAUDE_PACKAGE, INSTALL_LINKS, PACKAGE_HOME_DIRS, PACKAGE_SYSTEM_DIRS, PACKAGE_WINDOWS_DIR, SYSTEM_LINKS } from './version.js'
 
 /** The findings file: the same JSON `--json` prints, written in the project on every run (replaced each time). */
 export const FINDINGS_FILE = '.shipguard/agents-report.json'
@@ -42,13 +43,14 @@ const FOLDER_ROLES = new Set(['agents', 'skills', 'plugins'])
 const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: '.codex/hooks.json', use: 'read', what: 'Codex hooks' },
   { scope: 'project', path: '.claude/commands/', use: 'read', what: 'the command files inside are opened' },
-  { scope: 'project', path: '.cursor/rules/', use: 'listed', what: 'rule file names' },
-  { scope: 'project', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules; not when the project is untrusted)' },
-  { scope: 'home', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
-  { scope: 'system', path: '/etc/codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
+  { scope: 'project', path: '.cursor/rules/', use: 'read', what: 'the .md and .mdc rule files inside are opened (checked for hidden text; a fingerprint is kept, not the text)' },
+  { scope: 'project', path: '.codex/rules/', use: 'read', what: 'the .rules files inside are opened (saved command rules; not when the project is untrusted)' },
+  { scope: 'home', path: '.codex/rules/', use: 'read', what: 'the .rules files inside are opened (saved command rules)' },
+  { scope: 'system', path: '/etc/codex/rules/', use: 'read', what: 'the .rules files inside are opened (saved command rules)' },
+  { scope: 'system', path: '/etc/codex/hooks.json', use: 'read', what: 'Codex hooks' },
   { scope: 'project', path: '.devcontainer/devcontainer.json', use: 'read', what: 'dev container flags' },
   { scope: 'project', path: '.devcontainer.json', use: 'read', what: 'dev container flags' },
-  { scope: 'project', path: '.github/workflows/', use: 'listed', what: 'the .yml files inside are read for how they call the coding agents' },
+  { scope: 'project', path: '.github/workflows/', use: 'read', what: 'the .yml files inside are opened for how they call the coding agents' },
   { scope: 'project', path: '../.git (each parent folder, up to but never including the home folder)', use: 'checked', what: 'only whether a .git entry exists there, to find the project root; this happens before any consent, stops at the first one found, and nothing inside is opened' },
   { scope: 'project', path: '.git/config', use: 'read', what: 'repository settings' },
   { scope: 'project', path: '.git/info/exclude', use: 'read', what: 'git ignore text' },
@@ -61,11 +63,9 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'home', path: '.claude/commands/', use: 'read', what: 'the command files inside are opened' },
   { scope: 'home', path: '.claude/plugins/installed_plugins.json', use: 'read', what: 'installed plugin records' },
   { scope: 'home', path: '.claude/plugins/known_marketplaces.json', use: 'read', what: 'plugin marketplace records' },
-  { scope: 'home', path: '.claude/plugins/*/.git/HEAD', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
-  { scope: 'home', path: '.claude/plugins/*/.git/refs/heads/*', use: 'read', what: 'the commit a plugin or marketplace clone is at (the branch file HEAD names)' },
-  { scope: 'home', path: '.claude/plugins/*/.git/packed-refs', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
-  { scope: 'home', path: '.npm-global/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also .claude/local, AppData/Roaming/npm)' },
-  { scope: 'system', path: '/usr/local/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also /opt/homebrew/lib, /usr/lib)' },
+  { scope: 'home', path: '.claude/plugins/<marketplace folder>/.git/HEAD', use: 'read', what: 'the commit a plugin marketplace clone is at (the folder is the one known_marketplaces.json names inside .claude/plugins/, normally marketplaces/<name>)' },
+  { scope: 'home', path: '.claude/plugins/<marketplace folder>/.git/refs/heads/*', use: 'read', what: 'the commit a plugin marketplace clone is at (the branch file HEAD names)' },
+  { scope: 'home', path: '.claude/plugins/<marketplace folder>/.git/packed-refs', use: 'read', what: 'the commit a plugin marketplace clone is at (when the branch file is not there)' },
   { scope: 'home', path: '.claude/projects/', use: 'listed', what: 'file permission bits only; the files are never opened, except with --week and your own yes (next line)' },
   { scope: 'home', path: '.claude/projects/*/*.jsonl', use: 'read', what: 'only with --week and your own yes: session files touched in the last 14 days are read line by line for counts and names (tool, tool server, hook and sub-agent names); no session text is kept, stored or sent' },
   { scope: 'home', path: '.claude/projects/*/*/subagents/agent-*.jsonl', use: 'read', what: 'only with --week and your own yes: sub-agent session files, same counts and names only' },
@@ -99,6 +99,16 @@ export function readPaths(): ReadPath[] {
   for (const l of INSTALL_LINKS) out.push({ scope: 'home', path: l, use: 'checked', what: 'where the install link points (Claude Code version)' })
   for (const l of CODEX_INSTALL_LINKS) out.push({ scope: 'home', path: l, use: 'checked', what: 'where the install link points (Codex version)' })
   for (const l of [...SYSTEM_LINKS, ...CODEX_SYSTEM_LINKS]) out.push({ scope: 'system', path: l, use: 'checked', what: 'where the install link points (version)' })
+  // The package file of each agent package, in each place an npm global install lands (and where an install link leads: the version field is all that is used).
+  const pkgFile = (root: string, pkg: string): string => `${root}/node_modules/${pkg}/package.json`
+  for (const [pkg, homeDirs] of [[CLAUDE_PACKAGE, [...PACKAGE_HOME_DIRS, PACKAGE_WINDOWS_DIR]], [CODEX_PACKAGE, [...CODEX_PACKAGE_HOME_DIRS, PACKAGE_WINDOWS_DIR]]] as const) {
+    for (const d of homeDirs) out.push({ scope: 'home', path: pkgFile(d, pkg), use: 'read', what: 'agent package version' })
+    for (const d of PACKAGE_SYSTEM_DIRS) out.push({ scope: 'system', path: pkgFile(d, pkg), use: 'read', what: 'agent package version' })
+    out.push({ scope: 'system', path: pkgFile('<where an install link leads>', pkg), use: 'read', what: 'agent package version, only where a link in the install links above leads (the link is looked at, never followed further)' })
+  }
+  // The managed Claude Code settings file of each platform.
+  for (const p of Object.values(MANAGED)) out.push({ scope: 'system', path: p, use: 'read', what: 'Claude Code managed settings' })
+  out.push({ scope: 'system', path: '<each PATH folder>/<name of a file in an installed plugin bin folder>', use: 'checked', what: 'whether a program of that name is already on PATH (kind only, nothing opened); a PATH folder inside your home folder is looked at only after your yes' })
   for (const line of TABLE) {
     if (line.source !== 'path' || typeof line.path !== 'string') continue
     const home = line.path.startsWith('~/')
