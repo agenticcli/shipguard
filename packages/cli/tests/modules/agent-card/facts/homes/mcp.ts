@@ -12,6 +12,7 @@ const codexClean = [
   '[mcp_servers.zz-codex-ok]',
   'command = "npx"',
   'args = ["zz-pkg@1.2.3"]',
+  'enabled_tools = ["read"]',
 ].join('\n')
 
 export const MCP_HOME: HomePart = {

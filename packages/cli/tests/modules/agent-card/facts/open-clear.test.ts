@@ -20,6 +20,11 @@ const CANNOT_PLANT: Record<string, string> = {
   'hook.codex.trust-hash-stale': 'bug: no code gives this key yet',
   'env.public-prefix-secret-name': 'needs the names inside an env file, and an env file is never opened',
   'trust.env-file-sets-codex-home': 'needs the names inside an env file, and an env file is never opened',
+  'hook.managed-hooks-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'perm.managed-rules-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'net.managed-domains-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'sandbox.managed-excluded-commands-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'key.force-login-method': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
 }
 
 /** Keys read from file modes: nothing is read on Windows. */
