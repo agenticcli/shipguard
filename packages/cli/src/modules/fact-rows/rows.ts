@@ -48,7 +48,7 @@ export interface FactRow {
   practice?: string
   /** A short plain headline for the finding, up to 120 characters. Absent: the report writes a plain line from the row's area. */
   title?: string
-  /** A measured confidence, 1 to 100. Absent: the report uses its starting value for the row's basis. */
+  /** A measured confidence, a whole percent from 0 to 99 (never 100). Absent: not yet measured (medium, counted). */
   confidence?: number
 }
 
@@ -148,7 +148,7 @@ export function validateRow(raw: unknown): FactRow | null {
     row.title = t
   }
   if (v.confidence !== undefined) {
-    if (typeof v.confidence !== 'number' || !Number.isInteger(v.confidence) || v.confidence < 1 || v.confidence > 100) return null
+    if (typeof v.confidence !== 'number' || !Number.isInteger(v.confidence) || v.confidence < 0 || v.confidence > 99) return null
     row.confidence = v.confidence
   }
   // A row must say what it matches on: an axis cell alone, a plain fact alone, a package alone, or an axis cell together with a

@@ -3,26 +3,19 @@
  * can change without touching any logic. Nothing here is read from the machine or from the server.
  */
 
-/** A finding is listed only when its confidence (percent) is at least this. Below it the finding is counted as uncovered. */
-export const THRESHOLD = 60
 /** The rating is out of this many points. */
 export const RATING_MAX = 10
 /** The screen width every rendered line fits in. */
 export const COLUMNS = 46
 
-/** Every confidence is a whole percent. A direct read of a named value against a closed list of exact forms. */
-export const DIRECT_CONFIDENCE = 100
-
-/** Where a pattern check starts until an eval measure replaces it. */
-export const PATTERN_START_CONFIDENCE = 75
-
-/** The starting confidence of each pattern check the code runs, by check id. Direct checks are not listed: they start at 100. */
-export const CHECK_START_CONFIDENCE: Readonly<Record<string, number>> = {
-  'permissions.door.a': PATTERN_START_CONFIDENCE,
-  'permissions.door.b': PATTERN_START_CONFIDENCE,
-  'servers.token-typed-in': PATTERN_START_CONFIDENCE,
-  'servers.hook-fetch-pipe': PATTERN_START_CONFIDENCE,
-}
+/**
+ * Confidence is a whole percent: the one-sided 95% Wilson lower bound (z = 1.645) of correct over verified examples. It never
+ * reaches 100. High from HIGH_FROM, medium from MEDIUM_FROM, low under it. A low served row is listed and not counted.
+ */
+export const WILSON_Z = 1.645
+export const MAX_PERCENT = 99
+export const HIGH_FROM = 75
+export const MEDIUM_FROM = 50
 
 /** The fixed reasons a check did not run. Nothing else is printed as a reason. */
 export const REASON = {

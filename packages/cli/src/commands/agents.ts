@@ -220,20 +220,20 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   progress.step('Checking the rules for your plan...')
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null, check.state), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
-  // The look-back (`--week`): its own question, its own read; counts and names only.
+  // The tier follows the plan in the signed plan data: a Pro plan gets the Pro report (when its rows did not load, every Pro area
+  // says the rulebook was not loaded). Free, signed out, safe mode, or a plan that is not known gets the Free report.
+  const tier = account.plan === 'pro' ? 'pro' : 'free'
+  // The look-back (`--week`): its own question, its own read. Counts only on Free; Pro adds names, used versus allowed and the week before.
   let week: LookBackResult | null = null
   if (o.week) {
     progress.done()
     const servers = g.report.localFacts.servers
     // The allow rules and sub-agent files are not passed on: a result that compares against them would read "none" after reading nothing.
     const facts: SetupFacts = { serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name) }
-    week = await runLookBack(facts, { json: o.json === true }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...(asked !== undefined ? { asked } : {}), ...deps.week })
+    week = await runLookBack(facts, { json: o.json === true, pro: tier === 'pro' }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...(asked !== undefined ? { asked } : {}), ...deps.week })
     progress.step('Building the report...')
   } else progress.step('Building the report...')
-  // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
-  // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
-  // is not known gets the Free report.
-  const tier = account.plan === 'pro' ? 'pro' : 'free'
+  // The report: rated on what this run read.
   const reportRows: ReportInput['rows'] =
     tier === 'free' ? null
       : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored, ...(paid.overCap !== undefined && { overCap: paid.overCap }) } : 'not-loaded'

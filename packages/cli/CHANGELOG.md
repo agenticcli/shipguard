@@ -12,6 +12,8 @@
 - Changed: the look-back (`--week`) and the used-versus-allowed history now share one session reader and one question. You are asked once per run, with the same rules for both: terminal only, a stored yes counts, and a coding agent, `--json` and a pipe never ask. `--what-it-reads` lists every new path.
 - Changed: `agents --json` has a `usedVsGranted` block that says whether the history was read, and why not when it was not.
 - Fixed: a tool server launch line that names an env file or a key file (any `.env` name, a private key file, a listed key file) is never opened for its tool descriptions; those checks read "not checked".
+- Changed: every environment-file check, old and new, counts in the "Environment variables" area, not in "Keys within reach".
+- Changed: a check or rule shows how sure it is as a word and, once measured, a percent (for example "high 79%"); a served finding at low confidence is listed and not counted; the "With Pro" area count is the number of Pro areas the report lists; the changes since you approved your setup are their own Pro area, and a Free report shows it only as one "Pro only" line. See 0.16.1.
 
 ## 0.16.1 - 2026-12-14
 
@@ -25,16 +27,22 @@
 - Added: when a trusted Codex hook has changed since you trusted it, the Hooks area says so.
 - Changed: an area is shown as "not rated" only when nothing in it could be checked. When one file of an area cannot be read, the area is rated from the checks that did run and the unread file is named.
 - Changed: the screen shows the whole "one layer of a layered defense" closing sentence.
-- Changed: the "With Pro" line appears only when the signed plan data gives the number of extra areas; the CLI no longer carries its own count.
+- Changed: the "With Pro" line appears only when the signed plan data names the extra areas, and the number it prints is always the number of Pro areas the report lists beside it.
+- Fixed: a Free report shows the Pro-only "Changes since approval" area as one dim "Pro only" line like the other Pro areas, never as a rated row.
 - Changed: from your main agent config file, `agents` keeps only the few named keys its checks use. The state files it writes (consent, lock) are now written through a temporary file and renamed. `--what-it-reads` also lists the plugin branch file and the parent-folder git root lookup.
 - Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
-- Changed: `agents` never writes into your home folder, and a folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
+- Changed: `agents` writes nothing into your home folder except the release floor file under `~/.shipguard`, and only on a signed-in fetch of your rules. A folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
 - Changed: the pinned install commands in the plugin guides now follow the package version.
 - Fixed: a Codex setup that runs commands inside a sandbox (for example read-only or workspace-write with approvals on request) now reads "followed" for running programs. A setting ShipGuard cannot judge reads "not checked".
 - Fixed: `agents --what-it-reads` now lists every folder and file the check opens, with the right kind (listed or read), and a test traces the real file opens to keep it that way.
 - Fixed: the "block shell commands or use the sandbox" check now sees the sandbox setting, so a setup with the sandbox on is no longer reported as having it off.
 - Fixed: with only Claude Code installed, the tool server and hook checks now read "followed" or "not followed" instead of "not checked".
 - Fixed: `--week` no longer reports unused allow rules and sub-agents that never ran, because it did not read those lists.
+- Changed: every check and rule shows how sure it is as a word and, once measured, a percent (for example "high 79%"). The percent is the one-sided 95% Wilson lower bound of the verified examples, so it never reaches 100. High is 75 and up, medium 50 to 74, low under 50. A check nobody has measured yet reads "medium (not yet measured)" and is counted. Free checks take their measure from a data file shipped in the package; served rows carry an optional `confidence` (0 to 99).
+- Changed: a served finding at low confidence is listed but not counted in its area's rating. A Free check at low confidence is still counted.
+- Changed: environment-file practices are their own area, "Environment variables", and the Free env checks moved there from "Keys within reach".
+- Changed: the changes since you approved your setup are their own area, "Changes since approval" (Pro): shown on screen, counted in its rating and kept in `--json`.
+- Changed: `--week` details (names of tools, servers and hooks, used versus allowed, the week before) are Pro only. A Free run prints one count line and how to get the details, and `--json` carries the counts with no names.
 - Changed: a served finding can carry its own short title. Without one the report prints a plain line for its area, never the raw fact name.
 - Changed: a check that was skipped now says which reason applies: fact, mode or version not read.
 - Changed: the report options in `--json` hold only the confidence threshold. There is no cap and no coverage floor: a rating is followed divided by checked.
