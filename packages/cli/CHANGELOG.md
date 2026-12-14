@@ -11,6 +11,8 @@
 
 ## 0.16.2 - 2026-12-14
 
+- Fixed: the list of files `agents` writes (and the 0.16.1 note) left out your sign-in file. A signed-in run rewrites `~/.config/shipguard/credentials.json`, only when an expired sign-in is renewed; `agents --what-it-reads` now lists it under Written, and no longer says it is "never kept".
+- Fixed: text from the server no longer keeps a web address that follows an underscore, a doubled dot or a dash and a dot (for example `a_b.example.com`).
 - Fixed: when no shell start-up file is found (another shell, or none), the start-up check now says nothing instead of "followed".
 - Changed: `agents --what-it-reads` lists each shell start-up file on its own line and now names the ShipGuard sign-in file and plan record it opens when you are signed in.
 - Added: `shipguard agents` now reads the descriptions your tool servers carry, on disk only, and notes hidden characters, hidden markup, wording that tells the agent to ignore its rules, and descriptions that name a key or password path. It does not start any server.

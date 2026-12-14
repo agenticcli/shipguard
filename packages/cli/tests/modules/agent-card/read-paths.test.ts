@@ -57,6 +57,16 @@ describe('--what-it-reads lists every reader path', () => {
     }
   })
 
+  it('says the sign-in file is rewritten, and only when an expired sign-in is renewed', () => {
+    const j = allReadJson()
+    expect(j.writes).toContain('~/.config/shipguard/credentials.json')
+    expect(j.writes.some((w) => w.startsWith('~/.config/shipguard/credentials.json.') && w.endsWith('.tmp'))).toBe(true)
+    expect(text).toMatch(/~\/\.config\/shipguard\/credentials\.json {2}\(your sign-in file, only when an expired sign-in is renewed/)
+    const e = j.reads.find((r) => r.scope === 'home' && r.path === '.config/shipguard/credentials.json')
+    expect(e?.what).not.toMatch(/never kept/)
+    expect(e?.what).toMatch(/Written below/)
+  })
+
   it('every entry names one path: no joined list of names, so each path in the JSON is a path', () => {
     for (const r of allReadJson().reads) expect(r.path, r.path).not.toMatch(/^[^ ]+(, [^ ]+)+$/)
     const home = allReadJson().reads.filter((r) => r.scope === 'home').map((r) => r.path)

@@ -43,7 +43,9 @@ const URL_PARTS = [
   '\\bwww\\.\\S+',
 ]
 // The match starts only at the start of a name (not inside one), so long dotted input is scanned once, not once per position.
-const BARE_DOMAIN = `(?<![a-z0-9.-])\\b(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`
+// A start is refused right after a name character, or after a dot that follows one; so after "_", "..", "-." or a lone leading
+// dot a new name still starts a match, and "a_b.evil.com", "a..evil.com" and "-.evil.com" lose their domain.
+const BARE_DOMAIN = `(?<![a-z0-9-]|[a-z0-9-]\\.)(?:[a-z0-9-]+\\.)+(?:${TLDS})\\b(?:[/:?#]\\S*)?`
 const URLS = new RegExp([...URL_PARTS, BARE_DOMAIN].join('|'), 'gi')
 // Same, without the bare-domain rule: for a text whose digest matched the signed release, where `setup.sh` is a file name.
 const URLS_KEEP_FILE_NAMES = new RegExp(URL_PARTS.join('|'), 'gi')

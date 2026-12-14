@@ -30,6 +30,9 @@ const GITIGNORE_FILE = '.shipguard/.gitignore'
 /** The release floor, in the home folder: read and updated when a signed-in run asks the server for rules (with a lock file and a temporary copy beside it while it is updated). */
 const FLOOR_FILE = '.shipguard/release-floor.json'
 const FLOOR_WRITES = [`~/${FLOOR_FILE}`, `~/${FLOOR_FILE}.lock`, '~/.shipguard/.floor-tmp-<process id and time>.json']
+/** The sign-in file, in the settings folder: rewritten only when a signed-in run renews an expired sign-in (with a temporary copy beside it while it is written). */
+const SIGN_IN_FILE = '.config/shipguard/credentials.json'
+const SIGN_IN_WRITES = [`~/${SIGN_IN_FILE}`, `~/${SIGN_IN_FILE}.<process id and random>.tmp`]
 
 export type ReadScope = 'project' | 'home' | 'system'
 export type ReadUse = 'read' | 'listed' | 'checked'
@@ -62,7 +65,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'home', path: '.zshrc', use: 'read', what: 'export lines are looked at for secrets typed in, and agent start lines for skip-checks flags (nothing from a line is kept or shown)' },
   { scope: 'home', path: '.zprofile', use: 'read', what: 'export lines are looked at for secrets typed in, and agent start lines for skip-checks flags (nothing from a line is kept or shown)' },
   { scope: 'home', path: '.zshenv', use: 'read', what: 'export lines are looked at for secrets typed in, and agent start lines for skip-checks flags (nothing from a line is kept or shown)' },
-  { scope: 'home', path: '.config/shipguard/credentials.json', use: 'read', what: "ShipGuard's own sign-in file, opened only when you are signed in, to ask the server for your plan's rules (never shown, never kept)" },
+  { scope: 'home', path: '.config/shipguard/credentials.json', use: 'read', what: "ShipGuard's own sign-in file, opened only when you are signed in, to ask the server for your plan's rules (never shown; rewritten only when an expired sign-in is renewed, see Written below)" },
   { scope: 'home', path: '.config/shipguard/account.jws', use: 'read', what: 'your cached plan record, opened only when you are signed in and the server could not be asked (it is verified before use)' },
   { scope: 'project', path: '<script named by a project hook setting>', use: 'read', what: 'a script inside the project that a hook runs is read for auto-allow output, writes to agent config and fetched text handed to the agent; at most 20 scripts; a name that is an env file or a key file is never opened' },
   { scope: 'project', path: 'root folder file names (example, secret-manager and secrets-note files)', use: 'listed', what: 'file names only; env files are never opened' },
@@ -187,6 +190,7 @@ export function allReadLines(): string[] {
     `  ${LOCK_FILE}  (your approval of the setup, in the ShipGuard settings folder)`,
     `  ${CONSENT_FILE} and ${KEY_FILE}  (your answers to the home-folder and session-history questions and their seal, in the ShipGuard settings folder)`,
     `  ~/${FLOOR_FILE}  (the release floor: only when you are signed in and the server is asked for your rules; with a lock file and a temporary copy beside it while it is updated)`,
+    `  ~/${SIGN_IN_FILE}  (your sign-in file, only when an expired sign-in is renewed; with a temporary copy beside it while it is written)`,
     '',
     ...keyFilesLines(),
   )
@@ -205,7 +209,7 @@ export interface ReadPathsJson {
 
 /** The same list for `--json`. */
 export function allReadJson(): ReadPathsJson {
-  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, GITIGNORE_FILE, LOCK_FILE, CONSENT_FILE, KEY_FILE, ...FLOOR_WRITES] }
+  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, GITIGNORE_FILE, LOCK_FILE, CONSENT_FILE, KEY_FILE, ...FLOOR_WRITES, ...SIGN_IN_WRITES] }
 }
 
 export { KEY_FILE_PATHS }
