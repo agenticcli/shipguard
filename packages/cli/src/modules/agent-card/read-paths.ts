@@ -61,6 +61,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'home', path: '.claude/plugins/installed_plugins.json', use: 'read', what: 'installed plugin records' },
   { scope: 'home', path: '.claude/plugins/known_marketplaces.json', use: 'read', what: 'plugin marketplace records' },
   { scope: 'home', path: '.claude/plugins/*/.git/HEAD', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
+  { scope: 'home', path: '.claude/plugins/*/.git/refs/heads/*', use: 'read', what: 'the commit a plugin or marketplace clone is at (the branch file HEAD names)' },
   { scope: 'home', path: '.claude/plugins/*/.git/packed-refs', use: 'read', what: 'the commit a plugin or marketplace clone is at' },
   { scope: 'home', path: '.npm-global/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also .claude/local, AppData/Roaming/npm)' },
   { scope: 'system', path: '/usr/local/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also /opt/homebrew/lib, /usr/lib)' },
