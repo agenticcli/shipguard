@@ -49,10 +49,9 @@ describe('golden: a Free report', () => {
       '',
       'With Pro: 5 more areas, 20 more checks',
       '',
-      'ShipGuard is one layer of defense, not the',
-      'single source of truth. It checks your agent',
-      'setup against best practices and hands the',
-      'findings to your coding agent to validate.',
+      'One layer of a layered defense, not the',
+      'single source of truth: your coding agent',
+      'validates.',
     ])
   })
 
@@ -136,10 +135,9 @@ describe('golden: a Pro report', () => {
       '  HIGH 100% Made-up package has a flaw.',
       '        fix: Made-up fix.',
       '',
-      'ShipGuard is one layer of defense, not the',
-      'single source of truth. It checks your agent',
-      'setup against best practices and hands the',
-      'findings to your coding agent to validate.',
+      'One layer of a layered defense, not the',
+      'single source of truth: your coding agent',
+      'validates.',
     ])
   })
 
@@ -151,18 +149,18 @@ describe('golden: a Pro report', () => {
 describe('golden: the closing statement', () => {
   it('screen wording', () => {
     expect([...SCREEN_CLOSING]).toEqual([
-      'ShipGuard is one layer of defense, not the',
-      'single source of truth. It checks your agent',
-      'setup against best practices and hands the',
-      'findings to your coding agent to validate.',
+      'One layer of a layered defense, not the',
+      'single source of truth: your coding agent',
+      'validates.',
     ])
   })
 
   it('findings file wording', () => {
     expect(JSON_ABOUT).toBe(
-      'ShipGuard is one layer of a layered defense. From the permissions and access it can read, it checks your agent setup ' +
+      'One layer of a layered defense, not the single source of truth: your coding agent validates. ' +
+        'From the permissions and access it can read, ShipGuard checks your agent setup ' +
         'against best practices and gives this report to your coding agent to review. Run on a schedule, it gives you a baseline ' +
-        'and shows regressions. It is not the single source of truth: have your coding agent validate these findings.',
+        'and shows regressions.',
     )
   })
 

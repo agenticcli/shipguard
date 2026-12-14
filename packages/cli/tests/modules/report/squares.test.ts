@@ -144,8 +144,8 @@ describe('golden frames: Free', () => {
         " Not checked 0",
         " Free run, not signed in. To sign in: shipguard login",
         " Try Pro: shipguard upgrade",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  →  details: shipguard agents --json",
       ]
     `)
@@ -174,8 +174,8 @@ describe('golden frames: Free', () => {
         " Not checked 0",
         " Free run, not signed in. To sign in: shipguard login",
         " Try Pro: shipguard upgrade",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  ->  details: shipguard agents --json",
       ]
     `)
@@ -256,8 +256,8 @@ describe('golden frames: Pro', () => {
         " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
         "   trust: not read; home folder not read",
         " Pro plan - 10/1000 rulebook scans used this month",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  ->  details: shipguard agents --json",
       ]
     `)

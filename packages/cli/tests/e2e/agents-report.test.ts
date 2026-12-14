@@ -39,7 +39,7 @@ describe('the report block, Free, built command', () => {
     expect(block.some((l) => /^ {2}(HIGH|MED|LOW) \d+% /.test(l))).toBe(true)
     expect(block.some((l) => l.startsWith('  Not checked: '))).toBe(true)
     expect(block).toContain('With Pro: 5 more areas')
-    expect(block.join(' ').replace(/\s+/g, ' ')).toContain('ShipGuard is one layer of defense, not the single source of truth.')
+    expect(block.join(' ').replace(/\s+/g, ' ')).toContain('One layer of a layered defense, not the single source of truth: your coding agent validates.')
     expect(block.slice(-3)).toEqual(['', 'Findings for your coding agent:', `  ${FILE}`])
     for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(46)
   })

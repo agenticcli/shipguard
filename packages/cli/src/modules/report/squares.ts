@@ -12,7 +12,7 @@
 import { Chalk } from 'chalk'
 import type { FoundRow } from '../agent-card/found.js'
 import { accountLines, type AccountView } from './account.js'
-import { COLUMNS, RATING_MAX, STATUS_WORDS } from './constants.js'
+import { COLUMNS, LAYERED_DEFENSE_STATEMENT, RATING_MAX, STATUS_WORDS } from './constants.js'
 import { DIMENSIONS } from './dimensions.js'
 import { movementText, renderReport, wrapText } from './render.js'
 import { safeName } from './text.js'
@@ -456,12 +456,10 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.')],
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report.')],
   ], cols)
-  // The closing statement every report carries (the same words as the plain block): one row when a short form fits, else two.
-  const closingFull = 'One layer of a layered defense, not the single source of truth: have your coding agent validate the findings.'
-  const closingShort = 'One layer of a layered defense, not the single source of truth: your coding agent validates.'
-  const closingLines: Line[] = textWidth(` ${closingFull}`) <= cols - 1 ? [[sp(1), seg('dim', closingFull)]]
-    : textWidth(` ${closingShort}`) <= cols - 1 ? [[sp(1), seg('dim', closingShort)]]
-      : wrapText(closingFull, cols - 1, 1, 1).map((t): Line => [seg('dim', t)])
+  // The closing statement every report carries, always the whole sentence (the same words as the plain block and the findings
+  // file): one row when it fits the width, else wrapped over as many rows as it needs.
+  const closingLines: Line[] = textWidth(` ${LAYERED_DEFENSE_STATEMENT}`) <= cols - 1 ? [[sp(1), seg('dim', LAYERED_DEFENSE_STATEMENT)]]
+    : wrapText(LAYERED_DEFENSE_STATEMENT, cols - 1, 1, 1).map((t): Line => [seg('dim', t)])
   const arrow = o.unicode ? '→' : '->'
   const file = o.findingsFile ?? '.shipguard/agents-report.json'
   // (the file name is cleaned and cut below)
