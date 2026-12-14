@@ -167,8 +167,8 @@ export function buildFactInputs(o: BuildInputsOptions): FactInputs {
   }
 
   // Codex: `[mcp_servers]` and `[hooks]` of every config layer, plus `hooks.json` next to the user and project config.
-  if (o.codexLayers === null) { serversOk = false; hooksOk = false }
-  else {
+  // No Codex layers = Codex is not installed: it adds no entry and the lists stay complete (a Codex file that could not be read still makes them incomplete).
+  if (o.codexLayers !== null) {
     for (const l of codexLayerList(o.codexLayers)) {
       if (l.state === 'unreadable') { serversOk = false; hooksOk = false; continue }
       if (l.state !== 'ok') continue

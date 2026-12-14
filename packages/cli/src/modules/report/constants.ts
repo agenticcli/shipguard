@@ -5,10 +5,6 @@
 
 /** A finding is listed only when its confidence (percent) is at least this. Below it the finding is counted as uncovered. */
 export const THRESHOLD = 60
-/** An area is rated only when at least this share of its checks ran. 0 = rated on whatever was checked. */
-export const MIN_COVERAGE = 0
-/** The most an area can be rated while it holds a listed high-severity finding that is not followed (for example 5). null = no cap (the default). */
-export const HIGH_CAP: number | null = null
 /** The rating is out of this many points. */
 export const RATING_MAX = 10
 /** The screen width every rendered line fits in. */

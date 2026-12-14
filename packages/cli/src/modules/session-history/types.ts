@@ -132,10 +132,10 @@ export interface SetupFacts {
   serversConfigured: string[]
   /** Hooks configured, by script name. */
   hooksConfigured: string[]
-  /** Tools allowed without asking: a tool name (`Bash`), a server (`mcp__name`) or one server tool (`mcp__name__tool`). A rule pattern after `(` is ignored. */
-  toolsAllowedWithoutAsking: string[]
-  /** Sub-agent files, by agent name. */
-  subagentFiles: string[]
+  /** Tools allowed without asking: a tool name (`Bash`), a server (`mcp__name`) or one server tool (`mcp__name__tool`). A rule pattern after `(` is ignored. Absent = no list was read: the summary leaves out the result that needs it. */
+  toolsAllowedWithoutAsking?: string[]
+  /** Sub-agent files, by agent name. Absent = no list was read: the summary leaves out the result that needs it. */
+  subagentFiles?: string[]
 }
 
 export interface NamedCount {
@@ -168,13 +168,15 @@ export interface WeekSummary {
   toolsCalled: NamedCount[]
   serversConfiguredNeverCalled: string[]
   serversCalledNotConfigured: NamedCount[]
-  allowedToolsNeverUsed: string[]
+  /** Only when the list of allowed tools was given. */
+  allowedToolsNeverUsed?: string[]
   hookDenials: HookDenialCount[]
   hookErrors: HookErrorCount[]
   /** Configured hooks that never refused anything in the window (only hooks that name themselves in a denial can be told apart). */
   hooksConfiguredNeverRefused: string[]
   subagentTypesRun: NamedCount[]
-  subagentsConfiguredNeverRun: string[]
+  /** Only when the list of sub-agent files was given. */
+  subagentsConfiguredNeverRun?: string[]
   perDay: DayCount[]
 }
 

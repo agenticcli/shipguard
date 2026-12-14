@@ -508,11 +508,9 @@
         "options": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["threshold", "minCoverage", "highCap"],
+          "required": ["threshold"],
           "properties": {
-            "threshold": { "description": "Findings below this percent are counted as uncovered, not listed.", "type": "integer", "minimum": 0 },
-            "minCoverage": { "type": "number", "minimum": 0 },
-            "highCap": { "type": ["integer", "null"], "minimum": 0 }
+            "threshold": { "description": "Findings below this percent are counted as uncovered, not listed.", "type": "integer", "minimum": 0 }
           }
         },
         "dimensions": { "type": "array", "items": { "$ref": "#/definitions/reportDimension" } },

@@ -29,6 +29,12 @@
 - Changed: the pinned install commands in the plugin guides now follow the package version.
 - Fixed: a Codex setup that runs commands inside a sandbox (for example read-only or workspace-write with approvals on request) now reads "followed" for running programs. A setting ShipGuard cannot judge reads "not checked".
 - Fixed: `agents --what-it-reads` now lists every folder and file the check opens, with the right kind (listed or read), and a test traces the real file opens to keep it that way.
+- Fixed: the "block shell commands or use the sandbox" check now sees the sandbox setting, so a setup with the sandbox on is no longer reported as having it off.
+- Fixed: with only Claude Code installed, the tool server and hook checks now read "followed" or "not followed" instead of "not checked".
+- Fixed: `--week` no longer reports unused allow rules and sub-agents that never ran, because it did not read those lists.
+- Changed: a served finding can carry its own short title. Without one the report prints a plain line for its area, never the raw fact name.
+- Changed: a check that was skipped now says which reason applies: fact, mode or version not read.
+- Changed: the report options in `--json` hold only the confidence threshold. There is no cap and no coverage floor: a rating is followed divided by checked.
 
 ## 0.16.0 - 2026-12-14
 
