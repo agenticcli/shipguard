@@ -1,0 +1,94 @@
+/** CI line checks and agent-launches-agent: planted bad and good text, edge cases, unreadable input. All text is made up. */
+import { describe, expect, it } from 'vitest'
+import { agentFacts } from '../../../../src/modules/agent-card/facts/index.js'
+import {
+  checksOutPrHead, hasSkipFlag, launchesAgentWithSkipFlag, logicalLines, runsClaudePrintWithoutBare, untrustedTextInPrompt,
+} from '../../../../src/modules/agent-card/facts/code/startup-ci.js'
+import { PROJECT } from '../fixtures.js'
+import { inputsFrom, type Files } from './helpers.js'
+
+const values = (files: Files, key: string): string[] => agentFacts(inputsFrom(files)).filter((f) => f.key === key).map((f) => f.value)
+const WF = `${PROJECT}/.github/workflows/zz.yml`
+
+describe('lines', () => {
+  it('joins continued lines and drops comment lines', () => {
+    expect(logicalLines('a \\\n  b\n# c\nd')).toEqual(['a    b', 'd'])
+  })
+})
+
+describe('claude print mode without --bare', () => {
+  it('flags the plain call, clears the bare call, ignores the action name and comments', () => {
+    expect(runsClaudePrintWithoutBare('run: claude -p "review"')).toBe(true)
+    expect(runsClaudePrintWithoutBare('run: claude --print "x"')).toBe(true)
+    expect(runsClaudePrintWithoutBare('run: claude \\\n  -p "x"')).toBe(true)
+    expect(runsClaudePrintWithoutBare('run: claude -p "x" --bare')).toBe(false)
+    expect(runsClaudePrintWithoutBare('run: claude \\\n --bare -p x')).toBe(false)
+    expect(runsClaudePrintWithoutBare('- uses: anthropics/claude-code-action@v1 -p')).toBe(false)
+    expect(runsClaudePrintWithoutBare('# claude -p x')).toBe(false)
+    expect(runsClaudePrintWithoutBare('run: claude --version')).toBe(false)
+  })
+})
+
+describe('skip flags', () => {
+  it('names the bypass flags and the full-access sandbox', () => {
+    expect(hasSkipFlag('claude --dangerously-skip-permissions -p x')).toBe(true)
+    expect(hasSkipFlag('codex --dangerously-bypass-approvals-and-sandbox')).toBe(true)
+    expect(hasSkipFlag('codex exec --yolo x')).toBe(true)
+    expect(hasSkipFlag('codex --sandbox danger-full-access')).toBe(true)
+    expect(hasSkipFlag('codex --sandbox workspace-write')).toBe(false)
+    expect(hasSkipFlag('# claude --yolo')).toBe(false)
+    expect(hasSkipFlag('echo hello')).toBe(false)
+  })
+  it('an agent started with a skip flag on the same line', () => {
+    expect(launchesAgentWithSkipFlag('codex exec --yolo "go"')).toBe(true)
+    expect(launchesAgentWithSkipFlag('/usr/bin/claude --dangerously-skip-permissions')).toBe(true)
+    expect(launchesAgentWithSkipFlag('echo --yolo')).toBe(false)
+    expect(launchesAgentWithSkipFlag('codex exec "go"')).toBe(false)
+  })
+})
+
+describe('pull request head checkout', () => {
+  const trig = 'on:\n  pull_request_target:\n'
+  it('an open trigger plus a checkout of the change head is a hit', () => {
+    expect(checksOutPrHead(`${trig}jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: \${{ github.event.pull_request.head.sha }}\n`)).toBe(true)
+    expect(checksOutPrHead(`${trig}      - run: git checkout \${{ github.head_ref }}\n`)).toBe(true)
+    expect(checksOutPrHead('on:\n  workflow_run:\n    workflows: [a]\n      ref: ${{ github.event.workflow_run.head_sha }}\n')).toBe(true)
+  })
+  it('the safe forms are clear', () => {
+    expect(checksOutPrHead(`${trig}      - uses: actions/checkout@v4\n`)).toBe(false)
+    expect(checksOutPrHead('on:\n  pull_request:\n      ref: ${{ github.event.pull_request.head.sha }}\n')).toBe(false)
+  })
+})
+
+describe('stranger text in the prompt', () => {
+  it('a title, body, comment or branch name in a prompt or an agent command is a hit', () => {
+    expect(untrustedTextInPrompt('          prompt: Review ${{ github.event.pull_request.title }}')).toBe(true)
+    expect(untrustedTextInPrompt('          prompt: |\n            Fix:\n            ${{ github.event.issue.body }}\n')).toBe(true)
+    expect(untrustedTextInPrompt('      - run: claude -p "${{ github.event.comment.body }}" --bare')).toBe(true)
+    expect(untrustedTextInPrompt('      - run: codex exec "${{ github.head_ref }}"')).toBe(true)
+  })
+  it('fixed prompts and the same text outside the prompt are clear', () => {
+    expect(untrustedTextInPrompt('          prompt: Review the change.')).toBe(false)
+    expect(untrustedTextInPrompt('      - run: echo "${{ github.event.pull_request.title }}"')).toBe(false)
+    expect(untrustedTextInPrompt('          prompt: |\n            Review.\n          other: ${{ github.event.issue.body }}\n')).toBe(false)
+  })
+})
+
+describe('producers', () => {
+  it('read true on a hit, false when read in full, nothing when a workflow is unreadable', () => {
+    const bad = 'steps:\n  - run: claude -p "x"\n'
+    expect(values({ [WF]: bad }, 'trust.ci.claude-p-without-bare')).toEqual(['true'])
+    expect(values({ [WF]: 'steps:\n  - run: echo ok\n' }, 'trust.ci.claude-p-without-bare')).toEqual(['false'])
+    expect(values({ [WF]: { unreadable: 'denied' } }, 'trust.ci.claude-p-without-bare')).toEqual([])
+    expect(values({ [WF]: 'steps:\n  - run: echo ok\n' }, 'trust.ci.skip-flag')).toEqual(['false'])
+  })
+  it('a skip flag in the Dockerfile counts; an unreadable Dockerfile gives nothing', () => {
+    expect(values({ [WF]: 'a: b\n', [`${PROJECT}/Dockerfile`]: 'RUN claude --dangerously-skip-permissions\n' }, 'trust.ci.skip-flag')).toEqual(['true'])
+    expect(values({ [WF]: 'a: b\n', [`${PROJECT}/Dockerfile`]: { unreadable: 'denied' } }, 'trust.ci.skip-flag')).toEqual([])
+  })
+  it('a hook that launches another agent with a skip flag', () => {
+    const hook = (command: string): Files => ({ [`${PROJECT}/.claude/settings.json`]: JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } }) })
+    expect(values(hook('codex exec --yolo "x"'), 'sub.launches-agent-with-skip-flag')).toEqual(['true'])
+    expect(values(hook('codex exec "x"'), 'sub.launches-agent-with-skip-flag')).toEqual(['false'])
+  })
+})

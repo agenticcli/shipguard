@@ -259,7 +259,7 @@ function src(layer: Layer, file: string | null, setting: string, value?: unknown
 // Trust
 // ---------------------------------------------------------------------------------------------
 
-function trustOf(user: CodexLayer, projectRoot: string): CodexFacts['trust'] {
+export function trustOf(user: CodexLayer, projectRoot: string): CodexFacts['trust'] {
   const projects = get(user.toml, ['projects'])
   if (!isTable(projects)) return { state: 'unset', path: null }
   let dir = posix.normalize(projectRoot)

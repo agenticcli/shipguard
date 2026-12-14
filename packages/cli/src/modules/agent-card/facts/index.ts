@@ -9,7 +9,11 @@
 import type { PlainFact } from '../../fact-rows/index.js'
 import { installFacts } from '../../install-guard/install-facts.js'
 import { toolTextFacts } from '../../mcp-descriptions/tool-text.js'
+import { BUILD_FILE_PRODUCERS } from './code/build-files.js'
+import { ENV_CI_PRODUCERS } from './code/env-ci.js'
 import { ENV_FILES_PRODUCERS } from './code/env-files.js'
+import { ENV_LAYOUT_PRODUCERS } from './code/env-layout.js'
+import { RC_PRODUCERS } from './code/rc-files.js'
 import { HOOKS_SKILLS_PRODUCERS } from './code/hooks-skills.js'
 import { MCP_PRODUCERS } from './code/mcp.js'
 import { PLUGINS_KEYS_PRODUCERS } from './code/plugins-keys.js'
@@ -17,6 +21,10 @@ import { PLUGINS_SHELF_PRODUCERS } from './code/plugins-shelf.js'
 import { PLUGIN_CACHE_PRODUCERS } from '../../plugin-cache/facts.js'
 import { SETTINGS_PRODUCERS } from './code/settings.js'
 import { STARTUP_PRODUCERS } from './code/startup.js'
+import { BIND_ALL_PRODUCERS } from './code/bind-all.js'
+import { CODEX_RULES_PRODUCERS } from './code/codex-rules.js'
+import { CI_PRODUCERS } from './code/startup-ci.js'
+import { TEXT_PRODUCERS } from './code/text-facts.js'
 import type { FactInputs, FactProducer } from './inputs.js'
 import { TABLE } from './table/index.js'
 import { runTable } from './table-run.js'
@@ -29,7 +37,11 @@ export { FACT_CONTRACT, CONTRACT_AREAS } from './contract.js'
 export type { ContractArea, ReadType } from './contract.js'
 export { TABLE }
 
-export const FACT_PRODUCERS: readonly FactProducer[] = [...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS, ...PLUGIN_CACHE_PRODUCERS, ...ENV_FILES_PRODUCERS]
+export const FACT_PRODUCERS: readonly FactProducer[] = [
+  ...MCP_PRODUCERS, ...HOOKS_SKILLS_PRODUCERS, ...SETTINGS_PRODUCERS, ...STARTUP_PRODUCERS, ...PLUGINS_KEYS_PRODUCERS, ...PLUGINS_SHELF_PRODUCERS,
+  ...PLUGIN_CACHE_PRODUCERS, ...ENV_FILES_PRODUCERS, ...TEXT_PRODUCERS, ...CI_PRODUCERS, ...CODEX_RULES_PRODUCERS, ...BIND_ALL_PRODUCERS,
+  ...ENV_LAYOUT_PRODUCERS, ...RC_PRODUCERS, ...BUILD_FILE_PRODUCERS, ...ENV_CI_PRODUCERS,
+]
 
 /** Producers that live in their own module folders. */
 const MODULE_PRODUCERS: readonly FactProducer[] = [toolTextFacts, installFacts]
