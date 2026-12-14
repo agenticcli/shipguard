@@ -40,7 +40,7 @@ import type {
 import { AXIS_KEYS, judgedCell, notJudgedCell, readInsideProject } from './axes.js'
 import { visibleEscapes } from '../../core/safe-text.js'
 import { parseTomlLite, type TomlTable } from '../agent-inventory/toml-lite.js'
-import { atLeast, packageFileVersion, parseVersion } from './version.js'
+import { atLeast, PACKAGE_SYSTEM_DIRS, PACKAGE_WINDOWS_DIR, packageFileVersion, parseVersion } from './version.js'
 import { applyCodexDepth } from './depth-codex.js'
 import type { DepthFacts } from './depth-common.js'
 
@@ -128,7 +128,10 @@ export function readCodexLayers(reader: ReachReader, ctx: ResolveContext): { lay
 export const CODEX_INSTALL_LINKS = ['.local/bin/codex', '.npm-global/bin/codex', '.bun/bin/codex']
 /** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
 export const CODEX_SYSTEM_LINKS = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/home/linuxbrew/.linuxbrew/bin/codex', '/usr/bin/codex']
-const PKG = '@openai/codex'
+/** The home-folder places an npm global install of Codex lands in. */
+export const CODEX_PACKAGE_HOME_DIRS = ['.npm-global/lib']
+export const CODEX_PACKAGE = '@openai/codex'
+const PKG = CODEX_PACKAGE
 const PKG_MARK = `/node_modules/${PKG}`
 /** The standalone install: `<home>/.codex/packages/standalone/current` links to `releases/<version>-<target>`. */
 export const STANDALONE ='.codex/packages/standalone'
@@ -165,8 +168,8 @@ export function codexVersion(reader: ReachReader, home: string, platform: NodeJS
   const t = reader.readLink(current)
   const hit = t === null ? null : fromRelease(`${posix.resolve(posix.dirname(current), t)}/`)
   if (hit) return hit
-  const homes = [`${home}/.npm-global/lib`, '/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']
-  if (platform === 'win32') homes.unshift(`${home}/AppData/Roaming/npm`)
+  const homes = [...CODEX_PACKAGE_HOME_DIRS.map((d) => `${home}/${d}`), ...PACKAGE_SYSTEM_DIRS]
+  if (platform === 'win32') homes.unshift(`${home}/${PACKAGE_WINDOWS_DIR}`)
   for (const dir of homes) {
     const v = packageFileVersion(reader, `${dir}${PKG_MARK}`, PKG)
     if (v !== null) return { value: v, source: 'package-file' }
@@ -259,7 +262,7 @@ function src(layer: Layer, file: string | null, setting: string, value?: unknown
 // Trust
 // ---------------------------------------------------------------------------------------------
 
-function trustOf(user: CodexLayer, projectRoot: string): CodexFacts['trust'] {
+export function trustOf(user: CodexLayer, projectRoot: string): CodexFacts['trust'] {
   const projects = get(user.toml, ['projects'])
   if (!isTable(projects)) return { state: 'unset', path: null }
   let dir = posix.normalize(projectRoot)

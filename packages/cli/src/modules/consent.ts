@@ -4,10 +4,16 @@
  * One ask, from a terminal, stored in the user config dir. No consent = no read, and one line says so.
  * What cannot create a consent (each one tested): `--yes`, an environment variable, a run without a
  * terminal, and a hand-written file. `recordConsent` has no flag or env input that answers for the user;
- * the file carries a proof only `recordConsent` writes (a keyed hash over the scope and the time, with a
- * random key made on first use), so a file written by hand is refused.
+ * the file carries a proof only `recordConsent` writes (a keyed hash over the scope, the time and, for the home-folder
+ * questions, the question text, with a random key made on first use), so a file written by hand is refused and a
+ * yes to an older wording is asked again.
  *
  * Honest limit: a local agent can open a pseudo-terminal, so no text says consent "cannot be faked".
+ * The key sits next to the consent file (both 0600 in a 0700 folder, and a file others can read is refused),
+ * so the proof stops a hand-written or edited file, a file copied from another machine and another user's
+ * reach; it does not stop a program running as the same user, which can read the key, or can answer the
+ * question itself on a pseudo-terminal. A keyring would not change that for a same-user program, and ShipGuard
+ * has no native keyring dependency, so the key stays a private file.
  */
 import { createInterface } from 'node:readline/promises'
 import { randomBytes } from 'node:crypto'
@@ -33,12 +39,29 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     '~/.codex/config.toml, the MCP servers in ~/.claude.json and ~/.cursor/mcp.json. It reads only those files, shows setting names and file paths (never values), and sends nothing. Allow it? [y/N] ',
   'agent-reach-read':
     "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
-    'and the agent versions from their install links. It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
+    'and the agent versions from their install links. It also opens your shell start-up files (~/.bashrc, ~/.bash_profile, ~/.profile, ~/.zshrc, ~/.zprofile, ~/.zshenv), ' +
+    'your git settings (~/.gitconfig, ~/.config/git/config) and the scripts inside your home skill folders (for unpinned installs and risky shell), and checks export values for keys typed in. ' +
+    'Values are checked in memory and never kept, shown or sent: only a yes or no comes out. ' +
+    'It checks which files that usually hold keys exist, by name and permissions only, never inside. ' +
     'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
+  'session-history-read':
+    "ShipGuard will now read all of your coding agent's saved session files (in ~/.claude/projects, a very large history only in part), " +
+    'and it reads them again on every `shipguard agents` run, including --json runs, which never ask. ' +
+    'From each line it takes only the tool name, the tool server name, the skill name, the sub-agent type name, the guard script name inside a hook command and the first word of each shell command (never the arguments), ' +
+    'plus permission and hook refusals, to count what you used and to compare it with what your settings allow. Full list: shipguard agents --what-it-reads. ' +
+    'It may show counts and names: no message, command argument, path or file content is kept, shown or sent. ' +
+    'Only counts are kept, in your project\'s findings file (no names are saved), and nothing is sent. Nothing leaves this machine. ' +
+    'Allow? [y/N] ',
 }
 
+/**
+ * Scopes whose stored yes is tied to the text of the question it answered: a changed text is asked again. The two questions
+ * that never changed keep their earlier yes (proof over scope and time only).
+ */
+const TEXT_BOUND_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read', 'session-history-read'])
+
 /** Scopes whose question waits as long as the person needs (a person ran the command and is reading it). */
-const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read'])
+const NO_TIMEOUT_SCOPES: ReadonlySet<ConsentScope> = new Set<ConsentScope>(['agent-reach-read', 'session-history-read'])
 
 export interface ConsentDeps {
   /** The config folder; default ~/.config/shipguard. */
@@ -60,7 +83,11 @@ const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padSt
 
 function proofFor(key: string, scope: ConsentScope, at: string): string {
   const enc = new TextEncoder()
-  return hex(hmac(sha256, enc.encode(key), enc.encode(`consent-v1\n${scope}\n${at}`)))
+  // A text-bound scope also covers a fingerprint of the question text, so a yes given to an older wording does not count.
+  const message = TEXT_BOUND_SCOPES.has(scope)
+    ? `consent-v2\n${scope}\n${hex(sha256(enc.encode(CONSENT_QUESTIONS[scope])))}\n${at}`
+    : `consent-v1\n${scope}\n${at}`
+  return hex(hmac(sha256, enc.encode(key), enc.encode(message)))
 }
 
 function readKey(dir: string): string | null {

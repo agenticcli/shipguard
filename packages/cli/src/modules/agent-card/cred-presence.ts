@@ -49,6 +49,7 @@ export const KEY_FILE_PATHS: readonly KeyFileEntry[] = [
   home('docker', '.docker/config.json'),
   home('docker-socket', '.docker/run/docker.sock', 'socket'),
   home('npm', '.npmrc'),
+  home('bun', '.bunfig.toml'),
   home('package-publish', '.pypirc'),
   home('package-publish', '.cargo/credentials.toml'),
   home('package-publish', '.gem/credentials'),
@@ -73,7 +74,29 @@ export const KEY_FILE_PATHS: readonly KeyFileEntry[] = [
   project('env-file', '.env.production'),
   project('env-file', '.envrc'),
   project('npm', '.npmrc'),
+  project('bun', 'bunfig.toml'),
 ]
+
+const KEY_SUFFIX = /\.(?:pem|key|p12|pfx|ppk|jks|keystore|p8|tfvars)$/
+const SSH_KEY_NAME = /^id_(?:rsa|dsa|ecdsa|ed25519)/
+/** Whole file names that usually hold keys or passwords (checked on the last part of a path, lower case). */
+const KEY_BASE_NAME = /^(?:\.dev\.vars|\.pgpass|credentials\.json|service[-_]?account[^/]*\.json|\.secrets)$/
+
+/**
+ * A project path (written with `/`, relative to the project) that is an env file or a key file by name: any `.env*` name,
+ * private key suffixes, ssh key names, and the listed key files and folders. Pure: a name check, nothing is touched.
+ * Every reader that opens a file a person's config names must skip such a path and say "not checked".
+ */
+export function isEnvOrKeyPath(rel: string): boolean {
+  const lower = rel.toLowerCase()
+  const base = lower.split('/').pop() ?? ''
+  if (base.startsWith('.env') || KEY_SUFFIX.test(base) || SSH_KEY_NAME.test(base) || KEY_BASE_NAME.test(base)) return true
+  if (lower.startsWith('.secrets/') || lower.includes('/.secrets/')) return true
+  return KEY_FILE_PATHS.some((e) => {
+    const p = e.rel.toLowerCase()
+    return e.kind === 'directory' ? lower.startsWith(`${p}/`) || lower.includes(`/${p}/`) : lower === p || lower.endsWith(`/${p}`)
+  })
+}
 
 export type PresenceType = 'file' | 'directory' | 'socket' | 'symlink' | 'other'
 

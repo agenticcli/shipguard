@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
@@ -6,10 +6,12 @@ import { EXIT_CODES } from '@agenticcli/shared'
 import { logger } from '../utils/logger.js'
 import { ensureShipguardDirIgnored, pathEscapeReason, writeFileAtomic } from '../utils/paths.js'
 import {
-  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type AccountView, type ReportInput,
+  accountJson, buildReport, MEDIUM_COLUMNS, renderReport, renderSquares, reportForDisk, reportJson, upgradeJson, type ReportInput,
 } from '../modules/report/index.js'
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine } from '../modules/agent-card/cred-presence.js'
+import { hasConsent, hasDeclined, recordConsent } from '../modules/consent.js'
+import { freeUsedVsGranted, historyNote, usedVsGrantedForDisk } from '../modules/chat-logs/facts.js'
 import { allReadJson, allReadLines, FINDINGS_FILE } from '../modules/agent-card/read-paths.js'
 import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
@@ -20,6 +22,9 @@ import {
 import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
+import { lookBackForDisk, runLookBack, type LookBackResult, type WeekDeps } from './agents-week.js'
+import type { SetupFacts } from '../modules/session-history/index.js'
+import { realProgressSink, startProgress, type Progress, type ProgressSink } from './agents-progress.js'
 
 declare const __SHIPGUARD_VERSION__: string | undefined
 
@@ -37,7 +42,8 @@ function writeFindingsFile(projectDir: string, json: unknown): string | null {
   try {
     mkdirSync(join(projectDir, '.shipguard'), { recursive: true })
     // The folder must never be committed by accident: the same one-line ignore file the other commands write (never through a link).
-    ensureShipguardDirIgnored(projectDir)
+    // Without the ignore file in place (a link or a path problem) the folder could be committed: no file is written.
+    if (!ensureShipguardDirIgnored(projectDir)) return 'Findings file not written: .shipguard/.gitignore could not be set up (a link or a path problem), so the folder would not stay out of git.'
     writeFileAtomic(join(projectDir, FINDINGS_FILE), `${JSON.stringify(json, null, 2)}\n`, 0o600)
     return null
   } catch (err) {
@@ -46,6 +52,8 @@ function writeFindingsFile(projectDir: string, json: unknown): string | null {
     return `Findings file not written: ${WRITE_FAILURES[code] ?? 'the folder could not be written'}.`
   }
 }
+
+const NO_PROJECT_LINE = 'Findings file not written: there is no project folder here (the command ran in your home folder). Run it inside a project folder.'
 
 const MAX_EARLIER_FINDINGS = 1000
 const MAX_ID_CHARS = 200
@@ -85,6 +93,8 @@ function earlierRun(reader: ReachReader, projectRoot: string, tier: 'free' | 'pr
 export interface AgentsOptions {
   json?: boolean
   whatItReads?: boolean
+  /** Look back over the last 7 days of session files (own consent; counts and names only). */
+  week?: boolean
 }
 
 /** What the terminal can show. Every field defaults to the real terminal; tests pass their own. */
@@ -128,6 +138,8 @@ export interface AgentsDeps {
   homeDir?: string
   /** Replaces the question (tests). Default: the stored consent, else the terminal question. */
   consent?: () => Promise<boolean>
+  /** Replaces the session history question (tests). Default: the stored yes, else the terminal question. */
+  historyConsent?: () => Promise<boolean>
   lockDir?: string
   print?: (text: string) => void
   now?: () => Date
@@ -135,6 +147,10 @@ export interface AgentsDeps {
   reader?: ReachReader
   /** Replaces the sign-in check and the signed rows fetch (tests). */
   rows?: RowsDeps
+  /** Replaces where the progress line is written (tests). Default: stderr. */
+  progress?: ProgressSink
+  /** Replaces the look-back's question, files and limits (tests). */
+  week?: Omit<WeekDeps, 'homeDir' | 'now'>
 }
 
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
@@ -142,20 +158,54 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   if (o.whatItReads) {
     return o.json ? { lines: [], json: allReadJson(), gathered: null } : { lines: allReadLines(), json: null, gathered: null }
   }
+  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  // The one-line progress text: terminal only, never with --json, never when piped (see agents-progress.ts).
+  const progress = startProgress(deps.progress ?? realProgressSink(), scr.isTTY && o.json !== true)
+  try {
+    return await runAgentsWith(o, deps, scr, progress)
+  } finally {
+    progress.done()
+  }
+}
+
+async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<ScreenDeps>, progress: Progress): Promise<{ lines: string[]; json: unknown | null; gathered: Gathered | null }> {
   let refusal: string | null = null
   let refusalReason: string | null = null
+  progress.step('Reading agent settings...')
   const consent =
     deps.consent ??
     (async (): Promise<boolean> => {
+      // The question needs the line to itself: the progress text is erased first and comes back after the answer.
+      progress.done()
       // `--json` is for a program reading the output: it never waits for an answer (a stored yes still counts).
       const r = await agentReachConsent({ agentRun: detectAgent() !== 'none', ...(o.json ? { isTerminal: () => false } : {}) })
+      progress.step('Reading agent settings...')
       if (!r.ok) {
-        refusal = consentRefusedLine(r.reason)
-        refusalReason = r.reason.toLowerCase().replace(/_/g, '-')
+        // `--json` never asks, even on a real terminal: say that, not "needs a person at a terminal".
+        const jsonAtTerminal = o.json === true && r.reason === 'NOT_A_TERMINAL' && process.stdin.isTTY === true && process.stdout.isTTY === true
+        refusal = jsonAtTerminal
+          ? 'Home folder not read: --json never asks the question. Run `shipguard agents` without --json and answer it; the answer is kept for later --json runs.'
+          : consentRefusedLine(r.reason)
+        refusalReason = jsonAtTerminal ? 'json-never-asks' : r.reason.toLowerCase().replace(/_/g, '-')
       }
       return r.ok
     })
-  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, ...(deps.reader ? { reader: deps.reader } : {}) })
+  // The session history has its own question, asked only after the home yes. `--json` and an agent run never ask: a stored yes counts.
+  // One question per run: the answer is kept for the look-back, so `--week` never asks the same thing twice.
+  let asked: { ok: boolean; reason: string } | undefined
+  const historyConsent =
+    deps.historyConsent ??
+    (async (): Promise<boolean> => {
+      if (hasConsent('session-history-read')) return true
+      if (hasDeclined('session-history-read') || o.json === true || detectAgent() !== 'none') return false
+      // The question needs the line to itself, as for the home folder.
+      progress.done()
+      const r = await recordConsent('session-history-read', { rememberDecline: true })
+      progress.step('Reading agent settings...')
+      asked = { ok: r.ok, reason: r.ok ? '' : r.reason }
+      return r.ok
+    })
+  const g = await gatherReach({ projectDir: deps.projectDir ?? process.cwd(), homeDir: deps.homeDir ?? homedir(), consent, historyConsent, ...(deps.reader ? { reader: deps.reader } : {}) })
   const now = deps.now ? deps.now() : new Date()
   const check = checkSetup(g.setup, deps.lockDir ? { dir: deps.lockDir } : {})
   // The home folder was or was not read: said outright in the JSON too, with the reason when the question was refused.
@@ -167,18 +217,29 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   // Served rows: asked for only when signed in; any failure gives no rows and one plain line.
   const sink: RowsSink = {}
   const rowsDeps: RowsDeps = { ...deps.rows, sink: deps.rows?.sink ?? sink }
+  progress.step('Checking the rules for your plan...')
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null, check.state), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
-  // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
-  // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
-  // is not known gets the Free report.
+  // The tier follows the plan in the signed plan data: a Pro plan gets the Pro report (when its rows did not load, every Pro area
+  // says the rulebook was not loaded). Free, signed out, safe mode, or a plan that is not known gets the Free report.
   const tier = account.plan === 'pro' ? 'pro' : 'free'
+  // The look-back (`--week`): its own question, its own read. Counts only on Free; Pro adds names, used versus allowed and the week before.
+  let week: LookBackResult | null = null
+  if (o.week) {
+    progress.done()
+    const servers = g.report.localFacts.servers
+    // The allow rules and sub-agent files are not passed on: a result that compares against them would read "none" after reading nothing.
+    const facts: SetupFacts = { serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name) }
+    week = await runLookBack(facts, { json: o.json === true, pro: tier === 'pro' }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...(asked !== undefined ? { asked } : {}), ...deps.week })
+    progress.step('Building the report...')
+  } else progress.step('Building the report...')
+  // The report: rated on what this run read.
   const reportRows: ReportInput['rows'] =
     tier === 'free' ? null
       : paid.state === 'loaded' ? { open: [...paid.open], clear: [...paid.clear], skipped: [...(paid.skipped ?? [])], ignored: paid.ignored, ...(paid.overCap !== undefined && { overCap: paid.overCap }) } : 'not-loaded'
   // The last run's findings, so each finding is new or still open and the fixed ones are counted. Paid rows that did not load
   // leave nothing to compare (they would all read as fixed).
-  const earlier = tier === 'pro' && reportRows === 'not-loaded' ? { lastRun: null, unusable: false } : earlierRun(deps.reader ?? fsReader, g.projectRoot, tier)
+  const earlier = g.noProject || (tier === 'pro' && reportRows === 'not-loaded') ? { lastRun: null, unusable: false } : earlierRun(deps.reader ?? fsReader, g.projectRoot, tier)
   const report = buildReport({
     tier,
     ...(earlier.lastRun !== null ? { lastRun: earlier.lastRun } : {}),
@@ -187,18 +248,21 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
     keyFiles: g.report.keyFiles,
     changes: check.state === 'changes' ? check.report : null,
     rows: reportRows,
-    options: typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {},
+    options: { ...(typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {}), ...(account.proAreas !== undefined ? { proAreas: account.proAreas } : {}) },
   })
   const upgrade = upgradeJson(account, report.upgrade)
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
-    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}),
+    // Names of what was granted but never used are Pro only; a Free run carries the counts and the way to the details.
+    usedVsGranted: tier === 'pro' ? g.usedVsGranted : freeUsedVsGranted(g.usedVsGranted),
   }
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
   // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
-  const notWritten = writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
+  // Run from the home folder itself there is no project: nothing is written there (no `.shipguard` folder in the home folder).
+  const notWritten = g.noProject ? NO_PROJECT_LINE : writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)), usedVsGranted: usedVsGrantedForDisk(g.usedVsGranted), ...(week !== null ? { lookBack: lookBackForDisk(week.lookBack) } : {}) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)
@@ -206,7 +270,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   }
   // One screen: the Squares screen on a terminal of 80 columns or more, the plain report block anywhere else. What the older
   // blocks printed (reach table, rows, doors, setup lines) is in the findings file and in `--json`.
-  const scr: Required<ScreenDeps> = { ...realScreen(), ...deps.screen }
+  progress.done()
   const wide = scr.isTTY && scr.columns >= MEDIUM_COLUMNS
   const changed = check.state === 'changes' ? renderChanges(check.report, now) : []
   // The lines that stay besides the report: the changes since approval, a rulebook that did not load, a home folder that was not read.
@@ -220,12 +284,16 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   }
   if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
   if (refusal) notes.push(refusal)
+  // One weekly line, only when weekly data exists; a refused question is said once.
+  if (week?.line) notes.push(week.line)
+  if (week?.note) notes.push(week.note)
   if (earlier.unusable) notes.push('No earlier run to compare: the last findings file could not be used.')
   // A project file that could not be read or understood is said once, never counted as none.
   const projectUnread = (g.report.localFacts.found ?? []).filter((r) => r.project === null).map((r) => r.kind)
   if (projectUnread.length > 0) notes.push(`The project's ${projectUnread.join(', ')} could not be read, so they are not counted.`)
   // A lock that cannot be trusted or read is said once; "no approved setup yet" and "all quiet" print nothing.
   if (UNTRUSTED_LOCK.includes(check.state)) notes.push(renderCheckLines(check, now).filter((l) => l !== APPROVE_HINT).join(' '))
+  if (g.usedVsGranted.read) notes.push(historyNote(g.usedVsGranted, tier === 'pro'))
   if (wide) {
     // The Squares screen carries the findings file line, unless the file was not written.
     const header = { agents: g.report.localFacts.agents.map((a) => a.name), project: projectText(deps.projectDir ?? process.cwd(), deps.homeDir ?? homedir()), when: whenText(now) }
@@ -248,6 +316,7 @@ export function agentsCommand(deps: AgentsDeps = {}): Command {
     .description('Show what each coding agent can reach in this project, and what changed since you approved it')
     .option('--json', 'Machine-readable output')
     .option('--what-it-reads', 'List every path the check looks at, then stop')
+    .option('--week', 'Also count the last 7 days of your agent session files (asks once; counts and names only)')
     .exitOverride()
     .action(async (o: AgentsOptions) => {
       try {

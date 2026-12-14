@@ -32,12 +32,20 @@ describe('an area with nothing checked is not rated', () => {
     expect(screen).not.toMatch(/\b10\/10\b/)
   })
 
-  it('hook files that cannot be read: the Hooks area is not rated, and says which file', async () => {
+  it('hook files that cannot be read: the Hooks area is not rated only if nothing in it ran, and the file is named as not checked', async () => {
     const sb = makeSandbox('demo')
     writeFileSync(join(sb.project, '.claude', 'settings.json'), '{ not json')
-    const hooks = find(await dims(sb), 'hooks')
-    expect(hooks.rating).toBeNull()
-    expect(hooks.notRatedReason).toMatch(/could not read/)
+    const d = await dims(sb)
+    // Hooks: one check could run on what was read, so the area is rated from it and the unread file is shown as not checked.
+    const hooks = find(d, 'hooks')
+    expect(hooks.rating).not.toBeNull()
+    expect(hooks.notRatedReason).toBeUndefined()
+    expect(hooks.notChecked).toContainEqual(expect.objectContaining({ reason: 'could not read', file: '.claude/settings.json' }))
+    // MCP security: nothing in it could be checked, so it is not rated, and the unread file is still named.
+    const mcp = find(d, 'mcp')
+    expect(mcp.rating).toBeNull()
+    expect(mcp.notRatedReason).toBe('no check ran')
+    expect(mcp.notChecked).toContainEqual(expect.objectContaining({ reason: 'could not read', file: '.claude/settings.json' }))
   })
 })
 

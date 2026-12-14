@@ -3,7 +3,8 @@
 // lock was opened before ~/.shipguard existed, so the FIRST Pro scan on a fresh
 // machine failed with ENOENT. Every writer under the user's home must go through
 // these helpers so "parent dir missing" can never recur.
-import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 
 /** Directories holding user state: owner-only. */
 export const SECURE_DIR_MODE = 0o700
@@ -24,8 +25,32 @@ export function ensureSecureDir(dir: string): void {
   if (isPosix && statSync(dir).uid === process.getuid?.()) chmodSync(dir, SECURE_DIR_MODE)
 }
 
-/** Write a file with 0600 perms, also tightening a pre-existing file. Parent must exist. */
+/**
+ * Write a file with 0600 perms. The data goes into a new temp file beside it (a name nobody can have planted: created only if
+ * free, never through a link), which is checked to be a plain file, tightened and renamed over `file`. A link or loose file
+ * already at `file` is replaced, never written through. Parent must exist. Throws on failure; the temp file is removed.
+ */
 export function writeSecureFileSync(file: string, data: string | Uint8Array): void {
-  writeFileSync(file, data, { mode: SECURE_FILE_MODE })
-  if (isPosix) chmodSync(file, SECURE_FILE_MODE)
+  const tmp = `${file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`
+  const flag = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0)
+  try {
+    const fd = openSync(tmp, flag, SECURE_FILE_MODE)
+    try {
+      writeFileSync(fd, data)
+    } finally {
+      closeSync(fd)
+    }
+    if (isPosix) {
+      if (!lstatSync(tmp).isFile()) throw new Error(`secure-fs: ${tmp} is not a plain file`)
+      chmodSync(tmp, SECURE_FILE_MODE)
+    }
+    renameSync(tmp, file)
+  } catch (err) {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      // nothing to remove: the temp file was never created
+    }
+    throw err
+  }
 }

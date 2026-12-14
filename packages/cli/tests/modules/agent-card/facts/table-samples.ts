@@ -36,7 +36,7 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   // mcp
   'fact:mcp.tools.wildcard-approval [claude] permissions.allow': {
     bad: { settings: { permissions: { allow: ['mcp__*'] } } },
-    good: { settings: { permissions: { allow: ['mcp__github__get_issue'] } } },
+    good: { settings: { permissions: { allow: ['mcp__zz__get_item'] } } },
   },
   'fact:mcp.tools.wildcard-approval [servers/codex] ': {
     bad: { servers: { zz: { command: 'zz', default_tools_approval_mode: 'approve' } }, agent: 'codex' },
@@ -86,7 +86,7 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   },
   'fact:net.allowed-domains.wildcard [claude] sandbox.network.allowedDomains': {
     bad: { settings: { sandbox: { network: { allowedDomains: ['*'] } } } },
-    good: { settings: { sandbox: { network: { allowedDomains: ['api.github.com'] } } } },
+    good: { settings: { sandbox: { network: { allowedDomains: ['api.example.com'] } } } },
   },
   'fact:net.additional-dirs-broad [claude] permissions.additionalDirectories': {
     bad: { settings: { permissions: { additionalDirectories: ['~'] } } },
@@ -138,6 +138,18 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
     good: { file: 'missing' },
   },
   // plugins and keys
+  'fact:plugin.claude-auto-update-disabled [claude] env.DISABLE_AUTOUPDATER': {
+    bad: { settings: { env: { DISABLE_AUTOUPDATER: '0' } } },
+    good: { settings: { env: { DISABLE_AUTOUPDATER: '1' } } },
+  },
+  'fact:plugin.claude-update-channel [claude] autoUpdatesChannel': {
+    bad: { settings: { autoUpdatesChannel: 'latest' } },
+    good: { settings: { autoUpdatesChannel: 'stable' } },
+  },
+  'fact:plugin.codex-update-check [codex] check_for_update_on_startup': {
+    bad: { toml: { check_for_update_on_startup: false } },
+    good: { toml: { check_for_update_on_startup: true } },
+  },
   'fact:key.subprocess-env-scrub [claude] env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB': {
     bad: { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '0' } } },
     good: { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' } } },

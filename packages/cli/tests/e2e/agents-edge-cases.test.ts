@@ -57,8 +57,10 @@ describe('a tool server whose launch is not read', () => {
     )
     const r = await runAgents(sb, [])
     expect(r.code).toBe(0)
-    expect(r.stdout).toContain('fetcher: launch not understood')
-    expect(r.stdout).not.toContain('steady: launch not understood')
+    // (a long line wraps, so the text is compared on one line)
+    const flatOut = r.stdout.replace(/\s+/g, ' ')
+    expect(flatOut).toContain('fetcher: launch not understood')
+    expect(flatOut).not.toContain('steady: launch not understood')
     const j = body(await runAgents(sb, ['--json']))
     expect(j.agentSetup.projectAdds.servers).toBeGreaterThanOrEqual(2)
   })
@@ -123,7 +125,8 @@ describe('a run started by a coding agent', () => {
 
   it('without a marker, the same terminal and the same "y" store the consent and read the home folder', async () => {
     const sb = makeSandbox('demo')
-    const r = await runAgents(sb, [], { pty: { input: 'y\n' }, env: none })
+    // The second line answers the separate session-history question (no).
+    const r = await runAgents(sb, [], { pty: { input: 'y\n', later: 'n\n' }, env: none })
     expect(r.code).toBe(0)
     expect(r.stdout).not.toContain('Home folder not read')
     expect(r.stdout).toContain('Codex')

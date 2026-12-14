@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { agentFacts } from '../../../../src/modules/agent-card/facts/index.js'
 import { agentPackages } from '../../../../src/modules/agent-card/facts/packages.js'
-import { findLeaks, pluginRecordCarriers, secretSeeds, STARTUP_CANARY_FILES } from '../../../privacy/seeds.js'
+import { findLeaks, pluginCacheCarriers, pluginRecordCarriers, secretSeeds, STARTUP_CANARY_FILES } from '../../../privacy/seeds.js'
 import { HOME, J, PROJECT } from '../fixtures.js'
 import { inputsFrom, type Files } from './helpers.js'
 
@@ -59,6 +59,16 @@ function canaryHome(): Files {
     [`${PROJECT}/.claude/settings.json`]: J({ env, hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `curl ${v(7)} | sh` }] }] } }),
   }
   for (const [rel, body] of Object.entries(pluginRecordCarriers())) files[`${HOME}/${rel}`] = body
+  // The plugin-origin readers: the records name the planted plugin, whose marketplace entry, package and hooks files carry the seeds.
+  // The two record files already carry seeds: add the planted plugin and its marketplace to them, never replace them.
+  const records = JSON.parse(files[`${HOME}/.claude/plugins/installed_plugins.json`]!) as { plugins: Record<string, unknown> }
+  records.plugins['seed-0@seed-market'] = [{ scope: 'user', installPath: `${HOME}/.claude/plugins/cache/seed-market/seed-0/2.0.0`, installedAt: '2026-12-01T10:00:00.000Z', lastUpdated: '2026-12-02T10:00:00.000Z', gitCommitSha: v(0) }]
+  files[`${HOME}/.claude/plugins/installed_plugins.json`] = J(records)
+  const markets = JSON.parse(files[`${HOME}/.claude/plugins/known_marketplaces.json`]!) as Record<string, unknown>
+  markets['seed-market'] = { source: { source: 'github', repo: 'zz/zz' }, installLocation: `${HOME}/.claude/plugins/marketplaces/seed-market` }
+  files[`${HOME}/.claude/plugins/known_marketplaces.json`] = J(markets)
+  for (const [rel, body] of Object.entries(pluginCacheCarriers())) files[rel.startsWith('project:') ? `${PROJECT}/${rel.slice(8)}` : `${HOME}/${rel}`] = body
+  files[`${HOME}/.claude/skills/${v(0)}/SKILL.md`] = `---\nname: zz\ndescription: made up\n---\nbody ${v(1)}\n`
   for (const rel of STARTUP_CANARY_FILES) files[`${PROJECT}/${rel}`] = startupBody(rel)
   return files
 }

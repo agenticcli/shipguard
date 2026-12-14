@@ -1,5 +1,68 @@
 # @agenticcli/shipguard
 
+## 0.16.2 - 2026-12-14
+
+- Fixed: the session history question now also names the sub-agent type names and the guard script name inside a hook command it takes, and points to `shipguard agents --what-it-reads` for the full list.
+- Fixed: the home folder question now also names your git settings files (`~/.gitconfig`, `~/.config/git/config`), opened after your yes; only key names and a yes or no for a stored credential helper are kept.
+- Fixed: on Windows the tool server text check now says nothing, because a linked folder above a server source file is not detected there.
+- Fixed: more files that usually hold keys or passwords are never opened by any reader, by name: `*.p8`, `*.tfvars`, `.dev.vars`, `.pgpass`, `credentials.json`, `service-account*.json` and `.secrets`.
+- Fixed: `~/.bunfig.toml` can hold registry tokens, so it is now checked by name and permissions only, never opened, like `~/.npmrc`.
+- Fixed: the home folder question now says what a yes opens: your shell start-up files (`~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, `~/.zshenv`) and the scripts inside your home skill folders. Values are checked in memory, never kept, shown or sent; only a yes or no comes out.
+- Fixed: the session history question now says it reads all of your saved session files on every `agents` run, including `--json` runs, and which parts of each line it takes (tool, tool server and skill names, the first word of each shell command, never the arguments).
+- Changed: a stored yes now belongs to the wording it answered. If the home folder or session history question changes, it is asked again once, so a yes given to an older wording does not carry over.
+- Fixed: a word in an allow rule such as `Bash(<word> ...)` that has the shape of a key is no longer listed in the used-versus-allowed names.
+- Fixed: `bunfig.toml` can hold registry tokens, so it is now a key file: checked by name and permissions only, never opened. A bun project's own waiting-period setting reads "not checked".
+- Fixed: a tool server source file below a folder that is a link is no longer opened for its tool descriptions.
+- Fixed: the list of files `agents` writes (and the 0.16.1 note) left out your sign-in file. A signed-in run rewrites `~/.config/shipguard/credentials.json`, only when an expired sign-in is renewed; `agents --what-it-reads` now lists it under Written, and no longer says it is "never kept".
+- Fixed: text from the server no longer keeps a web address that follows an underscore, a doubled dot or a dash and a dot (for example `a_b.example.com`).
+- Fixed: when no shell start-up file is found (another shell, or none), the start-up check now says nothing instead of "followed".
+- Changed: `agents --what-it-reads` lists each shell start-up file on its own line and now names the ShipGuard sign-in file and plan record it opens when you are signed in.
+- Added: `shipguard agents` now reads the descriptions your tool servers carry, on disk only, and notes hidden characters, hidden markup, wording that tells the agent to ignore its rules, and descriptions that name a key or password path. It does not start any server.
+- Added: `agents` notes how your install tools are set up (for example a waiting period before new package versions are installed, and install scripts). It does not open your key files.
+- Added: `agents` looks at your installed plugins, from file names and settings only: where a plugin came from, whether it follows a moving version, whether it changed since you installed it, and whether an update adds an install script. Plugin code is never run.
+- Added: used versus allowed. After your own yes, `agents` compares what your agent session history shows was used with what your settings allow, and names allow rules, tool servers and skills that were never used. It may show counts and names, never the text of a session. Only counts are kept, in your project's findings file (no names are saved), and nothing is sent. With fewer than 5 sessions, or when the history could not be read in full, nothing is called never used and the line says it was not checked.
+- Added: more checks on skills and instruction files (hidden blocks, key-path reads, sending data out, unpinned scripts, wording that claims authority or tells the agent to fetch and run, and files an agent can write), on CI files that run the agent, on broad Codex allow rules and on servers bound to every network interface, on environment setup (example file, secret manager config, same name with a different value in two layers, secrets typed into shell start files), and on plugin auto-update settings. Environment files are still never opened.
+- Changed: the look-back (`--week`) and the used-versus-allowed history now share one session reader and one question. You are asked once per run, with the same rules for both: terminal only, a stored yes counts, and a coding agent, `--json` and a pipe never ask. `--what-it-reads` lists every new path.
+- Changed: `agents --json` has a `usedVsGranted` block that says whether the history was read, and why not when it was not.
+- Changed: the names of allow rules, tool servers and skills that were never used are Pro only. A Free run prints and writes only the counts and says how to get the details; Pro is unchanged.
+- Fixed: a tool server launch line that names an env file or a key file (any `.env` name, a private key file, a listed key file) is never opened for its tool descriptions; those checks read "not checked".
+- Changed: every environment-file check, old and new, counts in the "Environment variables" area, not in "Keys within reach".
+- Changed: a check or rule shows how sure it is as a word and, once measured, a percent (for example "high 79%"); a served finding at low confidence is listed and not counted; the "With Pro" area count is the number of Pro areas the report lists; the changes since you approved your setup are their own Pro area, and a Free report shows it only as one "Pro only" line. See 0.16.1.
+
+## 0.16.1 - 2026-12-14
+
+- Added: `shipguard agents --week` looks back over the last 7 days of your Claude Code session files and adds one line to the report: sessions, tool calls, permission refusals and hook refusals, and whether tool calls went up or down against the week before. It asks its own question once, at a terminal; a coding agent, `--json` and a pipe never ask. It may show counts and names, never the text of a session. Only counts are kept, in your project's findings file (no names are saved), and nothing is sent. `--json` gets a `lookBack` key with the same counts.
+- Added: if the look-back has to stop early (120 seconds or 5,000 session files), the line says "partial week" and why. When there are no session files from the last 7 days, no weekly line is printed.
+- Added: `shipguard agents --what-it-reads` lists the session files the look-back opens.
+- Added: while `shipguard agents` works on a terminal, one line shows what it is doing. It is never printed with `--json` or when the output is piped.
+- Added: a signed-in Pro account line shows how many rulebook scans you have used out of your allowance (for example 10/1000), from the numbers the server sends. If the server sends none, the usage sentence stays.
+- Changed: `shipguard agents` now asks the server only for its fact rows, so a report no longer counts as one of your scans.
+- Changed: every request the sign-in and rulebook steps make now gives up after 20 seconds with a plain message. A rulebook request that times out or is refused for too many requests still prints the Free report with one line saying so.
+- Added: when a trusted Codex hook has changed since you trusted it, the Hooks area says so.
+- Changed: an area is shown as "not rated" only when nothing in it could be checked. When one file of an area cannot be read, the area is rated from the checks that did run and the unread file is named.
+- Changed: the screen shows the whole "one layer of a layered defense" closing sentence.
+- Changed: the "With Pro" line appears only when the signed plan data names the extra areas, and the number it prints is always the number of Pro areas the report lists beside it.
+- Fixed: a Free report shows the Pro-only "Changes since approval" area as one dim "Pro only" line like the other Pro areas, never as a rated row.
+- Changed: from your main agent config file, `agents` keeps only the few named keys its checks use. The state files it writes (consent, lock) are now written through a temporary file and renamed. `--what-it-reads` also lists the plugin branch file and the parent-folder git root lookup.
+- Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
+- Changed: `agents` writes only to your project, to the ShipGuard settings folder (`~/.config/shipguard`: your consent answers, their seal and the approval lock) and, on a signed-in fetch of your rules, the release floor file under `~/.shipguard`. The findings file keeps only counts from the look-back, never a tool, server, hook or sub-agent name. A folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
+- Changed: the pinned install commands in the plugin guides now follow the package version.
+- Fixed: a Codex setup that runs commands inside a sandbox (for example read-only or workspace-write with approvals on request) now reads "followed" for running programs. A setting ShipGuard cannot judge reads "not checked".
+- Fixed: `agents --what-it-reads` now lists every folder and file the check opens, with the right kind (listed or read), and a test traces the real file opens to keep it that way.
+- Fixed: the "block shell commands or use the sandbox" check now sees the sandbox setting, so a setup with the sandbox on is no longer reported as having it off.
+- Fixed: with only Claude Code installed, the tool server and hook checks now read "followed" or "not followed" instead of "not checked".
+- Fixed: `--week` no longer reports unused allow rules and sub-agents that never ran, because it did not read those lists.
+- Changed: every check and rule shows how sure it is as a word and, once measured, a percent (for example "high 79%"). The percent is the one-sided 95% Wilson lower bound of the verified examples, so it never reaches 100. High is 75 and up, medium 50 to 74, low under 50. A check nobody has measured yet reads "medium (not yet measured)" and is counted. Free checks take their measure from a data file shipped in the package; served rows carry an optional `confidence` (0 to 99).
+- Changed: a served finding at low confidence is listed but not counted in its area's rating. A Free check at low confidence is still counted.
+- Changed: environment-file practices are their own area, "Environment variables", and the Free env checks moved there from "Keys within reach".
+- Changed: the changes since you approved your setup are their own area, "Changes since approval" (Pro): shown on screen, counted in its rating and kept in `--json`.
+- Changed: `--week` details (names of tools, servers and hooks, used versus allowed, the week before) are Pro only. A Free run prints one count line and how to get the details, and `--json` carries the counts with no names.
+- Changed: a served finding can carry its own short title. Without one the report prints a plain line for its area, never the raw fact name.
+- Changed: a check that was skipped now says which reason applies: fact, mode or version not read.
+- Changed: the report options in `--json` hold only the confidence threshold. There is no cap and no coverage floor: a rating is followed divided by checked.
+- Fixed: `agents --what-it-reads` now lists the files a signed-in run opens: your sign-in file, the cached plan record and the release floor (which is also updated, and said so under "Written"). A test with a made-up signed-in state traces them.
+- Fixed: a note (a practice with no severity) that was skipped no longer adds to an area's totals. Notes are never counted.
+
 ## 0.16.0 - 2026-12-14
 
 - Added: `shipguard agents` shows what each coding agent (Claude Code, Codex and others) can reach in this project and which agent setup best practices are followed. It reads your agent settings, tool server and hook files and the key files that sit within reach of an agent. It runs no model and sends none of your files anywhere.

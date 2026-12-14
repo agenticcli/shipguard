@@ -395,23 +395,21 @@
       }
     },
     "reportFinding": {
-      "description": "One best practice the setup does not follow (or a finding below the confidence threshold, listed with shown: false).",
+      "description": "One best practice the setup does not follow (or a served finding at low confidence: listed, status uncovered, not counted in the rating).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "ids", "dimension", "status", "severity", "confidence", "confidenceBasis", "shown", "evidence", "state", "source"],
+      "required": ["id", "ids", "dimension", "status", "severity", "confidenceLevel", "evidence", "state", "source"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "ids": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "dimension": { "enum": ["permissions", "mcp", "hooks", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
+        "dimension": { "enum": ["permissions", "mcp", "hooks", "keys", "env", "sandbox", "network", "subagents", "plugins", "flaws", "changes"] },
         "practice": { "description": "Left out of the findings file for a paid check: that file keeps no paid rule text.", "type": "string", "minLength": 1 },
         "title": { "description": "Left out of the findings file for a paid check.", "type": "string", "minLength": 1 },
         "status": { "enum": ["not-followed", "uncovered"] },
         "severity": { "enum": ["high", "medium", "low"] },
-        "confidence": { "description": "Percent.", "type": "integer", "minimum": 0 },
-        "confidenceBasis": { "enum": ["starting", "measured"] },
+        "confidenceLevel": { "description": "high from 75, medium 50 to 74, low under 50. Not yet measured is medium with no confidence number.", "enum": ["high", "medium", "low"] },
+        "confidence": { "description": "Whole percent, never 100: the one-sided 95% Wilson lower bound of correct over verified examples. Absent when not yet measured.", "type": "integer", "minimum": 0 },
         "sample": { "type": "integer", "minimum": 0 },
-        "shown": { "type": "boolean" },
-        "reason": { "enum": ["below-threshold"] },
         "fix": { "type": ["string", "null"] },
         "docUrl": { "type": "string", "pattern": "^https://" },
         "evidence": {
@@ -430,7 +428,7 @@
       "additionalProperties": false,
       "required": ["id", "number", "name", "tier", "checked", "followed", "notFollowed", "uncovered", "notRun", "notes", "total", "rating", "notChecked", "checks"],
       "properties": {
-        "id": { "enum": ["permissions", "mcp", "hooks", "keys", "sandbox", "network", "subagents", "plugins", "flaws"] },
+        "id": { "enum": ["permissions", "mcp", "hooks", "keys", "env", "sandbox", "network", "subagents", "plugins", "flaws", "changes"] },
         "number": { "type": "integer", "minimum": 1 },
         "name": { "type": "string", "minLength": 1 },
         "tier": { "enum": ["free", "pro"] },
@@ -508,11 +506,10 @@
         "options": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["threshold", "minCoverage", "highCap"],
+          "required": ["highFrom", "mediumFrom"],
           "properties": {
-            "threshold": { "description": "Findings below this percent are counted as uncovered, not listed.", "type": "integer", "minimum": 0 },
-            "minCoverage": { "type": "number", "minimum": 0 },
-            "highCap": { "type": ["integer", "null"], "minimum": 0 }
+            "highFrom": { "description": "A confidence from this percent is high.", "type": "integer", "minimum": 0 },
+            "mediumFrom": { "description": "A confidence from this percent is medium; under it, low.", "type": "integer", "minimum": 0 }
           }
         },
         "dimensions": { "type": "array", "items": { "$ref": "#/definitions/reportDimension" } },
@@ -520,7 +517,6 @@
         "upgrade": {
           "type": ["object", "null"],
           "additionalProperties": false,
-          "required": ["areas"],
           "properties": { "areas": { "type": "integer", "minimum": 0 }, "checks": { "type": "integer", "minimum": 0 } }
         },
         "changes": {

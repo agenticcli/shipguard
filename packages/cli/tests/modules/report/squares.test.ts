@@ -59,24 +59,24 @@ describe('golden frames: Free', () => {
         " MCP security            10/10  ■■■■       0 not followed",
         " Hooks                   10/10  ■          0 not followed",
         " Keys within reach        0/10  ×          1 not followed",
+        " Environment variables    -/10             not rated: no checks here",
         " Sandbox                   Pro             Pro only",
         " Network and writes        Pro             Pro only",
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
+        " Changes since approval    Pro             Pro only",
         "",
         " Top findings  3 of 3",
-        " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-allow rules that run...",
-        " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove the always-allow rule ...",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the key file readable by...",
+        " HIGH medium (not yet measured)  Claude Code runs programs without asking  fix: Remove the always...",
+        " HIGH medium (not yet measured)  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove t...",
+        " MED  medium (not yet measured)  .env within reach (readable by others, mode 0644)  fix: Make the...",
         "",
         " If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10",
         " 14 of 14 best practices checked: 11 followed · 3 not followed (2 high · 1 medium · 0 low)",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
-        "   folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
@@ -95,24 +95,24 @@ describe('golden frames: Free', () => {
         " MCP security            10/10  ####       0 not followed",
         " Hooks                   10/10  #          0 not followed",
         " Keys within reach        0/10  M          1 not followed",
+        " Environment variables    -/10             not rated: no checks here",
         " Sandbox                   Pro             Pro only",
         " Network and writes        Pro             Pro only",
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
+        " Changes since approval    Pro             Pro only",
         "",
         " Top findings  3 of 3",
-        " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-allow rules that run...",
-        " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove the always-allow rule ...",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the key file readable by...",
+        " HIGH medium (not yet measured)  Claude Code runs programs without asking  fix: Remove the always...",
+        " HIGH medium (not yet measured)  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove t...",
+        " MED  medium (not yet measured)  .env within reach (readable by others, mode 0644)  fix: Make the...",
         "",
         " If the 2 high are fixed:  not followed 3 -> 1 - Agent permissions 7 -> 10",
         " 14 of 14 best practices checked: 11 followed - 3 not followed (2 high - 1 medium - 0 low)",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
-        "   folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
@@ -125,27 +125,27 @@ describe('golden frames: Free', () => {
       [
         " ShipGuard · agent setup report · Free               ~/code/demo · 13 Dec 09:12 ",
         " Found  1 key file",
+        "",
         " ■ followed  ××× not followed  ? uncovered  · not checked",
         " Agent permissions        7/10  ××■■■ ■■■  2 not followed",
         " MCP security            10/10  ■■■■       0 not followed",
         " Hooks                   10/10  ■          0 not followed",
         " Keys within reach        0/10  ×          1 not followed",
-        " Sandbox                   Pro             Pro only",
-        " Network and writes        Pro             Pro only",
-        " Sub-agents                Pro             Pro only",
-        " Plugins and skills        Pro             Pro only",
-        " Known flaws               Pro             Pro only",
+        " Environment variables    -/10             not rated: no checks here",
+        " Pro only: Sandbox, Network and writes, Sub-agents, Plugins and skills, Known...",
+        "",
         " Top findings  3 of 3",
-        " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-...",
-        " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove th...",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the ...",
-        " If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10",
+        " HIGH medium (not yet measured)  Claude Code runs programs without asking",
+        " HIGH medium (not yet measured)  Claude Code runs any program: Bash(rule 10db...",
+        " MED  medium (not yet measured)  .env within reach (readable by others, mode ...",
+        "",
         " 14 of 14 checked: 11 followed · 3 not followed",
         " Not checked 0",
+        "",
         " Free run, not signed in. To sign in: shipguard login",
         " Try Pro: shipguard upgrade",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  →  details: shipguard agents --json",
       ]
     `)
@@ -155,27 +155,27 @@ describe('golden frames: Free', () => {
       [
         " ShipGuard - agent setup report - Free               ~/code/demo - 13 Dec 09:12 ",
         " Found  1 key file",
+        "",
         " # followed  H M L not followed  ? uncovered  - not checked  . Pro only",
         " Agent permissions        7/10  HH### ###  2 not followed",
         " MCP security            10/10  ####       0 not followed",
         " Hooks                   10/10  #          0 not followed",
         " Keys within reach        0/10  M          1 not followed",
-        " Sandbox                   Pro             Pro only",
-        " Network and writes        Pro             Pro only",
-        " Sub-agents                Pro             Pro only",
-        " Plugins and skills        Pro             Pro only",
-        " Known flaws               Pro             Pro only",
+        " Environment variables    -/10             not rated: no checks here",
+        " Pro only: Sandbox, Network and writes, Sub-agents, Plugins and skills, Known...",
+        "",
         " Top findings  3 of 3",
-        " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-...",
-        " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove th...",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the ...",
-        " If the 2 high are fixed:  not followed 3 -> 1 - Agent permissions 7 -> 10",
+        " HIGH medium (not yet measured)  Claude Code runs programs without asking",
+        " HIGH medium (not yet measured)  Claude Code runs any program: Bash(rule 10db...",
+        " MED  medium (not yet measured)  .env within reach (readable by others, mode ...",
+        "",
         " 14 of 14 checked: 11 followed - 3 not followed",
         " Not checked 0",
+        "",
         " Free run, not signed in. To sign in: shipguard login",
         " Try Pro: shipguard upgrade",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  ->  details: shipguard agents --json",
       ]
     `)
@@ -207,26 +207,26 @@ describe('golden frames: Pro', () => {
         " MCP security             8/10  ×■■■■       1 not followed",
         " Hooks                   10/10  ■           0 not followed",
         " Keys within reach        0/10  ×           1 not followed",
+        " Environment variables    -/10              not rated: no checks here",
         " Sandbox                  0/10  ×           1 not followed",
         " Network and writes       -/10              not rated: no checks loaded",
         " Sub-agents               0/10  ×           1 not followed",
         " Plugins and skills       -/10              not rated: no checks loaded",
         " Known flaws              -/10              not rated: no checks loaded",
+        " Changes since approval   -/10              not rated: no checks loaded",
         "",
         " Top findings  5 of 5",
-        " HIGH 100%  made-up permission evidence  fix: Made-up fix.",
-        " HIGH 100%  made-up sandbox evidence  fix: Made-up fix.",
-        " MED   75%  made-up server evidence  fix: Made-up fix.",
-        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the key file readable by...",
-        " LOW  100%  made-up sub-agent evidence  fix: Made-up fix.",
+        " HIGH medium (not yet measured)  A setting under Agent permissions  fix: Made-up fix.",
+        " HIGH medium (not yet measured)  A setting under Sandbox  fix: Made-up fix.",
+        " MED  medium (not yet measured)  A setting under MCP security  fix: Made-up fix.",
+        " MED  medium (not yet measured)  .env within reach (readable by others, mode 0644)  fix: Make the...",
+        " LOW  medium (not yet measured)  A setting under Sub-agents  fix: Made-up fix.",
         "",
         " If the 2 high are fixed:  not followed 5 → 3 · Agent permissions 8 → 10 · Sandbox 0 → 10",
         " 18 of 18 best practices checked: 13 followed · 5 not followed (2 high · 2 medium · 1 low) · 4 notes",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
-        "   folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Pro plan · 10/1000 rulebook scans used this month",
-        " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
         " Findings file  .shipguard/agents-report.json  →  fix details: shipguard agents --json",
       ]
@@ -242,22 +242,22 @@ describe('golden frames: Pro', () => {
         " MCP security             8/10  M####       1 not followed",
         " Hooks                   10/10  #           0 not followed",
         " Keys within reach        0/10  M           1 not followed",
+        " Environment variables    -/10              not rated: no checks here",
         " Sandbox                  0/10  H           1 not followed",
         " Network and writes       -/10              not rated: no checks loaded",
         " Sub-agents               0/10  L           1 not followed",
         " Plugins and skills       -/10              not rated: no checks loaded",
         " Known flaws              -/10              not rated: no checks loaded",
+        " Changes since approval   -/10              not rated: no checks loaded",
         " Top findings  3 of 5 - 2 more in the findings file",
-        " HIGH 100%  made-up permission evidence  fix: Made-up fix.",
-        " HIGH 100%  made-up sandbox evidence  fix: Made-up fix.",
-        " MED   75%  made-up server evidence  fix: Made-up fix.",
-        " If the 2 high are fixed:  not followed 5 -> 3 - Agent permissions 8 -> 10",
+        " HIGH medium (not yet measured)  A setting under Agent permissions",
+        " HIGH medium (not yet measured)  A setting under Sandbox  fix: Made-up fix.",
+        " MED  medium (not yet measured)  A setting under MCP security  fix: Made-up fix.",
         " 18 of 18 checked: 13 followed - 5 not followed - 4 notes",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
-        "   trust: not read; home folder not read",
+        " Not checked 0",
         " Pro plan - 10/1000 rulebook scans used this month",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  ->  details: shipguard agents --json",
       ]
     `)
@@ -267,10 +267,8 @@ describe('golden frames: Pro', () => {
 describe('the account block, three states', () => {
   const accountLinesOf = (lines: string[]): string[] => plain(lines).filter((l) => /not signed in|Signed in|Pro checks|Try Pro|Pro plan/.test(l))
   const sizes: Array<[number, number]> = [[100, 30], [80, 24]]
-  // The line saying what Pro adds is given up first when rows run out (80x24 with three findings kept).
-  const adds = (columns: number, rows: number): string[] => rows < 30 && columns === 80 ? [] : [columns === 100
-    ? ' Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.'
-    : ' Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.']
+  // The line saying what Pro adds is printed only when the signed plan data gave a count (a report built here gives none).
+  const adds = (_columns: number, _rows: number): string[] => []
 
   for (const [columns, rows] of sizes) {
     it(`signed out, ${columns}x${rows}: the sign-in command, then what Pro adds and how to try it`, () => {
@@ -303,9 +301,9 @@ describe('the account block, three states', () => {
 
   it('the counts of what Pro adds come only from what the caller passes', () => {
     const r = freeReport()
-    r.upgrade = { areas: 5, checks: 54 }
-    const line = accountLinesOf(renderSquares(r, opts({ columns: 140, account: SIGNED_OUT })))[1]
-    expect(line).toBe(' Pro checks 54 more best practices in 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.')
+    r.upgrade = { areas: 6, checks: 54 }
+    const line = accountLinesOf(renderSquares(r, opts({ columns: 160, account: SIGNED_OUT })))[1]
+    expect(line).toBe(' Pro checks 54 more best practices in 6 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws, changes since approval.')
     expect(accountLinesOf(renderSquares(freeReport(), opts({ account: SIGNED_OUT })))[1]).not.toMatch(/\d+ more best practices/)
   })
 
@@ -456,7 +454,7 @@ describe('properties', () => {
 
   it('the "if the high are fixed" numbers equal a recomputation', () => {
     for (const [, report] of reports) for (const d of report.dimensions) {
-      const high = report.findings.filter((f) => f.dimension === d.id && f.shown && f.status === 'not-followed' && f.severity === 'high').length
+      const high = report.findings.filter((f) => f.dimension === d.id && f.status === 'not-followed' && f.severity === 'high').length
       expect(d.high).toBe(high)
       expect(d.ifHighFixed).toBe(d.rating === null ? null : Math.floor((10 * (d.followed + high)) / d.checked))
     }

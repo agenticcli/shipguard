@@ -32,6 +32,7 @@ import {
   checkHomeKeyFiles,
   checkProjectKeyFiles,
   collectKeyFilePresence,
+  isEnvOrKeyPath,
   notFollowedFolders,
   whatItReadsLines,
   type KeyFilePresence,
@@ -76,6 +77,20 @@ describe('the path table', () => {
     expect(find('.azure')).toMatchObject({ kind: 'directory' })
     // A listed folder is one name: nothing under it is listed.
     expect(KEY_FILE_PATHS.filter((e) => e.rel.startsWith('.config/gcloud/') || e.rel.startsWith('.azure/'))).toEqual([])
+  })
+  it('refuses more key-like names by name: .p8, .dev.vars, .pgpass, *.tfvars, credentials.json, service-account*.json, .secrets', () => {
+    for (const p of ['AuthKey_ABC123.p8', 'app/AuthKey.p8', '.dev.vars', 'api/.dev.vars', '.pgpass', 'prod.tfvars', 'infra/terraform.tfvars', 'credentials.json', 'x/Credentials.json', 'service-account.json', 'service-account-prod.json', 'serviceaccount.json', 'svc/service_account_key.json', '.secrets', '.secrets/token.txt', 'app/.secrets/token.txt']) {
+      expect(isEnvOrKeyPath(p), p).toBe(true)
+    }
+    for (const p of ['src/credentials-helper.ts', 'package.json', 'my.secrets.md', 'notes/service-accounts.md', 'tfvars.md']) expect(isEnvOrKeyPath(p), p).toBe(false)
+  })
+  it('lists the home bun settings file as a key file: checked by name and mode, never opened', () => {
+    expect(KEY_FILE_PATHS.find((e) => e.base === 'home' && e.rel === '.bunfig.toml')).toMatchObject({ kind: 'file' })
+  })
+  it('lists the bun settings file as a project key file (it can hold registry tokens): checked by name and mode, never opened', () => {
+    expect(KEY_FILE_PATHS.find((e) => e.base === 'project' && e.rel === 'bunfig.toml')).toMatchObject({ kind: 'file' })
+    expect(isEnvOrKeyPath('bunfig.toml')).toBe(true)
+    expect(isEnvOrKeyPath('app/bunfig.toml')).toBe(true)
   })
   it('--what-it-reads names every listed path and says only presence is checked', () => {
     const text = whatItReadsLines().join('\n')
@@ -159,6 +174,19 @@ describe('mixed modes, symlinked folder, socket', () => {
     checkProjectKeyFiles(project)
     const used = new Set(seen.map((s) => s.fn))
     expect([...used]).toEqual(['lstatSync'])
+  })
+})
+
+describe('a project path that is an env file or a key file by name', () => {
+  it('any .env name, private key suffixes, ssh key names and the listed key files are matched, in any letter case and folder', () => {
+    for (const p of ['.env', '.env.local', '.env.production', '.envrc', '.ENV.Local', 'app/.env.staging', 'tools/.env.local.js', 'keys/server.pem', 'KEYS/Tls.KEY', 'a/b.p12', 'a/b.pfx', 'a/b.ppk', 'a/b.jks', 'a/b.keystore', 'id_ed25519', 'keys/id_rsa.py', '.aws/credentials', 'x/.ssh/id_rsa', '.aws/sso/cache/tool.js', 'app/.gnupg/tool.py', '.npmrc', '.config/gcloud/tool.js']) {
+      expect(isEnvOrKeyPath(p), p).toBe(true)
+    }
+  })
+  it('ordinary files are not matched, including names that only contain "env" or "key"', () => {
+    for (const p of ['src/server.js', 'tools/zz-server.js', 'environment.js', 'dev.env.js', 'monkey.py', 'keyboard.ts', 'srv/server.js', '.claude/hooks/gate.sh', 'config/settings.json']) {
+      expect(isEnvOrKeyPath(p), p).toBe(false)
+    }
   })
 })
 

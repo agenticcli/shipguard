@@ -11,14 +11,14 @@ Ask your agent to check the repo, or whether the app is safe to ship. The skill 
 - leaked API keys and secrets: a real key stops the push
 - warnings, listed and not enforced: routes and admin pages without a login check, destructive database migrations, Stripe webhooks that do not verify signatures, risky deploy settings
 
-The skill uses the `shipguard` command if it is installed, and otherwise the pinned package `npx --yes @agenticcli/shipguard@0.15.3`. To install the CLI once: `npm install -g @agenticcli/shipguard`.
+The skill uses the `shipguard` command if it is installed, and otherwise the pinned package `npx --yes @agenticcli/shipguard@0.16.2`. To install the CLI once: `npm install -g @agenticcli/shipguard`.
 
 ## Optional: git hooks for your project
 
 Run this in your project:
 
 ```
-npx @agenticcli/shipguard@0.15.3 setup --agent cursor
+npx @agenticcli/shipguard@0.16.2 setup --agent cursor
 ```
 
 It adds an instruction to AGENTS.md and installs git hooks (pre-push and pre-merge-commit). A git hook is skipped by `--no-verify` and does not cover `gh pr merge`, so treat it as a safety net.

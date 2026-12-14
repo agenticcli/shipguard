@@ -2,6 +2,7 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 
 import { getAuthToken, RefreshUnavailableError } from './auth.js'
+import { requestSignal, isTimeoutError, timeoutLine, RequestTimedOutError } from './request-timeout.js'
 import { clientHelloHeaders, newNonce, acctFromAccessToken, readAccountReply, type PlanRead } from './plan.js'
 import { cleanPath, safeServerText, TEXT_CAPS } from './safe-text.js'
 import { logger } from '../utils/logger.js'
@@ -123,12 +124,15 @@ export class ProFetchError extends Error {
   readonly retryAfterSeconds?: number
   /** 0.13 plan data that came with the failure (the 402 refusals carry a signed account document). */
   context?: ProFetchContext
-  constructor(code: ProFetchErrorCode, message: string, opts?: { retryAfterSeconds?: number; context?: ProFetchContext }) {
+  /** True when the service did not answer within the request limit (the code stays SERVER_ERROR). */
+  readonly timedOut: boolean
+  constructor(code: ProFetchErrorCode, message: string, opts?: { retryAfterSeconds?: number; context?: ProFetchContext; timedOut?: boolean }) {
     super(message)
     this.name = 'ProFetchError'
     this.code = code
     this.retryAfterSeconds = opts?.retryAfterSeconds
     this.context = opts?.context
+    this.timedOut = opts?.timedOut === true
   }
 }
 
@@ -240,6 +244,10 @@ export async function fetchProRules(
   apiUrl: string,
   scanId?: string,
   floorPath?: string,
+  options?: {
+    /** The agent setup report asks for its fact rows only: check the answer against those rules alone (see verifyBundleResponse). */
+    rowsOnly?: boolean
+  },
 ): Promise<ProFetchResult> {
   assertTrustedApiUrl(apiUrl)
   // pass apiUrl through so a raw SHIPGUARD_API_KEY is exchanged for an
@@ -256,8 +264,11 @@ export async function fetchProRules(
     }
     // Refresh rate limited / 5xx / unreachable after retries: a wait-and-retry problem, not a login problem (exit 3).
     if (err instanceof RefreshUnavailableError) {
+      // A refresh that did not answer in time is a time-out, not a rate limit.
+      if (err.timedOut) throw new ProFetchError('SERVER_ERROR', err.message, { timedOut: true })
       throw new ProFetchError('RATE_LIMITED', err.message, { retryAfterSeconds: err.retryAfterSeconds })
     }
+    if (err instanceof RequestTimedOutError) throw new ProFetchError('SERVER_ERROR', err.message, { timedOut: true })
     throw err
   }
   if (!token) throw new ProFetchError('AUTH_FAILED', 'Not authenticated. Run `shipguard login` first.')
@@ -283,8 +294,10 @@ export async function fetchProRules(
         ...(scanId ? { 'Idempotency-Key': scanId } : {}),
       },
       body: JSON.stringify({ frameworks, categories, ...(scanId ? { scanId } : {}), wantsGuidance: true }),
+      signal: requestSignal(),
     })
   } catch (networkErr: unknown) {
+    if (isTimeoutError(networkErr)) throw new ProFetchError('SERVER_ERROR', timeoutLine('The rulebook service'), { timedOut: true })
     // fetch() itself threw (DNS failure, connection refused, timeout, TLS error, etc.) —
     // this is a SERVER_ERROR-class failure from the caller's perspective (transient,
     // worth a retry), not a distinct code of its own.
@@ -391,7 +404,14 @@ export async function fetchProRules(
   // silently deduplicates keys before any detection can occur, making the duplicate-key check illusory.
   // We must use the CONTRACT'S parseStrictNoDup (from canonical.ts) on the COMPLETE
   // raw response string so that duplicate-key injection is rejected before crypto.
-  const rawText = await res.text()
+  let rawText: string
+  try {
+    rawText = await res.text()
+  } catch (readErr: unknown) {
+    // The answer started but did not finish within the limit.
+    if (isTimeoutError(readErr)) throw new ProFetchError('SERVER_ERROR', timeoutLine('The rulebook service'), { timedOut: true })
+    throw readErr
+  }
   let responseJson: unknown
   try {
     const { parseStrictNoDup: parseStrict } = await import('@agenticcli/matcher-contract')
@@ -442,6 +462,7 @@ export async function fetchProRules(
         categories: sentCategories,
         // A verified LIVE plan document's tiers: a served selection narrower than these is RULEBOOK_PARTIAL.
         verifiedRulebookTiers: planRead.live ? (planRead.block.server?.capabilities?.rulebookTiers ?? null) : null,
+        ...(options?.rowsOnly === true ? { rowsOnly: true } : {}),
       },
       effectiveFloorPath,
     )

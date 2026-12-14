@@ -19,7 +19,8 @@ export interface WorkflowUse {
   inputs: { name: string; value: string }[]
 }
 
-export interface WorkflowRead { uses: WorkflowUse[]; complete: boolean }
+/** `texts` holds each workflow file's text (memory only), for the line checks in startup-ci.ts. */
+export interface WorkflowRead { uses: WorkflowUse[]; complete: boolean; texts: string[] }
 
 const USES = /^(\s*(?:-\s+)?)uses:\s*['"]?([^\s'"#]+)/
 const KV = /^\s*([A-Za-z_][\w-]*)\s*:\s*(.*)$/
@@ -79,7 +80,7 @@ const cache = new WeakMap<FactInputs, WorkflowRead>()
 export function readWorkflows(i: FactInputs): WorkflowRead {
   const hit = cache.get(i)
   if (hit) return hit
-  const res: WorkflowRead = { uses: [], complete: true }
+  const res: WorkflowRead = { uses: [], complete: true, texts: [] }
   const dir = `${i.projectRoot}/.github/workflows`
   const l = i.reader.listDir === undefined ? ({ state: 'unreadable', why: 'no listing' } as const) : i.reader.listDir(dir)
   if (l.state === 'unreadable') res.complete = false
@@ -92,6 +93,7 @@ export function readWorkflows(i: FactInputs): WorkflowRead {
       if (t.state === 'missing') continue
       if (t.state !== 'ok') { res.complete = false; continue }
       res.uses.push(...parseWorkflow(t.text))
+      res.texts.push(t.text)
     }
   }
   cache.set(i, res)

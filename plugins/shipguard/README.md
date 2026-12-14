@@ -19,7 +19,7 @@ Also install the CLI once. This is recommended, because it works offline and als
 npm install -g @agenticcli/shipguard
 ```
 
-Without the CLI on your PATH, the plugin only checks commands that run `git push`, `git merge` or `gh pr merge`, and fetches the pinned `@agenticcli/shipguard@0.15.3` with `npx` for them. Plain commands such as `git status`, `git log`, `git commit -m "fix push bug"` or `grep` are never checked and never blocked. Limit: without the CLI, a push that does not contain the word push in plain text (a git alias, `git pu""sh`, `x=push; git $x`) is not seen. The plugin never runs a ShipGuard program from your project folder.
+Without the CLI on your PATH, the plugin only checks commands that run `git push`, `git merge` or `gh pr merge`, and fetches the pinned `@agenticcli/shipguard@0.16.2` with `npx` for them. Plain commands such as `git status`, `git log`, `git commit -m "fix push bug"` or `grep` are never checked and never blocked. Limit: without the CLI, a push that does not contain the word push in plain text (a git alias, `git pu""sh`, `x=push; git $x`) is not seen. The plugin never runs a ShipGuard program from your project folder.
 
 ## What it blocks
 

@@ -1,0 +1,122 @@
+/**
+ * Line checks on the project's CI workflow files and Dockerfile, and on the lines that launch one agent from another.
+ * Text patterns only, no YAML engine. Yes/no facts only: no line, flag or expression leaves this file.
+ */
+import type { PlainFact } from '../../../fact-rows/index.js'
+import { readInsideProject } from '../../axes.js'
+import type { FactInputs, FactProducer } from '../inputs.js'
+import { readWorkflows } from './startup-workflows.js'
+import { readScripts } from './text-facts.js'
+
+const fact = (key: string, value: string): PlainFact => ({ kind: 'fact', key, value })
+const yesNo = (key: string, hit: boolean, complete: boolean): PlainFact[] => (hit ? [fact(key, 'true')] : complete ? [fact(key, 'false')] : [])
+
+/** Lines without comment-only lines, with a trailing backslash joined to the next line (one command per entry). */
+export function logicalLines(text: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  for (const raw of text.split(/\r?\n/)) {
+    if (cur === '' && raw.trim().startsWith('#')) continue
+    const joined = cur + raw
+    if (/\\\s*$/.test(joined)) { cur = joined.replace(/\\\s*$/, ' '); continue }
+    out.push(joined)
+    cur = ''
+  }
+  if (cur !== '') out.push(cur)
+  return out
+}
+
+/** The word `claude` (or `claude-code`) used as a command: followed by a space, so `claude-code-action` is not it. */
+const CLAUDE_CMD = /(?:^|[\s;&|"'(/=])claude(?:-code)?(?=\s)/
+const PRINT_FLAG = /(?:^|\s)(?:-p|--print)(?=\s|$)/
+const AGENT_CMD = /(?:^|[\s;&|"'(/=])(?:claude(?:-code)?|codex|gemini|aider|opencode)(?=\s)/
+const SKIP_FLAG = /--dangerously-[a-z-]+|--yolo\b|--bypass-hook-trust\b|(?:--sandbox[=\s]+|-s\s+|sandbox_mode\s*=\s*["']?)danger-full-access/
+
+/** `claude -p` (print mode) run without `--bare` on a line. */
+export const runsClaudePrintWithoutBare = (text: string): boolean =>
+  logicalLines(text).some((l) => CLAUDE_CMD.test(l) && PRINT_FLAG.test(l) && !/--bare\b/.test(l))
+
+/** A skip-checks or trust-bypass flag on a line. */
+export const hasSkipFlag = (text: string): boolean => logicalLines(text).some((l) => SKIP_FLAG.test(l))
+
+/** One agent program started with a skip-checks flag on the same line. */
+export const launchesAgentWithSkipFlag = (text: string): boolean => logicalLines(text).some((l) => AGENT_CMD.test(l) && SKIP_FLAG.test(l))
+
+const OPEN_TRIGGER = /\b(?:pull_request_target|workflow_run)\b/
+const HEAD_REF = /github\.event\.pull_request\.head\.(?:sha|ref)|github\.head_ref|github\.event\.workflow_run\.head_(?:sha|branch)/
+/** An event that an outside person fills (the trigger can be a fork) and a checkout of the head of that change. */
+export function checksOutPrHead(text: string): boolean {
+  const lines = logicalLines(text)
+  if (!lines.some((l) => OPEN_TRIGGER.test(l))) return false
+  return lines.some((l) => HEAD_REF.test(l) && (/^\s*(?:-\s+)?ref\s*:/.test(l) || /\b(?:checkout|switch)\b/.test(l)))
+}
+
+const UNTRUSTED_EXPR =
+  /\$\{\{[^}]*(?:github\.event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|workflow_run)[\w.[\]*]*\.(?:title|body|message|ref|label|name|head_branch|display_title)|github\.head_ref)[^}]*\}\}/
+const PROMPT_KEY = /^(\s*)(?:-\s+)?(?:prompt|direct_prompt|override_prompt|custom_instructions|claude_args)\s*:/
+
+/** An event text a stranger writes (title, body, comment, branch name) placed in the agent's prompt or command line. */
+export function untrustedTextInPrompt(text: string): boolean {
+  if (logicalLines(text).some((l) => AGENT_CMD.test(l) && UNTRUSTED_EXPR.test(l))) return true
+  const lines = text.split(/\r?\n/)
+  for (let n = 0; n < lines.length; n++) {
+    const m = PROMPT_KEY.exec(lines[n]!)
+    if (!m) continue
+    const col = m[1]!.length
+    if (UNTRUSTED_EXPR.test(lines[n]!)) return true
+    for (let j = n + 1; j < lines.length; j++) {
+      const l = lines[j]!
+      if (l.trim() === '') continue
+      if (l.length - l.trimStart().length <= col) break
+      if (UNTRUSTED_EXPR.test(l)) return true
+    }
+  }
+  return false
+}
+
+const ci = (key: string, test: (t: string) => boolean): FactProducer => (i) => {
+  const w = readWorkflows(i)
+  return yesNo(key, w.texts.some(test), w.complete)
+}
+
+const dockerfileCache = new WeakMap<FactInputs, { text: string | null; complete: boolean }>()
+function readDockerfile(i: FactInputs): { text: string | null; complete: boolean } {
+  const hit = dockerfileCache.get(i)
+  if (hit) return hit
+  const t = readInsideProject(i.reader, i.projectRoot, `${i.projectRoot}/Dockerfile`)
+  const res = t.state === 'ok' ? { text: t.text, complete: true } : { text: null, complete: t.state === 'missing' }
+  dockerfileCache.set(i, res)
+  return res
+}
+
+const skipFlag: FactProducer = (i) => {
+  const w = readWorkflows(i)
+  const d = readDockerfile(i)
+  const hit = w.texts.some(hasSkipFlag) || (d.text !== null && hasSkipFlag(d.text))
+  return yesNo('trust.ci.skip-flag', hit, w.complete && d.complete)
+}
+
+/** One agent launching another with skip flags: hook commands, tool server launch lines and skill scripts. */
+const subLaunch: FactProducer = (i) => {
+  const lines: string[] = []
+  for (const h of i.hooks.items) if (typeof h.hook['command'] === 'string') lines.push(h.hook['command'])
+  let ok = i.hooks.complete && i.servers.complete
+  for (const s of i.servers.items) {
+    const c = s.entry['command']
+    const a = s.entry['args']
+    if (typeof c !== 'string') { if (c !== undefined) ok = false; continue }
+    if (a !== undefined && (!Array.isArray(a) || !a.every((x) => typeof x === 'string'))) { ok = false; continue }
+    lines.push([c, ...((a as string[] | undefined) ?? [])].join(' '))
+  }
+  const sc = readScripts(i)
+  lines.push(...sc.texts)
+  return yesNo('sub.launches-agent-with-skip-flag', lines.some(launchesAgentWithSkipFlag), ok && sc.complete)
+}
+
+export const CI_PRODUCERS: readonly FactProducer[] = [
+  ci('trust.ci.claude-p-without-bare', runsClaudePrintWithoutBare),
+  skipFlag,
+  ci('trust.ci.target-checks-out-pr-head', checksOutPrHead),
+  ci('trust.ci.untrusted-text-in-prompt', untrustedTextInPrompt),
+  subLaunch,
+]

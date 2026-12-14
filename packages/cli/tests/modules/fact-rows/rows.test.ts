@@ -57,6 +57,16 @@ describe('newer rulebooks and the row cap', () => {
   })
   it('area, practice and confidence are kept when well formed', () => {
     expect(validateRow(good({ area: 'mcp', practice: 'zz-practice-1', confidence: 75 }))).toMatchObject({ area: 'mcp', practice: 'zz-practice-1', confidence: 75 })
+    expect(validateRow(good({ confidence: 0 }))).toMatchObject({ confidence: 0 })
+    expect(validateRow(good({ confidence: 99 }))).toMatchObject({ confidence: 99 })
+  })
+  it('a title is kept when well formed, cleaned of hidden characters, and a bad one drops the row', () => {
+    expect(validateRow(good({ title: 'Made-up plain title' }))).toMatchObject({ title: 'Made-up plain title' })
+    expect(validateRow(good({ title: 'Made-up\u001b[31m title‮' }))?.title).toBe('Made-up title')
+    expect(validateRow(good({ title: '' }))).toBeNull()
+    expect(validateRow(good({ title: 'x'.repeat(200) }))).toBeNull()
+    expect(validateRow(good({ title: 5 }))).toBeNull()
+    expect(validateRow(good({}))).not.toHaveProperty('title')
   })
   it('a nested unknown field still drops the row (nested shapes stay exact)', () => {
     expect(validateRow(good({ axis: undefined, match: { kind: 'zz.kind', zz: 1 } }))).toBeNull()
@@ -103,9 +113,10 @@ describe('validateRow is exactly the row format', () => {
   it.each([
     ['bad status', { status: 'maybe' }],
     ['area not a short lower-case word', { area: 'Agent Permissions' }],
+    ['confidence 100 (a measure is never 100)', { confidence: 100 }],
     ['confidence above 100', { confidence: 101 }],
     ['confidence not whole', { confidence: 75.5 }],
-    ['confidence zero', { confidence: 0 }],
+    ['confidence below zero', { confidence: -1 }],
     ['practice empty', { practice: '' }],
     ['bad axis', { axis: 'everything' }],
     ['bad severity', { severity: 'critical' }],
