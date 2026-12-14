@@ -10,6 +10,7 @@ import { MCP_HOME } from './mcp.js'
 import { PLUGINS_KEYS_HOME } from './plugins-keys.js'
 import { SETTINGS_HOME } from './settings.js'
 import { STARTUP_HOME } from './startup.js'
+import { TEXT_PATTERNS_HOME } from './text-patterns.js'
 
 export interface HomePart {
   bad: Files
@@ -27,4 +28,5 @@ export const HOME_PARTS: Record<string, HomePart> = {
   settings: SETTINGS_HOME,
   startup: STARTUP_HOME,
   'plugins-keys': PLUGINS_KEYS_HOME,
+  'text-patterns': TEXT_PATTERNS_HOME,
 }

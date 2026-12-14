@@ -46,6 +46,8 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules; not when the project is untrusted)' },
   { scope: 'home', path: '.codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
   { scope: 'system', path: '/etc/codex/rules/', use: 'listed', what: 'the .rules files inside are read (saved command rules)' },
+  { scope: 'project', path: '.claude/skills/*/scripts/', use: 'listed', what: 'the script files inside (.sh .py .js .rb) are read for unpinned installs and risky shell; at most 12 per skill' },
+  { scope: 'home', path: '.claude/skills/*/scripts/', use: 'listed', what: 'the script files inside (.sh .py .js .rb) are read for unpinned installs and risky shell; at most 12 per skill' },
   { scope: 'project', path: '.devcontainer/devcontainer.json', use: 'read', what: 'dev container flags' },
   { scope: 'project', path: '.devcontainer.json', use: 'read', what: 'dev container flags' },
   { scope: 'project', path: '.github/workflows/', use: 'listed', what: 'the .yml files inside are read for how they call the coding agents' },

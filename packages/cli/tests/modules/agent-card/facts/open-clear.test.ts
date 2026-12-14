@@ -18,7 +18,6 @@ import { EXTRA_EXPECT, LINK_EXPECT, plantSetup, type Expect, type Kind, type Set
 const CANNOT_PLANT: Record<string, string> = {
   'instr.changed-since-approval': 'needs a setup approved by an earlier scan, which a temp folder does not have',
   'hook.codex.trust-hash-stale': 'bug: no code gives this key yet',
-  'skill.origin-unrecorded': 'bug: no code gives this key yet',
   'env.public-prefix-secret-name': 'needs the names inside an env file, and an env file is never opened',
   'trust.env-file-sets-codex-home': 'needs the names inside an env file, and an env file is never opened',
 }

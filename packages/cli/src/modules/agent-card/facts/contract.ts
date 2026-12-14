@@ -129,6 +129,15 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'plugin.part': d('plugins'),
   'plugin.bin-shadows-path': d('plugins'),
   'plugin.installed-commit-stale': d('plugins'),
+  // Text patterns in skills and instruction files
+  'skill.hidden-block': p('plugins'),
+  'skill.credential-path-read': p('plugins'),
+  'skill.sends-data-out': p('plugins'),
+  'skill.script-unpinned-dependency': p('plugins'),
+  'skill.script-risky-shell': p('plugins'),
+  'instr.authority-claim': p('instructions'),
+  'instr.fetch-and-run': p('instructions'),
+  'instr.agent-writable': p('instructions'),
 }
 
 /** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */
