@@ -2,7 +2,7 @@
 
 ## 0.16.1 - 2026-12-14
 
-- Added: `shipguard agents --week` looks back over the last 7 days of your Claude Code session files and adds one line to the report: sessions, tool calls, permission refusals and hook refusals, and whether tool calls went up or down against the week before. It asks its own question once, at a terminal; a coding agent, `--json` and a pipe never ask. It keeps only counts and names, never the text of a session, and stores and sends nothing. `--json` gets a `lookBack` key with the same counts.
+- Added: `shipguard agents --week` looks back over the last 7 days of your Claude Code session files and adds one line to the report: sessions, tool calls, permission refusals and hook refusals, and whether tool calls went up or down against the week before. It asks its own question once, at a terminal; a coding agent, `--json` and a pipe never ask. It may show counts and names, never the text of a session. Only counts are kept, in your project's findings file (no names are saved), and nothing is sent. `--json` gets a `lookBack` key with the same counts.
 - Added: if the look-back has to stop early (120 seconds or 5,000 session files), the line says "partial week" and why. When there are no session files from the last 7 days, no weekly line is printed.
 - Added: `shipguard agents --what-it-reads` lists the session files the look-back opens.
 - Added: while `shipguard agents` works on a terminal, one line shows what it is doing. It is never printed with `--json` or when the output is piped.

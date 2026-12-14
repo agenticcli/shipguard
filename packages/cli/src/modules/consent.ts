@@ -42,7 +42,7 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     'It starts nothing. Nothing it reads is sent. Full list: shipguard agents --what-it-reads. Allow? [y/N] ',
   'session-history-read':
     "ShipGuard will now read your coding agent's saved session files from the last 14 days (in ~/.claude/projects) to count tool calls, " +
-    'tool servers used, permission refusals and hook refusals. It keeps only counts and names, never the text of a session, and stores and sends nothing. ' +
+    'tool servers used, permission refusals and hook refusals. It may show counts and names, never the text of a session. Only counts are kept, in your project\'s findings file (no names are saved), and nothing is sent. ' +
     'Allow? [y/N] ',
 }
 

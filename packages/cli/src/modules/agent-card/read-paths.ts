@@ -73,7 +73,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'home', path: '.claude/plugins/<marketplace folder>/.git/refs/heads/*', use: 'read', what: 'the commit a plugin marketplace clone is at (the branch file HEAD names)' },
   { scope: 'home', path: '.claude/plugins/<marketplace folder>/.git/packed-refs', use: 'read', what: 'the commit a plugin marketplace clone is at (when the branch file is not there)' },
   { scope: 'home', path: '.claude/projects/', use: 'listed', what: 'file permission bits only; the files are never opened, except with --week and your own yes (next line)' },
-  { scope: 'home', path: '.claude/projects/*/*.jsonl', use: 'read', what: 'only with --week and your own yes: session files touched in the last 14 days are read line by line for counts and names (tool, tool server, hook and sub-agent names); no session text is kept, stored or sent' },
+  { scope: 'home', path: '.claude/projects/*/*.jsonl', use: 'read', what: 'only with --week and your own yes: session files touched in the last 14 days are read line by line for counts and names (tool, tool server, hook and sub-agent names); no session text is kept or sent, and the findings file keeps counts only (no names)' },
   { scope: 'home', path: '.claude/projects/*/*/subagents/agent-*.jsonl', use: 'read', what: 'only with --week and your own yes: sub-agent session files, same counts and names only' },
   { scope: 'home', path: '.claude/projects/*/*/subagents/agent-*.meta.json', use: 'read', what: 'only with --week and your own yes: the sub-agent type name' },
   { scope: 'home', path: '.codex/sessions/', use: 'listed', what: 'file permission bits only; the files are never opened' },
