@@ -152,10 +152,10 @@ export function allReadLines(): string[] {
   lines.push(
     'Also: the names (never the values) of key-like variables in your shell, and the agent versions from their install links.',
     'Written (only these, each only inside your project, the ShipGuard settings folder or the ShipGuard folder in your home folder, never through a link):',
-    `  ${FINDINGS_FILE}  (the same JSON \`shipguard agents --json\` prints; replaced each run, read back on the next run to compare)`,
+    `  ${FINDINGS_FILE}  (the JSON \`shipguard agents --json\` prints, with the look-back cut to counts: no tool, server, hook or sub-agent name; replaced each run, read back on the next run to compare)`,
     `  ${GITIGNORE_FILE}  (one line, \`*\`, so the folder is never committed; written once)`,
     `  ${LOCK_FILE}  (your approval of the setup, in the ShipGuard settings folder)`,
-    `  ${CONSENT_FILE} and ${KEY_FILE}  (your answer to the home-folder question and its seal, in the ShipGuard settings folder)`,
+    `  ${CONSENT_FILE} and ${KEY_FILE}  (your answers to the home-folder and session-history questions and their seal, in the ShipGuard settings folder)`,
     `  ~/${FLOOR_FILE}  (the release floor: only when you are signed in and the server is asked for your rules; with a lock file and a temporary copy beside it while it is updated)`,
     '',
     ...keyFilesLines(),
