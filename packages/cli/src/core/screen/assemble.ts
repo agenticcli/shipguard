@@ -222,7 +222,7 @@ export function buildSummary(i: SummaryInput): { head: string; counts: SummaryIn
   const agents = i.view === 'agents'
   let blocks = 'none'
   if (i.strictWouldExit !== null && i.strictWouldExit !== 0) {
-    blocks = i.blocking > 0 ? `${i.blocking} ${i.blocking === 1 ? 'finding' : 'findings'}` : i.degraded ? 'the scan did not finish' : 'too many high findings together'
+    blocks = i.blocking > 0 ? `${i.blocking} ${i.blocking === 1 ? 'finding' : 'findings'}` : 'the scan did not finish'
   }
   let next: string
   if (i.blocking > 0) next = `fix the ${i.blocking} blocking`

@@ -39,7 +39,7 @@ describe('public copy', () => {
   it('the one-liners say push and merge, and name the findings contract', () => {
     for (const f of ['README.md', 'packages/cli/README.md']) expect(read(f), f).toContain('runs before every push and merge')
     // Truth fix: a key stops the push only with the hook or --strict, so the pinned sentence is the qualified one.
-    expect(read('packages/cli/docs/llms.txt')).toContain('a real leaked key stops the push')
+    expect(read('packages/cli/docs/llms.txt')).toContain('With the hook set up or --strict, a real leaked key stops the push')
     expect(read('packages/cli/docs/llms.txt')).toContain('A re-run lists what is still there')
     expect(read('plugins/shipguard/skills/shipguard/SKILL.md')).toContain('it does not prove a fix')
     expect(read('README.md')).toContain('ShipGuard does not prove a fix')
@@ -49,7 +49,11 @@ describe('public copy', () => {
     const t = read('README.md')
     for (const w of ['Leaked keys and secrets', 'Warnings', 'Agent setup checks', 'What passed', 'six more agent areas']) expect(t, w).toContain(w)
     // Truth fix: the Pro paragraph names Next.js (known-flaw checks for a pinned version); only the Free list is held to no stack names.
-    const checks = t.slice(t.indexOf('## What it checks'), t.indexOf('\nPro adds'))
+    const start = t.indexOf('## What it checks')
+    const end = t.indexOf('\nPro adds', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const checks = t.slice(start, end)
     expect(checks).not.toMatch(/Next\.js|Supabase|Firebase|Prisma|Express/)
     expect(checks).not.toMatch(/open CORS|debug mode/)
   })
@@ -64,8 +68,10 @@ describe('public copy', () => {
       expect(read(f), f).not.toMatch(/- routes and admin pages with no auth|\bblocks on:\n\n- leaked API keys and secrets\n- routes/)
     }
     expect(read('docs/checks.md')).toMatch(/13 Free key rules/)
-    // Truth fix: the Pro section may name Next.js (known-flaw checks for a pinned Next.js version); the Free table may not.
-    const free = read('docs/checks.md').split('## Pro')[0]
+    // Truth fix: only the one known-flaw line in the Pro section may name Next.js; the rest of the file may not.
+    const pro = read('docs/checks.md').split('## Pro')
+    expect(pro.length).toBeGreaterThan(1)
+    const free = read('docs/checks.md').replace(/^- known-flaw checks for a pinned Next\.js version.*$/m, '')
     expect(free).not.toMatch(/Five check groups|Razorpay keys|debug mode|Wildcard CORS|Next\.js|Supabase/i)
   })
 })

@@ -903,5 +903,6 @@ export function buildScanEnvelope(i: ScanEnvelopeInput): Record<string, unknown>
 export function strictStopReason(i: { regressionBlocks: boolean; blockingCount: number; degraded: boolean }): string {
   if (i.regressionBlocks) return '--check-regressions found that a rule that was clear before now has a finding'
   if (i.blockingCount > 0) return `${i.blockingCount} blocking ${i.blockingCount === 1 ? 'finding' : 'findings'}`
-  return i.degraded ? 'the scan did not finish' : 'too many high findings together'
+  // The verdict can only block on a blocking finding or an unfinished scan, so nothing else reaches here.
+  return 'the scan did not finish'
 }

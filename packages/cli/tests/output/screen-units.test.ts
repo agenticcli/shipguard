@@ -195,13 +195,12 @@ describe('top findings and the summary', () => {
     expect(countSeverities([f({ severity: 'critical' }), f({ severity: 'info' }), f({ severity: 'low' })], [])).toEqual({ critical: 1, high: 0, medium: 0, low: 2 })
   })
 
-  it('"Blocks a push" follows what --strict would do: none, the count, an unfinished scan, or too many high findings together', () => {
+  it('"Blocks a push" follows what --strict would do: none, the count, or an unfinished scan', () => {
     const base = { view: 'code' as const, counts: { critical: 0, high: 0, medium: 0, low: 0 }, blocking: 0, degraded: false, notChecked: false }
     expect(buildSummary({ ...base, strictWouldExit: 0 }).blocks).toBe('none')
     expect(buildSummary({ ...base, blocking: 2, strictWouldExit: 1 }).blocks).toBe('2 findings')
     expect(buildSummary({ ...base, blocking: 1, strictWouldExit: 1 }).blocks).toBe('1 finding')
     expect(buildSummary({ ...base, degraded: true, strictWouldExit: 1 }).blocks).toBe('the scan did not finish')
-    expect(buildSummary({ ...base, strictWouldExit: 1 }).blocks).toBe('too many high findings together')
     expect(buildSummary({ ...base, view: 'agents', strictWouldExit: null }).blocks).toBe('none')
   })
 

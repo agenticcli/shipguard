@@ -8,10 +8,9 @@ describe('strictStopReason', () => {
     expect(r).toBe('--check-regressions found that a rule that was clear before now has a finding')
     expect(r).not.toMatch(/\b(pass|passed|fail|fails|failed)\b/i)
   })
-  it('counts blocking findings, then an unfinished scan, then the high findings together', () => {
+  it('counts blocking findings, then an unfinished scan, then an unfinished scan', () => {
     expect(strictStopReason({ regressionBlocks: false, blockingCount: 1, degraded: false })).toBe('1 blocking finding')
     expect(strictStopReason({ regressionBlocks: false, blockingCount: 3, degraded: true })).toBe('3 blocking findings')
     expect(strictStopReason({ regressionBlocks: false, blockingCount: 0, degraded: true })).toBe('the scan did not finish')
-    expect(strictStopReason({ regressionBlocks: false, blockingCount: 0, degraded: false })).toBe('too many high findings together')
   })
 })
