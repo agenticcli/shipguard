@@ -68,14 +68,14 @@ describe('a finding headline from a served row', () => {
 })
 
 describe('a row confidence', () => {
-  it('a pattern key with no confidence starts at 75', () => {
-    // skill.pipe-to-shell is read by pattern
+  it('a key with no confidence is medium, not yet measured, with no number', () => {
     const r = pro([openRow('x-1', { match: { kind: 'fact', key: 'skill.pipe-to-shell' } })])
-    expect(r.findings[0]).toMatchObject({ confidence: 75, shown: true })
+    expect(r.findings[0]).toMatchObject({ confidenceLevel: 'medium', status: 'not-followed' })
+    expect(r.findings[0]).not.toHaveProperty('confidence')
   })
-  it('a pattern key takes the confidence the server sent', () => {
+  it('a key takes the confidence the server sent', () => {
     const r = pro([openRow('x-1', { match: { kind: 'fact', key: 'skill.pipe-to-shell' }, confidence: 90 })])
-    expect(r.findings[0]).toMatchObject({ confidence: 90, shown: true })
+    expect(r.findings[0]).toMatchObject({ confidence: 90, confidenceLevel: 'high', status: 'not-followed' })
   })
 })
 
