@@ -2,6 +2,7 @@
  * The project root is the nearest parent folder holding a `.git` entry (else the current folder). Run from a nested folder, the
  * project files, the project tool-server file and the lock key come from that root. Planted fixtures only.
  */
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,6 +91,24 @@ describe('project root', () => {
     // A folder that holds the home folder is no project either.
     const above = await gatherReach({ projectDir: base, homeDir: home, consent: async () => false })
     expect(JSON.stringify(above.reach)).not.toMatch(/bypass/i)
+  })
+
+  it('a project .claude that is a link to a folder outside is not followed: no plugin, file name or hash from outside', async () => {
+    const outside = join(base, 'outside-claude')
+    mkdirSync(join(outside, 'agents'), { recursive: true })
+    writeFileSync(join(outside, 'settings.json'), JSON.stringify({ enabledPlugins: { 'zz-outside-plugin@zz': true }, permissions: { defaultMode: 'bypassPermissions' } }))
+    writeFileSync(join(outside, 'CLAUDE.md'), 'zz-outside-instruction-text')
+    writeFileSync(join(outside, 'agents', 'zz-outside-agent.md'), '---\nname: zz-outside-agent\n---\nbody\n')
+    const proj = join(base, 'linkedproj')
+    mkdirSync(join(proj, '.git'), { recursive: true })
+    symlinkSync(outside, join(proj, '.claude'))
+    const opened: string[] = []
+    const spy = { ...fsReader, readText: (p: string) => (opened.push(p), fsReader.readText(p)), listDir: (p: string) => (opened.push(p), fsReader.listDir!(p)) }
+    const g = await gatherReach({ projectDir: proj, homeDir: join(base, 'nohome'), consent: async () => false, reader: spy })
+    const text = JSON.stringify({ reach: g.reach, setup: g.setup, report: g.report, facts: g.report.localFacts })
+    expect(text).not.toMatch(/zz-outside|bypass/i)
+    expect(text).not.toContain(createHash('sha256').update('zz-outside-instruction-text').digest('hex'))
+    expect(opened.filter((p) => p.startsWith(`${proj}/.claude/`))).toEqual([])
   })
 
   it('a folder or a link planted in the home folder under the old stand-in name is never read as a project', async () => {

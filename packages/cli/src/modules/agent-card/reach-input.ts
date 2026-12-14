@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import type { ChangeReport, SetupFacts, AgentFacts, CellFacts, HookFacts, InstructionFileFacts, Pinned, PluginFacts, SecretFact, ServerFacts, SettingValue, SkillFacts } from '../change-guard/types.js'
-import { AXIS_KEYS, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
+import { AXIS_KEYS, linkedParentFolder, type DirList, type KeyFileRef, type PathKind, type ReachReader, type Resolution, type ResolveContext, type TextRead } from './axes.js'
 import { collectKeyFilePresence, notFollowedFolders, type KeyFilePresence, type KeyFilePresenceResult, type PresenceDeps } from './cred-presence.js'
 import { findDoorsWithNotSeen, launchOf, readProjectAdds, type DoorsResultWithNotSeen, type ProjectAdds } from './doors.js'
 import { collectFound, type FoundInput } from './found.js'
@@ -144,6 +144,22 @@ function withFound(f: ReportLocalFacts, src: Omit<FoundInput, 'servers' | 'hooks
 const NO_CONSENT_WHY = 'not read: no consent'
 
 const inside = (root: string, p: string): boolean => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
+
+/**
+ * A project file or folder below a linked folder is never opened or listed: it reads as a link, not followed. One guard on the
+ * reader covers every project read and listing (the link check runs on the folders between the project root and the path).
+ */
+function noLinkedParents(inner: ReachReader, projectDir: string): ReachReader {
+  const root = projectDir.replace(/(.)\/+$/, '$1')
+  const linked = (p: string): boolean => p.startsWith(`${root}/`) && linkedParentFolder(inner, root, p) !== null
+  const why = 'a folder above it is a link, not followed'
+  return {
+    ...inner,
+    readText: (p: string): TextRead => (linked(p) ? { state: 'symlink' } : inner.readText(p)),
+    ...(inner.readLarge === undefined ? {} : { readLarge: (p: string): TextRead => (linked(p) ? { state: 'symlink' } : inner.readLarge!(p)) }),
+    ...(inner.listDir === undefined ? {} : { listDir: (p: string): DirList => (linked(p) ? { state: 'unreadable', why } : inner.listDir!(p)) }),
+  }
+}
 
 /** Without a yes, only paths inside the project can be read. */
 function projectOnly(inner: ReachReader, projectDir: string): ReachReader {
@@ -554,7 +570,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
     deps: { ...(opts.presence ?? {}), platform: opts.presence?.platform ?? platform },
   })
   const homeStatus = presence.homeStatus
-  const reader = homeStatus === 'read' ? base : projectOnly(base, opts.projectDir)
+  const reader = noLinkedParents(homeStatus === 'read' ? base : projectOnly(base, opts.projectDir), opts.projectDir)
   const rows = [...presence.project, ...(presence.home ?? [])]
   const k = refs(rows, opts.projectDir, opts.homeDir)
   const ctx: ResolveContext = { home: opts.homeDir, projectRoot: opts.projectDir, platform, keyFiles: k.found }
