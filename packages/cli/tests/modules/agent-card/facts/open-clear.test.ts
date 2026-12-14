@@ -19,6 +19,10 @@ const CANNOT_PLANT: Record<string, string> = {
   'instr.changed-since-approval': 'needs a setup approved by an earlier scan, which a temp folder does not have',
   'hook.codex.trust-hash-stale': 'bug: no code gives this key yet',
   'env.public-prefix-secret-name': 'needs the names inside an env file, and an env file is never opened',
+  'history.sessions-at-least': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
+  'history.allow-rule-never-used': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
+  'history.server-never-called': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
+  'history.skill-never-used': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
   'trust.env-file-sets-codex-home': 'needs the names inside an env file, and an env file is never opened',
 }
 

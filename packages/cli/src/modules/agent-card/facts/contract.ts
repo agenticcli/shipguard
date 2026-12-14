@@ -134,6 +134,11 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'plugin.updated-since-install': d('plugins'),
   'plugin.update-adds-install-script': d('plugins'),
   'plugin.hook-launch-floating': p('plugins'),
+  // Used vs granted (after the separate session-history yes; names and counts only)
+  'history.sessions-at-least': d('permissions'),
+  'history.allow-rule-never-used': p('permissions'),
+  'history.server-never-called': d('mcp'),
+  'history.skill-never-used': d('plugins'),
 }
 
 /** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */

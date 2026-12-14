@@ -200,6 +200,23 @@ export function pluginCacheCarriers(): Record<string, string> {
   }
 }
 
+/**
+ * Session history lines the used-vs-granted reader opens: every secret seed planted as message text, a tool name, a command
+ * argument, a command word, a skill name and a server name. No seed may reach any output.
+ */
+export function historyCarriers(): string[] {
+  const all = secretSeeds().filter((s) => !s.value.includes('\n'))
+  const call = (name: string, input: Record<string, unknown>, text: string): string =>
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }, { type: 'tool_use', name, input }] } })
+  return all.flatMap((s) => [
+    call(s.value, { command: s.value }, s.value),
+    call('Bash', { command: `${s.value} --token ${s.value} && ls ${s.value}` }, s.value),
+    call('Skill', { skill: s.value }, s.value),
+    call(`mcp__${s.value}__go`, { q: s.value }, s.value),
+    JSON.stringify({ type: 'user', message: { content: `<command-name>/${s.value}</command-name> ${s.value}` } }),
+  ])
+}
+
 // ---- startup-code readers: one canary file per reader (a seeded secret inside a project file the reader opens) ------------
 
 /** Project-relative files the startup readers open. Each holds a seeded secret value as a comment; no output may carry it. */

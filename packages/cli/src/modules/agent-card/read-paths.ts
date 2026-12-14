@@ -70,7 +70,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: 'skills-lock.json', use: 'read', what: 'where loose skills came from (skill names only)' },
   { scope: 'home', path: '.npm-global/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also .claude/local, AppData/Roaming/npm)' },
   { scope: 'system', path: '/usr/local/lib/node_modules/*/package.json', use: 'read', what: 'agent package version (also /opt/homebrew/lib, /usr/lib)' },
-  { scope: 'home', path: '.claude/projects/', use: 'listed', what: 'file permission bits only; the files are never opened' },
+  { scope: 'home', path: '.claude/projects/', use: 'listed', what: 'file permission bits; after a separate yes the session files are also opened, keeping only tool, server, skill and command-word names and counts (never message text)' },
   { scope: 'home', path: '.codex/sessions/', use: 'listed', what: 'file permission bits only; the files are never opened' },
   { scope: 'home', path: '.gitconfig', use: 'read', what: 'git settings' },
   { scope: 'home', path: '.config/git/config', use: 'read', what: 'git settings' },
