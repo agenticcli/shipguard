@@ -62,8 +62,8 @@ describe('the policy layer check is a note', () => {
     expect(c).toMatchObject({ status: 'note', note: true })
     expect(area(r, 'permissions')).toMatchObject({ notes: 1, followed: 7, checked: 7, total: 7, notFollowed: 0, rating: 10 })
     expect(r.findings.some((f) => f.ids.includes('permissions.policy-layer'))).toBe(false)
-    expect(text(r)).toContain('Note: ')
-    expect(text(r)).toContain('policy layer')
+    expect(text(r)).toContain('Note: Organization policy layer not visible')
+    expect(wide(r)).toContain('Note: Organization policy layer not visible')
   })
   it('a layer that was read adds nothing: no count, no line', () => {
     const r = buildReport(base({ localFacts: facts({ agents: [agent({ managedLayer: 'read' })] }) }))
@@ -79,6 +79,6 @@ describe('the policy layer check is a note', () => {
 describe('a home-only key file note', () => {
   it('is on screen by its words', () => {
     const r = buildReport(base({ keyFiles: { project: [keyFile()], home: [keyFile({ id: 'k2', scope: 'home', name: '~/.ssh/id_x', exists: true, ownerOnly: true })] } }))
-    expect(text(r)).toContain('Note: Key files in the home folder are listed, not counted')
+    expect(text(r)).toContain('Note: Home folder key files are listed, not counted')
   })
 })

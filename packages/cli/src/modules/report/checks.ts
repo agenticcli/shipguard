@@ -115,7 +115,7 @@ function permissionChecks(input: ReportInput): CodeCheck[] {
   // The policy layer is a note, never counted: a layer that is delivered by a server or a device cannot be seen from disk, so the run
   // can only say it may exist. It can never be "not followed". Said only when an agent's layer was not visible.
   if (agents.some((a) => a.managedLayer === 'not-visible')) {
-    out.push({ id: 'permissions.policy-layer', dimension: 'permissions', practice: 'An organization policy layer may apply that this run cannot see', basis: 'direct', ran: true, note: true })
+    out.push({ id: 'permissions.policy-layer', dimension: 'permissions', practice: 'Organization policy layer not visible', basis: 'direct', ran: true, note: true })
   }
 
   const anyBase = { id: 'permissions.run-anything', dimension: 'permissions', practice: 'No always-allow rule that runs any program', basis: 'direct' } as const
@@ -256,7 +256,7 @@ function keyCheck(input: ReportInput): { check: CodeCheck; info: InfoLine[]; ext
   // Key files in the home folder alone are a note: they are listed in "found" and never counted.
   const homeOnly = (home ?? []).filter((k) => k.exists === true && !open(k)).length
   const note: CodeCheck[] = homeOnly > 0
-    ? [{ id: 'keys.home-present', dimension: 'keys', practice: 'Key files in the home folder are listed, not counted', basis: 'direct', ran: true, note: true }]
+    ? [{ id: 'keys.home-present', dimension: 'keys', practice: 'Home folder key files are listed, not counted', basis: 'direct', ran: true, note: true }]
     : []
 
   const reachable = inProject.length > 0 && reads.length > 0

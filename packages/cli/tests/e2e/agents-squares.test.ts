@@ -61,12 +61,12 @@ describe('the Squares screen on a terminal', () => {
     expect(lines.join(' ').replace(/\s+/g, ' ')).toContain('Free run, not signed in. Sign in: shipguard login')
   })
 
-  it('no terminal (an agent or a pipe): the plain block and no account line, the same as before', async () => {
+  it('no terminal (an agent or a pipe): the plain block, with the sign-in and Try Pro line a terminal gets', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const { lines } = await runInProcess(sb)
     expect(lines.some((l) => l.startsWith('AGENT SETUP REPORT'))).toBe(true)
-    expect(lines.join('\n')).not.toMatch(/not signed in|Try Pro/)
+    expect(lines.join(' ').replace(/\s+/g, ' ')).toMatch(/not signed in\. Sign in: shipguard login\. Try Pro: shipguard upgrade/)
   })
 
   it('signed in on Free: says so, then what Pro adds and how to try it', async () => {
@@ -164,7 +164,14 @@ describe('one screen on a wide terminal', () => {
     const { lines } = await runInProcess(sb, { screen: WIDE })
     expect(lines.length).toBeLessThanOrEqual(30)
     for (const re of CLOSING) expect(closingText(lines)).toMatch(re)
-    for (const area of AREAS) expect(lines.filter((l) => new RegExp(`^ ${area}\\s`).test(l)), area).toHaveLength(1)
+    // The four Free areas are one line each. A fired note takes a row, so the dim Pro-only rows may share one "Pro only:" line, which names them.
+    const proOnly = lines.filter((l) => l.startsWith(' Pro only:'))
+    for (const area of AREAS) {
+      const own = lines.filter((l) => new RegExp(`^ ${area}\\s`).test(l))
+      if (own.length === 0) expect(proOnly.length, area).toBe(1)
+      else expect(own, area).toHaveLength(1)
+    }
+    expect(lines.some((l) => /^ Notes?: /.test(l))).toBe(true)
     const text = lines.join('\n')
     expect(text).not.toMatch(/AGENT SETUP REPORT|AGENT SETUP IN THIS PROJECT|key files? that usually hold keys|starts in manual mode/)
     // The findings file line appears once.
@@ -213,7 +220,7 @@ describe('--json: account and upgrade', () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const body = (await runInProcess(sb, { json: true })).json as Body
-    expect(body.account).toEqual({ signedIn: false, plan: null })
+    expect(body.account).toEqual({ signedIn: false, plan: null, login: 'shipguard login' })
     expect(body.upgrade).toEqual({ how: 'shipguard upgrade' })
     expect(validateDefinition('account', body.account)).toEqual([])
     expect(validateDefinition('upgrade', body.upgrade)).toEqual([])
@@ -265,7 +272,7 @@ describe('--json: account and upgrade', () => {
     const body = (await runInProcess(sb, { json: true })).json as Body
     const disk = JSON.parse(readFileSync(`${sb.project}/.shipguard/agents-report.json`, 'utf8')) as Body
     expect(disk.account).toEqual(body.account)
-    expect(Object.keys(disk.account).sort()).toEqual(['plan', 'signedIn'])
+    expect(Object.keys(disk.account).sort()).toEqual(['login', 'plan', 'signedIn'])
     expect(JSON.stringify(disk)).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i)
   })
 })

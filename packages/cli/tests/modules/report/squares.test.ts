@@ -323,7 +323,7 @@ describe('the account block, three states', () => {
       const added = all.filter((l) => !base.includes(l))
       return added.map((l) => l.trim()).join(' ')
     }
-    expect(line(SIGNED_OUT)).toBe('Free run, not signed in. Sign in: shipguard login')
+    expect(line(SIGNED_OUT)).toBe('Free run, not signed in. Sign in: shipguard login. Try Pro: shipguard upgrade')
     expect(line(FREE_IN)).toBe('Signed in (plan: Free). Try Pro: shipguard upgrade')
     expect(line(PRO_IN)).toBe('Pro plan · 10/1000 rulebook scans used this month')
     expect(renderReport(freeReport())).toEqual(renderReport(freeReport(), {}))

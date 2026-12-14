@@ -442,8 +442,9 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     return texts.length === 0 ? [] : wrapText(texts.join(` ${dot} `), cols - 1, 1, withReasons ? 3 : 1).map((t): Line => [seg('', t)])
   }
 
-  // A note that fired is said by its words, not only counted.
-  const firedNotes: Line[] = report.dimensions.flatMap((d) => d.checks.filter((c) => c.status === 'note').flatMap((c) => wrapText(`Note: ${safeName(c.practice, 200)}`, cols - 1, 1, 3).map((t): Line => [seg('dim', t)])))
+  // A note that fired is said by its words, not only counted. All of them share one row where they fit, to spare the screen rows.
+  const noteWords = report.dimensions.flatMap((d) => d.checks.filter((c) => c.status === 'note').map((c) => safeName(c.practice, 200)))
+  const firedNotes: Line[] = noteWords.length === 0 ? [] : wrapText(`${noteWords.length === 1 ? 'Note' : 'Notes'}: ${noteWords.join(` ${dot} `)}`, cols - 1, 1, 3).map((t): Line => [seg('dim', t)])
 
   const ifHigh = ifHighLines(report, o, cols, wide ? 2 : 1)
 
