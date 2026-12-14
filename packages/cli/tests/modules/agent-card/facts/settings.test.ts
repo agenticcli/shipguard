@@ -80,7 +80,8 @@ describe('sandbox exclusions and write denies', () => {
     expect(facts(folder, 'sandbox.denywrite-covers-control-files')).toEqual(['true'])
     // Many wildcards in one entry finish at once (no backtracking).
     const t0 = Date.now()
-    const many = sb({ filesystem: { denyWrite: ['.mcp.json', '.claude/settings.json', `${'**x'.repeat(16)}Z`] } })
+    // Many double stars in a row against a real control-file path: a matcher that backtracks takes seconds on this.
+    const many = sb({ filesystem: { denyWrite: ['.mcp.json', '.claude/settings.json', `${'**'.repeat(12)}Z`] } })
     expect(facts(many, 'sandbox.denywrite-covers-control-files')).toEqual(['false'])
     expect(Date.now() - t0).toBeLessThan(100)
     expect(facts({ [SETTINGS]: { unreadable: 'denied' } }, 'sandbox.denywrite-covers-control-files')).toEqual([])

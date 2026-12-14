@@ -101,6 +101,15 @@ describe('both-ways case: stock Claude Code plus Codex workspace-write in one re
     expect(find(r, 'b', 'claude-code', 'codex')).toBeUndefined()
     expect(find(r, 'b', 'codex', 'claude-code')).toBeDefined()
   })
+  it('Codex read-only does not close the Claude to Codex door: the writer is Claude; Claude in default mode closes both', () => {
+    const codexFiles = { [CX_USER]: `sandbox_mode = "read-only"\napproval_policy = "on-request"\n${trusted}` }
+    const open = doors({ files: codexFiles })
+    expect(find(open, 'b', 'claude-code', 'codex')).toBeDefined()
+    expect(find(open, 'b', 'codex', 'claude-code')).toBeUndefined()
+    const closed = doors({ files: { ...codexFiles, ...userSettings({ permissions: { defaultMode: 'default' } }) } })
+    expect(find(closed, 'b', 'claude-code', 'codex')).toBeUndefined()
+    expect(find(closed, 'b', 'codex', 'claude-code')).toBeUndefined()
+  })
   it('twin: Codex only reads (read-only sandbox) -> Codex to Claude door is gone', () => {
     const r = doors({ files: { [CX_USER]: `sandbox_mode = "read-only"\n${trusted}` } })
     expect(find(r, 'b', 'codex', 'claude-code')).toBeUndefined()
