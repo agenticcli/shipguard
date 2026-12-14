@@ -36,7 +36,7 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   // mcp
   'fact:mcp.tools.wildcard-approval [claude] permissions.allow': {
     bad: { settings: { permissions: { allow: ['mcp__*'] } } },
-    good: { settings: { permissions: { allow: ['mcp__github__get_issue'] } } },
+    good: { settings: { permissions: { allow: ['mcp__zz__get_item'] } } },
   },
   'fact:mcp.tools.wildcard-approval [servers/codex] ': {
     bad: { servers: { zz: { command: 'zz', default_tools_approval_mode: 'approve' } }, agent: 'codex' },
@@ -86,7 +86,7 @@ export const TABLE_SAMPLES: Record<string, SamplePair> = {
   },
   'fact:net.allowed-domains.wildcard [claude] sandbox.network.allowedDomains': {
     bad: { settings: { sandbox: { network: { allowedDomains: ['*'] } } } },
-    good: { settings: { sandbox: { network: { allowedDomains: ['api.github.com'] } } } },
+    good: { settings: { sandbox: { network: { allowedDomains: ['api.example.com'] } } } },
   },
   'fact:net.additional-dirs-broad [claude] permissions.additionalDirectories': {
     bad: { settings: { permissions: { additionalDirectories: ['~'] } } },
