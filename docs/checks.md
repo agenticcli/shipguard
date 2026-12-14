@@ -2,7 +2,7 @@
 
 ShipGuard by AgenticCLI is the security scanner your coding agent runs before every push and merge. It is not a code reviewer and not a full SAST tool. It looks for a small set of failures that AI coding tools introduce often. Checks are plain pattern rules (no AI model), so the same project, ShipGuard version and rulebook version give the same findings every run, and a re-run lists what is still there.
 
-Free runs the general rules on your machine with no account. Only a real leaked key or a committed `.env` file stops a push, and only once the hook is set up or you add `--strict`; a plain scan exits 0. Everything else is listed as a warning.
+Free runs the general rules on your machine with no account. Only a real leaked key or a committed `.env` file stops a push, and only once the hook is set up or you add `--strict`; a plain scan exits 0. `--strict` exits 1 for a blocking finding, an unfinished scan, or too many high findings together. Everything else is listed as a warning.
 
 `shipguard scan` checks the code. `shipguard scan agents` checks the agent setup, and `shipguard scan full` checks both in one command.
 
@@ -21,7 +21,7 @@ Pro includes everything in Free. New rules arrive without a CLI upgrade. Pro add
 
 - the full rulebook, with 1,000 rulebook scans a month (each run that downloads the full rulebook uses one; a Free run never does);
 - six more agent areas, so the agent setup is rated on 11: sandbox, network and outside writes, sub-agents, plugins and skills, known flaws and changes since approval (the change line compares with the last scan on your machine and in the hook; a fresh CI checkout has nothing to compare with);
-- names for what the weekly look-back (`--week`) and the used-versus-allowed list only count in Free;
+- names for what the weekly look-back (`--week`) only counts in Free;
 - known-flaw checks for a pinned Next.js version and for the MCP packages your agent uses.
 
 Pro adds nothing extra for keys and secrets, and nothing extra for auth, payment, database or deploy code today.

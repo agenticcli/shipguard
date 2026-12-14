@@ -38,7 +38,8 @@ describe('public copy', () => {
 
   it('the one-liners say push and merge, and name the findings contract', () => {
     for (const f of ['README.md', 'packages/cli/README.md']) expect(read(f), f).toContain('runs before every push and merge')
-    expect(read('packages/cli/docs/llms.txt')).toContain('A real leaked key stops the push')
+    // Truth fix: a key stops the push only with the hook or --strict, so the pinned sentence is the qualified one.
+    expect(read('packages/cli/docs/llms.txt')).toContain('a real leaked key stops the push')
     expect(read('packages/cli/docs/llms.txt')).toContain('A re-run lists what is still there')
     expect(read('plugins/shipguard/skills/shipguard/SKILL.md')).toContain('it does not prove a fix')
     expect(read('README.md')).toContain('ShipGuard does not prove a fix')
@@ -46,8 +47,9 @@ describe('public copy', () => {
 
   it('the README lists what Free stops, warns about and checks, and what Pro adds, with no stack names as checks', () => {
     const t = read('README.md')
-    for (const w of ['Leaked keys and secrets', 'Warnings', 'Agent setup checks', 'What passed', 'agent setup guard', '10 kinds of risky setting']) expect(t, w).toContain(w)
-    const checks = t.slice(t.indexOf('## What it checks'), t.indexOf('## Use it in CI'))
+    for (const w of ['Leaked keys and secrets', 'Warnings', 'Agent setup checks', 'What passed', 'six more agent areas']) expect(t, w).toContain(w)
+    // Truth fix: the Pro paragraph names Next.js (known-flaw checks for a pinned version); only the Free list is held to no stack names.
+    const checks = t.slice(t.indexOf('## What it checks'), t.indexOf('\nPro adds'))
     expect(checks).not.toMatch(/Next\.js|Supabase|Firebase|Prisma|Express/)
     expect(checks).not.toMatch(/open CORS|debug mode/)
   })
@@ -62,7 +64,9 @@ describe('public copy', () => {
       expect(read(f), f).not.toMatch(/- routes and admin pages with no auth|\bblocks on:\n\n- leaked API keys and secrets\n- routes/)
     }
     expect(read('docs/checks.md')).toMatch(/13 Free key rules/)
-    expect(read('docs/checks.md')).not.toMatch(/Five check groups|Razorpay keys|debug mode|Wildcard CORS|Next\.js|Supabase/i)
+    // Truth fix: the Pro section may name Next.js (known-flaw checks for a pinned Next.js version); the Free table may not.
+    const free = read('docs/checks.md').split('## Pro')[0]
+    expect(free).not.toMatch(/Five check groups|Razorpay keys|debug mode|Wildcard CORS|Next\.js|Supabase/i)
   })
 })
 
