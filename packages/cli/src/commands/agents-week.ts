@@ -70,6 +70,20 @@ export type LookBack =
     codex: { status: 'not-read-yet' }
   }
 
+/**
+ * The look-back as it is kept in the findings file: the status, the window, the coverage and the counts. No server, tool, hook or
+ * sub-agent name and no comparison is written, so the look-back stores nothing beyond counts.
+ */
+export function lookBackForDisk(look: LookBack): unknown {
+  if (look.status !== 'read') return look
+  const { window, coverage, details, codex } = look
+  return {
+    status: look.status, window, coverage, thisWeek: { totals: look.thisWeek.totals },
+    ...(look.lastWeek !== null ? { lastWeek: { totals: look.lastWeek.totals } } : {}),
+    ...(details !== undefined ? { details } : {}), codex,
+  }
+}
+
 export interface LookBackResult {
   lookBack: LookBack
   /** The one weekly line for the report; null when there is no weekly data (nothing is printed then). */
