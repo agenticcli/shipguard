@@ -7,6 +7,7 @@
 - Added: `agents` reads more of your settings (more single switches shown as table lines), the hook scripts your settings launch, skill and agent names and text, and your shell aliases, for the same checks as before. It does not open your key files.
 - Changed: the weekly line now says "Codex session history: not checked" with the reason, because ShipGuard does not read Codex session history yet. Codex use is not counted, and no number is shown for it.
 - Changed: every environment-file check counts in the "Environment variables" area; a check or rule shows how sure it is (a word and, once measured, a percent); a served finding at low confidence is listed and not counted; the "With Pro" area count is the number of Pro areas the report lists; the changes since you approved your setup are their own Pro area, shown to a Free run only as one "Pro only" line; `--week` details are Pro only. See 0.16.1.
+- Changed: the names of allow rules, tool servers and skills that were never used (used versus allowed, on screen, in `--json` and in the findings file) are Pro only. A Free run gets the counts and how to get the details; Pro is unchanged. See 0.16.2.
 
 ## 0.16.2 - 2026-12-14
 
