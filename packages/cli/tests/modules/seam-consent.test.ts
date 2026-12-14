@@ -3,7 +3,7 @@
  * `--yes`, an environment variable, a run without a terminal, and a hand-written file. (A pseudo-terminal can; no test
  * or text claims otherwise.) The user-level reader of a module is not called without a consent.
  */
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -106,6 +106,17 @@ describe('a hand-written file is not a consent', () => {
     const file = join(dir, 'consent.json')
     const edited = readFileSync(file, 'utf8').replace(/"at": "[^"]+"/, '"at": "2030-01-01T00:00:00.000Z"')
     writeFileSync(file, edited, { mode: 0o600 })
+    expect(hasConsent('user-level-read', { dir })).toBe(false)
+  })
+
+  it('the key file and the consent file are private (0600), and a key file others can read is refused', async () => {
+    await recordConsent('user-level-read', { dir, ...terminal, ask: async () => true })
+    if (process.platform !== 'win32') {
+      expect(statSync(join(dir, 'consent.key')).mode & 0o777).toBe(0o600)
+      expect(statSync(join(dir, 'consent.json')).mode & 0o777).toBe(0o600)
+    }
+    expect(hasConsent('user-level-read', { dir })).toBe(true)
+    chmodSync(join(dir, 'consent.key'), 0o644)
     expect(hasConsent('user-level-read', { dir })).toBe(false)
   })
 

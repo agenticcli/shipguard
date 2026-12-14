@@ -94,20 +94,39 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
 }
 
+/** Every dotted path literal in one source text that is not in the list (and not a known non-read). */
+function unlistedIn(src: string, listed: string[]): string[] {
+  const out: string[] = []
+  for (const m of src.matchAll(/(?:\$\{[A-Za-z.]+\}\/|['"`])(?:~\/)?(\.[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)?(?:\/[A-Za-z0-9_*{}.-]+)*)/g)) {
+    const token = m[1]!.replace(/\/$/, '')
+    if (NOT_A_READ.has(token) || token.includes('{')) continue
+    if (!inList(token, listed)) out.push(token)
+  }
+  return out
+}
+
 describe('a path a reader names inline is in the list', () => {
-  it('every dotted path literal in the reader sources is listed', () => {
-    const listed = [...readPaths().map((p) => p.path), ...KEY_FILE_PATHS.map((e) => e.name)]
+  const listed = [...readPaths().map((p) => p.path), ...KEY_FILE_PATHS.map((e) => e.name)]
+
+  it('the scan itself: a planted unlisted path is caught, a listed one and a folder below a listed one are not', () => {
+    expect(unlistedIn("const p = join(home, '.madeup-agent/settings.json')", listed)).toEqual(['.madeup-agent/settings.json'])
+    expect(unlistedIn("const p = join(home, `.madeup-agent`)", listed)).toEqual(['.madeup-agent'])
+    expect(unlistedIn("const p = join(root, '.mcp.json')", listed)).toEqual([])
+    expect(unlistedIn("const p = join(root, '.claude/skills/x/SKILL.md')", listed)).toEqual([])
+    expect(unlistedIn("const p = join(root, '.localhost')", listed)).toEqual([])
+  })
+
+  it('every dotted path literal in the reader sources is listed (and the scan sees a real number of them)', () => {
     const files = [...sourceFiles(join(SRC, 'modules/agent-card')), join(SRC, 'commands/agents.ts'), join(SRC, 'commands/agents-rows.ts')]
     const missing = new Set<string>()
+    let seen = 0
     for (const f of files) {
       if (f.endsWith('read-paths.ts') || f.endsWith('cred-presence.ts')) continue
       const src = readFileSync(f, 'utf-8')
-      for (const m of src.matchAll(/(?:\$\{[A-Za-z.]+\}\/|['"`])(?:~\/)?(\.[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)?(?:\/[A-Za-z0-9_*{}.-]+)*)/g)) {
-        const token = m[1]!.replace(/\/$/, '')
-        if (NOT_A_READ.has(token) || token.includes('{')) continue
-        if (!inList(token, listed)) missing.add(`${token}  (${f.slice(SRC.length + 1)})`)
-      }
+      seen += (src.match(/['"`]\.[A-Za-z]/g) ?? []).length
+      for (const token of unlistedIn(src, listed)) missing.add(`${token}  (${f.slice(SRC.length + 1)})`)
     }
+    expect(seen).toBeGreaterThan(20)
     expect([...missing]).toEqual([])
   })
 })
