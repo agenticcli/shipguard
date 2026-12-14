@@ -133,9 +133,9 @@ function groupEntry(g: Group, o: Resolved): Entry {
   return { dimension: g.dimension, finding, check: { id: ids[0]!, practice, status, ...(best.reason ? { reason: best.reason } : {}) } }
 }
 
-function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: Resolved): { entries: Entry[]; notChecked: Map<DimensionId, number>; notApplicable: number } {
+function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: Resolved): { entries: Entry[]; notChecked: Array<{ dimension: DimensionId; reason: string }>; notApplicable: number } {
   const entries: Entry[] = []
-  const notChecked = new Map<DimensionId, number>()
+  const notChecked: Array<{ dimension: DimensionId; reason: string }> = []
   let notApplicable = 0
   const groups = new Map<string, Group>()
 
@@ -158,8 +158,10 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
     // A fact that another row did read is not "not read"; the same fact skipped twice is one practice not checked.
     if (groups.has(k) || skippedSeen.has(k)) continue
     skippedSeen.add(k)
-    entries.push({ dimension: d, check: { id: r.id, practice: safeName(r.id), status: 'not-checked', reason: REASON.factNotRead } })
-    notChecked.set(d, (notChecked.get(d) ?? 0) + 1)
+    // The engine's own reason (fact, mode or version not read) is what the line says.
+    const reason = `skipped: ${r.reason}`
+    entries.push({ dimension: d, check: { id: r.id, practice: safeName(r.id), status: 'not-checked', reason } })
+    notChecked.push({ dimension: d, reason })
   }
   for (const g of groups.values()) entries.push(groupEntry(g, o))
   return { entries, notChecked, notApplicable }
@@ -206,7 +208,7 @@ export function buildReport(input: ReportInput): Report {
   if (rows) {
     const r = rowEntries(rows, o)
     entries.push(...r.entries)
-    for (const [dim, n] of r.notChecked) addNotChecked(dim, REASON.factNotRead, undefined, n)
+    for (const n of r.notChecked) addNotChecked(n.dimension, n.reason, undefined, 1)
     rowCounts = { open: rows.open.length, clear: rows.clear.length, skipped: rows.skipped.length, ignored: rows.ignored, notApplicable: r.notApplicable, ...(rows.overCap !== undefined && rows.overCap > 0 ? { overCap: rows.overCap } : {}) }
   }
 

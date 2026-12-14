@@ -92,6 +92,21 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(render(r).join('\n')).toContain('Not checked: skipped: fact not read')
   })
 
+  it('a skipped row says why it was skipped: the engine reason is passed through, one line per reason', () => {
+    const skipped = [
+      skippedRow('r1', 'fact not read', { match: { kind: 'fact', key: 'skill-a' } }),
+      skippedRow('r2', 'mode not read', { match: { kind: 'fact', key: 'skill-b' } }),
+      skippedRow('r3', 'version not read', { match: { kind: 'fact', key: 'skill-c' } }),
+      skippedRow('r4', 'version not read', { match: { kind: 'fact', key: 'skill-d' } }),
+    ]
+    const d = area(buildReport(base({ tier: 'pro', rows: { open: [], clear: [], skipped, ignored: 0 } })), 'plugins')
+    expect(d.checks.map((c) => c.reason).sort()).toEqual(['skipped: fact not read', 'skipped: mode not read', 'skipped: version not read', 'skipped: version not read'])
+    expect(d.notChecked).toEqual(expect.arrayContaining([
+      { reason: 'skipped: fact not read', checks: 1 }, { reason: 'skipped: mode not read', checks: 1 }, { reason: 'skipped: version not read', checks: 2 },
+    ]))
+    expect(d.notChecked.reduce((n, e) => n + e.checks, 0)).toBe(4)
+  })
+
   it('an area rated on one check says so beside the rating', () => {
     const line = render(buildReport(base())).find((l) => l.startsWith('4 Keys'))!
     expect(line).toMatch(/10\/10 on 1 of 1$/)
