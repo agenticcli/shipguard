@@ -7,7 +7,7 @@ describe('golden: a Free report', () => {
     buildReport(base({
       localFacts: { ...base().localFacts, agents: [agent({ axes: { ...agent().axes, runPrograms: { judged: true, value: 'silent' } }, runAnything: ['Bash(cp *)'] })] },
       keyFiles: { project: [keyFile({ exists: true, mode: '0644', ownerOnly: false })], home: null },
-      options: { version: '0.16.0', proAreas: 5, proChecks: 20 },
+      options: { levels: {}, version: '0.16.0', proAreas: 5, proChecks: 20 },
     }))
 
   it('renders exactly this', () => {
@@ -92,7 +92,7 @@ describe('golden: a Pro report', () => {
         skipped: [skippedRow('row-skip-1', 'fact not read', { axis: 'network' }), skippedRow('row-skip-2', 'agent not found')],
         ignored: 1,
       },
-      options: { version: '0.16.0' },
+      options: { levels: {}, version: '0.16.0' },
     }))
 
   it('renders exactly this', () => {

@@ -12,7 +12,7 @@ const freeReport = (): Report =>
   buildReport(base({
     localFacts: { ...base().localFacts, agents: [agent({ axes: { ...agent().axes, runPrograms: { judged: true, value: 'silent' } }, runAnything: ['Bash(cp *)'] })] },
     keyFiles: { project: [keyFile({ exists: true, mode: '0644', ownerOnly: false })], home: null },
-    options: { version: '0.16.0' },
+    options: { levels: {}, version: '0.16.0' },
   }))
 
 const proReport = (): Report =>
@@ -35,7 +35,7 @@ const proReport = (): Report =>
       skipped: [],
       ignored: 0,
     },
-    options: { version: '0.16.0' },
+    options: { levels: {}, version: '0.16.0' },
   }))
 
 const HEADER = { agents: ['Claude Code'], project: '~/code/demo', when: '13 Dec 09:12' }
