@@ -59,7 +59,7 @@ describe('--what-it-reads lists every reader path', () => {
 
   it('names every git file read inside a plugin folder: HEAD, the branch file HEAD names, and packed-refs', () => {
     const j = allReadJson()
-    for (const p of ['.claude/plugins/*/.git/HEAD', '.claude/plugins/*/.git/refs/heads/*', '.claude/plugins/*/.git/packed-refs']) {
+    for (const p of ['.claude/plugins/<marketplace folder>/.git/HEAD', '.claude/plugins/<marketplace folder>/.git/refs/heads/*', '.claude/plugins/<marketplace folder>/.git/packed-refs']) {
       expect(j.reads.some((r) => r.scope === 'home' && r.path === p && r.use === 'read'), p).toBe(true)
     }
   })
@@ -90,7 +90,8 @@ describe('--what-it-reads lists every reader path', () => {
 /** A path a reader builds inline: it must be in the list (exactly, below a listed folder, or a listed folder below it). */
 function inList(token: string, listed: string[]): boolean {
   return listed.some((p) => {
-    const pattern = p.replace(/\/$/, '')
+    // The marketplace folder word stands for a folder name, like a star.
+    const pattern = p.replace(/\/$/, '').replace(/<marketplace folder>/g, '*')
     // A pattern with a star matches whole, or as the start or end of the inline path (a reader joins a folder and a tail).
     if (pattern.includes('*')) return new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(token) || pattern.startsWith(token) || pattern.endsWith(`/${token}`)
     return token === pattern || token.startsWith(`${pattern}/`) || pattern.startsWith(`${token}/`)

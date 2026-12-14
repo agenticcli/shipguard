@@ -65,7 +65,8 @@ export function packageFileVersion(reader: ReachReader, dir: string, packageName
 export const INSTALL_LINKS = ['.local/bin/claude', '.npm-global/bin/claude', '.claude/local/claude', '.bun/bin/claude']
 /** Links outside the home folder: Homebrew (macOS and Linux) and system packages. */
 export const SYSTEM_LINKS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/home/linuxbrew/.linuxbrew/bin/claude', '/usr/bin/claude']
-const PKG = '@anthropic-ai/claude-code'
+export const CLAUDE_PACKAGE = '@anthropic-ai/claude-code'
+const PKG = CLAUDE_PACKAGE
 const PKG_MARK = `/node_modules/${PKG}`
 
 const VERSION_IN_TARGET = [
@@ -74,10 +75,15 @@ const VERSION_IN_TARGET = [
   /\/(?:Caskroom|Cellar)\/claude-code(?:@[a-z]+)?\/(\d+\.\d+\.\d+)(?=[/_]|$)/,
 ]
 
-/** Folders an npm global install of the package lands in (the folder holding `node_modules`), when no link leads there. */
+/** Folders an npm global install lands in (the folder holding `node_modules`), when no link leads there: in the home folder, then outside it. */
+export const PACKAGE_HOME_DIRS = ['.npm-global/lib', '.claude/local']
+export const PACKAGE_SYSTEM_DIRS = ['/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']
+/** Windows only, tried first. */
+export const PACKAGE_WINDOWS_DIR = 'AppData/Roaming/npm'
+
 function packageHomes(home: string, platform: NodeJS.Platform): string[] {
-  const dirs = [`${home}/.npm-global/lib`, `${home}/.claude/local`, '/usr/local/lib', '/opt/homebrew/lib', '/usr/lib']
-  if (platform === 'win32') dirs.unshift(`${home}/AppData/Roaming/npm`)
+  const dirs = [...PACKAGE_HOME_DIRS.map((d) => `${home}/${d}`), ...PACKAGE_SYSTEM_DIRS]
+  if (platform === 'win32') dirs.unshift(`${home}/${PACKAGE_WINDOWS_DIR}`)
   return dirs
 }
 

@@ -89,8 +89,10 @@ function reportLocalFacts(
 ): ReportLocalFacts {
   const agents: ReportAgent[] = entries.map((e) => {
     const axes = {} as ReportAgent['axes']
-    for (const k of AXIS_KEYS) axes[k] = { judged: e.axes[k].judged, value: e.axes[k].value }
     const isClaude = e.id === 'claude-code'
+    // Codex: a program that runs inside its sandbox without a question is confined, and what leaves the sandbox has its own cells.
+    // Claude Code's flag only says the sandbox is on, and a command may leave it, so it is not passed on.
+    for (const k of AXIS_KEYS) axes[k] = { judged: e.axes[k].judged, value: e.axes[k].value, ...(!isClaude && e.axes[k].sandboxed ? { sandboxed: true } : {}) }
     const facts = isClaude ? claude.facts : codex.facts
     return {
       id: e.id, name: agentLabel(e.id), mode: e.mode.value, managedLayer: e.managedLayer, axes,

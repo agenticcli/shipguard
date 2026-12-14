@@ -27,6 +27,8 @@
 - Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
 - Changed: `agents` never writes into your home folder, and a folder above your home that holds a project is treated as a project. The `--json` output and the report wording are clearer about what was and was not read.
 - Changed: the pinned install commands in the plugin guides now follow the package version.
+- Fixed: a Codex setup that runs commands inside a sandbox (for example read-only or workspace-write with approvals on request) now reads "followed" for running programs. A setting ShipGuard cannot judge reads "not checked".
+- Fixed: `agents --what-it-reads` now lists every folder and file the check opens, with the right kind (listed or read), and a test traces the real file opens to keep it that way.
 
 ## 0.16.0 - 2026-12-14
 
