@@ -135,14 +135,14 @@ describe('golden frames: Free', () => {
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
-        " Top findings  1 of 3 · 2 more in the findings file",
+        " Top findings  3 of 3",
         " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-...",
+        " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove th...",
+        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the ...",
         " If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10",
         " 14 of 14 checked: 11 followed · 3 not followed",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
-        "   trust: not read; home folder not read",
+        " Not checked 0",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " One layer of a layered defense, not the single source of truth: have your",
         " coding agent validate the findings.",
@@ -165,14 +165,14 @@ describe('golden frames: Free', () => {
         " Sub-agents                Pro             Pro only",
         " Plugins and skills        Pro             Pro only",
         " Known flaws               Pro             Pro only",
-        " Top findings  1 of 3 - 2 more in the findings file",
+        " Top findings  3 of 3",
         " HIGH 100%  Claude Code runs programs without asking  fix: Remove the always-...",
+        " HIGH 100%  Claude Code runs any program: Bash(rule 10dbf8df)  fix: Remove th...",
+        " MED  100%  .env within reach (readable by others, mode 0644)  fix: Make the ...",
         " If the 2 high are fixed:  not followed 3 -> 1 - Agent permissions 7 -> 10",
         " 14 of 14 checked: 11 followed - 3 not followed",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
-        "   trust: not read; home folder not read",
+        " Not checked 0",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " One layer of a layered defense, not the single source of truth: have your",
         " coding agent validate the findings.",
@@ -247,8 +247,10 @@ describe('golden frames: Pro', () => {
         " Sub-agents               0/10  L           1 not followed",
         " Plugins and skills       -/10              not rated: no checks loaded",
         " Known flaws              -/10              not rated: no checks loaded",
-        " Top findings  1 of 5 - 4 more in the findings file",
+        " Top findings  3 of 5 - 2 more in the findings file",
         " HIGH 100%  made-up permission evidence  fix: Made-up fix.",
+        " HIGH 100%  made-up sandbox evidence  fix: Made-up fix.",
+        " MED   75%  made-up server evidence  fix: Made-up fix.",
         " If the 2 high are fixed:  not followed 5 -> 3 - Agent permissions 8 -> 10",
         " 18 of 18 checked: 13 followed - 5 not followed - 4 notes",
         " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
@@ -265,23 +267,23 @@ describe('golden frames: Pro', () => {
 describe('the account block, three states', () => {
   const accountLinesOf = (lines: string[]): string[] => plain(lines).filter((l) => /not signed in|Signed in|Pro checks|Try Pro|Pro plan/.test(l))
   const sizes: Array<[number, number]> = [[100, 30], [80, 24]]
+  // The line saying what Pro adds is given up first when rows run out (80x24 with three findings kept).
+  const adds = (columns: number, rows: number): string[] => rows < 30 && columns === 80 ? [] : [columns === 100
+    ? ' Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.'
+    : ' Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.']
 
   for (const [columns, rows] of sizes) {
     it(`signed out, ${columns}x${rows}: the sign-in command, then what Pro adds and how to try it`, () => {
       expect(accountLinesOf(renderSquares(freeReport(), opts({ columns, rows, account: SIGNED_OUT })))).toEqual([
         ' Free run, not signed in. To sign in: shipguard login',
-        columns === 100
-          ? ' Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.'
-          : ' Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.',
+        ...adds(columns, rows),
         ' Try Pro: shipguard upgrade',
       ])
     })
     it(`signed in on Free, ${columns}x${rows}`, () => {
       expect(accountLinesOf(renderSquares(freeReport(), opts({ columns, rows, account: FREE_IN })))).toEqual([
         ' Signed in (plan: Free).',
-        columns === 100
-          ? ' Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.'
-          : ' Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.',
+        ...adds(columns, rows),
         ' Try Pro: shipguard upgrade',
       ])
     })

@@ -42,7 +42,9 @@ export interface SquaresOptions {
 export const WIDE_COLUMNS = 100
 export const MEDIUM_COLUMNS = 80
 const WIDE_ROWS = 30
-const MEDIUM_ROWS = 24
+const MEDIUM_ROWS = 30
+/** The top findings are always named, at least this many (all of them when there are fewer), whatever else runs out of rows. */
+const MIN_FINDINGS = 3
 
 /** Short display names by area id. An area not listed here shows the name the report carries. */
 export const AREA_NAMES: Readonly<Record<string, string>> = {
@@ -425,8 +427,11 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const overCap = report.rows?.overCap ?? 0
   if (overCap > 0) notCheckedTexts.push(`${overCap} served ${overCap === 1 ? 'row' : 'rows'} not read`)
   if (uncovered > 0) notCheckedTexts.push(`uncovered ${uncovered}: under ${report.options.threshold}% confidence, in the findings file`)
-  const notCheckedLines: Line[] = notCheckedTexts.length === 0 ? []
-    : wrapText(notCheckedTexts.join(` ${dot} `), cols - 1, 1, 3).map((t): Line => [seg('', t)])
+  const notCheckedAt = (withReasons: boolean): Line[] => {
+    // Short form: the count stays, the reasons are left to the findings file.
+    const texts = withReasons ? notCheckedTexts : notCheckedTexts.map((t, i) => (i === 0 && t.startsWith('Not checked') ? `Not checked ${notRun}` : t))
+    return texts.length === 0 ? [] : wrapText(texts.join(` ${dot} `), cols - 1, 1, withReasons ? 3 : 1).map((t): Line => [seg('', t)])
+  }
 
   const ifHigh = ifHighLines(report, o, cols, wide ? 2 : 1)
 
@@ -438,7 +443,12 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   for (const [names, short] of [[true, true], [false, false]] as const) {
     if (accountTexts.length === 3 && textWidth(accountTexts[1]!) + 1 > cols) accountTexts = accountAt(names, short)
   }
-  const accountBlock: Line[] = accountTexts.map((t, i) => [sp(1), seg(i === 0 ? 'br' : i === accountTexts.length - 1 && accountTexts.length === 3 ? 'ac' : '', t)])
+  const accountLine = (t: string, i: number): Line => [sp(1), seg(i === 0 ? 'br' : i === accountTexts.length - 1 && accountTexts.length === 3 ? 'ac' : '', t)]
+  // The sign-in (or plan) line always stays; the second line (what Pro adds) and the third (how to try it) are given up in that order.
+  const accountAt2 = (detail: boolean, tryPro: boolean): Line[] => accountTexts.flatMap((t, i): Line[] => {
+    if (accountTexts.length === 3 && ((i === 1 && !detail) || (i === 2 && !tryPro))) return []
+    return [accountLine(t, i)]
+  })
 
   const noteLines: Line[] = (o.notes ?? []).flatMap((n) => wrapText(safeName(n, 400), cols - 1, 1, 3).map((t): Line => [seg('', t)]))
 
@@ -471,10 +481,10 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   const movement: Line | null = moveText === null ? null : [sp(1), seg('dim', moveText)]
 
   // Assemble with the optional lines in the order they are given up when the rows run out.
-  const optional = { blanks: true, model: true }
+  const optional = { blanks: true, model: true, detail: true, ifHigh: true, reasons: true, found: true, tryPro: true }
   const build = (k: number): Line[] => {
     const gap = (): Line[] => (optional.blanks ? [blank] : [])
-    const out: Line[] = [headerLine, ...(foundLine ? [foundLine] : []), ...gap(), legend, ...areaLines]
+    const out: Line[] = [headerLine, ...(foundLine && optional.found ? [foundLine] : []), ...gap(), legend, ...areaLines]
     if (listed.length > 0) {
       out.push(...gap())
       const rest = listed.length - k
@@ -483,9 +493,10 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
       for (const f of listed.slice(0, k)) out.push(findingLine(f, cols))
     }
     out.push(...gap())
-    out.push(...ifHigh, totals)
+    out.push(...(optional.ifHigh ? ifHigh : []), totals)
     if (movement !== null) out.push(movement)
-    out.push(...notCheckedLines)
+    out.push(...notCheckedAt(optional.reasons))
+    const accountBlock = accountAt2(optional.detail, optional.tryPro)
     if (accountBlock.length > 0) out.push(...gap(), ...accountBlock)
     out.push(...noteLines)
     if (optional.model) out.push(model)
@@ -496,11 +507,27 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   let k = listed.length
   let lines = build(k)
   const over = (): boolean => lines.length > budget
-  // Rows run out: the "no model" line goes first; the closing statement, the totals and the account lines never do.
-  if (over() && optional.model) { optional.model = false; lines = build(k) }
-  while (over() && k > 1) { k--; lines = build(k) }
-  if (over() && optional.blanks) { optional.blanks = false; lines = build(k) }
+  // Rows run out: the "no model" line goes first, then the findings shrink to the guaranteed minimum, then the second account
+  // line, the "if the high are fixed" row, the not-checked reasons (the count stays), the blank rows, the found line and the
+  // "try Pro" line. The minimum of findings, the totals, the closing statement and the sign-in line stay. Only a window too
+  // short for all of that cuts the findings below the minimum.
+  const minK = Math.min(MIN_FINDINGS, listed.length)
+  const give = (key: keyof typeof optional): void => { if (over() && optional[key]) { optional[key] = false; lines = build(k) } }
+  give('model')
+  while (over() && k > minK) { k--; lines = build(k) }
+  for (const key of ['detail', 'ifHigh', 'reasons', 'blanks', 'found', 'tryPro'] as const) give(key)
   while (over() && k > 0) { k--; lines = build(k) }
+  // Rows left over after the lines were given up come back: the lines that carry the most first (the blank rows last), then findings.
+  if (!over()) {
+    for (const key of ['ifHigh', 'detail', 'reasons', 'found', 'tryPro', 'model', 'blanks'] as const) {
+      if (optional[key]) continue
+      optional[key] = true
+      const again = build(k)
+      if (again.length <= budget) lines = again
+      else optional[key] = false
+    }
+    while (k < listed.length && build(k + 1).length <= budget) { k++; lines = build(k) }
+  }
   // Last resort on a very short window: the first lines are kept and the findings file line stays last.
   if (lines.length > budget) lines = [...lines.slice(0, Math.max(1, budget - 1)), lines[lines.length - 1]!]
 
