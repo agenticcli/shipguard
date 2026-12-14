@@ -25,12 +25,14 @@ jobs:
 const WORKFLOW_CLEAN = `name: zz-ci
 on:
   pull_request:
+permissions:
+  contents: read
 jobs:
   a:
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567
       - run: claude -p "review this" --bare
-      - uses: anthropics/claude-code-action@v1.0.78
+      - uses: anthropics/claude-code-action@0123456789abcdef0123456789abcdef01234567
         with:
           prompt: Review the change.
 `

@@ -23,13 +23,15 @@ jobs:
           sandbox: danger-full-access
 `
 const WORKFLOW_CLEAN = `name: zz
+permissions:
+  contents: read
 jobs:
   a:
     steps:
-      - uses: anthropics/claude-code-action@v1.0.78
+      - uses: anthropics/claude-code-action@0123456789abcdef0123456789abcdef01234567
         with:
           prompt: hello
-      - uses: openai/codex-action@v1
+      - uses: openai/codex-action@0123456789abcdef0123456789abcdef01234567
         with:
           safety-strategy: drop-sudo
 `

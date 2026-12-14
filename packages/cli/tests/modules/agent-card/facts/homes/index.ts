@@ -9,6 +9,7 @@ import { CI_HOME } from './ci.js'
 import { HOOKS_SKILLS_HOME } from './hooks-skills.js'
 import { MCP_HOME } from './mcp.js'
 import { PLUGINS_KEYS_HOME } from './plugins-keys.js'
+import { ENV_LAYOUT_HOME } from './env-layout.js'
 import { RULES_BINDS_HOME } from './rules-binds.js'
 import { SETTINGS_HOME } from './settings.js'
 import { STARTUP_HOME } from './startup.js'
@@ -33,4 +34,5 @@ export const HOME_PARTS: Record<string, HomePart> = {
   'text-patterns': TEXT_PATTERNS_HOME,
   ci: CI_HOME,
   'rules-binds': RULES_BINDS_HOME,
+  'env-layout': ENV_LAYOUT_HOME,
 }
