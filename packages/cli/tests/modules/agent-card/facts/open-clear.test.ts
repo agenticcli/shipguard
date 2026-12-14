@@ -23,6 +23,11 @@ const CANNOT_PLANT: Record<string, string> = {
   'history.server-never-called': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
   'history.skill-never-used': 'read only after a separate session-history yes; planted bad and good in tests/e2e/agents-history.test.ts',
   'trust.env-file-sets-codex-home': 'needs the names inside an env file, and an env file is never opened',
+  'hook.managed-hooks-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'perm.managed-rules-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'net.managed-domains-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'sandbox.managed-excluded-commands-only': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
+  'key.force-login-method': 'read from the managed settings file, which lives outside the folders a test can plant; the table sample covers it',
 }
 
 /** Keys read from file modes: nothing is read on Windows. */

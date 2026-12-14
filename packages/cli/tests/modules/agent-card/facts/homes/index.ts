@@ -8,6 +8,7 @@ import type { Files } from '../helpers.js'
 import { CI_HOME } from './ci.js'
 import { HOOKS_SKILLS_HOME } from './hooks-skills.js'
 import { INSTALL_HOME } from './install.js'
+import { JANUARY_HOME } from './january.js'
 import { MCP_HOME } from './mcp.js'
 import { PLUGIN_CACHE_HOME } from './plugin-cache.js'
 import { PLUGINS_KEYS_HOME } from './plugins-keys.js'
@@ -31,6 +32,7 @@ export interface HomePart {
 export const HOME_PARTS: Record<string, HomePart> = {
   // First on purpose: it plants a top-level Codex setting, which must come before the other parts' tables.
   'env-layout': ENV_LAYOUT_HOME,
+  january: JANUARY_HOME,
   mcp: MCP_HOME,
   'hooks-skills': HOOKS_SKILLS_HOME,
   settings: SETTINGS_HOME,

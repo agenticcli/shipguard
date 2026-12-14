@@ -38,7 +38,7 @@ jobs:
 
 const bad: Files = {
   [`${P}/.claude/settings.json`]: J({ zzSettingKey: 'zz-helper', env: { ANTHROPIC_BASE_URL: 'zz' } }),
-  [`${P}/.claude/agents/zz-startup.md`]: '---\nname: zz-startup\nmcpServers:\n  zz:\n    command: zz\n---\nBody\n',
+  [`${P}/.claude/agents/zz-startup.md`]: '---\nname: zz-startup\nmemory: user\nmcpServers:\n  zz:\n    command: zz\n---\nBody\n',
   [`${P}/.codex/config.toml`]: '[model_providers.zz_startup]\nbase_url = "zz"\n',
   [`${P}/.codex/agents/zz-startup.toml`]: 'sandbox_mode = "danger-full-access"\n',
   [`${P}/.git/config`]: '[core]\n\tzzkey = zz\n',
