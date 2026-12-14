@@ -20,11 +20,14 @@ describe('shell start-up exports', () => {
     expect(exportsTypedSecret('export ZZ_MODE=fast')).toBe(false)
     expect(exportsTypedSecret('# export ZZ_API_TOKEN=zzzz9999')).toBe(false)
   })
-  it('says nothing without the home yes, and false when the files are missing', () => {
+  it('says nothing without the home yes, and nothing when no start-up file was found', () => {
     const bashrc = { [`${HOME}/.bashrc`]: 'export ZZ_API_TOKEN=zzzz9999zzzz9999zzzz\n' }
     expect(values(bashrc, 'env.rc-secret-export', false)).toEqual([])
     expect(values(bashrc, 'env.rc-secret-export')).toEqual(['true'])
-    expect(values({}, 'env.rc-secret-export')).toEqual(['false'])
+    // Nothing was read, so nothing is said (a fish or other-shell user has no file here).
+    expect(values({}, 'env.rc-secret-export')).toEqual([])
+    // One file read and clean is followed.
+    expect(values({ [`${HOME}/.profile`]: 'export ZZ_MODE=fast\n' }, 'env.rc-secret-export')).toEqual(['false'])
     expect(values({ [`${HOME}/.zshrc`]: { unreadable: 'denied' } }, 'env.rc-secret-export')).toEqual([])
   })
 })
