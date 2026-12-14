@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAgents } from '../../../src/commands/agents.js'
-import { gatherReach, projectAdds, projectPlugins, scanAgentBlock } from '../../../src/modules/agent-card/reach-input.js'
-import { orderScanOutput, printable } from '../../../src/modules/agent-card/screen.js'
+import { gatherReach, projectAdds, projectPlugins } from '../../../src/modules/agent-card/reach-input.js'
+import { printable } from '../../../src/modules/agent-card/screen.js'
 import { fsReader } from '../../../src/modules/agent-card/reader.js'
 import { validateAgentReach } from './schema-check.js'
 
@@ -55,19 +55,6 @@ describe('agents wiring', () => {
     const out = await runAgents({ whatItReads: true }, {})
     expect(out.lines.join('\n')).toContain('never opens a file')
     expect(out.gathered).toBeNull()
-  })
-
-  it('the scan block prints above the result, and is empty for a project that adds nothing', async () => {
-    const block = await scanAgentBlock(proj, home, { stored: () => false })
-    expect(block.length).toBeGreaterThan(0)
-    const lines = orderScanOutput({ header: [], block, result: ['RESULT'] })
-    expect(lines.indexOf('RESULT')).toBeGreaterThan(lines.findIndex((l) => l.includes('AGENT SETUP')))
-    const empty = mkdtempSync(join(tmpdir(), 'reach-empty-'))
-    try {
-      expect(await scanAgentBlock(empty, home, { stored: () => false })).toEqual([])
-    } finally {
-      rmSync(empty, { recursive: true, force: true })
-    }
   })
 })
 
@@ -135,22 +122,20 @@ describe('plugins the project switches on', () => {
     expect(projectPlugins(fsReader, proj)).toEqual({ state: 'enabled', count: 1, names: [] })
   })
 
-  it('the agents screen and the scan block say they were not read, never "adds no"', async () => {
+  it('the agents screen says they were not read, never "adds no"', async () => {
     rmSync(join(proj, '.mcp.json'))
     put('settings.json', JSON.stringify({ enabledPlugins: { 'acme-tools@acme': true } }))
-    const block = (await scanAgentBlock(proj, home, { stored: () => false })).join('\n')
-    expect(block).toContain('acme-tools@acme')
-    expect(block).not.toContain('adds no tool servers or hooks')
     const out = await runAgents({}, { projectDir: proj, homeDir: home, consent: async () => false, lockDir: join(root, 'lock') })
     expect(out.lines.join('\n')).not.toContain('adds no tool servers or hooks')
   })
 
-  it('a project with only plugins still gets the scan block', async () => {
+  it('a project with only plugins still has its plugins read', async () => {
     const only = mkdtempSync(join(tmpdir(), 'reach-plugins-'))
     try {
       mkdirSync(join(only, '.claude'), { recursive: true })
       writeFileSync(join(only, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'a@b': true } }))
-      expect((await scanAgentBlock(only, home, { stored: () => false })).length).toBeGreaterThan(0)
+      const g = await gatherReach({ projectDir: only, homeDir: home, consent: async () => false })
+      expect(g.project.plugins.state).toBe('enabled')
     } finally {
       rmSync(only, { recursive: true, force: true })
     }
@@ -173,9 +158,8 @@ describe('what the project adds: unreadable is "not judged", never zero', () => 
     })
     try {
       expect(projectAdds(fsReader, t.dir)).toEqual({ servers: 0, hooks: 0, notJudged: ['.mcp.json', '.claude/settings.json'] })
-      const block = (await scanAgentBlock(t.dir, home, { stored: () => false })).join('\n')
-      expect(block).not.toContain('adds no tool servers or hooks')
-      expect(block.replace(/\s+/g, ' ')).toContain('Not judged, because a file could not be read or is not understood: .mcp.json, .claude/settings.json')
+      const g = await gatherReach({ projectDir: t.dir, homeDir: home, consent: async () => false })
+      expect(g.project.notJudged).toEqual(['.mcp.json', '.claude/settings.json'])
     } finally {
       t.done()
     }

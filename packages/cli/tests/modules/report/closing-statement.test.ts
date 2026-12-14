@@ -1,6 +1,6 @@
-/** The layered-defense statement is shown whole, in the same words, on every screen form and in the findings file. */
+/** The layered-defense statement is shown whole, in the same words, in the plain block and in the findings file. */
 import { describe, expect, it } from 'vitest'
-import { buildReport, renderReport, renderSquares, reportJson, SCREEN_CLOSING, type SquaresOptions } from '../../../src/modules/report/index.js'
+import { buildReport, renderReport, reportJson, SCREEN_CLOSING } from '../../../src/modules/report/index.js'
 import { LAYERED_DEFENSE_STATEMENT } from '../../../src/modules/report/constants.js'
 import { agent, base, keyFile } from './fixtures.js'
 
@@ -16,25 +16,9 @@ const report = () =>
     options: { version: '0.16.0' },
   }))
 
-const opts = (over: Partial<SquaresOptions> = {}): SquaresOptions => ({
-  columns: 100, rows: 30, color: false, unicode: true, tier: 'free', found: [{ kind: 'key files', project: 1, user: null }],
-  header: { agents: ['Claude Code'], project: '~/code/demo', when: '13 Dec 09:12' }, ...over,
-})
-
 describe('the layered-defense statement', () => {
   it('the constant is the owner sentence, word for word', () => {
     expect(LAYERED_DEFENSE_STATEMENT).toBe(SENTENCE)
-  })
-
-  it.each([[120, 30], [100, 30], [80, 24]])('the Squares screen at %i columns carries the whole sentence', (columns, rows) => {
-    const lines = renderSquares(report(), opts({ columns, rows }))
-    expect(lines.length).toBeLessThanOrEqual(rows)
-    expect(flat(lines)).toContain(SENTENCE)
-    for (const l of lines) expect(Array.from(stripColor(l)).length).toBeLessThanOrEqual(columns)
-  })
-
-  it('at 100 columns the sentence is one row', () => {
-    expect(renderSquares(report(), opts()).map(stripColor)).toContain(` ${SENTENCE}`)
   })
 
   it('the plain block carries the whole sentence in at most 4 rows of 46 columns', () => {

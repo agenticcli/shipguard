@@ -28,9 +28,8 @@ import { agentPackages } from './facts/packages.js'
 import { approvalFacts } from './facts/approval.js'
 import { fsReader } from './reader.js'
 import { cachedReader } from './read-cache.js'
-import { agentLabel, renderAgentSetupBlock, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
+import { agentLabel, type AgentReach, type ProjectSetup, type ReachFacts } from './screen.js'
 import type { LocalFacts, PlainFact } from '../fact-rows/engine.js'
-import { hasConsent } from '../consent.js'
 import { readHistory } from '../chat-logs/history.js'
 import { historyFacts, usedVsGranted, type UsedVsGrantedJson } from '../chat-logs/facts.js'
 import { logger } from '../../utils/logger.js'
@@ -673,23 +672,5 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
         agentFacts: plainFacts,
         agentPackages: agentPkgs,
       }, changes, setupState),
-  }
-}
-
-/**
- * The lines the scan prints above its result: the project agent block, or nothing when this project adds nothing for an
- * agent to use. No question is asked during a scan: the home folder is read only when a stored yes exists.
- * Any failure returns no lines and is logged; a scan never fails because of this block.
- */
-export async function scanAgentBlock(projectDir: string, homeDir: string, deps: { stored?: () => boolean; reader?: ReachReader } = {}): Promise<string[]> {
-  try {
-    const stored = deps.stored ?? (() => hasConsent('agent-reach-read'))
-    const g = await gatherReach({ projectDir, homeDir, consent: async () => stored(), ...(deps.reader ? { reader: deps.reader } : {}) })
-    const p = g.project
-    if (p.allowRules.total === 0 && p.projectAdds.servers === 0 && p.projectAdds.hooks === 0 && p.plugins.state === 'none' && p.notJudged.length === 0) return []
-    return renderAgentSetupBlock(p)
-  } catch (err) {
-    logger.warn(`agent setup block skipped: ${(err as Error).message}`)
-    return []
   }
 }

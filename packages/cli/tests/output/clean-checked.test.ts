@@ -4,11 +4,9 @@
  */
 import { afterAll, describe, expect, it } from 'vitest'
 import { cleanChecked, type CleanCheckedInput } from '../../src/core/rules-ran.js'
-import { renderScanScreen } from '../../src/core/render.js'
 import { passText, type GateTextContext, type ScanSummary } from '../../src/core/gate-text.js'
 import { parseScanJson } from '../../src/core/gate-scan.js'
 import { ENV_KEY_LINE, cleanupTrees, mkTree, runCli } from '../helpers/cli-fixture.js'
-import { finding, result } from './_fixtures.js'
 
 afterAll(cleanupTrees)
 
@@ -45,27 +43,7 @@ describe('cleanChecked', () => {
   })
 })
 
-const base = { elapsedMs: 200, strict: false, generalRuleCount: 33 }
 const checked = { line: 'checked: keys, env files, webhooks, routes, agent setup', passedLine: '41 rules passed; webhook and route checks found nothing' }
-
-describe('the screen', () => {
-  it('prints both lines under the verdict on a clean result', () => {
-    const lines = renderScanScreen({ ...base, result: result([]), checked }).split('\n')
-    expect(lines[0]).toMatch(/^SAFE TO SHIP/)
-    expect(lines).toContain(checked.line)
-    expect(lines[lines.indexOf(checked.line) + 1]).toBe(checked.passedLine)
-  })
-
-  it('prints nothing when there are findings, even if a caller hands the lines in', () => {
-    const out = renderScanScreen({ ...base, result: result([finding({ blocking: false, severity: 'low' })]), checked })
-    expect(out).not.toContain('rules passed')
-    expect(out).not.toContain('checked:')
-  })
-
-  it('without the lines the screen is what it was', () => {
-    expect(renderScanScreen({ ...base, result: result([]), checked: undefined })).not.toContain('checked:')
-  })
-})
 
 describe('the hook text', () => {
   const ctx: GateTextContext = {

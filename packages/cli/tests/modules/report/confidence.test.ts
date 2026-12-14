@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { buildReport, renderReport, renderSquares, type Report } from '../../../src/modules/report/index.js'
+import { buildReport, renderReport, type Report } from '../../../src/modules/report/index.js'
 import { confidenceOf, confidenceText, levelOf, wilsonPercent } from '../../../src/modules/report/confidence.js'
 import { parseLevels, SHIPPED_LEVELS } from '../../../src/modules/report/levels.js'
 import { validateRow } from '../../../src/modules/fact-rows/rows.js'
@@ -193,18 +193,6 @@ describe('the screen', () => {
   it('the plain block shows "medium (not yet measured)" with no number', () => {
     const text = renderReport(buildReport(freeInput()), { columns: 46 }).join('\n')
     expect(text).toContain('medium (not yet measured)')
-  })
-  it('the wide screen shows both forms', () => {
-    const opts = { columns: 100, rows: 30, color: false, unicode: false, tier: 'free' as const }
-    expect(renderSquares(measured(), opts).join('\n')).toContain('high 79%')
-    expect(renderSquares(buildReport(freeInput()), opts).join('\n')).toContain('medium (not yet measured)')
-  })
-  it('a low served row is listed on the screen and the screen says it is not counted', () => {
-    const r = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { area: 'sandbox', confidence: 30, title: 'A made-up low row' })], clear: [], skipped: [], ignored: 0 } }))
-    const wide = renderSquares(r, { columns: 100, rows: 30, color: false, unicode: false, tier: 'pro' }).join('\n')
-    expect(wide).toContain('A made-up low row')
-    expect(wide).toContain('low 30%')
-    expect(wide).toMatch(/not counted/)
   })
   it('the findings file carries the word, the number when there is one, and no 100 and no measured label for an unmeasured one', () => {
     const json = JSON.stringify(buildReport(freeInput()))

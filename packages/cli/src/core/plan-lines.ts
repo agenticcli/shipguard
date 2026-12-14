@@ -210,26 +210,6 @@ export interface ScreenPitch {
 const NONE_SHOWN: ScreenPitch = { kind: null, lines: [], mark: false }
 
 /**
- * The Free-to-Pro line for a TERMINAL scan (moment 1). One of: gap line (clean scan with a verified offer for this
- * stack), pointer (no data yet), coverage line (blocking scan; number-free). Never in quiet, CI, a hook, safe mode,
- * when muted, for a paying account, or when the scan is incomplete.
- */
-export function screenPitch(i: ScreenPitchInput): ScreenPitch {
-  if (!i.terminal || i.quiet || i.ci || i.hookOrGate || i.safeMode || i.muted || !i.screenDue || !i.scanComplete) return NONE_SHOWN
-  // Compute the recommendation WITHOUT the per-channel suppressions (checked above) and without the blocking one
-  // (a blocking scan gets the coverage line instead of the gap line).
-  const rec = decideRecommendation({ ...i, blocking: false, recentlyShown: false })
-  if (rec.kind === null) return NONE_SHOWN
-  if (i.blocking) {
-    return { kind: 'coverage', lines: [coverageSentence(i.plan, i.detected, i.agentFiles)], mark: true }
-  }
-  if (rec.kind === 'coverage') {
-    return { kind: 'pointer', lines: [`${agentSetupSentence(i.plan, i.detected, i.agentFiles)} Details (no login, no code sent): shipguard upgrade`], mark: true }
-  }
-  return { kind: 'gap', lines: gapLines(i.plan, i.detected, false, i.agentFiles), mark: true }
-}
-
-/**
  * The weekly Free footer: agent setup is not checked here, and Pro does it. `firstLineOnly` is the gate form (clean pass, read from the
  * cache, no offer text). The count of agent config files is local (nothing sent); without it the line says no number.
  */
@@ -375,18 +355,6 @@ export function ruleMarker(plan: PlanBlock): string {
   return `[${nameOr(plan.server?.label ?? null, 'rulebook')} rule]`
 }
 
-/** Receipt block. Prints nothing when extraRules is 0 (and must then not be marked as shown). */
-export function receiptLines(receipt: Receipt, plan: PlanBlock): string[] {
-  if (receipt.extraRules <= 0) return []
-  const label = plan.server?.label ?? null
-  const head = label ? `${label} rules ran here (first ${label} scan on this machine):` : 'Rulebook rules ran here (first rulebook scan on this machine):'
-  const where = receipt.extraAreas.length > 0 ? `, in: ${receipt.extraAreas.join(', ')}` : ''
-  const found = receipt.extraFindings > 0
-    ? `Findings from them: ${receipt.extraFindings} (marked ${ruleMarker(plan)} above).`
-    : 'Findings from them: none. Those checks ran and nothing matched.'
-  return [head, `  ${receipt.extraRules} additional rules ran beyond the built-in general rules${where}`, `  ${found}`]
-}
-
 export interface ReceiptNote { relay: boolean; reason: 'NO_RECEIPT' | 'RECENTLY_SHOWN' | 'QUIET_CONTEXT' | null; sentence?: string }
 /** `receiptNote` for `--json`: once per account, only when extra rules ran on a complete rulebook run. */
 export function receiptNote(r: { receipt: Receipt | null; plan: PlanBlock; quietContext: boolean; jsonDue: boolean }): ReceiptNote {
@@ -404,28 +372,8 @@ export function receiptNote(r: { receipt: Receipt | null; plan: PlanBlock; quiet
 }
 
 // ---------------------------------------------------------------------------
-// Moment 6: "rulebook scans left this month" and the trial lines (screen, after the result)
+// The overlap check (which rulebook findings the general rules did not also report)
 // ---------------------------------------------------------------------------
-
-/** A display sanity bound on the server's number, not a plan fact: anything larger or fractional is not printed. */
-const MAX_SCANS_SHOWN = 999_999_999
-
-/**
- * "Rulebook scans left this month: N". N is the server's own count from the rulebook reply that this scan just made
- * (`X-Credits-Remaining`); the CLI never counts, adds or subtracts. Printed for an account with a plan, and only
- * when a rulebook reply carried a usable number: a run that made no rulebook call (a hook, the install guard, the
- * edit-time check, `status --week`) has no number and prints nothing, so these runs never move or repeat it.
- * At 0 the server's own limit wording (already through safe-text) follows on the same line.
- */
-export function scansLeftLine(i: { remaining: number | null | undefined; accountStatus: AccountStatus | null; plan: PlanBlock }): string | null {
-  const n = i.remaining
-  if (n === null || n === undefined || !Number.isInteger(n) || n < 0 || n > MAX_SCANS_SHOWN) return null
-  if (!hasPaidPlan(i.accountStatus)) return null
-  const date = formatDate(i.plan.server?.usage?.resetsAt)
-  const head = `Rulebook scans left this month: ${n}${date ? ` (resets ${date})` : ''}.`
-  const limit = n === 0 ? i.plan.server?.limit?.text : undefined
-  return limit ? `${head} ${endSentence(limit)}` : head
-}
 
 /** One finding as the overlap check sees it. A missing line (a file-level finding) counts as line 0. */
 export interface OverlapFinding { id: string; file: string; line?: number | null; suppressed?: boolean }
@@ -448,21 +396,6 @@ export function overlapCheck(findings: readonly OverlapFinding[], rulebookIds: R
   const general = new Set(live.filter((f) => !rulebookIds.has(f.id)).map(key))
   const rulebook = live.filter((f) => rulebookIds.has(f.id))
   return { rulebook: rulebook.length, proOnly: rulebook.filter((f) => !general.has(key(f))).length }
-}
-
-/**
- * Trial lines: only for an account the server says is trialing, only on a complete rulebook run (never a fallback or a
- * partial one), and only from the overlap check above. The words around the numbers are the CLI's; the account state
- * and the plan name are the server's.
- */
-export function trialLines(i: { accountStatus: AccountStatus | null; rulebookRan: boolean; fallbackActive: boolean; overlap: Overlap | null; plan: PlanBlock }): string[] {
-  if (i.accountStatus !== 'trialing' || !i.rulebookRan || i.fallbackActive || i.overlap === null) return []
-  const name = nameOr(i.plan.server?.label ?? null, 'full')
-  const n = i.overlap.proOnly
-  if (n > 0) {
-    return [`Trial: ${n} of the findings above ${n === 1 ? 'comes' : 'come'} only from ${name} rulebook rules; the general rules did not report ${n === 1 ? 'it' : 'them'}.`]
-  }
-  return [`Trial: the ${name} rulebook ran and found nothing the general rules had not already reported.`]
 }
 
 // ---------------------------------------------------------------------------
