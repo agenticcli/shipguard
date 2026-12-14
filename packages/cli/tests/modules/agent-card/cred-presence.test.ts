@@ -32,6 +32,7 @@ import {
   checkHomeKeyFiles,
   checkProjectKeyFiles,
   collectKeyFilePresence,
+  isEnvOrKeyPath,
   notFollowedFolders,
   whatItReadsLines,
   type KeyFilePresence,
@@ -159,6 +160,19 @@ describe('mixed modes, symlinked folder, socket', () => {
     checkProjectKeyFiles(project)
     const used = new Set(seen.map((s) => s.fn))
     expect([...used]).toEqual(['lstatSync'])
+  })
+})
+
+describe('a project path that is an env file or a key file by name', () => {
+  it('any .env name, private key suffixes, ssh key names and the listed key files are matched, in any letter case and folder', () => {
+    for (const p of ['.env', '.env.local', '.env.production', '.envrc', '.ENV.Local', 'app/.env.staging', 'tools/.env.local.js', 'keys/server.pem', 'KEYS/Tls.KEY', 'a/b.p12', 'a/b.pfx', 'a/b.ppk', 'a/b.jks', 'a/b.keystore', 'id_ed25519', 'keys/id_rsa.py', '.aws/credentials', 'x/.ssh/id_rsa', '.aws/sso/cache/tool.js', 'app/.gnupg/tool.py', '.npmrc', '.config/gcloud/tool.js']) {
+      expect(isEnvOrKeyPath(p), p).toBe(true)
+    }
+  })
+  it('ordinary files are not matched, including names that only contain "env" or "key"', () => {
+    for (const p of ['src/server.js', 'tools/zz-server.js', 'environment.js', 'dev.env.js', 'monkey.py', 'keyboard.ts', 'srv/server.js', '.claude/hooks/gate.sh', 'config/settings.json']) {
+      expect(isEnvOrKeyPath(p), p).toBe(false)
+    }
   })
 })
 

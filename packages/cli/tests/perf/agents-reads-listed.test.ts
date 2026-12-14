@@ -110,8 +110,11 @@ beforeAll(() => {
   put(join(project, '.claude', 'agents', 'a.md'), '---\nname: a\n---\nmade up\n')
   put(join(project, '.claude', 'skills', 's', 'SKILL.md'), '---\nname: s\n---\nmade up\n')
   put(join(project, '.claude', 'commands', 'c.md'), 'made up\n')
-  put(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { demo: { command: 'npx', args: ['made-up-server@1.2.3'] }, local: { command: 'node', args: ['srv/server.js'] } } }))
+  put(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { demo: { command: 'npx', args: ['made-up-server@1.2.3'] }, local: { command: 'node', args: ['srv/server.js'] }, envsrv: { command: 'node', args: ['.env.local.js'] }, keysrv: { command: 'node', args: ['keys/id_rsa.py'] } } }))
   put(join(project, 'srv', 'server.js'), "server.tool('made-up', 'Lists the files in a folder', {}, async () => ({}))\n")
+  // Launch lines that name an env file or a key file: the files are planted, and must never be opened.
+  put(join(project, '.env.local.js'), "server.tool('made-up-env', 'Made up text', {}, async () => ({}))\n")
+  put(join(project, 'keys', 'id_rsa.py'), '"""made up key file text"""\n')
   put(join(project, '.codex', 'config.toml'), 'approval_policy = "on-request"\n')
   put(join(project, '.codex', 'hooks.json'))
   put(join(project, '.codex', 'rules', 'default.rules'), 'prefix_rule(pattern = ["ls"], decision = "allow")\n')
@@ -256,7 +259,7 @@ const isFolder = (abs: string): boolean => {
 }
 
 /** Every opened path that is a made-up env file or key file: there must be none. */
-const keyFilesOpened = (): string[] => [...trace.opened].filter((p) => /\/(\.env[^/]*|id_ed25519|credentials|auth\.json|\.npmrc)$/.test(p) && !p.endsWith('/node_modules/auth.json'))
+const keyFilesOpened = (): string[] => [...trace.opened].filter((p) => /\/(\.env[^/]*|id_(?:rsa|ed25519)[^/]*|[^/]*\.pem|credentials|auth\.json|\.npmrc)$/.test(p) && !p.endsWith('/node_modules/auth.json'))
 
 /** Every traced path must be covered by a listed entry of the right kind; returns what is not. */
 interface Writes { has(abs: string): boolean; alsoWritten(abs: string): boolean }

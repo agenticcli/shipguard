@@ -75,6 +75,24 @@ export const KEY_FILE_PATHS: readonly KeyFileEntry[] = [
   project('npm', '.npmrc'),
 ]
 
+const KEY_SUFFIX = /\.(?:pem|key|p12|pfx|ppk|jks|keystore)$/
+const SSH_KEY_NAME = /^id_(?:rsa|dsa|ecdsa|ed25519)/
+
+/**
+ * A project path (written with `/`, relative to the project) that is an env file or a key file by name: any `.env*` name,
+ * private key suffixes, ssh key names, and the listed key files and folders. Pure: a name check, nothing is touched.
+ * Every reader that opens a file a person's config names must skip such a path and say "not checked".
+ */
+export function isEnvOrKeyPath(rel: string): boolean {
+  const lower = rel.toLowerCase()
+  const base = lower.split('/').pop() ?? ''
+  if (base.startsWith('.env') || KEY_SUFFIX.test(base) || SSH_KEY_NAME.test(base)) return true
+  return KEY_FILE_PATHS.some((e) => {
+    const p = e.rel.toLowerCase()
+    return e.kind === 'directory' ? lower.startsWith(`${p}/`) || lower.includes(`/${p}/`) : lower === p || lower.endsWith(`/${p}`)
+  })
+}
+
 export type PresenceType = 'file' | 'directory' | 'socket' | 'symlink' | 'other'
 
 /** One row per listed path. Never contains file contents. */

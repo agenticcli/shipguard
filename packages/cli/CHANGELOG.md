@@ -11,6 +11,7 @@
 - Added: more checks on skills and instruction files (hidden blocks, key-path reads, sending data out, unpinned scripts, wording that claims authority or tells the agent to fetch and run, and files an agent can write), on CI files that run the agent, on broad Codex allow rules and on servers bound to every network interface, on environment setup (example file, secret manager config, same name with a different value in two layers, secrets typed into shell start files), and on plugin auto-update settings. Environment files are still never opened.
 - Changed: the look-back (`--week`) and the used-versus-allowed history now share one session reader and one question. You are asked once per run, with the same rules for both: terminal only, a stored yes counts, and a coding agent, `--json` and a pipe never ask. `--what-it-reads` lists every new path.
 - Changed: `agents --json` has a `usedVsGranted` block that says whether the history was read, and why not when it was not.
+- Fixed: a tool server launch line that names an env file or a key file (any `.env` name, a private key file, a listed key file) is never opened for its tool descriptions; those checks read "not checked".
 
 ## 0.16.1 - 2026-12-14
 
