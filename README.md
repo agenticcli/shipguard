@@ -107,7 +107,7 @@ Add this step to a GitHub Actions job. It scans the whole checkout and fails the
 - uses: actions/setup-node@v4
   with:
     node-version: 20
-- run: npx --yes @agenticcli/shipguard@0.16.1 scan --json --strict
+- run: npx --yes @agenticcli/shipguard@0.16.2 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes a similar workflow (it uses Node 22). `shipguard hook` also installs a git hook, and `shipguard hook --target claude` adds a Claude Code hook. Setup for GitLab, Claude Code, Codex and Cursor is in [CI and agent setup](docs/ci-setup.md).
@@ -124,7 +124,7 @@ repos:
       - id: shipguard
 ```
 
-The hook runs `npx -y @agenticcli/shipguard@0.16.1 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
+The hook runs `npx -y @agenticcli/shipguard@0.16.2 scan --strict` on the whole project and fails the commit when ShipGuard blocks. Test it with `pre-commit run shipguard --all-files`. See [pre-commit hooks](https://pre-commit.com/#new-hooks).
 
 ## FAQ
 

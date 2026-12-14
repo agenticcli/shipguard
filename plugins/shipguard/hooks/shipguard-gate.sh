@@ -12,7 +12,7 @@
 #     pinned package; if that cannot run, they block. A push disguised without the word push is only caught with the CLI installed.
 #  4. The gate itself reads the command and the folder from the hook JSON on stdin and decides what to scan.
 
-PIN='@agenticcli/shipguard@0.16.1'   # bump together with both SKILL.md and both READMEs
+PIN='@agenticcli/shipguard@0.16.2'   # bump together with both SKILL.md and both READMEs
 DEADLINE=150                         # seconds for everything below; the hooks.json timeout is 180
 case "$0" in */*) HERE=${0%/*} ;; *) HERE=. ;; esac   # the hooks folder (sh is started as: sh <path>/shipguard-gate.sh)
 HERE=$(cd "$HERE" 2>/dev/null && pwd)                  # absolute, because the script changes folder later
