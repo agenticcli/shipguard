@@ -11,7 +11,7 @@ import {
 import { detectAgent } from '../core/telemetry.js'
 import { agentReachConsent, consentRefusedLine } from '../modules/agent-card/cred-presence.js'
 import { hasConsent, hasDeclined, recordConsent } from '../modules/consent.js'
-import { freeUsedVsGranted, historyNote } from '../modules/chat-logs/facts.js'
+import { freeUsedVsGranted, historyNote, usedVsGrantedForDisk } from '../modules/chat-logs/facts.js'
 import { allReadJson, allReadLines, FINDINGS_FILE } from '../modules/agent-card/read-paths.js'
 import type { ReachReader } from '../modules/agent-card/axes.js'
 import { gatherReach, type Gathered } from '../modules/agent-card/reach-input.js'
@@ -262,7 +262,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
   // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
   // Run from the home folder itself there is no project: nothing is written there (no `.shipguard` folder in the home folder).
-  const notWritten = g.noProject ? NO_PROJECT_LINE : writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)), ...(week !== null ? { lookBack: lookBackForDisk(week.lookBack) } : {}) })
+  const notWritten = g.noProject ? NO_PROJECT_LINE : writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)), usedVsGranted: usedVsGrantedForDisk(g.usedVsGranted), ...(week !== null ? { lookBack: lookBackForDisk(week.lookBack) } : {}) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)

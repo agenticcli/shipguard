@@ -146,10 +146,17 @@ export function freeUsedVsGranted(u: UsedVsGrantedJson): UsedVsGrantedFreeJson |
   }
 }
 
+/** What the findings file keeps of the used versus granted block: counts only, no rule, server or skill name. */
+export function usedVsGrantedForDisk(u: UsedVsGrantedJson): unknown {
+  if (!u.read) return u
+  const counts = (g: GrantUse): { granted: number; neverUsed: number; judged: boolean } => ({ granted: g.granted, neverUsed: g.neverUsed.length, judged: g.judged })
+  return { read: true, sessions: u.sessions, complete: u.complete, unreadable: u.unreadable, allowRules: counts(u.allowRules), servers: counts(u.servers), skills: counts(u.skills) }
+}
+
 /** One plain line for the screen: counts only. A Free run (`pro` false) names no detail and says how to get it. */
 export function historyNote(u: UsedVsGranted, pro = true): string {
   const never = u.allowRules.neverUsed.length + u.servers.neverUsed.length + u.skills.neverUsed.length
-  const parts = [`Session history: ${u.sessions} session${u.sessions === 1 ? '' : 's'} read (${pro ? 'names and counts only' : 'counts only'}; nothing kept or sent).`]
+  const parts = [`Session history: ${u.sessions} session${u.sessions === 1 ? '' : 's'} read (${pro ? 'names and counts shown here' : 'counts only'}; only counts are kept in the findings file, nothing is sent).`]
   if (!u.complete) parts.push(`${u.unreadable > 0 ? `${u.unreadable} history file${u.unreadable === 1 ? '' : 's'} could not be read` : 'The history was too large to read in full'}, so nothing is called never used.`)
   else if (u.sessions < MIN_SESSIONS) parts.push(`Fewer than ${MIN_SESSIONS} sessions read: granted but never used is not checked.`)
   else parts.push(`Granted but never used: ${u.allowRules.neverUsed.length} allow rules, ${u.servers.neverUsed.length} tool servers, ${u.skills.neverUsed.length} skills${never > 0 ? (pro ? ' (names in --json)' : `. Pro shows the details: ${UPGRADE_COMMAND}`) : ''}.`)
