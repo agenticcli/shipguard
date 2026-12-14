@@ -94,6 +94,26 @@ describe('the Squares screen on a terminal', () => {
     expect(accountLines(lines)).toEqual([' Pro plan · 10 of 1000 scans used this month'])
   })
 
+  it('signed in on Pro with the two scan numbers in the signed plan document: shown as used/allowance, in the screen and in the JSON', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const rows: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month', { used: 10, allowance: 1000 }) }
+    const { lines } = await runInProcess(sb, { screen: WIDE, rows })
+    expect(accountLines(lines)).toEqual([' Pro plan · 10/1000 rulebook scans used this month'])
+    const asJson = await runInProcess(sb, { json: true, rows })
+    expect((asJson.json as { account: unknown }).account).toEqual({ signedIn: true, plan: 'pro', scansUsed: 10, scansAllowance: 1000 })
+  })
+
+  it('numbers from the server only: another allowance is printed as sent, and missing numbers keep the usage sentence', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const other: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead(undefined, { used: 3, allowance: 7 }) }
+    expect(accountLines((await runInProcess(sb, { screen: WIDE, rows: other })).lines)).toEqual([' Pro plan · 3/7 rulebook scans used this month'])
+    const none: RowsDeps = { ...servedRows(DEMO_ROWS).deps, cachedPlan: async () => proPlanRead('10 of 1000 scans used this month') }
+    const j = (await runInProcess(sb, { json: true, rows: none })).json as { account: Record<string, unknown> }
+    expect(j.account).toEqual({ signedIn: true, plan: 'pro' })
+  })
+
   it('signed in, rows not loaded, plan not known: treated as Free: the Free report and one "could not be verified" line', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)

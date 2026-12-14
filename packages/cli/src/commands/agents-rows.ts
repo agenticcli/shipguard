@@ -118,8 +118,8 @@ async function defaultCachedPlan(): Promise<PlanRead | null> {
  * Who is running this: signed out, signed in on Free, signed in on Pro, or signed in with a plan that is not known.
  * The plan comes from the signed plan document (the reply of this run, else the verified cache) and never from a guess:
  * rows that loaded mean Pro; otherwise the document's own account status decides; a refusal for no active plan means Free.
- * The plan name and the usage sentence are the server's own words. Used/allowance numbers are passed only when the server
- * sends them as numbers (it sends a percent and a sentence today, so they are left out). No email, id or key is read.
+ * The plan name and the usage sentence are the server's own words. Used/allowance numbers are passed only when the signed
+ * document carries both as whole numbers; else the usage sentence stays. No email, id or key is read.
  */
 export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, homeDir?: string): Promise<AccountView> {
   if (!(deps.signedIn ?? (() => defaultSignedIn(homeDir)))()) return { signedIn: false, plan: null }
@@ -137,5 +137,7 @@ export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, h
     plan,
     ...(server?.label ? { planName: server.label } : {}),
     ...(server?.usage?.text ? { usageText: server.usage.text } : {}),
+    // The two whole numbers, only when the signed document carried both (plan.ts keeps them as a pair or not at all).
+    ...(server?.usage?.used !== undefined && server.usage.allowance !== undefined ? { scansUsed: server.usage.used, scansAllowance: server.usage.allowance } : {}),
   }
 }

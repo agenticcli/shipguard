@@ -91,13 +91,13 @@ export async function runInProcess(sb: Sandbox, o: InProcOptions = {}): Promise<
 }
 
 /** A cached signed plan document for a Pro account (the real shape: a percent and a sentence), for rows that failed to load. */
-export const proPlanRead = (usageText?: string): PlanRead => ({
+export const proPlanRead = (usageText?: string, counts?: { used: number; allowance: number }): PlanRead => ({
   token: null, live: false,
   block: {
     status: 'cached', reason: null, command: 'shipguard status', link: null,
     server: {
       fetchedAt: '2026-12-14T09:00:00.000Z', validUntil: '2026-12-15T09:00:00.000Z', label: 'Pro', account: { status: 'active', text: null },
-      usage: usageText === undefined ? null : { percent: 1, state: 'ok', resetsAt: null, text: usageText, counted: true },
+      usage: usageText === undefined && counts === undefined ? null : { percent: 1, state: 'ok', resetsAt: null, text: usageText ?? null, counted: true, ...(counts ?? {}) },
       limit: null, capabilities: null, refreshAfter: null, updateNotice: null, proAdds: null, offer: null,
     },
   },
