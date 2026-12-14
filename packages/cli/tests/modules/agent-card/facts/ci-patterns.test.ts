@@ -21,11 +21,28 @@ describe('lines', () => {
     expect(Date.now() - t0).toBeLessThan(1500)
     expect(out.length).toBeGreaterThan(0)
   })
-  it('caps one joined line: a longer run is split, nothing is dropped, and a command after it is still seen', () => {
+  it('one joined line is never split at any size a reader hands over: a command after a long continued run is still on the same line', () => {
     const out = logicalLines('x \\\n'.repeat(20000) + 'claude --dangerously-skip-permissions')
-    expect(out.every((l) => l.length <= 8192 + 8)).toBe(true)
+    expect(out).toHaveLength(1)
+    expect(out[0]!.includes('claude --dangerously-skip-permissions')).toBe(true)
+  })
+  it('a skip flag after more than 8 KB of padding on the same joined line is found, for any padding size the reader can hand over', () => {
+    for (const pad of [8192, 8192 * 4, 256 * 1024]) {
+      const filler = ' \\\n'.repeat(Math.ceil(pad / 3))
+      const t0 = Date.now()
+      expect(launchesAgentWithSkipFlag(`run: claude \\\n${filler}  --dangerously-skip-permissions`), `${pad} bytes`).toBe(true)
+      expect(hasSkipFlag(`run: codex${filler}--yolo`), `${pad} bytes`).toBe(true)
+      expect(Date.now() - t0, `${pad} bytes`).toBeLessThan(1500)
+    }
+  })
+  it('memory stays bounded: a run far past any file the reader hands over is cut at 1 MiB per line, nothing is dropped', () => {
+    const out = logicalLines('x \\\n'.repeat(700_000) + 'claude --dangerously-skip-permissions')
+    expect(out.every((l) => l.length <= 1024 * 1024 + 8)).toBe(true)
     expect(out.length).toBeGreaterThan(1)
     expect(out.some((l) => l.includes('claude --dangerously-skip-permissions'))).toBe(true)
+  })
+  it('a long joined line with no flag is still not flagged', () => {
+    expect(launchesAgentWithSkipFlag(`run: claude \\\n${' \\\n'.repeat(10000)} -p x`)).toBe(false)
   })
 })
 

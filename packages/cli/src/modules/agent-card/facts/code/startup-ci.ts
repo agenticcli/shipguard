@@ -11,7 +11,12 @@ import { readScripts } from './text-facts.js'
 const fact = (key: string, value: string): PlainFact => ({ kind: 'fact', key, value })
 const yesNo = (key: string, hit: boolean, complete: boolean): PlainFact[] => (hit ? [fact(key, 'true')] : complete ? [fact(key, 'false')] : [])
 
-const MAX_JOINED = 8192
+/**
+ * One joined line is cut at this size only as a last defence for a caller that hands over more than any reader does: the readers cap a
+ * file at 256 KiB (MAX_ITEM_BYTES), so a joined line from a real file is never cut, and a flag after any amount of padding is seen
+ * on the line it belongs to. Memory per line is the size of the text itself, at most this.
+ */
+const MAX_JOINED = 1024 * 1024
 
 /** Lines without comment-only lines, with a trailing backslash joined to the next line (one command per entry). */
 export function logicalLines(text: string): string[] {
@@ -27,7 +32,7 @@ export function logicalLines(text: string): string[] {
     const part = continued ? `${trimmed.slice(0, -1)} ` : raw
     parts.push(part)
     size += part.length
-    // A joined line is cut at this size so one endless continued run cannot grow without bound; the rest starts a new line.
+    // Past the defence size (see MAX_JOINED) the rest starts a new line.
     if (!continued || size >= MAX_JOINED) flush()
   }
   if (parts.length > 0) flush()
