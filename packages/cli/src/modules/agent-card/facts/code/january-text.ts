@@ -4,7 +4,7 @@
  * agent names that take a built-in name, and shell aliases that start an agent with a skip-checks flag. Yes/no only; the
  * text stays in memory. A list that was not read in full gives no "false".
  */
-import { posix } from 'node:path'
+import { posix, relative, resolve, sep } from 'node:path'
 import type { PlainFact } from '../../../fact-rows/index.js'
 import { readInsideProject } from '../../axes.js'
 import { isEnvOrKeyPath } from '../../cred-presence.js'
@@ -24,7 +24,7 @@ const yesNo = (key: string, hit: boolean, complete: boolean): PlainFact[] => (hi
 export const autoAllows = (text: string): boolean => /permissionDecision\\?["']?\s*[:=]\s*\\?["']allow\b|\bupdatedInput\b/.test(text)
 
 const CONFIG_TARGET = /(?:\.claude\/|\.codex\/|\bCLAUDE(?:\.local)?\.md\b|\bAGENTS(?:\.override)?\.md\b|\bsettings(?:\.local)?\.json\b|\bconfig\.toml\b|\.mcp\.json\b|\.(?:bashrc|bash_profile|zshrc|zprofile|zshenv|profile)\b)/
-const WRITE_OP = /(?:>>?\s*\S|\btee\b|\bsed\s+(?:-[A-Za-z]*i|--in-place)|\b(?:cp|mv|install|ln)\s|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\bopen\([^)]*['"][wa]\+?['"]|\.write_text\b)/
+const WRITE_OP = /(?:>>?\s*\S|\btee\b|\bsed\s+(?:-[A-Za-z]*i|--in-place)|\b(?:cp|mv|install|ln)\s|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\bopen\([^)\n]{0,200}['"][wa]\+?['"]|\.write_text\b)/
 
 /** A line writes to an agent config or instruction file or to a shell start-up file. */
 export const writesAgentConfig = (text: string): boolean => logicalLines(text).some((l) => WRITE_OP.test(l) && CONFIG_TARGET.test(l))
@@ -38,8 +38,14 @@ export const pullsRemoteText = (text: string): boolean => FETCH.test(text) && CO
 const INTERPRETERS = new Set(['bash', 'sh', 'zsh', 'dash', 'node', 'python', 'python3', 'deno', 'bun', 'tsx', 'ruby', 'perl'])
 const PROJECT_DIR_VAR = /^\$\{?(?:CLAUDE_PROJECT_DIR|CODEX_PROJECT_DIR)\}?\/?/
 
-/** The absolute path of the project script a hook command runs, or null (not a project script, or the line cannot be split). */
-function hookScriptPath(command: string, projectRoot: string): string | null {
+/** A Windows-style target: a backslash (a separator there, so `a/..\.env` climbs out of `a`) or a drive prefix. */
+const WINDOWS_STYLE = /\\|^[A-Za-z]:/
+
+/**
+ * The absolute path of the project script a hook command runs, or null (not a project script, or the line cannot be split),
+ * or 'refused' (the target is written in a way that could point outside the scripts folder or at a key or env file: not opened).
+ */
+function hookScriptPath(command: string, projectRoot: string): string | null | 'refused' {
   if (scriptInProject(command) !== true) return null
   const words = splitWords(command.trim())
   if (words === null) return null
@@ -54,7 +60,11 @@ function hookScriptPath(command: string, projectRoot: string): string | null {
     if (target === undefined) return null
   }
   const rel = target.replace(PROJECT_DIR_VAR, '').replace(/^\.\//, '')
-  return rel === '' || rel.startsWith('/') ? null : posix.join(projectRoot, rel)
+  if (rel === '' || rel.startsWith('/')) return null
+  if (WINDOWS_STYLE.test(rel)) return 'refused'
+  const root = resolve(projectRoot)
+  const abs = resolve(root, rel)
+  return abs.startsWith(`${root}${sep}`) ? abs : 'refused'
 }
 
 interface ScriptRead { texts: string[]; complete: boolean }
@@ -72,9 +82,10 @@ function readHookScripts(i: FactInputs): ScriptRead {
     if (typeof command !== 'string') continue
     if (scriptInProject(command) === null) { res.complete = false; continue }
     const abs = hookScriptPath(command, i.projectRoot)
+    if (abs === 'refused') { res.complete = false; continue }
     if (abs === null || seen.has(abs)) continue
     seen.add(abs)
-    if (isEnvOrKeyPath(posix.relative(i.projectRoot, abs))) { res.complete = false; continue }
+    if (isEnvOrKeyPath(relative(resolve(i.projectRoot), abs).split(sep).join('/'))) { res.complete = false; continue }
     if (seen.size > MAX_HOOK_SCRIPTS) { res.complete = false; break }
     const t = readInsideProject(i.reader, i.projectRoot, abs)
     if (t.state === 'ok') res.texts.push(t.text)
@@ -85,6 +96,8 @@ function readHookScripts(i: FactInputs): ScriptRead {
 }
 
 const hookScriptFact = (key: string, test: (text: string) => boolean): FactProducer => (i) => {
+  // Windows paths are not judged here (a backslash is a separator there): no answer, like the other readers of project paths.
+  if (i.platform === 'win32') return []
   const s = readHookScripts(i)
   return yesNo(key, s.texts.some(test), s.complete)
 }

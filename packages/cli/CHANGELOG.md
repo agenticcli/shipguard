@@ -2,6 +2,8 @@
 
 ## 0.16.3 - 2026-12-14
 
+- Fixed: a hook command whose script path is written with a backslash or a drive letter (for example `bash a/..\.env`) is no longer opened, and the hook script checks give no answer on Windows, where such a path could reach an env file or a key file. Those checks read "not checked".
+- Fixed: the hook script check that looks for scripts writing agent settings could take several seconds on a very long line of repeated `open(` calls; it now finishes at once.
 - Fixed: a hook command that names an env file or a key file never makes `agents` open that file. The hook checks read "not checked" instead.
 - Changed: `--week` says "not-read" (not "failed") in `--json` when the session files cannot be read, and always tells you Codex session history is not checked, also when there are no Claude Code sessions.
 - Added: `agents` reads more of your settings (more single switches shown as table lines), the hook scripts your settings launch, skill and agent names and text, and your shell aliases, for the same checks as before. It does not open your key files.
