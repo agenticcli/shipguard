@@ -57,6 +57,22 @@ describe('--what-it-reads lists every reader path', () => {
     }
   })
 
+  it('names every git file read inside a plugin folder: HEAD, the branch file HEAD names, and packed-refs', () => {
+    const j = allReadJson()
+    for (const p of ['.claude/plugins/*/.git/HEAD', '.claude/plugins/*/.git/refs/heads/*', '.claude/plugins/*/.git/packed-refs']) {
+      expect(j.reads.some((r) => r.scope === 'home' && r.path === p && r.use === 'read'), p).toBe(true)
+    }
+  })
+
+  it('names the walk up the parent folders that looks for a git root: presence only, the first one found ends it', () => {
+    const j = allReadJson()
+    const walk = j.reads.find((r) => r.scope === 'project' && r.path.startsWith('../.git'))
+    expect(walk?.use).toBe('checked')
+    expect(walk?.path).toMatch(/never including the home folder/)
+    expect(walk?.what).toMatch(/before any consent/)
+    expect(walk?.what).toMatch(/first one found/)
+  })
+
   it('the JSON carries the same paths, the key files and the written files', () => {
     const j = allReadJson()
     expect(j.reads.length).toBe(readPaths().length)

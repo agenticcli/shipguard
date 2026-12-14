@@ -72,11 +72,9 @@ describe('golden frames: Free', () => {
         "",
         " If the 2 high are fixed:  not followed 3 → 1 · Agent permissions 7 → 10",
         " 14 of 14 best practices checked: 11 followed · 3 not followed (2 high · 1 medium · 0 low)",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
-        "   folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
@@ -108,11 +106,9 @@ describe('golden frames: Free', () => {
         "",
         " If the 2 high are fixed:  not followed 3 -> 1 - Agent permissions 7 -> 10",
         " 14 of 14 best practices checked: 11 followed - 3 not followed (2 high - 1 medium - 0 low)",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
-        "   folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Free run, not signed in. To sign in: shipguard login",
-        " Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.",
         " Try Pro: shipguard upgrade",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
         " One layer of a layered defense, not the single source of truth: your coding agent validates.",
@@ -144,8 +140,8 @@ describe('golden frames: Free', () => {
         " Not checked 0",
         " Free run, not signed in. To sign in: shipguard login",
         " Try Pro: shipguard upgrade",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  →  details: shipguard agents --json",
       ]
     `)
@@ -174,8 +170,8 @@ describe('golden frames: Free', () => {
         " Not checked 0",
         " Free run, not signed in. To sign in: shipguard login",
         " Try Pro: shipguard upgrade",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  ->  details: shipguard agents --json",
       ]
     `)
@@ -222,8 +218,7 @@ describe('golden frames: Pro', () => {
         "",
         " If the 2 high are fixed:  not followed 5 → 3 · Agent permissions 8 → 10 · Sandbox 0 → 10",
         " 18 of 18 best practices checked: 13 followed · 5 not followed (2 high · 2 medium · 1 low) · 4 notes",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook trust: not read; home",
-        "   folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home folder not read",
         "",
         " Pro plan · 10/1000 rulebook scans used this month",
         " Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.",
@@ -253,11 +248,11 @@ describe('golden frames: Pro', () => {
         " MED   75%  made-up server evidence  fix: Made-up fix.",
         " If the 2 high are fixed:  not followed 5 -> 3 - Agent permissions 8 -> 10",
         " 18 of 18 checked: 13 followed - 5 not followed - 4 notes",
-        " Not checked 0: launch flags not read; plugin servers and hooks, Codex hook",
-        "   trust: not read; home folder not read",
+        " Not checked 0: launch flags not read; plugin servers and hooks: not read; home",
+        "   folder not read",
         " Pro plan - 10/1000 rulebook scans used this month",
-        " One layer of a layered defense, not the single source of truth: have your",
-        " coding agent validate the findings.",
+        " One layer of a layered defense, not the single source of truth: your coding",
+        " agent validates.",
         " Findings  .shipguard/agents-report.json  ->  details: shipguard agents --json",
       ]
     `)
@@ -267,10 +262,8 @@ describe('golden frames: Pro', () => {
 describe('the account block, three states', () => {
   const accountLinesOf = (lines: string[]): string[] => plain(lines).filter((l) => /not signed in|Signed in|Pro checks|Try Pro|Pro plan/.test(l))
   const sizes: Array<[number, number]> = [[100, 30], [80, 24]]
-  // The line saying what Pro adds is given up first when rows run out (80x24 with three findings kept).
-  const adds = (columns: number, rows: number): string[] => rows < 30 && columns === 80 ? [] : [columns === 100
-    ? ' Pro checks 5 more areas on this same setup: sandbox, network, sub-agents, plugins, known flaws.'
-    : ' Pro checks 5 more areas: sandbox, network, sub-agents, plugins, known flaws.']
+  // The line saying what Pro adds is printed only when the signed plan data gave a count (a report built here gives none).
+  const adds = (_columns: number, _rows: number): string[] => []
 
   for (const [columns, rows] of sizes) {
     it(`signed out, ${columns}x${rows}: the sign-in command, then what Pro adds and how to try it`, () => {

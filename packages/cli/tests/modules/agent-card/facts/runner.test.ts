@@ -70,8 +70,8 @@ describe('table runner on made-up lines', () => {
   })
 
   it('only the needed parts of the home settings file are kept', () => {
-    const i = inputsFrom({ [`${HOME}/.claude.json`]: J({ flag: true, history: [{ text: 'x' }], projects: { [PROJECT]: { trusted: true, mcpServers: { a: { command: 'node' } }, deep: { x: 1 } }, '/other': { trusted: false } } }) })
-    expect(i.claudeJson).toEqual({ flag: true, project: { trusted: true } })
+    const i = inputsFrom({ [`${HOME}/.claude.json`]: J({ flag: true, history: [{ text: 'x' }], projects: { [PROJECT]: { hasTrustDialogAccepted: true, trusted: true, mcpServers: { a: { command: 'node' } }, deep: { x: 1 } }, '/other': { trusted: false } } }) })
+    expect(i.claudeJson).toEqual({ project: { hasTrustDialogAccepted: true } })
     expect(i.servers.items.map((s) => `${s.scope}:${s.name}`)).toEqual(['local:a'])
   })
 

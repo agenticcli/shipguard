@@ -228,11 +228,11 @@ export function buildReport(input: ReportInput): Report {
     const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }, o, false).rating
     // A Pro area whose rulebook is not loaded has nothing rated: its code checks (if any) never stand in for the rows.
     const unrated = rulebookMissing && (def.tier === 'pro' || total === 0)
-    // A rating rests on what was really checked: not when a source file of the area could not be read (a clean answer is not
-    // proven), and not when there is no agent setup at all and the area found nothing (a rating of nothing).
-    const unread = notChecked.find((n) => n.reason === REASON.couldNotRead)
+    // A rating rests on what was really checked. A file that could not be read does not hold the rating: the checks that ran
+    // are rated and the unread part is listed as not checked, with its reason. An area is not rated only when nothing in it
+    // could be checked, or when there is no agent setup at all and the area found nothing (a rating of nothing).
     const nothingThere = def.tier === 'free' && noAgentSetup && mine.every((e) => e.finding === undefined)
-    const held = unrated || r.rating === null ? null : unread ? `${REASON.couldNotRead}${unread.file !== undefined ? ` ${unread.file}` : ''}` : nothingThere ? REASON.noAgentSetUp : null
+    const held = unrated || r.rating === null ? null : nothingThere ? REASON.noAgentSetUp : null
     const noRating = unrated || held !== null
     return {
       id: def.id, number: DIMENSIONS.indexOf(def) + 1, name: def.name, tier: def.tier, checked, followed, notFollowed, uncovered, notRun, notes, total,
@@ -252,14 +252,13 @@ export function buildReport(input: ReportInput): Report {
   const now = new Set(findings.flatMap((f) => f.ids))
   const lastRun = input.lastRun ? { at: safeName(input.lastRun.at), fixed: [...before].filter((id) => !now.has(id)).map((id) => safeName(id)).sort() } : null
 
-  const proAreas = DIMENSIONS.filter((d) => d.tier === 'pro').length
   return {
     version: 1,
     tier: input.tier,
     options: { threshold: o.threshold, minCoverage: o.minCoverage, highCap: o.highCap },
     dimensions,
     findings,
-    upgrade: pro ? null : { areas: proAreas, ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
+    upgrade: pro ? null : { ...(opts.proAreas !== undefined ? { areas: opts.proAreas } : {}), ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
     changes: input.changes ? { state: input.changes.state, headlines: input.changes.headlines.length, quiet: input.changes.quiet.count } : null,
     rows: rowCounts,
     lastRun,

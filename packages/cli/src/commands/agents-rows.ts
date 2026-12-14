@@ -137,10 +137,11 @@ export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, h
   if (paid.state === 'loaded') plan = 'pro'
   else if (status !== undefined && status !== 'unsupported') plan = hasPaidPlan(status) ? 'pro' : 'free'
   else if (deps.sink?.errorCode === 'PLAN_INACTIVE') plan = 'free'
+  const proAreas = server?.proAdds?.areas.length
   if (plan !== 'pro') {
     // A plan that could not be read because the request timed out or was refused for volume says so, not "offline".
     const notVerified = plan === null ? (deps.sink?.timedOut ? 'timeout' : deps.sink?.errorCode === 'RATE_LIMITED' ? 'rate-limited' : undefined) : undefined
-    return { signedIn: true, plan, ...(notVerified ? { notVerified } : {}) }
+    return { signedIn: true, plan, ...(notVerified ? { notVerified } : {}), ...(proAreas !== undefined && proAreas > 0 ? { proAreas } : {}) }
   }
   return {
     signedIn: true,

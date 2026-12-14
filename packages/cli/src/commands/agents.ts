@@ -224,7 +224,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
     keyFiles: g.report.keyFiles,
     changes: check.state === 'changes' ? check.report : null,
     rows: reportRows,
-    options: typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {},
+    options: { ...(typeof __SHIPGUARD_VERSION__ !== 'undefined' ? { version: __SHIPGUARD_VERSION__ } : {}), ...(account.proAreas !== undefined ? { proAreas: account.proAreas } : {}) },
   })
   const upgrade = upgradeJson(account, report.upgrade)
   const full = {

@@ -97,11 +97,10 @@ export function renderReport(report: Report, opts: { columns?: number; account?:
   if (ch !== null) out.push(...wrapText(ch, width, 0, 2))
   const move = movementText(report)
   if (move !== null) out.push(...wrapText(move, width, 0, 2))
-  if (report.upgrade !== null) {
-    out.push(...wrapText(`With Pro: ${report.upgrade.areas} more areas${report.upgrade.checks !== undefined ? `, ${report.upgrade.checks} more checks` : ''}`, width, 0, 2))
-  }
+  const adds = [report.upgrade?.areas !== undefined ? `${report.upgrade.areas} more ${report.upgrade.areas === 1 ? 'area' : 'areas'}` : null, report.upgrade?.checks !== undefined ? `${report.upgrade.checks} more checks` : null].filter((x) => x !== null)
+  if (adds.length > 0) out.push(...wrapText(`With Pro: ${adds.join(', ')}`, width, 0, 2))
   if (opts.account !== undefined) out.push(...wrapText(accountPlainLine(opts.account), width, 0, 2))
-  if (ch !== null || report.upgrade !== null || opts.account !== undefined) out.push('')
+  if (ch !== null || adds.length > 0 || opts.account !== undefined) out.push('')
   out.push(...SCREEN_CLOSING)
   return out
 }

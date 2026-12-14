@@ -12,7 +12,7 @@
 import { Chalk } from 'chalk'
 import type { FoundRow } from '../agent-card/found.js'
 import { accountLines, type AccountView } from './account.js'
-import { COLUMNS, RATING_MAX, STATUS_WORDS } from './constants.js'
+import { COLUMNS, LAYERED_DEFENSE_STATEMENT, RATING_MAX, STATUS_WORDS } from './constants.js'
 import { DIMENSIONS } from './dimensions.js'
 import { movementText, renderReport, wrapText } from './render.js'
 import { safeName } from './text.js'
@@ -437,16 +437,17 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
 
   // Account block: the sign-in or plan line, and for anyone not on Pro what Pro adds and how to try it. The area names go first when the line is too long.
   const proAreas = DIMENSIONS.filter((d) => d.tier === 'pro')
-  const counts = report.upgrade ?? (o.account?.plan === 'pro' ? null : { areas: proAreas.length })
+  const counts = report.upgrade ?? (o.account?.plan === 'pro' ? null : {})
   const accountAt = (names: boolean, short: boolean): string[] => accountLines(o.account!, counts, { dot, short, ...(names ? { areaNames: proAreas.map((d) => pointerName(d.id, d.name)) } : {}) })
   let accountTexts = o.account === undefined ? [] : accountAt(true, false)
   for (const [names, short] of [[true, true], [false, false]] as const) {
     if (accountTexts.length === 3 && textWidth(accountTexts[1]!) + 1 > cols) accountTexts = accountAt(names, short)
   }
-  const accountLine = (t: string, i: number): Line => [sp(1), seg(i === 0 ? 'br' : i === accountTexts.length - 1 && accountTexts.length === 3 ? 'ac' : '', t)]
+  const accountLine = (t: string, i: number): Line => [sp(1), seg(i === 0 ? 'br' : i === accountTexts.length - 1 && accountTexts.length >= 2 ? 'ac' : '', t)]
   // The sign-in (or plan) line always stays; the second line (what Pro adds) and the third (how to try it) are given up in that order.
   const accountAt2 = (detail: boolean, tryPro: boolean): Line[] => accountTexts.flatMap((t, i): Line[] => {
-    if (accountTexts.length === 3 && ((i === 1 && !detail) || (i === 2 && !tryPro))) return []
+    // A non-Pro block is the sign-in line, what Pro adds (only when the plan data gave a count), then how to try it.
+    if (accountTexts.length >= 2 && ((accountTexts.length === 3 && i === 1 && !detail) || (i === accountTexts.length - 1 && !tryPro))) return []
     return [accountLine(t, i)]
   })
 
@@ -456,12 +457,10 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report, whatever model or agent did the work.')],
     [sp(1), seg('dim', 'Reads setup files, runs no model: same setup, same report.')],
   ], cols)
-  // The closing statement every report carries (the same words as the plain block): one row when a short form fits, else two.
-  const closingFull = 'One layer of a layered defense, not the single source of truth: have your coding agent validate the findings.'
-  const closingShort = 'One layer of a layered defense, not the single source of truth: your coding agent validates.'
-  const closingLines: Line[] = textWidth(` ${closingFull}`) <= cols - 1 ? [[sp(1), seg('dim', closingFull)]]
-    : textWidth(` ${closingShort}`) <= cols - 1 ? [[sp(1), seg('dim', closingShort)]]
-      : wrapText(closingFull, cols - 1, 1, 1).map((t): Line => [seg('dim', t)])
+  // The closing statement every report carries, always the whole sentence (the same words as the plain block and the findings
+  // file): one row when it fits the width, else wrapped over as many rows as it needs.
+  const closingLines: Line[] = textWidth(` ${LAYERED_DEFENSE_STATEMENT}`) <= cols - 1 ? [[sp(1), seg('dim', LAYERED_DEFENSE_STATEMENT)]]
+    : wrapText(LAYERED_DEFENSE_STATEMENT, cols - 1, 1, 1).map((t): Line => [seg('dim', t)])
   const arrow = o.unicode ? '→' : '->'
   const file = o.findingsFile ?? '.shipguard/agents-report.json'
   // (the file name is cleaned and cut below)

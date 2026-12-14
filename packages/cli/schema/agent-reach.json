@@ -520,7 +520,6 @@
         "upgrade": {
           "type": ["object", "null"],
           "additionalProperties": false,
-          "required": ["areas"],
           "properties": { "areas": { "type": "integer", "minimum": 0 }, "checks": { "type": "integer", "minimum": 0 } }
         },
         "changes": {

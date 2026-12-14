@@ -103,7 +103,7 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(area(r, 'hooks')).toMatchObject({ checked: 0, notRun: 1, total: 1, rating: null, notRatedReason: 'no check ran' })
   })
 
-  it('a file of the area could not be read: the counts stay, but the area is not rated, and the not-checked line names the file', () => {
+  it('a file of the area could not be read: the area is rated on what was checked, and the not-checked line names the file and the reason', () => {
     const s = servers({
       unreadable: ['.mcp.json'], approvedWithoutAsking: true,
       servers: [{ name: 'made-up', versionNotFixed: true, launchUnknown: false, tokenTypedIn: false }],
@@ -111,10 +111,23 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     })
     const r = buildReport(base({ localFacts: facts({ servers: s }) }))
     const d = area(r, 'mcp')
-    expect(d).toMatchObject({ checked: 2, notFollowed: 2, followed: 0, notRun: 2, total: 4, rating: null, notRatedReason: 'could not read .mcp.json' })
+    expect(d).toMatchObject({ checked: 2, notFollowed: 2, followed: 0, notRun: 2, total: 4, rating: 0 })
+    expect(d.notRatedReason).toBeUndefined()
     expect(d.notChecked).toContainEqual({ reason: 'could not read', file: '.mcp.json', checks: 2 })
     expect(area(r, 'hooks')).toMatchObject({ checked: 1, notFollowed: 1, notRun: 0, total: 1, rating: 0 })
     expect(render(r).join('\n')).toContain('Not checked: could not read .mcp.json')
+  })
+
+  it('one file of the area could not be read but other checks ran: rated from those, the unread part shown as not checked with its reason', () => {
+    const r = buildReport(base({ localFacts: facts({ agents: [agent({ unreadable: ['settings.json'] })] }) }))
+    const d = area(r, 'permissions')
+    expect(d.checked).toBeGreaterThan(0)
+    expect(d.rating).toBe(Math.floor((10 * d.followed) / d.checked))
+    expect(d.notRatedReason).toBeUndefined()
+    expect(d.notChecked).toContainEqual({ reason: 'could not read', file: 'settings.json', checks: 7 })
+    const text = render(r).join('\n')
+    expect(text).toContain('Not checked: could not read settings.json')
+    expect(text).not.toMatch(/not rated/)
   })
 
   it('few checks read, no file unreadable: rated on what ran, with the basis beside the rating; a raised minCoverage can refuse', () => {
@@ -233,10 +246,14 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
     expect(render(some).join('\n')).toContain('rulebook not loaded, 9 checks')
   })
 
-  it('the upgrade line prints a check count only when the caller passes one', () => {
-    expect(render(buildReport(base())).join('\n')).toContain('With Pro: 5 more areas')
-    expect(render(buildReport(base())).join('\n')).not.toMatch(/more checks/)
-    expect(render(buildReport(base({ options: { proChecks: 70 } }))).join('\n')).toContain('With Pro: 5 more areas, 70 more checks')
+  it('the upgrade line prints the area and check counts only when the caller passes them (from the signed descriptor)', () => {
+    // No counts given: nothing is computed from a local table, so there is no count line at all.
+    expect(buildReport(base()).upgrade).toEqual({})
+    expect(render(buildReport(base())).join('\n')).not.toContain('With Pro:')
+    expect(render(buildReport(base({ options: { proAreas: 5 } }))).join('\n')).toContain('With Pro: 5 more areas')
+    expect(render(buildReport(base({ options: { proAreas: 5 } }))).join('\n')).not.toMatch(/more checks/)
+    expect(render(buildReport(base({ options: { proAreas: 5, proChecks: 70 } }))).join('\n')).toContain('With Pro: 5 more areas, 70 more checks')
+    expect(render(buildReport(base({ options: { proChecks: 70 } }))).join('\n')).toContain('With Pro: 70 more checks')
     expect(buildReport(base({ tier: 'pro', rows: 'not-loaded' })).upgrade).toBeNull()
   })
 

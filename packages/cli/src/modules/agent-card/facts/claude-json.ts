@@ -17,13 +17,26 @@ export function keepPlain(o: Record<string, unknown>): Record<string, unknown> {
   return out
 }
 
+/**
+ * The only named keys the checks use from `~/.claude.json`: none at the top level, and under this project's entry the trust flag.
+ * Everything else in the file (counters, history, ids, other settings) is dropped as soon as it is read. A check that needs a
+ * new key adds its name here.
+ */
+export const CLAUDE_JSON_KEPT = { top: [] as readonly string[], project: ['hasTrustDialogAccepted'] as readonly string[] }
+
+/** Only the named keys, and only when the value is plain (or a list of plain values). */
+function keepNamed(o: Record<string, unknown>, names: readonly string[]): Record<string, unknown> {
+  const plain = keepPlain(o)
+  return Object.fromEntries(Object.entries(plain).filter(([k]) => names.includes(k)))
+}
+
 /** What the facts keep of `~/.claude.json`. */
 export type ClaudeJsonSlice =
   | { state: 'missing' }
   | { state: 'bad' }
   | {
       state: 'ok'
-      /** Top-level plain values, and under `project` this project's entry without its servers (plain values only). */
+      /** The named keys only (see `CLAUDE_JSON_KEPT`): under `project` this project's entry, without its servers. */
       plain: Record<string, unknown>
       /** User servers (top level) and this project's own servers. */
       servers: RawServer[]
@@ -42,7 +55,7 @@ export function claudeJsonSlice(value: Record<string, unknown>, projectRoot: str
     if (!isObject(table)) { serversOk = false; return }
     for (const [name, entry] of Object.entries(table)) if (isObject(entry)) servers.push({ agent: 'claude-code', scope, file: '~/.claude.json', name, entry })
   }
-  const plain = keepPlain(value)
+  const plain = keepNamed(value, CLAUDE_JSON_KEPT.top)
   add(value['mcpServers'], 'user')
   let broadTrust = false
   const projects = value['projects']
@@ -56,7 +69,7 @@ export function claudeJsonSlice(value: Record<string, unknown>, projectRoot: str
       if (at !== mine) continue
       add(entry['mcpServers'], 'local')
       const { mcpServers: _servers, ...rest } = entry
-      plain['project'] = keepPlain(rest)
+      plain['project'] = keepNamed(rest, CLAUDE_JSON_KEPT.project)
     }
   } else if (projects !== undefined) serversOk = false
   return { state: 'ok', plain, servers, serversOk, broadTrust }
