@@ -20,6 +20,8 @@ import {
 import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
+import { runLookBack, type LookBackResult, type WeekDeps } from './agents-week.js'
+import type { SetupFacts } from '../modules/session-history/index.js'
 import { realProgressSink, startProgress, type Progress, type ProgressSink } from './agents-progress.js'
 
 declare const __SHIPGUARD_VERSION__: string | undefined
@@ -86,6 +88,8 @@ function earlierRun(reader: ReachReader, projectRoot: string, tier: 'free' | 'pr
 export interface AgentsOptions {
   json?: boolean
   whatItReads?: boolean
+  /** Look back over the last 7 days of session files (own consent; counts and names only). */
+  week?: boolean
 }
 
 /** What the terminal can show. Every field defaults to the real terminal; tests pass their own. */
@@ -138,6 +142,8 @@ export interface AgentsDeps {
   rows?: RowsDeps
   /** Replaces where the progress line is written (tests). Default: stderr. */
   progress?: ProgressSink
+  /** Replaces the look-back's question, files and limits (tests). */
+  week?: Omit<WeekDeps, 'homeDir' | 'now'>
 }
 
 /** Everything the command prints, as lines; the JSON body when `json` is set. */
@@ -188,7 +194,18 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   progress.step('Checking the rules for your plan...')
   const paid = await loadPaidRows(g.rowFacts(check.state === 'changes' ? check.report : null, check.state), rowsDeps, deps.homeDir)
   const account = await readAccountView(paid, rowsDeps, deps.homeDir)
-  progress.step('Building the report...')
+  // The look-back (`--week`): its own question, its own read; counts and names only.
+  let week: LookBackResult | null = null
+  if (o.week) {
+    progress.done()
+    const servers = g.report.localFacts.servers
+    const facts: SetupFacts = {
+      serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name),
+      toolsAllowedWithoutAsking: [], subagentFiles: [],
+    }
+    week = await runLookBack(facts, { json: o.json === true }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...deps.week })
+    progress.step('Building the report...')
+  } else progress.step('Building the report...')
   // The report: rated on what this run read. The tier follows the plan in the signed plan data: a Pro plan gets the Pro report
   // (when its rows did not load, every Pro area says the rulebook was not loaded). Free, signed out, safe mode, or a plan that
   // is not known gets the Free report.
@@ -213,7 +230,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
-    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), ...(week !== null ? { lookBack: week.lookBack } : {}),
   }
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
@@ -240,6 +257,9 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   }
   if (tier === 'pro' && paid.state === 'not-loaded') notes.push(`Paid rows were not loaded (${paid.reason}).`)
   if (refusal) notes.push(refusal)
+  // One weekly line, only when weekly data exists; a refused question is said once.
+  if (week?.line) notes.push(week.line)
+  if (week?.note) notes.push(week.note)
   if (earlier.unusable) notes.push('No earlier run to compare: the last findings file could not be used.')
   // A project file that could not be read or understood is said once, never counted as none.
   const projectUnread = (g.report.localFacts.found ?? []).filter((r) => r.project === null).map((r) => r.kind)
@@ -268,6 +288,7 @@ export function agentsCommand(deps: AgentsDeps = {}): Command {
     .description('Show what each coding agent can reach in this project, and what changed since you approved it')
     .option('--json', 'Machine-readable output')
     .option('--what-it-reads', 'List every path the check looks at, then stop')
+    .option('--week', 'Also count the last 7 days of your agent session files (asks once; counts and names only)')
     .exitOverride()
     .action(async (o: AgentsOptions) => {
       try {

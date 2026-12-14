@@ -12,7 +12,8 @@ const WANTED = ['"tool_use"', '"tool_result"', '"permissionMode"', '"stop_hook_s
 const TIME_KEY = '"timestamp":"'
 // `PreToolUse:Bash hook error: [...]`: the start of the result text, nothing else counts as a hook denial.
 const DENIAL_RE = /^([A-Za-z]{3,32}):(\S{1,80}) hook error/
-const BRACKET_RE = /^: \[([^\]]{0,400})\]/
+const PERMISSION_REFUSED_RE = /^(?:Permission to use \S{1,80} has been denied|The user doesn't want to (?:proceed with this tool use|take this action)|User rejected tool use)/
+const BRACKET_RE =/^: \[([^\]]{0,400})\]/
 const SCRIPT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}\.(?:sh|py|js|mjs|cjs|ts|rb|pl)$/
 const START_TOOLS = new Set(['Agent', 'Task'])
 /** Ids remembered for the repeat check and for naming a result's tool. */
@@ -63,6 +64,7 @@ export class FileCounter {
   private readonly mcp = new Map<string, Map<string, number>>()
   private readonly starts = new Map<string, number>()
   private readonly errors = new Map<string, number>()
+  private readonly permissionRefusals = new Map<string, number>()
   private readonly denials = new Map<string, HookDenialCount>()
   private readonly hookErrs = new Map<string, HookErrorCount>()
   private readonly days = new Map<string, number>()
@@ -202,6 +204,8 @@ export class FileCounter {
       const tool = (id !== null ? this.callNames.get(id) : undefined) ?? NO_NAME
       bump(this.errors, tool)
       const head = resultHead(block.content)
+      // A permission decision of "no" (the person refused, or a deny rule did): the start of the result text, nothing else counts.
+      if (PERMISSION_REFUSED_RE.test(head)) bump(this.permissionRefusals, tool)
       const m = DENIAL_RE.exec(head)
       if (!m) continue
       const rest = head.slice(m[0].length)
@@ -255,6 +259,7 @@ export class FileCounter {
       mcp: Object.fromEntries([...this.mcp.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([s, t]) => [s, sortedObject(t)])),
       subagentStarts: sortedObject(this.starts),
       errorResults: sortedObject(this.errors),
+      permissionRefusals: sortedObject(this.permissionRefusals),
       hookDenials: [...this.denials.values()].sort(
         (a, b) => (a.event < b.event ? -1 : a.event > b.event ? 1 : 0) || (a.tool < b.tool ? -1 : a.tool > b.tool ? 1 : 0) || byName(a, b),
       ),

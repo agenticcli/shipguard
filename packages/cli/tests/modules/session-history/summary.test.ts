@@ -31,7 +31,7 @@ describe('summarizeWeek', () => {
 
   it('totals', () => {
     expect(w.totals).toEqual({
-      sessions: 2, toolCalls: 9, serverCalls: 3, subagentStarts: 2, errorResults: 3, hookDenials: 4, hookErrors: 1,
+      sessions: 2, toolCalls: 9, serverCalls: 3, subagentStarts: 2, errorResults: 3, permissionRefusals: 0, hookDenials: 4, hookErrors: 1,
       sessionsSkippingPermissionChecks: 1, sessionsModeNotStated: 0,
     })
   })

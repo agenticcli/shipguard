@@ -46,6 +46,8 @@ export interface SessionCounts {
   subagentStarts: Record<string, number>
   /** Results that came back with an error, by tool name (hook denials are among them). */
   errorResults: Record<string, number>
+  /** Permission decisions of "no" (refused by the person or by a deny rule), by tool name. Counted inside errorResults too. */
+  permissionRefusals: Record<string, number>
   hookDenials: HookDenialCount[]
   hookErrors: HookErrorCount[]
   /** Tool calls per day. A day with lines but no call is present with 0. */
@@ -150,6 +152,7 @@ export interface WeekSummary {
     serverCalls: number
     subagentStarts: number
     errorResults: number
+    permissionRefusals: number
     hookDenials: number
     hookErrors: number
     /** Sessions whose file states a mode that skips permission checks. */

@@ -50,6 +50,7 @@ export function summarizeWeek(sessions: readonly SessionCounts[], setup: SetupFa
   const stated = new Set<string>()
   let toolCalls = 0
   let errorResults = 0
+  let permissionRefusals = 0
   let hookDenialTotal = 0
   let hookErrorTotal = 0
 
@@ -67,6 +68,7 @@ export function summarizeWeek(sessions: readonly SessionCounts[], setup: SetupFa
     }
     for (const [type, n] of Object.entries(s.subagentStarts)) add(starts, type, n)
     for (const n of Object.values(s.errorResults)) errorResults += n
+    for (const n of Object.values(s.permissionRefusals ?? {})) permissionRefusals += n
     for (const d of s.hookDenials) {
       hookDenialTotal += d.count
       const key = `${d.event}\u0000${d.tool}\u0000${d.guard ?? ''}`
@@ -119,6 +121,7 @@ export function summarizeWeek(sessions: readonly SessionCounts[], setup: SetupFa
       serverCalls: serverCallTotal,
       subagentStarts: [...starts.values()].reduce((a, b) => a + b, 0),
       errorResults,
+      permissionRefusals,
       hookDenials: hookDenialTotal,
       hookErrors: hookErrorTotal,
       sessionsSkippingPermissionChecks: skipping.size,
@@ -156,6 +159,7 @@ function scalarsOf(w: WeekSummary): Array<[string, number]> {
     ['serverCalls', w.totals.serverCalls],
     ['subagentStarts', w.totals.subagentStarts],
     ['errorResults', w.totals.errorResults],
+    ['permissionRefusals', w.totals.permissionRefusals],
     ['hookDenials', w.totals.hookDenials],
     ['hookErrors', w.totals.hookErrors],
     ['sessionsSkippingPermissionChecks', w.totals.sessionsSkippingPermissionChecks],

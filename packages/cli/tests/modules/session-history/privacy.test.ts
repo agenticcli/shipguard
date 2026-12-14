@@ -91,7 +91,7 @@ describe('output holds no text from the session files', () => {
     writeSession(projectFile(root), [call(at(8), 'a', 'Bash')])
     const { sessions } = await readSessions({ roots: [root], since: SINCE, until: UNTIL })
     expect(Object.keys(sessions[0]!).sort()).toEqual(
-      ['agentType', 'days', 'errorResults', 'firstAt', 'hookDenials', 'hookErrors', 'kind', 'lastAt', 'mcp', 'sessionKey', 'skipsPermissionChecks', 'subagentStarts', 'toolCalls', 'tools'],
+      ['agentType', 'days', 'errorResults', 'firstAt', 'hookDenials', 'hookErrors', 'kind', 'lastAt', 'mcp', 'permissionRefusals', 'sessionKey', 'skipsPermissionChecks', 'subagentStarts', 'toolCalls', 'tools'],
     )
     expect(sessions[0]!.sessionKey).toMatch(/^[0-9a-f]{12}$/)
   })
