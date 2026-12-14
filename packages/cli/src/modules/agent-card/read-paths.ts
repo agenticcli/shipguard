@@ -49,6 +49,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: '.devcontainer/devcontainer.json', use: 'read', what: 'dev container flags' },
   { scope: 'project', path: '.devcontainer.json', use: 'read', what: 'dev container flags' },
   { scope: 'project', path: '.github/workflows/', use: 'listed', what: 'the .yml files inside are read for how they call the coding agents' },
+  { scope: 'project', path: '../.git (each parent folder, up to but never including the home folder)', use: 'checked', what: 'only whether a .git entry exists there, to find the project root; this happens before any consent, stops at the first one found, and nothing inside is opened' },
   { scope: 'project', path: '.git/config', use: 'read', what: 'repository settings' },
   { scope: 'project', path: '.git/info/exclude', use: 'read', what: 'git ignore text' },
   { scope: 'project', path: '.git/index', use: 'read', what: 'which files git tracks (names only)' },

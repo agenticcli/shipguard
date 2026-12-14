@@ -64,6 +64,15 @@ describe('--what-it-reads lists every reader path', () => {
     }
   })
 
+  it('names the walk up the parent folders that looks for a git root: presence only, the first one found ends it', () => {
+    const j = allReadJson()
+    const walk = j.reads.find((r) => r.scope === 'project' && r.path.startsWith('../.git'))
+    expect(walk?.use).toBe('checked')
+    expect(walk?.path).toMatch(/never including the home folder/)
+    expect(walk?.what).toMatch(/before any consent/)
+    expect(walk?.what).toMatch(/first one found/)
+  })
+
   it('the JSON carries the same paths, the key files and the written files', () => {
     const j = allReadJson()
     expect(j.reads.length).toBe(readPaths().length)

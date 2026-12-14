@@ -35,6 +35,15 @@ describe('project root', () => {
     expect(projectRootOf(fsReader, repo, home)).toBe(repo)
   })
 
+  it('stops at the first git root: an outer repository above it is never asked about', () => {
+    mkdirSync(join(home, 'work', '.git'), { recursive: true })
+    const asked: string[] = []
+    const spy = { ...fsReader, pathKind: (p: string) => { asked.push(p); return fsReader.pathKind(p) } }
+    expect(projectRootOf(spy, nested, home)).toBe(repo)
+    expect(asked.every((p) => p.endsWith('/.git'))).toBe(true)
+    expect(asked).not.toContain(join(home, 'work', '.git'))
+  })
+
   it('a .git file (a linked work tree) counts too', () => {
     const wt = join(base, 'home', 'wt')
     mkdirSync(join(wt, 'sub'), { recursive: true })
