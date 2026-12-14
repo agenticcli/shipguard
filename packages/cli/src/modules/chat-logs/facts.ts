@@ -15,6 +15,7 @@
 import { basename, dirname } from 'node:path'
 import type { PlainFact } from '../fact-rows/index.js'
 import type { FactInputs } from '../agent-card/facts/inputs.js'
+import { UPGRADE_COMMAND } from '../report/account.js'
 import { cleanName, type HistoryCounts } from './history.js'
 
 const STEPS = [1, 5, 20] as const
@@ -125,12 +126,32 @@ export function historyFacts(u: UsedVsGranted): PlainFact[] {
   return [...out, ...one('history.allow-rule-never-used', u.allowRules), ...one('history.server-never-called', u.servers), ...one('history.skill-never-used', u.skills)]
 }
 
-/** One plain line for the screen: counts only. */
-export function historyNote(u: UsedVsGranted): string {
+/** What a Free run gets in place of the names: the counts are there; the names are not. */
+export interface UsedVsGrantedFreeJson {
+  read: true
+  sessions: number
+  complete: boolean
+  unreadable: number
+  neverUsed: { allowRules: number; servers: number; skills: number }
+  details: { included: false; how: string }
+}
+
+/** The Free view of the used versus granted block: counts only, no tool, server or skill name. */
+export function freeUsedVsGranted(u: UsedVsGrantedJson): UsedVsGrantedFreeJson | { read: false; reason: string } {
+  if (!u.read) return u
+  return {
+    read: true, sessions: u.sessions, complete: u.complete, unreadable: u.unreadable,
+    neverUsed: { allowRules: u.allowRules.neverUsed.length, servers: u.servers.neverUsed.length, skills: u.skills.neverUsed.length },
+    details: { included: false, how: UPGRADE_COMMAND },
+  }
+}
+
+/** One plain line for the screen: counts only. A Free run (`pro` false) names no detail and says how to get it. */
+export function historyNote(u: UsedVsGranted, pro = true): string {
   const never = u.allowRules.neverUsed.length + u.servers.neverUsed.length + u.skills.neverUsed.length
-  const parts = [`Session history: ${u.sessions} session${u.sessions === 1 ? '' : 's'} read (names and counts only; nothing kept or sent).`]
+  const parts = [`Session history: ${u.sessions} session${u.sessions === 1 ? '' : 's'} read (${pro ? 'names and counts only' : 'counts only'}; nothing kept or sent).`]
   if (!u.complete) parts.push(`${u.unreadable > 0 ? `${u.unreadable} history file${u.unreadable === 1 ? '' : 's'} could not be read` : 'The history was too large to read in full'}, so nothing is called never used.`)
   else if (u.sessions < MIN_SESSIONS) parts.push(`Fewer than ${MIN_SESSIONS} sessions read: granted but never used is not checked.`)
-  else parts.push(`Granted but never used: ${u.allowRules.neverUsed.length} allow rules, ${u.servers.neverUsed.length} tool servers, ${u.skills.neverUsed.length} skills${never > 0 ? ' (names in --json)' : ''}.`)
+  else parts.push(`Granted but never used: ${u.allowRules.neverUsed.length} allow rules, ${u.servers.neverUsed.length} tool servers, ${u.skills.neverUsed.length} skills${never > 0 ? (pro ? ' (names in --json)' : `. Pro shows the details: ${UPGRADE_COMMAND}`) : ''}.`)
   return parts.join(' ')
 }
