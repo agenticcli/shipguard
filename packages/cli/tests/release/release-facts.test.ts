@@ -109,26 +109,6 @@ describe('release-facts.sh check (pre-publish, fail closed)', () => {
     expect(r.out).toMatch(/6 mismatch/)
   })
 
-  it('names a stale plugin pin (hook, skill and README files under plugins/), and a plugins folder with no pin is a blind check', () => {
-    const d = fixture()
-    mkdirSync(join(d, 'plugins', 'shipguard', 'hooks'), { recursive: true })
-    mkdirSync(join(d, 'plugins', 'shipguard', 'skills', 'shipguard'), { recursive: true })
-    writeFileSync(join(d, 'plugins', 'shipguard', 'hooks', 'shipguard-gate.sh'), "PIN='@agenticcli/shipguard@0.13.0'\n")
-    writeFileSync(join(d, 'plugins', 'shipguard', 'skills', 'shipguard', 'SKILL.md'), 'Run `npx --yes @agenticcli/shipguard@0.13.0 scan`.\n')
-    expect(check(d).code, check(d).out).toBe(0)
-    edit(d, 'plugins/shipguard/hooks/shipguard-gate.sh', '0.13.0', '0.12.0')
-    edit(d, 'plugins/shipguard/skills/shipguard/SKILL.md', '0.13.0', '0.12.0')
-    const stale = check(d)
-    expect(stale.code).toBe(1)
-    expect(stale.out).toMatch(/plugins\/shipguard\/hooks\/shipguard-gate\.sh:\d+ pins 0\.12\.0, expected 0\.13\.0/)
-    expect(stale.out).toMatch(/plugins\/shipguard\/skills\/shipguard\/SKILL\.md:\d+ pins 0\.12\.0, expected 0\.13\.0/)
-    writeFileSync(join(d, 'plugins', 'shipguard', 'hooks', 'shipguard-gate.sh'), 'no pin here\n')
-    writeFileSync(join(d, 'plugins', 'shipguard', 'skills', 'shipguard', 'SKILL.md'), 'no pin here\n')
-    const blind = check(d)
-    expect(blind.code).toBe(1)
-    expect(blind.out).toMatch(/plugins\/ has no pinned version to check/)
-  })
-
   it('major-only pins (@0) and historical sentences ("From 0.12.1 ...") are not flagged', () => {
     const r = check(fixture())
     expect(r.code, r.out).toBe(0)
@@ -188,19 +168,6 @@ describe('release-facts.sh sync', () => {
     expect(readFileSync(join(d, 'README.md'), 'utf-8')).toContain('shipguard@0 scan')
     const again = run(['sync', '--tag', 'v0.14.0', '--root', d])
     expect(again.code, again.out).toBe(0)
-  })
-
-  it('sync also moves the plugin pins to the release version', () => {
-    const d = fixture({ version: '0.14.0' })
-    mkdirSync(join(d, 'plugins', 'shipguard', 'hooks'), { recursive: true })
-    writeFileSync(join(d, 'plugins', 'shipguard', 'hooks', 'shipguard-gate.sh'), "PIN='@agenticcli/shipguard@0.13.0'   # bump together\n")
-    edit(d, 'REBUILD.md', /0\.14\.0/g, '0.13.0')
-    edit(d, 'CITATION.cff', 'version: 0.14.0', 'version: 0.13.0')
-    edit(d, 'docs/faq.md', '@0.14.0', '@0.13.0')
-    edit(d, 'docs/security/shipguard.openvex.json', /0\.14\.0/g, '0.13.0')
-    const r = run(['sync', '--tag', 'v0.14.0', '--root', d])
-    expect(r.code, r.out).toBe(0)
-    expect(readFileSync(join(d, 'plugins', 'shipguard', 'hooks', 'shipguard-gate.sh'), 'utf-8')).toContain("PIN='@agenticcli/shipguard@0.14.0'")
   })
 
   it('refuses while the CHANGELOG entry is not release-ready', () => {

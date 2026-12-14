@@ -5,7 +5,7 @@ This skill teaches your coding agent to run [ShipGuard by AgenticCLI](https://gi
 The skill is instructions only. It has no hooks and no scripts, so it asks the agent to run the check and cannot force it. If you want the check to run by itself before every push, add the pre-push hook. The agent offers it after the first scan, or you run it yourself:
 
 ```
-npx --yes @agenticcli/shipguard@0.16.3 setup --agent claude
+npx --yes @agenticcli/shipguard@0.15.3 setup --agent claude
 ```
 
 The hook is also published as a Claude Code plugin in the AgenticCLI marketplace. Install it with these lines:
@@ -28,7 +28,7 @@ Install this skill on its own from the same marketplace:
 
 ## What it runs
 
-The skill tells the agent to run one pinned command, `npx --yes @agenticcli/shipguard@0.16.3 gate --host claude`, from your project folder. That downloads the pinned package from the npm registry once. It never runs a ShipGuard program from your project folder.
+The skill tells the agent to run one pinned command, `npx --yes @agenticcli/shipguard@0.15.3 gate --host claude`, from your project folder. That downloads the pinned package from the npm registry once. It never runs a ShipGuard program from your project folder.
 
 ## Privacy
 
