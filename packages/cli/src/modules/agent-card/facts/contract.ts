@@ -129,6 +129,11 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'plugin.part': d('plugins'),
   'plugin.bin-shadows-path': d('plugins'),
   'plugin.installed-commit-stale': d('plugins'),
+  'plugin.origin-unestablished': d('plugins'),
+  'plugin.source-floating': p('plugins'),
+  'plugin.updated-since-install': d('plugins'),
+  'plugin.update-adds-install-script': d('plugins'),
+  'plugin.hook-launch-floating': p('plugins'),
 }
 
 /** The sorted key list as one text, the input of the pinned hash (one key per line, trailing newline). */

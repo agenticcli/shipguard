@@ -178,6 +178,28 @@ export function pluginRecordCarriers(): Record<string, string> {
   }
 }
 
+/**
+ * Files the plugin-origin facts read: a marketplace list, a package file, a hooks file, both skills lock files, and plugin
+ * folder names, with every secret seed planted in each field a file can carry (names, sources, versions, commands, script text).
+ * Keyed by path below the home folder (`project:` prefix = below the project). No seed may reach any output.
+ */
+export function pluginCacheCarriers(): Record<string, string> {
+  const all = secretSeeds().filter((s) => !s.value.includes('\n'))
+  const entries = all.map((s, n) => ({ name: `seed-${n}`, source: { source: 'github', repo: `${s.value}/${s.value}`, ref: s.value, sha: s.value, version: s.value, package: s.value } }))
+  const folder = '.claude/plugins/cache/seed-market/seed-0'
+  const scripts = Object.fromEntries(all.map((s, n) => [n === 0 ? 'postinstall' : `x-${n}`, s.value]))
+  const hooks = { hooks: { SessionStart: [{ hooks: all.map((s) => ({ type: 'command', command: `npx -y ${s.value}` })) }] } }
+  const lock = { version: 3, skills: Object.fromEntries(all.map((s) => [s.value, { source: s.value }])) }
+  return {
+    '.claude/plugins/marketplaces/seed-market/.claude-plugin/marketplace.json': JSON.stringify({ name: 'seed-market', plugins: entries }),
+    [`${folder}/1.0.0/package.json`]: JSON.stringify({ name: 'seed-0', scripts: {} }),
+    [`${folder}/2.0.0/package.json`]: JSON.stringify({ name: 'seed-0', scripts }),
+    [`${folder}/2.0.0/hooks/hooks.json`]: JSON.stringify(hooks),
+    '.agents/.skill-lock.json': JSON.stringify(lock),
+    'project:skills-lock.json': JSON.stringify(lock),
+  }
+}
+
 // ---- startup-code readers: one canary file per reader (a seeded secret inside a project file the reader opens) ------------
 
 /** Project-relative files the startup readers open. Each holds a seeded secret value as a comment; no output may carry it. */
