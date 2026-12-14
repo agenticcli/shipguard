@@ -2,20 +2,22 @@
  * report/build.ts: facts and rows in, report out. Pure: no file is read, nothing is printed or sent.
  *
  * What is counted, per area, one count per distinct best practice:
- *   followed     a check ran at or above the confidence threshold and the practice holds
- *   not followed a check ran at or above the confidence threshold and the practice does not hold (a listed finding)
- *   uncovered    the check's confidence is under the threshold: it is neither followed nor not followed. A firing one is kept in
- *                the findings file with shown false.
+ *   followed     a check ran and the practice holds
+ *   not followed a check ran and the practice does not hold (a listed finding)
+ *   uncovered    a served row at low confidence (under 50): listed, never counted as followed or not followed. A Free check at low
+ *                confidence is still counted. A check nobody has measured is medium and is counted.
  *   not checked  the check could not run (a fixed reason); it counts in the total and never in what ran
- * Every check starts at a named confidence (100 for a direct read, a named percent for a pattern); an eval measure replaces it.
+ * Confidence is the Wilson lower bound of verified examples, from the levels file (Free checks) or the row's own `confidence`
+ * (served rows); see confidence.ts.
  * The rating is floor(10 x followed / checked), where checked = followed + not followed. An area is not rated only when
  * nothing in it could be checked. No cap, no coverage floor. There is no overall rating.
  */
 import { NOT_APPLICABLE_REASONS, type RowShape } from '../fact-rows/engine.js'
 import { codeChecks, type CodeCheck, type InfoLine } from './checks.js'
-import { confidenceOf, type Basis } from './confidence.js'
-import { CHECK_START_CONFIDENCE, PATTERN_START_CONFIDENCE, RATING_MAX, REASON, THRESHOLD } from './constants.js'
-import { DIMENSIONS, dimensionDef, dimensionOfRow, rowBasis } from './dimensions.js'
+import { byConfidence, confidenceOf, type Confidence } from './confidence.js'
+import { HIGH_FROM, MEDIUM_FROM, RATING_MAX, REASON } from './constants.js'
+import { DIMENSIONS, dimensionDef, dimensionOfRow } from './dimensions.js'
+import { SHIPPED_LEVELS } from './levels.js'
 import { safeName, safeServed } from './text.js'
 import type {
   CheckStatus, DimensionId, NotCheckedEntry, Report, ReportCheck, ReportDimension, ReportFinding, ReportInput, ReportOpenRow, Severity,
@@ -29,9 +31,15 @@ interface Entry {
   finding?: ReportFinding
 }
 
-type Resolved = Required<Pick<NonNullable<ReportInput['options']>, 'threshold'>>
+type Levels = NonNullable<NonNullable<ReportInput['options']>['levels']>
 
-function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<ReportInput['options']>['measures']>): { entry: Entry; notChecked?: { reason: string; file?: string } } {
+/** The confidence fields of a finding: the word always, the number and its sample only when something was measured. */
+const confidenceFields = (c: Confidence): Pick<ReportFinding, 'confidenceLevel' | 'confidence' | 'sample'> => ({
+  confidenceLevel: c.level, ...(c.percent !== undefined ? { confidence: c.percent } : {}), ...(c.sample !== undefined ? { sample: c.sample } : {}),
+})
+
+/** Free checks are always counted, whatever their confidence; each takes the measure the levels file holds for its id. */
+function fromCode(c: CodeCheck, levels: Levels): { entry: Entry; notChecked?: { reason: string; file?: string } } {
   const check: ReportCheck = { id: c.id, practice: c.practice, status: 'followed' }
   if (c.note === true) return { entry: { check: { ...check, note: true }, dimension: c.dimension } }
   if (!c.ran) {
@@ -39,18 +47,15 @@ function fromCode(c: CodeCheck, o: Resolved, measures: NonNullable<NonNullable<R
     check.reason = c.reason!
     return { entry: { check, dimension: c.dimension }, notChecked: { reason: c.reason!, ...(c.file !== undefined ? { file: c.file } : {}) } }
   }
-  // Every check that ran counts. Only a confidence under the threshold makes it uncovered.
-  const conf = confidenceOf(c.basis, measures[c.id], { threshold: o.threshold, start: CHECK_START_CONFIDENCE[c.id] ?? PATTERN_START_CONFIDENCE })
-  check.status = !conf.shown ? 'uncovered' : c.hit ? 'not-followed' : 'followed'
-  if (conf.reason) check.reason = conf.reason
+  check.status = c.hit ? 'not-followed' : 'followed'
   if (!c.hit) return { entry: { check, dimension: c.dimension } }
   return {
     entry: {
       check, dimension: c.dimension,
       finding: {
         id: c.id, ids: [c.id], dimension: c.dimension, practice: c.practice, title: c.hit.title,
-        status: conf.shown ? 'not-followed' : 'uncovered', severity: c.hit.severity, confidence: conf.confidence, confidenceBasis: conf.confidenceBasis, ...(conf.sample !== undefined ? { sample: conf.sample } : {}), shown: conf.shown,
-        ...(conf.reason ? { reason: conf.reason } : {}), fix: c.hit.fix, evidence: c.hit.evidence, state: 'new', source: 'code',
+        status: 'not-followed', severity: c.hit.severity, ...confidenceFields(confidenceOf(levels[c.id])),
+        fix: c.hit.fix, evidence: c.hit.evidence, state: 'new', source: 'code',
       },
     },
   }
@@ -65,18 +70,11 @@ function rowEvidence(row: RowShape & { evidence?: string }): { path: string; key
 
 interface Group { dimension: DimensionId; ev: { path: string; key?: string }; rows: ReportOpenRow[]; hasOpen: boolean }
 
-/**
- * How sure a row is: the confidence the row carries, else 100 for a direct read and the starting percent for a pattern.
- * A direct row may carry a lower measured number; a pattern row never says 100 (that is not a measure).
- */
-function rowConfidence(r: ReportOpenRow, threshold: number): ReturnType<typeof confidenceOf> {
-  const basis = rowBasis(r)
-  const c = r.confidence
-  if (basis === 'direct' && typeof c === 'number' && Number.isInteger(c) && c >= 1 && c < 100) {
-    return confidenceOf('pattern', { confidence: c, ...(r.sample !== undefined ? { sample: r.sample } : {}) }, { threshold })
-  }
-  return confidenceOf(basis, { confidence: c, sample: r.sample }, { threshold })
-}
+/** How sure a row is: the confidence the row carries (0 to 99), else not yet measured (medium, no number). */
+const rowConfidence = (r: ReportOpenRow): Confidence => confidenceOf(r.confidence !== undefined ? { percent: r.confidence } : undefined)
+
+/** A served row at low confidence is listed and not counted. */
+const LOW_REASON = 'low confidence: listed, not counted'
 
 /** The key that makes rows one best practice: the practice the rows name, else the place their evidence sits. */
 function groupKey(d: DimensionId, row: RowShape & { evidence?: string }): string {
@@ -101,7 +99,7 @@ function rowName(r: ReportOpenRow, d: DimensionId): string {
 const namingRow = (rows: ReportOpenRow[]): ReportOpenRow => rows.find((r) => safeServed(r.title, 120) !== null) ?? rows[0]!
 
 /** One group of rows with the same evidence becomes one best practice: one check, and one finding when it is not followed. */
-function groupEntry(g: Group, o: Resolved): Entry {
+function groupEntry(g: Group): Entry {
   const rows = [...g.rows].sort(byId)
   const ids = rows.map((r) => r.id)
   const open = rows.filter((r) => r.status === 'open')
@@ -111,29 +109,28 @@ function groupEntry(g: Group, o: Resolved): Entry {
   if (rated.length === 0) return { dimension: g.dimension, check: { id: ids[0]!, practice: text, status: 'followed', note: true } }
 
   // The best-measured row decides how sure the group is: the evidence is the same, so one trusted row is enough.
-  // A direct row starts at 100 and a pattern row at the starting percent; a number the row carries replaces it.
-  const scored = rated.map((r) => ({ r, conf: rowConfidence(r, o.threshold) }))
-  scored.sort((a, b) => Number(b.conf.shown) - Number(a.conf.shown) || b.conf.confidence - a.conf.confidence || byId(a.r, b.r))
+  const scored = rated.map((r) => ({ r, conf: rowConfidence(r) }))
+  scored.sort((a, b) => byConfidence(a.conf, b.conf) || byId(a.r, b.r))
   const best = scored[0]!.conf
+  const counted = best.level !== 'low'
   const practice = rowName(namingRow(rated), g.dimension)
   if (open.length === 0) {
-    const check: ReportCheck = { id: ids[0]!, practice, status: best.shown ? 'followed' : 'uncovered', ...(best.reason ? { reason: best.reason } : {}) }
+    const check: ReportCheck = { id: ids[0]!, practice, status: counted ? 'followed' : 'uncovered', ...(counted ? {} : { reason: LOW_REASON }) }
     return { dimension: g.dimension, check }
   }
   const severity = rated.reduce<Severity>((s, r) => (SEVERITY_ORDER[r.severity!] < SEVERITY_ORDER[s] ? r.severity! : s), rated[0]!.severity!)
   const withFix = rated.find((r) => safeServed(r.fix) !== null)
   const url = rated.map((r) => r.vendorDoc?.url).find((u): u is string => typeof u === 'string' && u.startsWith('https://'))
-  const status = best.shown ? 'not-followed' : 'uncovered'
+  const status = counted ? 'not-followed' : 'uncovered'
   const finding: ReportFinding = {
-    id: ids[0]!, ids, dimension: g.dimension, practice, title: practice, status, severity, confidence: best.confidence, confidenceBasis: best.confidenceBasis,
-    ...(best.sample !== undefined ? { sample: best.sample } : {}), shown: best.shown,
-    ...(best.reason ? { reason: best.reason } : {}), fix: withFix ? safeServed(withFix.fix) : null, ...(url ? { docUrl: url } : {}),
+    id: ids[0]!, ids, dimension: g.dimension, practice, title: practice, status, severity, ...confidenceFields(best),
+    fix: withFix ? safeServed(withFix.fix) : null, ...(url ? { docUrl: url } : {}),
     evidence: g.ev, state: 'new', source: 'row',
   }
-  return { dimension: g.dimension, finding, check: { id: ids[0]!, practice, status, ...(best.reason ? { reason: best.reason } : {}) } }
+  return { dimension: g.dimension, finding, check: { id: ids[0]!, practice, status, ...(counted ? {} : { reason: LOW_REASON }) } }
 }
 
-function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: Resolved): { entries: Entry[]; notChecked: Array<{ dimension: DimensionId; reason: string }>; notApplicable: number } {
+function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>): { entries: Entry[]; notChecked: Array<{ dimension: DimensionId; reason: string }>; notApplicable: number } {
   const entries: Entry[] = []
   const notChecked: Array<{ dimension: DimensionId; reason: string }> = []
   let notApplicable = 0
@@ -142,7 +139,6 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
   // Rows that name the same practice, or else read the same evidence, are one best practice, whether they are open or clear.
   for (const r of [...rows.open, ...rows.clear]) {
     const d = dimensionOfRow(r)
-    if (d === 'changes') continue
     const k = groupKey(d, r)
     const g = groups.get(k) ?? { dimension: d, ev: rowEvidence(r), rows: [], hasOpen: false }
     g.rows.push(r)
@@ -153,12 +149,10 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
   // A practice whose skipped rows are all notes (no severity) is a note: notes are never counted, so it adds nothing.
   const ratedSkips = new Set<string>()
   for (const r of rows.skipped) {
-    const d = dimensionOfRow(r)
-    if (d !== 'changes' && r.severity !== undefined) ratedSkips.add(groupKey(d, r))
+    if (r.severity !== undefined) ratedSkips.add(groupKey(dimensionOfRow(r), r))
   }
   for (const r of rows.skipped) {
     const d = dimensionOfRow(r)
-    if (d === 'changes') continue
     if ((NOT_APPLICABLE_REASONS as readonly string[]).includes(r.reason)) { notApplicable++; continue }
     const k = groupKey(d, r)
     if (!ratedSkips.has(k)) continue
@@ -170,7 +164,7 @@ function rowEntries(rows: NonNullable<Extract<ReportInput['rows'], object>>, o: 
     entries.push({ dimension: d, check: { id: r.id, practice: safeName(r.id), status: 'not-checked', reason } })
     notChecked.push({ dimension: d, reason })
   }
-  for (const g of groups.values()) entries.push(groupEntry(g, o))
+  for (const g of groups.values()) entries.push(groupEntry(g))
   return { entries, notChecked, notApplicable }
 }
 
@@ -178,15 +172,14 @@ const count = (list: ReportCheck[], s: CheckStatus, notes = false): number => li
 
 function rate(d: { followed: number; checked: number; uncovered: number; notRun: number; total: number }, noChecks = 'no checks here'): { rating: number | null; reason?: string } {
   if (d.total === 0) return { rating: null, reason: noChecks }
-  const lowConfidence = `${d.uncovered} of ${d.total} checks under the confidence threshold`
+  const lowConfidence = `${d.uncovered} of ${d.total} checks at low confidence, not counted`
   if (d.checked === 0) return { rating: null, reason: d.uncovered > 0 && d.uncovered >= d.notRun ? lowConfidence : 'no check ran' }
   return { rating: Math.floor((RATING_MAX * d.followed) / d.checked) }
 }
 
 export function buildReport(input: ReportInput): Report {
   const opts = input.options ?? {}
-  const o: Resolved = { threshold: opts.threshold ?? THRESHOLD }
-  const measures = opts.measures ?? {}
+  const levels = opts.levels ?? SHIPPED_LEVELS
   const pro = input.tier === 'pro'
 
   const entries: Entry[] = []
@@ -202,7 +195,7 @@ export function buildReport(input: ReportInput): Report {
 
   const { checks, info } = codeChecks(input)
   for (const c of checks) {
-    const r = fromCode(c, o, measures)
+    const r = fromCode(c, levels)
     entries.push(r.entry)
     if (r.notChecked) addNotChecked(c.dimension, r.notChecked.reason, r.notChecked.file, 1)
   }
@@ -213,7 +206,7 @@ export function buildReport(input: ReportInput): Report {
   const rows = pro && typeof input.rows === 'object' && input.rows !== null ? input.rows : null
   const rulebookMissing = pro && rows === null
   if (rows) {
-    const r = rowEntries(rows, o)
+    const r = rowEntries(rows)
     entries.push(...r.entries)
     for (const n of r.notChecked) addNotChecked(n.dimension, n.reason, undefined, 1)
     rowCounts = { open: rows.open.length, clear: rows.clear.length, skipped: rows.skipped.length, ignored: rows.ignored, notApplicable: r.notApplicable, ...(rows.overCap !== undefined && rows.overCap > 0 ? { overCap: rows.overCap } : {}) }
@@ -242,7 +235,7 @@ export function buildReport(input: ReportInput): Report {
     // A Pro area with no row and no check here: the rulebook did load (a run without it is "rulebook not loaded" below) and has nothing for this area.
     const r = rate({ followed, checked, uncovered, notRun, total }, def.tier === 'pro' ? REASON.noChecksLoaded : undefined)
     // What the rating would be with every listed high-severity practice followed: the same rule, a pure derivation.
-    const high = mine.filter((e) => e.finding?.shown === true && e.finding.severity === 'high' && e.finding.status === 'not-followed').length
+    const high = mine.filter((e) => e.finding?.severity === 'high' && e.finding.status === 'not-followed').length
     const afterHigh = rate({ followed: followed + high, checked, uncovered, notRun, total }).rating
     // A Pro area whose rulebook is not loaded has nothing rated: its code checks (if any) never stand in for the rows.
     const unrated = rulebookMissing && (def.tier === 'pro' || total === 0)
@@ -273,7 +266,7 @@ export function buildReport(input: ReportInput): Report {
   return {
     version: 1,
     tier: input.tier,
-    options: { threshold: o.threshold },
+    options: { highFrom: HIGH_FROM, mediumFrom: MEDIUM_FROM },
     dimensions,
     findings,
     upgrade: pro ? null : { ...(opts.proAreas !== undefined ? { areas: opts.proAreas } : {}), ...(opts.proChecks !== undefined ? { checks: opts.proChecks } : {}) },
@@ -283,5 +276,3 @@ export function buildReport(input: ReportInput): Report {
     ...(opts.version !== undefined ? { appVersion: safeName(opts.version, 20) } : {}),
   }
 }
-
-export type { Basis }

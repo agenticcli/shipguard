@@ -7,11 +7,12 @@ import type { KeyFilePresence } from '../agent-card/cred-presence.js'
 import type { FoundRow } from '../agent-card/found.js'
 import type { ChangeReport } from '../change-guard/types.js'
 import type { PlainFact, RowMatch, SkippedRow } from '../fact-rows/engine.js'
+import type { Level, LevelSource } from './confidence.js'
 
 export type Tier = 'free' | 'pro'
 export type Severity = 'high' | 'medium' | 'low'
 
-export const DIMENSION_IDS = ['permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'flaws'] as const
+export const DIMENSION_IDS = ['permissions', 'mcp', 'hooks', 'keys', 'env', 'sandbox', 'network', 'subagents', 'plugins', 'flaws', 'changes'] as const
 export type DimensionId = (typeof DIMENSION_IDS)[number]
 
 /** One agent as read on this machine. */
@@ -80,8 +81,8 @@ export interface ReportLocalFacts {
   facts?: readonly PlainFact[]
 }
 
-/** A served row after the engine ran, with the measured confidence the server sent for it (if any). */
-export type ReportOpenRow = RowMatch & { confidence?: number; sample?: number }
+/** A served row after the engine ran. Its optional `confidence` (0 to 99) is the measure the server sent for it. */
+export type ReportOpenRow = RowMatch
 export interface ReportRows {
   open: ReportOpenRow[]
   clear: ReportOpenRow[]
@@ -94,10 +95,8 @@ export interface ReportRows {
 export interface ReportOptions {
   /** Shown on the header line. */
   version?: string
-  /** Findings below this percent are uncovered, not listed. */
-  threshold?: number
-  /** Measured confidence for a pattern check the code runs, keyed by check id. */
-  measures?: Record<string, { confidence: number; sample?: number }>
+  /** The measured confidence of each Free check, keyed by check id. Default: the levels file that ships in the package. */
+  levels?: Readonly<Record<string, LevelSource>>
   /** From the last signed descriptor: how many checks each area holds. Printed only when given. */
   rulebookChecks?: Partial<Record<DimensionId, number>>
   /** From the last signed descriptor: how many checks Pro adds. Printed in the upgrade line only when given. */
@@ -123,9 +122,6 @@ export interface ReportInput {
 // ---------------------------------------------------------------------------------------------
 
 export type CheckStatus = 'followed' | 'not-followed' | 'uncovered' | 'not-checked'
-export type UncoveredReason = 'below-threshold'
-/** starting = the named starting percent (or a direct read); measured = replaced by an eval measure. */
-export type ConfidenceBasis = 'starting' | 'measured'
 
 export interface ReportCheck {
   id: string
@@ -145,15 +141,14 @@ export interface ReportFinding {
   dimension: DimensionId
   practice: string
   title: string
+  /** not-followed = counted in the area's rating. uncovered = a served row at low confidence: listed, not counted. */
   status: 'not-followed' | 'uncovered'
   severity: Severity
-  /** Percent. */
-  confidence: number
-  confidenceBasis: ConfidenceBasis
-  /** How many cases a measure came from, when known. */
+  confidenceLevel: Level
+  /** Whole percent, 0 to 99. Absent when nothing was measured ("medium (not yet measured)"). */
+  confidence?: number
+  /** How many examples the percent came from, when known. */
   sample?: number
-  shown: boolean
-  reason?: UncoveredReason
   fix: string | null
   docUrl?: string
   evidence: { path: string; key?: string }
@@ -206,7 +201,8 @@ export interface ReportChanges {
 export interface Report {
   version: 1
   tier: Tier
-  options: { threshold: number }
+  /** Where the confidence words start, as percents. */
+  options: { highFrom: number; mediumFrom: number }
   dimensions: ReportDimension[]
   findings: ReportFinding[]
   /** Pro areas a Free report does not show. */

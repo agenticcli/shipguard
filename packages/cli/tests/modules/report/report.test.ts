@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReport, renderReport, reportJson, confidenceOf, JSON_ABOUT, SCREEN_CLOSING } from '../../../src/modules/report/index.js'
+import { buildReport, renderReport, reportJson, JSON_ABOUT, SCREEN_CLOSING } from '../../../src/modules/report/index.js'
 import { REASON } from '../../../src/modules/report/constants.js'
 import type { Report, ReportInput } from '../../../src/modules/report/types.js'
 import { agent, base, clearRow, facts, keyFile, noDoors, openRow, servers, skippedRow } from './fixtures.js'
@@ -32,25 +32,25 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(area(r, 'permissions')).toMatchObject({ total: 9, checked: 9, followed: 7, notFollowed: 2, uncovered: 0, rating: 7 })
   })
 
-  it('a pattern check that fires is not followed and listed at its starting confidence; quiet is followed', () => {
+  it('a pattern check that fires is not followed and listed, not yet measured; quiet is followed', () => {
     const clean = buildReport(base({ localFacts: twoAgents() }))
     expect(area(clean, 'permissions')).toMatchObject({ checked: 9, followed: 9, uncovered: 0, rating: 10 })
     const risky = buildReport(base({ localFacts: twoAgents(), doors: { ...noDoors(), doors: [door('a'), door('b')] } }))
     expect(area(risky, 'permissions')).toMatchObject({ checked: 9, followed: 7, notFollowed: 2, rating: 7 })
-    expect(risky.findings.map((f) => [f.id, f.confidence, f.confidenceBasis, f.shown])).toEqual([
-      ['permissions.door.a', 75, 'starting', true], ['permissions.door.b', 75, 'starting', true],
+    expect(risky.findings.map((f) => [f.id, f.confidenceLevel, f.confidence, f.status])).toEqual([
+      ['permissions.door.a', 'medium', undefined, 'not-followed'], ['permissions.door.b', 'medium', undefined, 'not-followed'],
     ])
-    expect(render(risky).join('\n')).toContain('MED 75% Claude Code can change its own')
+    expect(render(risky).join('\n')).toContain('MED medium (not yet measured)')
   })
 
-  it('a measure replaces the starting confidence and keeps its sample in the findings file', () => {
-    const measures = { 'permissions.door.a': { confidence: 90, sample: 50 } }
-    const r = buildReport(base({ localFacts: twoAgents(), doors: { ...noDoors(), doors: [door('a')] }, options: { measures } }))
-    expect(r.findings[0]).toMatchObject({ confidence: 90, confidenceBasis: 'measured', sample: 50, shown: true })
-    expect(reportJson(r).findings[0]).toMatchObject({ confidence: 90, confidenceBasis: 'measured', sample: 50 })
-    // a measure with no sample still counts
-    const bare = buildReport(base({ localFacts: twoAgents(), doors: { ...noDoors(), doors: [door('a')] }, options: { measures: { 'permissions.door.a': { confidence: 80 } } } }))
-    expect(bare.findings[0]).toMatchObject({ confidence: 80, confidenceBasis: 'measured', shown: true })
+  it('a measure from the levels file gives the percent and keeps its sample in the findings file', () => {
+    const levels = { 'permissions.door.a': { correct: 10, n: 10 } }
+    const r = buildReport(base({ localFacts: twoAgents(), doors: { ...noDoors(), doors: [door('a')] }, options: { levels } }))
+    expect(r.findings[0]).toMatchObject({ confidenceLevel: 'high', confidence: 79, sample: 10 })
+    expect(reportJson(r).findings[0]).toMatchObject({ confidenceLevel: 'high', confidence: 79, sample: 10 })
+    // a measure given as a percent has no sample
+    const bare = buildReport(base({ localFacts: twoAgents(), doors: { ...noDoors(), doors: [door('a')] }, options: { levels: { 'permissions.door.a': { percent: 80 } } } }))
+    expect(bare.findings[0]).toMatchObject({ confidenceLevel: 'high', confidence: 80 })
     expect(bare.findings[0]!.sample).toBeUndefined()
   })
 
@@ -67,14 +67,14 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(b).toMatchObject({ followed: 4, notFollowed: 0, uncovered: 0, checked: 4, total: 4, rating: 10 })
     expect(a.rating!).toBeLessThan(b.rating!)
     expect(area(risky, 'hooks')).toMatchObject({ followed: 0, notFollowed: 1, checked: 1, total: 1, rating: 0 })
-    // the two pattern hits are listed with their starting confidence
-    expect(risky.findings.filter((f) => f.shown).map((f) => [f.id, f.confidence, f.confidenceBasis])).toEqual(
-      expect.arrayContaining([['servers.token-typed-in', 75, 'starting'], ['servers.hook-fetch-pipe', 75, 'starting']]),
+    // the two pattern hits are listed, not yet measured
+    expect(risky.findings.map((f) => [f.id, f.confidenceLevel, f.confidence])).toEqual(
+      expect.arrayContaining([['servers.token-typed-in', 'medium', undefined], ['servers.hook-fetch-pipe', 'medium', undefined]]),
     )
-    expect(render(risky).join('\n')).toContain('75%')
+    expect(render(risky).join('\n')).toContain('medium (not yet measured)')
   })
 
-  it('a pattern row with no measure starts at the default and counts, open or clear', () => {
+  it('a pattern row with no measure is medium, counted, open or clear', () => {
     const rows = {
       open: [openRow('r1', { match: { kind: 'fact', key: 'skill-a' } }), openRow('r2', { match: { kind: 'fact', key: 'skill-b' } })],
       clear: [openRow('r3', { status: 'clear', match: { kind: 'fact', key: 'skill-c' } })],
@@ -82,7 +82,7 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     }
     const r = buildReport(base({ tier: 'pro', rows }))
     expect(area(r, 'plugins')).toMatchObject({ checked: 3, followed: 1, notFollowed: 2, uncovered: 0, total: 3, rating: 3 })
-    expect(r.findings.filter((f) => f.dimension === 'plugins').map((f) => [f.confidence, f.confidenceBasis])).toEqual([[75, 'starting'], [75, 'starting']])
+    expect(r.findings.filter((f) => f.dimension === 'plugins').map((f) => [f.confidence, f.confidenceLevel])).toEqual([[undefined, 'medium'], [undefined, 'medium']])
   })
 
   it('an area is not rated only when nothing in it could be checked', () => {
@@ -168,7 +168,8 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(d.notChecked).toContainEqual({ reason: 'could not read', file: 'settings.json', checks: 7 })
     const text = render(r).join('\n')
     expect(text).toContain('Not checked: could not read settings.json')
-    expect(text).not.toMatch(/not rated/)
+    // the permissions area is rated (the environment-variables area has no fact read here, so it is the one not rated)
+    expect(render(r).find((l) => l.startsWith('1 Agent permissions'))).not.toMatch(/not rated/)
   })
 
   it('few checks read, no file unreadable: rated on what ran, with the basis beside the rating; there is no coverage floor', () => {
@@ -182,7 +183,7 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     // A coverage floor or a cap handed in as an option is not a thing any more: it changes nothing.
     const stale = { ...input, options: { minCoverage: 1, highCap: 5 } } as unknown as typeof input
     expect(area(buildReport(stale), 'mcp').rating).toBe(d1.rating)
-    expect(Object.keys(buildReport(input).options)).toEqual(['threshold'])
+    expect(Object.keys(buildReport(input).options)).toEqual(['highFrom', 'mediumFrom'])
   })
 
   it('Codex full access with never-ask opens the mode check; asking or a narrower sandbox does not', () => {
@@ -202,44 +203,30 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(area(buildReport(stale), 'permissions').rating).toBe(8)
   })
 
-  it('a finding below the threshold is uncovered: neither followed nor not followed, and not listed', () => {
+  it('a Free check at low confidence is still counted and listed (only a served row at low is left out of the rating)', () => {
     const f = twoAgents()
     const input = base({ localFacts: f, doors: { ...noDoors(), doors: [door('a')] } })
-    const low = buildReport({ ...input, options: { measures: { 'permissions.door.a': { confidence: 40, sample: 50 } } } })
-    const d = area(low, 'permissions')
-    expect(d).toMatchObject({ uncovered: 1, notFollowed: 0, followed: 8, checked: 8, total: 9, rating: 10 })
-    expect(low.findings[0]).toMatchObject({ id: 'permissions.door.a', shown: false, status: 'uncovered', reason: 'below-threshold', confidence: 40, confidenceBasis: 'measured' })
-    expect(render(low).join('\n')).not.toContain('can change its own settings')
-    const high = buildReport({ ...input, options: { measures: { 'permissions.door.a': { confidence: 85, sample: 50 } } } })
+    const low = buildReport({ ...input, options: { levels: { 'permissions.door.a': { correct: 2, n: 5 } } } })
+    expect(area(low, 'permissions')).toMatchObject({ uncovered: 0, notFollowed: 1, followed: 8, checked: 9, rating: 8 })
+    expect(low.findings[0]).toMatchObject({ id: 'permissions.door.a', status: 'not-followed', confidenceLevel: 'low', sample: 5 })
+    expect(render(low).join('\n')).toContain('can change its own')
+    const high = buildReport({ ...input, options: { levels: { 'permissions.door.a': { correct: 20, n: 20 } } } })
     expect(area(high, 'permissions')).toMatchObject({ uncovered: 0, notFollowed: 1, followed: 8, checked: 9, rating: 8 })
-    expect(high.findings[0]).toMatchObject({ shown: true, confidence: 85 })
+    expect(high.findings[0]).toMatchObject({ confidenceLevel: 'high', confidence: 88 })
   })
 })
 
-describe('confidence', () => {
-  const o = { threshold: 60 }
-  it('a direct read is 100', () => expect(confidenceOf('direct', undefined, o)).toEqual({ confidence: 100, confidenceBasis: 'starting', shown: true }))
-  it('a pattern with no measure starts at 75 and is shown', () =>
-    expect(confidenceOf('pattern', undefined, o)).toEqual({ confidence: 75, confidenceBasis: 'starting', shown: true }))
-  it('a small sample still replaces the starting value', () =>
-    expect(confidenceOf('pattern', { confidence: 90, sample: 3 }, o)).toEqual({ confidence: 90, confidenceBasis: 'measured', sample: 3, shown: true }))
-  it('the clamp: a served 100 on a pattern row is not a measure, so the starting value stays', () => {
-    expect(confidenceOf('pattern', { confidence: 100, sample: 500 }, o)).toEqual({ confidence: 75, confidenceBasis: 'starting', shown: true })
-    const r = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { match: { kind: 'fact', key: 'skill-made-up' }, confidence: 100, sample: 99 })], clear: [], skipped: [], ignored: 0 } }))
-    expect(r.findings[0]).toMatchObject({ shown: true, confidence: 75, confidenceBasis: 'starting' })
+describe('a served row confidence', () => {
+  const pro = (row: ReturnType<typeof openRow>) => buildReport(base({ tier: 'pro', rows: { open: [row], clear: [], skipped: [], ignored: 0 } }))
+  it('takes the number the server sent and its word', () => {
+    expect(pro(openRow('r1', { confidence: 80 })).findings[0]).toMatchObject({ confidenceLevel: 'high', confidence: 80, status: 'not-followed' })
+    expect(pro(openRow('r1', { confidence: 60 })).findings[0]).toMatchObject({ confidenceLevel: 'medium', confidence: 60, status: 'not-followed' })
+    expect(pro(openRow('r1', { confidence: 20 })).findings[0]).toMatchObject({ confidenceLevel: 'low', confidence: 20, status: 'uncovered' })
   })
-  it('at the threshold is shown, one under is not', () => {
-    expect(confidenceOf('pattern', { confidence: 60 }, o).shown).toBe(true)
-    expect(confidenceOf('pattern', { confidence: 59.9 })).toMatchObject({ confidence: 59, shown: false, reason: 'below-threshold' })
-    expect(confidenceOf('pattern', undefined, { threshold: 80 })).toMatchObject({ confidence: 75, shown: false, reason: 'below-threshold' })
-  })
-  it('a direct row takes the confidence the server sent, and 100 when it sent none', () => {
-    const sent = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { confidence: 80, sample: 99 })], clear: [], skipped: [], ignored: 0 } }))
-    expect(sent.findings[0]).toMatchObject({ shown: true, confidence: 80 })
-    const low = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1', { confidence: 20, sample: 99 })], clear: [], skipped: [], ignored: 0 } }))
-    expect(low.findings[0]).toMatchObject({ shown: false, confidence: 20 })
-    const none = buildReport(base({ tier: 'pro', rows: { open: [openRow('r1')], clear: [], skipped: [], ignored: 0 } }))
-    expect(none.findings[0]).toMatchObject({ shown: true, confidence: 100 })
+  it('is never 100, even for a direct read with nothing sent', () => {
+    const none = pro(openRow('r1')).findings[0]!
+    expect(none).toMatchObject({ confidenceLevel: 'medium', status: 'not-followed' })
+    expect(none.confidence).toBeUndefined()
   })
 })
 
@@ -269,7 +256,7 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
     for (const rows of [null, 'not-loaded'] as const) {
       const r = buildReport(base({ tier: 'pro', rows }))
       const pro = r.dimensions.filter((d) => d.tier === 'pro')
-      expect(pro).toHaveLength(5)
+      expect(pro).toHaveLength(6)
       for (const d of pro) {
         expect(d.rating).toBeNull()
         expect(d.notRatedReason).toBe('rulebook not loaded')
@@ -303,7 +290,7 @@ describe('Guard 1: a check that did not run counts in the total and never in wha
 
   it('a Free report never shows a Pro area', () => {
     const r = buildReport(base())
-    expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'mcp', 'hooks', 'keys'])
+    expect(r.dimensions.map((d) => d.id)).toEqual(['permissions', 'mcp', 'hooks', 'keys', 'env'])
   })
 
   it('keys: a project path that could not be checked is not a clean answer; home not read is said', () => {
@@ -379,7 +366,7 @@ describe('rows', () => {
     expect(area(only, 'permissions')).toMatchObject({ followed: 9, checked: 9, total: 9 })
   })
 
-  it('rows land in the area the dimension rule names; change-class rows leave the areas', () => {
+  it('rows land in the area the dimension rule names; change-class rows are their own area', () => {
     const where = (key: string, kind: 'fact' | 'setting' | 'agentFile' | 'changeClass' = 'fact', extra = {}) =>
       buildReport(base({ tier: 'pro', rows: rows({ open: [openRow('r1', { match: { kind, key }, ...extra })] }) })).findings[0]?.dimension
     expect(where('server-x')).toBe('mcp')
@@ -392,7 +379,8 @@ describe('rows', () => {
     expect(where('anything', 'setting', { axis: 'writeOutsideProject' })).toBe('network')
     expect(where('anything', 'setting', { axis: 'runPrograms' })).toBe('permissions')
     expect(where('anything', 'setting', { match: undefined, packageName: 'made-up-pkg' })).toBe('flaws')
-    expect(where('anything', 'changeClass')).toBeUndefined()
+    expect(where('anything', 'changeClass')).toBe('changes')
+    expect(where('env.file-not-ignored')).toBe('env')
   })
 
   it('the served fix and advisory text go through the safe-text step; a missing fix stays missing', () => {
@@ -410,20 +398,21 @@ describe('rows', () => {
     expect(buildReport(base()).lastRun).toBeNull()
   })
 
-  it('a finding under the threshold is counted as uncovered and carried in the JSON with a reason', () => {
+  it('a served finding at low confidence is uncovered: listed, not counted, and carried in the JSON', () => {
     const r = buildReport(base({ tier: 'pro', rows: rows({ open: [
-      openRow('r-low', { match: { kind: 'fact', key: 'skill-a' }, confidence: 20, sample: 80 }),
+      openRow('r-low', { match: { kind: 'fact', key: 'skill-a' }, confidence: 20 }),
       openRow('r-none', { match: { kind: 'fact', key: 'skill-b' } }),
-      openRow('r-ok', { match: { kind: 'fact', key: 'skill-c' }, confidence: 90, sample: 80 }),
+      openRow('r-ok', { match: { kind: 'fact', key: 'skill-c' }, confidence: 90 }),
     ] }) }))
     expect(area(r, 'plugins')).toMatchObject({ uncovered: 1, notFollowed: 2, checked: 2, rating: 0 })
     const j = reportJson(r)
-    expect(j.findings.filter((f) => !f.shown).map((f) => [f.id, f.status, f.reason])).toEqual([['r-low', 'uncovered', 'below-threshold']])
-    expect(j.findings.find((f) => f.id === 'r-none')).toMatchObject({ shown: true, confidence: 75, confidenceBasis: 'starting' })
-    expect(j.findings.find((f) => f.id === 'r-ok')).toMatchObject({ shown: true, confidence: 90, confidenceBasis: 'measured', sample: 80 })
+    expect(j.findings.filter((f) => f.status === 'uncovered').map((f) => [f.id, f.confidenceLevel, f.confidence])).toEqual([['r-low', 'low', 20]])
+    expect(j.findings.find((f) => f.id === 'r-none')).toMatchObject({ status: 'not-followed', confidenceLevel: 'medium' })
+    expect(j.findings.find((f) => f.id === 'r-none')).not.toHaveProperty('confidence')
+    expect(j.findings.find((f) => f.id === 'r-ok')).toMatchObject({ status: 'not-followed', confidenceLevel: 'high', confidence: 90 })
     const text = render(r).join('\n')
     expect(text).toContain('1 uncovered')
-    expect(text).not.toContain('skill-a')
+    expect(text).toContain('low 20% (not counted)')
   })
 })
 

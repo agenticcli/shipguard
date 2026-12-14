@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { hasConsent, recordConsent } from '../modules/consent.js'
 import { detectAgent } from '../core/telemetry.js'
 import { logger } from '../utils/logger.js'
+import { UPGRADE_COMMAND } from '../modules/report/account.js'
 import { DEFAULT_LIMITS, compareWeeks, readCodexSessions, readSessions, summarizeWeek } from '../modules/session-history/index.js'
 import type { ReadReport, SetupFacts, WeekComparison, WeekSummary } from '../modules/session-history/index.js'
 import type { SessionReader } from '../modules/session-history/index.js'
@@ -34,6 +35,8 @@ export interface WeekDeps {
 
 export interface WeekOptions {
   json?: boolean
+  /** The plan is Pro: the details (names, used versus allowed, the week before) are included. Default: a Free run, counts only. */
+  pro?: boolean
 }
 
 export interface Coverage {
@@ -45,6 +48,9 @@ export interface Coverage {
   filesNotReached: number
 }
 
+/** What a Free run gets in place of the details: the counts are there; the names and the comparison are not. */
+export const FREE_DETAILS = { included: false, how: UPGRADE_COMMAND } as const
+
 export type LookBack =
   | { status: 'no-consent'; reason: string; message: string }
   | { status: 'failed'; message: string }
@@ -53,9 +59,12 @@ export type LookBack =
     status: 'read'
     window: { since: string; until: string }
     coverage: Coverage
-    thisWeek: WeekSummary
+    /** Free: the counts only (no tool, server, hook or sub-agent name, no used-versus-allowed list). */
+    thisWeek: WeekSummary | Pick<WeekSummary, 'totals'>
     lastWeek: WeekSummary | null
     comparison: WeekComparison | null
+    /** Present on a Free run only: the details are not included, and how to get them. */
+    details?: typeof FREE_DETAILS
     codex: { status: 'not-read-yet' }
   }
 
@@ -106,8 +115,8 @@ function movement(now: number, before: number): string {
   return now > before ? 'up' : now < before ? 'down' : 'the same'
 }
 
-/** The weekly line: counts only. Null when there is no weekly data. */
-export function weekLine(week: WeekSummary, last: WeekSummary | null, cov: Coverage): string | null {
+/** The weekly line: counts only. Null when there is no weekly data. A Free run (`pro` false) names no detail and says how to get it. */
+export function weekLine(week: WeekSummary, last: WeekSummary | null, cov: Coverage, pro = true): string | null {
   if (week.totals.sessions === 0) return null
   const t = week.totals
   const parts = [
@@ -116,6 +125,7 @@ export function weekLine(week: WeekSummary, last: WeekSummary | null, cov: Cover
   ]
   const vs = last !== null && last.totals.sessions > 0 ? `; tool calls ${movement(t.toolCalls, last.totals.toolCalls)} on the week before` : ''
   const coverage = `Read ${plural(cov.filesRead, 'session file', 'session files')}${cov.partial ? `; partial week: ${cov.why}` : ''}.`
+  if (!pro) return `Last 7 days: ${parts.join(', ')}. ${coverage} Counts only. For the details by tool, server and hook: ${UPGRADE_COMMAND}`
   return `Last 7 days: ${parts.join(', ')}${vs}. ${coverage} Counts and names only.`
 }
 
@@ -156,13 +166,17 @@ export async function runLookBack(setup: SetupFacts, o: WeekOptions, deps: WeekD
     // Last week only when time is left of the same budget: a partial week is never compared as if it were whole.
     const left = budget - (clock() - started)
     let lastWeek: WeekSummary | null = null
-    if (!coverage.partial && left > 1000) {
+    // A Free run has no week-on-week comparison, so it does not read the week before.
+    if (o.pro === true && !coverage.partial && left > 1000) {
       const prev = await readSessions({ ...common, since: nowMs - 14 * DAY_MS, until: nowMs - 7 * DAY_MS, limits: { maxFiles, timeBudgetMs: left } })
       if (!coverageOf(prev.report, maxFiles, left).partial) lastWeek = summarizeWeek(prev.sessions, facts)
     }
     const codex = readCodexSessions()
     if (thisWeek.totals.sessions === 0) return { lookBack: { status: 'no-data', coverage, codex }, line: null, note: null }
     const window = { since: new Date(nowMs - 7 * DAY_MS).toISOString(), until: new Date(nowMs).toISOString() }
+    if (o.pro !== true) {
+      return { lookBack: { status: 'read', window, coverage, thisWeek: { totals: thisWeek.totals }, lastWeek: null, comparison: null, details: FREE_DETAILS, codex }, line: weekLine(thisWeek, null, coverage, false), note: null }
+    }
     const comparison = lastWeek !== null ? compareWeeks(thisWeek, lastWeek) : null
     return { lookBack: { status: 'read', window, coverage, thisWeek, lastWeek, comparison, codex }, line: weekLine(thisWeek, lastWeek, coverage), note: null }
   } catch (err) {

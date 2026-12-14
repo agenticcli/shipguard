@@ -3,7 +3,7 @@
  * Counts and names only; own consent; no weekly line without weekly data; "partial week" at a cap; every file the look-back reads is
  * in `--what-it-reads`. Every name here is made up.
  */
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runAgents } from '../../src/commands/agents.js'
@@ -11,7 +11,13 @@ import { mappedServers } from '../../src/commands/agents-week.js'
 import { fsReader, type SessionReader } from '../../src/modules/session-history/index.js'
 import { allReadLines } from '../../src/modules/agent-card/read-paths.js'
 import { at, call, result, writeSession } from '../modules/session-history/helpers.js'
+import type { RowsDeps } from '../../src/commands/agents-rows.js'
 import { makeSandbox, removeSandboxes, type Sandbox } from './helpers/agents-harness.js'
+import { DEMO_ROWS, servedRows } from './helpers/agents-inproc.js'
+
+// The Pro runs use a really signed fake release (see helpers/agents-inproc.ts), which needs the sign-in token mocked.
+vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), getAuthToken: () => Promise.resolve('test-credential') }))
+vi.setConfig({ testTimeout: 60_000 })
 
 afterAll(() => removeSandboxes())
 
@@ -40,18 +46,20 @@ function plantLastWeek(sb: Sandbox): void {
   writeSession(sessionFile(sb, 'bbbb2222'), [call('2026-12-03T10:00:00.000Z', 'u1', 'Bash')], LAST_WEEK_MTIME)
 }
 
-const run = (sb: Sandbox, o: { json?: boolean } = {}, week: Record<string, unknown> = {}) =>
+/** Free (signed out) by default; `rows: servedRows(DEMO_ROWS).deps` makes it a Pro run. */
+const run = (sb: Sandbox, o: { json?: boolean } = {}, week: Record<string, unknown> = {}, rows: RowsDeps = { signedIn: () => false }) =>
   runAgents({ week: true, ...o }, {
-    projectDir: sb.project, homeDir: sb.home, lockDir: sb.configDir, now: () => NOW, consent: async () => false, rows: { signedIn: () => false },
+    projectDir: sb.project, homeDir: sb.home, lockDir: sb.configDir, now: () => NOW, consent: async () => false, rows,
     screen: { isTTY: false }, week: { consent: async () => true, consentDir: sb.configDir, ...week },
   })
-type Look = { status: string; coverage?: { partial: boolean; why: string | null; filesRead: number }; thisWeek?: { totals: Record<string, number>; serversCalled: Array<{ name: string }> }; comparison?: unknown; message?: string; reason?: string; codex?: { status: string } }
+const runPro = (sb: Sandbox, o: { json?: boolean } = {}, week: Record<string, unknown> = {}) => run(sb, o, week, servedRows(DEMO_ROWS).deps)
+type Look = { status: string; coverage?: { partial: boolean; why: string | null; filesRead: number }; thisWeek?: { totals: Record<string, number>; serversCalled: Array<{ name: string }> }; comparison?: unknown; message?: string; reason?: string; codex?: { status: string }; details?: unknown; lastWeek?: unknown }
 /** The screen wraps long lines: compare on one line of text. */
 const flat = (lines: string[]): string => lines.join(' ').replace(/\s+/g, ' ')
 const lookOf =(json: unknown): Look => (json as { lookBack: Look }).lookBack
 
-describe('agents --week', () => {
-  it('planted week: counts, refusals, connector and plugin names, comparison, one weekly line', async () => {
+describe('agents --week, Free: one count line, no names', () => {
+  it('--json carries the counts and how to get the details, and no name of a tool, server, hook or sub-agent', async () => {
     const sb = makeSandbox('demo')
     plantThisWeek(sb)
     plantLastWeek(sb)
@@ -59,10 +67,61 @@ describe('agents --week', () => {
     const look = lookOf(j.json)
     expect(look.status).toBe('read')
     expect(look.thisWeek?.totals).toMatchObject({ sessions: 1, toolCalls: 5, permissionRefusals: 1, hookDenials: 1 })
+    expect(Object.keys(look.thisWeek ?? {})).toEqual(['totals'])
+    expect(look.lastWeek).toBeNull()
+    expect(look.comparison).toBeNull()
+    expect(look.details).toEqual({ included: false, how: 'shipguard upgrade' })
+    expect(look.coverage).toMatchObject({ partial: false })
+    const text = JSON.stringify(j.json)
+    for (const name of ['Gmail', 'plugin_demo', 'Bash', 'Edit', 'guard.sh', 'serversCalled', 'toolsCalled', 'NeverCalled', 'NeverUsed', 'NeverRefused', 'hookDenials":[']) expect(text).not.toContain(name)
+  })
+
+  it('the screen has one count line and says how to get the details; no names and no week-on-week comparison', async () => {
+    const sb = makeSandbox('demo')
+    plantThisWeek(sb)
+    plantLastWeek(sb)
+    const text = flat((await run(sb)).lines)
+    expect(text).toContain('Last 7 days: 1 session, 5 tool calls, 1 permission refusal, 1 hook refusal.')
+    expect(text).toContain('shipguard upgrade')
+    expect(text).not.toMatch(/on the week before/)
+    expect(text).not.toMatch(/Gmail|plugin_demo|guard\.sh/)
+    expect(text).not.toMatch(/[–—]/)
+  })
+
+  it('the findings file on disk has the same counts and no names', async () => {
+    const sb = makeSandbox('demo')
+    plantThisWeek(sb)
+    await run(sb, { json: true })
+    const file = readFileSync(join(sb.project, '.shipguard/agents-report.json'), 'utf8')
+    expect(file).toContain('"details"')
+    for (const name of ['Gmail', 'plugin_demo', 'serversCalled', 'toolsCalled']) expect(file).not.toContain(name)
+  })
+
+  it('the free run does not read last week at all', async () => {
+    const sb = makeSandbox('demo')
+    plantThisWeek(sb)
+    plantLastWeek(sb)
+    const opened: string[] = []
+    const counting: SessionReader = { ...fsReader, lines: (f, c) => { opened.push(f); return fsReader.lines(f, c) } }
+    await run(sb, { json: true }, { reader: counting })
+    expect(opened.some((f) => f.includes('bbbb2222'))).toBe(false)
+  })
+})
+
+describe('agents --week, Pro: the whole look-back', () => {
+  it('planted week: counts, refusals, connector and plugin names, comparison, one weekly line', async () => {
+    const sb = makeSandbox('demo')
+    plantThisWeek(sb)
+    plantLastWeek(sb)
+    const j = await runPro(sb, { json: true })
+    const look = lookOf(j.json)
+    expect(look.details).toBeUndefined()
+    expect(look.status).toBe('read')
+    expect(look.thisWeek?.totals).toMatchObject({ sessions: 1, toolCalls: 5, permissionRefusals: 1, hookDenials: 1 })
     expect(look.thisWeek?.serversCalled.map((s) => s.name).sort()).toEqual(['claude_ai_Gmail', 'plugin_demo_srv'])
     expect(look.comparison).not.toBeNull()
     expect(look.codex?.status).toBe('not-read-yet')
-    const text = flat((await run(sb)).lines)
+    const text = flat((await runPro(sb)).lines)
     expect(text).toContain('Last 7 days: 1 session, 5 tool calls, 1 permission refusal, 1 hook refusal; tool calls up on the week before.')
     expect(text).toContain('Counts and names only.')
     expect(text).not.toMatch(/[–—]/)
@@ -72,7 +131,7 @@ describe('agents --week', () => {
     const sb = makeSandbox('demo')
     plantThisWeek(sb)
     plantLastWeek(sb)
-    const look = lookOf((await run(sb, { json: true })).json) as unknown as { thisWeek: Record<string, unknown>; lastWeek: Record<string, unknown>; comparison: { scalars: Array<{ measure: string }>; keyed: Array<{ measure: string }> } }
+    const look = lookOf((await runPro(sb, { json: true })).json) as unknown as { thisWeek: Record<string, unknown>; lastWeek: Record<string, unknown>; comparison: { scalars: Array<{ measure: string }>; keyed: Array<{ measure: string }> } }
     for (const w of [look.thisWeek, look.lastWeek]) {
       expect(Object.keys(w)).not.toContain('allowedToolsNeverUsed')
       expect(Object.keys(w)).not.toContain('subagentsConfiguredNeverRun')

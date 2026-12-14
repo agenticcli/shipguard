@@ -12,6 +12,7 @@
 import { Chalk } from 'chalk'
 import type { FoundRow } from '../agent-card/found.js'
 import { accountLines, type AccountView } from './account.js'
+import { confidenceText } from './confidence.js'
 import { COLUMNS, LAYERED_DEFENSE_STATEMENT, RATING_MAX, STATUS_WORDS } from './constants.js'
 import { DIMENSIONS } from './dimensions.js'
 import { movementText, renderReport, wrapText } from './render.js'
@@ -53,7 +54,7 @@ export const AREA_NAMES: Readonly<Record<string, string>> = {
 
 /** The short names used in the line about what Pro adds. */
 const POINTER_NAMES: Readonly<Record<string, string>> = {
-  permissions: 'permissions', mcp: 'MCP security', hooks: 'hooks', keys: 'keys', sandbox: 'sandbox', network: 'network', subagents: 'sub-agents', plugins: 'plugins', flaws: 'known flaws',
+  permissions: 'permissions', mcp: 'MCP security', hooks: 'hooks', keys: 'keys', env: 'environment variables', sandbox: 'sandbox', network: 'network', subagents: 'sub-agents', plugins: 'plugins', flaws: 'known flaws', changes: 'changes since approval',
 }
 
 const areaName = (id: string, fallback: string): string => AREA_NAMES[id] ?? fallback
@@ -177,7 +178,7 @@ const KIND_CLASS: Record<SquareKind, Cls> = { high: 'hi', medium: 'md', low: 'lo
 
 /** The squares of an area, most serious first. Their number is the number of best practices in the area. */
 export function squaresOf(d: ReportDimension, findings: ReportFinding[]): SquareKind[] {
-  const mine = findings.filter((f) => f.dimension === d.id && f.shown && f.status === 'not-followed')
+  const mine = findings.filter((f) => f.dimension === d.id && f.status === 'not-followed')
   const high = Math.min(mine.filter((f) => f.severity === 'high').length, d.notFollowed)
   const medium = Math.min(mine.filter((f) => f.severity === 'medium').length, d.notFollowed - high)
   const low = d.notFollowed - high - medium
@@ -214,7 +215,8 @@ function ratingCell(r: number | null, pro: boolean): Seg {
   return seg(ratingClass(r), `${r}/${RATING_MAX}`.padStart(5))
 }
 
-interface AreaRow { name: string; rating: Seg; kinds: SquareKind[]; counts: (level: number) => Line }
+/** `proOnly`: a Pro area a Free report does not carry (shown dim; on a short window these rows share one line). */
+interface AreaRow { name: string; rating: Seg; kinds: SquareKind[]; counts: (level: number) => Line; proOnly: boolean }
 
 function areaRows(report: Report, o: SquaresOptions): AreaRow[] {
   const rows: AreaRow[] = []
@@ -233,13 +235,13 @@ function areaRows(report: Report, o: SquaresOptions): AreaRow[] {
       const known = typeof n === 'number' && Number.isInteger(n) && n > 0
       rows.push({
         name, rating: ratingCell(null, true), kinds: known ? Array<SquareKind>(n).fill('proOnly') : [],
-        counts: () => [seg('dim', known ? `${n} best practices` : 'Pro only')],
+        counts: () => [seg('dim', known ? `${n} best practices` : 'Pro only')], proOnly: true,
       })
       continue
     }
     const kinds = squaresOf(d, report.findings)
     rows.push({
-      name, rating: ratingCell(d.rating, false), kinds,
+      name, rating: ratingCell(d.rating, false), kinds, proOnly: false,
       counts: (level) => {
         if (d.rating === null) return [seg('dim', `not rated: ${clean(d.notRatedReason ?? 'nothing could be checked', 40)}`)]
         const line: Line = [seg(d.notFollowed > 0 ? 'hi' : 'dim', `${d.notFollowed} ${STATUS_WORDS.notFollowed}`)]
@@ -256,15 +258,18 @@ function areaRows(report: Report, o: SquaresOptions): AreaRow[] {
 
 /** The words for one severity count, for example "8 high · 14 medium · 6 low". */
 function severityParts(f: ReportFinding[]): { high: number; medium: number; low: number } {
-  const shown = f.filter((x) => x.shown && x.status === 'not-followed')
+  const shown = f.filter((x) => x.status === 'not-followed')
   return { high: shown.filter((x) => x.severity === 'high').length, medium: shown.filter((x) => x.severity === 'medium').length, low: shown.filter((x) => x.severity === 'low').length }
 }
 
 const SEV_WORD: Record<ReportFinding['severity'], { word: string; cls: Cls }> = { high: { word: 'HIGH', cls: 'hi' }, medium: { word: 'MED ', cls: 'md' }, low: { word: 'LOW ', cls: 'lo' } }
 const SEV_ORDER: Record<ReportFinding['severity'], number> = { high: 0, medium: 1, low: 2 }
 
-function findingLine(f: ReportFinding, cols: number): Line {
-  const head: Line = [sp(1), seg(SEV_WORD[f.severity].cls, SEV_WORD[f.severity].word), sp(1), seg('dim', `${f.confidence}%`.padStart(4)), sp(2)]
+/** "high 79%", "medium (not yet measured)", and "(not counted)" after a low served row. */
+const findingConfidence = (f: ReportFinding): string => `${confidenceText(f.confidenceLevel, f.confidence)}${f.status === 'uncovered' ? ' (not counted)' : ''}`
+
+function findingLine(f: ReportFinding, cols: number, cellWidth: number): Line {
+  const head: Line = [sp(1), seg(SEV_WORD[f.severity].cls, SEV_WORD[f.severity].word), sp(1), seg('dim', findingConfidence(f).padEnd(cellWidth)), sp(2)]
   const room = cols - width(head)
   const title = clean(f.title, room)
   const fix = f.fix !== null ? clean(f.fix, 200) : null
@@ -398,6 +403,10 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
     const pad = sqW - width(sq)
     return cutLine([sp(1), seg('', clean(r.name, NAME).padEnd(NAME)), sp(1), r.rating, sp(2), ...sq, sp(pad + 2), ...r.counts(level)], cols)
   })
+  // On a window too short for the minimum findings, the Pro-only rows share one line (the areas a Free report does not carry).
+  const proNames = rows.filter((r) => r.proOnly).map((r) => clean(r.name, NAME))
+  const proLine: Line = cutLine([sp(1), seg('dim', `Pro only: ${proNames.join(', ')}`)], cols)
+  const areaBlock = (collapsed: boolean): Line[] => (collapsed && proNames.length > 1 ? [...areaLines.filter((_, i) => !rows[i]!.proOnly), proLine] : areaLines)
 
   // Totals and the lines under them.
   const sev = severityParts(report.findings)
@@ -426,7 +435,7 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   // Served rows past the cap were not read at all: said every time, never silent.
   const overCap = report.rows?.overCap ?? 0
   if (overCap > 0) notCheckedTexts.push(`${overCap} served ${overCap === 1 ? 'row' : 'rows'} not read`)
-  if (uncovered > 0) notCheckedTexts.push(`uncovered ${uncovered}: under ${report.options.threshold}% confidence, in the findings file`)
+  if (uncovered > 0) notCheckedTexts.push(`uncovered ${uncovered}: low confidence, listed but not counted`)
   const notCheckedAt = (withReasons: boolean): Line[] => {
     // Short form: the count stays, the reasons are left to the findings file.
     const texts = withReasons ? notCheckedTexts : notCheckedTexts.map((t, i) => (i === 0 && t.startsWith('Not checked') ? `Not checked ${notRun}` : t))
@@ -473,23 +482,25 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   ], cols)
 
   // Findings: the most serious first. They get the rows that are left.
-  const listed = report.findings.filter((f) => f.shown && f.status === 'not-followed').sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
+  // Counted findings first (most serious first), then the served rows at low confidence, which are listed and not counted.
+  const listed = [...report.findings].sort((a, b) => Number(a.status === 'uncovered') - Number(b.status === 'uncovered') || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
+  const cellWidth = Math.max(0, ...listed.map((f) => textWidth(findingConfidence(f))))
   const blank: Line = []
   // One line when this run was compared with an earlier one (none on a first run).
   const moveText = movementText(report)
   const movement: Line | null = moveText === null ? null : [sp(1), seg('dim', moveText)]
 
   // Assemble with the optional lines in the order they are given up when the rows run out.
-  const optional = { blanks: true, model: true, detail: true, ifHigh: true, reasons: true, found: true, tryPro: true }
+  const optional = { blanks: true, model: true, detail: true, ifHigh: true, reasons: true, found: true, tryPro: true, proRows: true }
   const build = (k: number): Line[] => {
     const gap = (): Line[] => (optional.blanks ? [blank] : [])
-    const out: Line[] = [headerLine, ...(foundLine && optional.found ? [foundLine] : []), ...gap(), legend, ...areaLines]
+    const out: Line[] = [headerLine, ...(foundLine && optional.found ? [foundLine] : []), ...gap(), legend, ...areaBlock(!optional.proRows)]
     if (listed.length > 0) {
       out.push(...gap())
       const rest = listed.length - k
       const label = `${k} of ${listed.length}${rest > 0 ? ` ${dot} ${rest} more in the findings file` : ''}`
       out.push([sp(1), seg('br', 'Top findings'), seg('dim', `  ${label}`)])
-      for (const f of listed.slice(0, k)) out.push(findingLine(f, cols))
+      for (const f of listed.slice(0, k)) out.push(findingLine(f, cols, cellWidth))
     }
     out.push(...gap())
     out.push(...(optional.ifHigh ? ifHigh : []), totals)
@@ -506,19 +517,19 @@ export function renderSquares(report: Report, o: SquaresOptions): string[] {
   let k = listed.length
   let lines = build(k)
   const over = (): boolean => lines.length > budget
-  // Rows run out: the "no model" line goes first, then the findings shrink to the guaranteed minimum, then the second account
-  // line, the "if the high are fixed" row, the not-checked reasons (the count stays), the blank rows, the found line and the
-  // "try Pro" line. The minimum of findings, the totals, the closing statement and the sign-in line stay. Only a window too
+  // Rows run out: the "no model" line goes first, then the findings shrink to the guaranteed minimum, then the Pro-only area
+  // rows (they share one line), the second account line, the "if the high are fixed" row, the not-checked reasons (the count
+  // stays), the blank rows, the found line and the "try Pro" line. The minimum of findings, the totals, the closing statement and the sign-in line stay. Only a window too
   // short for all of that cuts the findings below the minimum.
   const minK = Math.min(MIN_FINDINGS, listed.length)
   const give = (key: keyof typeof optional): void => { if (over() && optional[key]) { optional[key] = false; lines = build(k) } }
   give('model')
   while (over() && k > minK) { k--; lines = build(k) }
-  for (const key of ['detail', 'ifHigh', 'reasons', 'blanks', 'found', 'tryPro'] as const) give(key)
+  for (const key of ['proRows', 'detail', 'ifHigh', 'reasons', 'blanks', 'found', 'tryPro'] as const) give(key)
   while (over() && k > 0) { k--; lines = build(k) }
   // Rows left over after the lines were given up come back: the lines that carry the most first (the blank rows last), then findings.
   if (!over()) {
-    for (const key of ['ifHigh', 'detail', 'reasons', 'found', 'tryPro', 'model', 'blanks'] as const) {
+    for (const key of ['ifHigh', 'detail', 'reasons', 'found', 'tryPro', 'proRows', 'model', 'blanks'] as const) {
       if (optional[key]) continue
       optional[key] = true
       const again = build(k)

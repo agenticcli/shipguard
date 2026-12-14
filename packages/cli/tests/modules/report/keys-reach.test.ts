@@ -85,12 +85,14 @@ describe('key file modes', () => {
       const g = await gatherReach({ projectDir: dir, homeDir: join(tmpdir(), 'sg-no-such-home-for-test'), consent: async () => false })
       return buildReport({ tier: 'free', localFacts: g.report.localFacts, doors: g.report.doors, keyFiles: g.report.keyFiles, changes: null, rows: null })
     }
-    // Two questions see the same file: the key file list and the env file mode check.
-    expect(area(await free(), 'keys').notFollowed).toBe(2)
+    // Two questions see the same file: the key file list (keys area) and the env file mode check (environment variables area).
+    expect(area(await free(), 'keys').notFollowed).toBe(1)
+    expect(area(await free(), 'env').notFollowed).toBe(1)
     chmodSync(join(dir, '.env'), 0o600)
     // The home folder was not read, so no agent cell was judged: the file in the project is not checked, never "followed".
     // The two Claude Code home key checks (environment scrub, login file) need the home folder too, so they did not run either.
-    expect(area(await free(), 'keys')).toMatchObject({ notFollowed: 0, followed: 3, notRun: 3 })
-    // (followed 3 = the three env file checks, which read the project only and never open the env file)
+    expect(area(await free(), 'keys')).toMatchObject({ notFollowed: 0, notRun: 3 })
+    // The three env file checks read the project only and never open the env file: they now sit in their own area.
+    expect(area(await free(), 'env')).toMatchObject({ notFollowed: 0, followed: 3, notRun: 0 })
   })
 })

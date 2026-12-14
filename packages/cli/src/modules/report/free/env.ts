@@ -3,7 +3,7 @@ import { factCheck, type FreeCheck } from './fact-check.js'
 
 export const FREE_ENV: readonly FreeCheck[] = [
   factCheck({
-    id: 'keys.env-file-not-ignored', dimension: 'keys', basis: 'direct',
+    id: 'keys.env-file-not-ignored', dimension: 'env', basis: 'direct',
     practice: 'Keep env files out of git with a .gitignore line',
     key: 'env.file-not-ignored', bad: (v) => v === 'true',
     hit: {
@@ -13,7 +13,7 @@ export const FREE_ENV: readonly FreeCheck[] = [
     },
   }),
   factCheck({
-    id: 'keys.env-file-mode-open', dimension: 'keys', basis: 'direct',
+    id: 'keys.env-file-mode-open', dimension: 'env', basis: 'direct',
     practice: 'Keep env files private to you',
     key: 'env.file-mode-open', bad: (v) => v === 'true',
     hit: {
@@ -23,7 +23,7 @@ export const FREE_ENV: readonly FreeCheck[] = [
     },
   }),
   factCheck({
-    id: 'keys.env-read-not-denied', dimension: 'keys', basis: 'direct',
+    id: 'keys.env-read-not-denied', dimension: 'env', basis: 'direct',
     practice: 'Tell Claude Code not to read your env files',
     key: 'env.read-denied', bad: (v) => v === 'false',
     hit: {

@@ -11,7 +11,7 @@
  */
 
 export const CONTRACT_AREAS = [
-  'permissions', 'mcp', 'hooks', 'keys', 'sandbox', 'network', 'subagents', 'plugins', 'startup', 'instructions', 'flaws', 'changes',
+  'permissions', 'mcp', 'hooks', 'keys', 'env', 'sandbox', 'network', 'subagents', 'plugins', 'startup', 'instructions', 'flaws', 'changes',
 ] as const
 export type ContractArea = (typeof CONTRACT_AREAS)[number]
 export type ReadType = 'direct' | 'pattern'
@@ -78,15 +78,15 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'key.session-retention-days': d('keys'),
   'key.codex-history-persistence': d('keys'),
   // Env files in the project root
-  'env.file-not-ignored': d('keys'),
-  'env.public-prefix-secret-name': p('keys'),
-  'env.file-mode-open': d('keys'),
-  'env.read-denied': d('keys'),
-  'env.production-file-present': d('keys'),
-  'env.envrc-present': d('keys'),
-  'env.file-in-served-folder': d('keys'),
-  'env.key-beside-ciphertext': d('keys'),
-  'env.stray-copy-present': d('keys'),
+  'env.file-not-ignored': d('env'),
+  'env.public-prefix-secret-name': p('env'),
+  'env.file-mode-open': d('env'),
+  'env.read-denied': d('env'),
+  'env.production-file-present': d('env'),
+  'env.envrc-present': d('env'),
+  'env.file-in-served-folder': d('env'),
+  'env.key-beside-ciphertext': d('env'),
+  'env.stray-copy-present': d('env'),
   // Repo and CI startup code
   'trust.project-env-name': d('startup'),
   'trust.project-provider-url': d('startup'),
