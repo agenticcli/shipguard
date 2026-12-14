@@ -531,6 +531,12 @@ export function projectRootOf(reader: ReachReader, startDir: string, homeDir: st
   }
 }
 
+/**
+ * The stand-in project folder when there is no project. It lies below a device file, so no folder or link can ever be planted
+ * there (by anyone but root) and nothing under the home folder is involved: every read below it just fails as "missing".
+ */
+const NO_PROJECT_DIR = '/dev/null/no-project'
+
 export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   // One run is one snapshot: every path is asked of the disk once, whoever asks (the checks, the lock facts, the paid-row facts).
   const base = cachedReader(given.reader ?? fsReader)
@@ -539,7 +545,7 @@ export async function gatherReach(given: GatherOptions): Promise<Gathered> {
   // with consent. The project readers get a path that holds nothing, so no home value is ever taken as a project value.
   const homeTrimmed = given.homeDir.replace(/(.)\/+$/, '$1')
   const noProject = inside(projectRoot.replace(/(.)\/+$/, '$1'), homeTrimmed)
-  const opts: GatherOptions = { ...given, projectDir: noProject ? `${projectRoot.replace(/\/+$/, '')}/.shipguard-no-project` : projectRoot }
+  const opts: GatherOptions = { ...given, projectDir: noProject ? NO_PROJECT_DIR : projectRoot }
   const platform = opts.platform ?? process.platform
   const presence = await collectKeyFilePresence({
     projectDir: opts.projectDir,

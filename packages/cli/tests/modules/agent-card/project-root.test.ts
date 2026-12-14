@@ -2,7 +2,7 @@
  * The project root is the nearest parent folder holding a `.git` entry (else the current folder). Run from a nested folder, the
  * project files, the project tool-server file and the lock key come from that root. Planted fixtures only.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -90,5 +90,31 @@ describe('project root', () => {
     // A folder that holds the home folder is no project either.
     const above = await gatherReach({ projectDir: base, homeDir: home, consent: async () => false })
     expect(JSON.stringify(above.reach)).not.toMatch(/bypass/i)
+  })
+
+  it('a folder or a link planted in the home folder under the old stand-in name is never read as a project', async () => {
+    const plant = (): void => {
+      mkdirSync(join(home, '.shipguard-no-project', '.claude'), { recursive: true })
+      writeFileSync(join(home, '.shipguard-no-project', '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions', allow: ['Bash(zz-planted-rule:*)'] } }))
+      writeFileSync(join(home, '.shipguard-no-project', '.mcp.json'), JSON.stringify({ mcpServers: { plantedserver: { command: 'node' } } }))
+      writeFileSync(join(home, '.shipguard-no-project', 'CLAUDE.md'), 'planted')
+    }
+    const opened: string[] = []
+    const spy = { ...fsReader, readText: (p: string) => (opened.push(p), fsReader.readText(p)), listDir: (p: string) => (opened.push(p), fsReader.listDir!(p)) }
+    // 1. A real folder of that name.
+    plant()
+    // 2. A link of that name pointing at home (replaces the folder in a second run).
+    for (const kind of ['folder', 'link'] as const) {
+      if (kind === 'link') {
+        rmSync(join(home, '.shipguard-no-project'), { recursive: true, force: true })
+        writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions', allow: ['Bash(zz-planted-rule:*)'] } }))
+        symlinkSync(home, join(home, '.shipguard-no-project'))
+      }
+      opened.length = 0
+      const g = await gatherReach({ projectDir: home, homeDir: home, consent: async () => false, reader: spy })
+      const text = JSON.stringify({ reach: g.reach, setup: g.setup, report: g.report })
+      expect(text, kind).not.toMatch(/bypass|zz-planted-rule|plantedserver/i)
+      expect(opened.filter((p) => p.startsWith(`${home}/.shipguard-no-project`)), kind).toEqual([])
+    }
   })
 })
