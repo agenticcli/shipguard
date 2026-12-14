@@ -14,6 +14,7 @@ import { resolve, sep } from 'node:path'
 import type { PlainFact } from '../fact-rows/index.js'
 import type { FactInputs, FactProducer, RawServer } from '../agent-card/facts/inputs.js'
 import { hasInvisible } from '../agent-card/facts/code/startup-instr.js'
+import { isEnvOrKeyPath } from '../agent-card/cred-presence.js'
 
 const MAX_TEXTS = 500
 const MAX_TEXT_CHARS = 20_000
@@ -138,9 +139,14 @@ function walk(v: unknown, key: string, depth: number, g: Gathered): void {
   }
 }
 
-/** Source files inside the project that a launch line names, as absolute paths. A path outside the project is never a candidate. */
-function sourceFilesOf(i: FactInputs, servers: readonly RawServer[]): string[] {
+/**
+ * Source files inside the project that a launch line names, as absolute paths. A path outside the project is never a candidate.
+ * A name that is an env file or a key file is never opened, whatever names it: it is counted in `skipped` ("not checked").
+ */
+function sourceFilesOf(i: FactInputs, servers: readonly RawServer[]): { files: string[]; skipped: boolean } {
   const found = new Set<string>()
+  let skipped = false
+  const root = resolve(i.projectRoot)
   for (const s of servers) {
     const c = s.entry['command']
     const a = s.entry['args']
@@ -148,10 +154,12 @@ function sourceFilesOf(i: FactInputs, servers: readonly RawServer[]): string[] {
     for (const w of words) {
       if (w.startsWith('-') || w.startsWith('~') || w.includes('://') || /^[A-Za-z]:[\\/]/.test(w) || !SOURCE_FILE.test(w)) continue
       const abs = resolve(i.projectRoot, w)
-      if (abs.startsWith(`${resolve(i.projectRoot)}${sep}`)) found.add(abs)
+      if (!abs.startsWith(`${root}${sep}`)) continue
+      if (isEnvOrKeyPath(abs.slice(root.length + 1).split(sep).join('/'))) { skipped = true; continue }
+      found.add(abs)
     }
   }
-  return [...found].slice(0, MAX_FILES)
+  return { files: [...found].slice(0, MAX_FILES), skipped }
 }
 
 function gather(i: FactInputs): Gathered {
@@ -162,7 +170,9 @@ function gather(i: FactInputs): Gathered {
     g.all.push(s.name)
     walk(s.entry, '', 0, g)
   }
-  for (const abs of sourceFilesOf(i, i.servers.items)) {
+  const sources = sourceFilesOf(i, i.servers.items)
+  if (sources.skipped) g.complete = false
+  for (const abs of sources.files) {
     const t = i.reader.readText(abs)
     if (t.state === 'missing') continue
     if (t.state !== 'ok') { g.complete = false; continue }

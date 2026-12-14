@@ -107,6 +107,32 @@ describe('rating: floor(10 x followed / checked), only checks that ran count', (
     expect(d.notChecked.reduce((n, e) => n + e.checks, 0)).toBe(4)
   })
 
+  it('a skipped note practice (every row without a severity) adds nothing to the area totals', () => {
+    const { severity: _s1, ...noteA } = skippedRow('n1', 'fact not read', { match: { kind: 'fact', key: 'skill-note-a' } })
+    const { severity: _s2, ...noteB } = skippedRow('n2', 'version not read', { match: { kind: 'fact', key: 'skill-note-b' } })
+    const before = area(buildReport(base({ tier: 'pro', rows: { open: [], clear: [], skipped: [], ignored: 0 } })), 'plugins')
+    const r = buildReport(base({ tier: 'pro', rows: { open: [], clear: [], skipped: [noteA, noteB], ignored: 0 } }))
+    const d = area(r, 'plugins')
+    expect(d).toMatchObject({ checked: before.checked, followed: before.followed, notFollowed: before.notFollowed, uncovered: before.uncovered, notRun: before.notRun, total: before.total, rating: before.rating })
+    expect(d.checks).toEqual(before.checks)
+    expect(d.notChecked).toEqual(before.notChecked)
+  })
+
+  it('a skipped note practice beside a skipped rated practice: only the rated one is counted', () => {
+    const { severity: _s, ...note } = skippedRow('n1', 'fact not read', { match: { kind: 'fact', key: 'skill-note' } })
+    const skipped = [note, skippedRow('r1', 'fact not read', { match: { kind: 'fact', key: 'skill-rated' } })]
+    const d = area(buildReport(base({ tier: 'pro', rows: { open: [], clear: [], skipped, ignored: 0 } })), 'plugins')
+    expect(d).toMatchObject({ checked: 0, notRun: 1, total: 1, rating: null })
+    expect(d.notChecked).toEqual([{ reason: 'skipped: fact not read', checks: 1 }])
+  })
+
+  it('rows of one practice that are skipped, one rated and one a note, count once as a rated practice', () => {
+    const { severity: _s, ...note } = skippedRow('n1', 'fact not read', { practice: 'made-up-shared-practice', area: 'plugins' })
+    const rated = skippedRow('r1', 'fact not read', { practice: 'made-up-shared-practice', area: 'plugins' })
+    const d = area(buildReport(base({ tier: 'pro', rows: { open: [], clear: [], skipped: [note, rated], ignored: 0 } })), 'plugins')
+    expect(d).toMatchObject({ notRun: 1, total: 1 })
+  })
+
   it('an area rated on one check says so beside the rating', () => {
     const line = render(buildReport(base())).find((l) => l.startsWith('4 Keys'))!
     expect(line).toMatch(/10\/10 on 1 of 1$/)
