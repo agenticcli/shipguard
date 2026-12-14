@@ -142,6 +142,23 @@ describe('agents --week, Pro: the whole look-back', () => {
     expect(measures).not.toContain('subagentsConfiguredNeverRun')
   })
 
+  it('the findings file on disk holds the look-back counts only: no server, tool, hook or sub-agent name', async () => {
+    const sb = makeSandbox('demo')
+    plantThisWeek(sb)
+    plantLastWeek(sb)
+    const j = await runPro(sb, { json: true })
+    // The printed look-back still has the names (they are shown, not stored).
+    expect(lookOf(j.json).thisWeek?.serversCalled.length).toBeGreaterThan(0)
+    const file = readFileSync(join(sb.project, '.shipguard/agents-report.json'), 'utf8')
+    for (const name of ['Gmail', 'plugin_demo', 'srv', 'Bash', 'Edit', 'guard.sh', 'serversCalled', 'toolsCalled', 'NeverCalled', 'NeverRefused', 'hookDenials":[', 'subagentTypesRun', 'perDay', 'keyed']) expect(file).not.toContain(name)
+    const disk = (JSON.parse(file) as { lookBack: Look & { lastWeek?: { totals: Record<string, number> } } }).lookBack
+    expect(disk.status).toBe('read')
+    expect(disk.coverage).toMatchObject({ partial: false })
+    expect(disk.thisWeek?.totals).toMatchObject({ sessions: 1, toolCalls: 5, permissionRefusals: 1, hookDenials: 1 })
+    expect(Object.keys(disk.thisWeek ?? {})).toEqual(['totals'])
+    expect(disk.comparison).toBeUndefined()
+  })
+
   it('privacy canary: no session text, key shape or home path reaches the output or the findings file', async () => {
     const sb = makeSandbox('demo')
     plantThisWeek(sb)

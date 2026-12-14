@@ -22,7 +22,7 @@ import {
 import { APPROVE_HINT, checkSetup } from '../modules/change-guard/check.js'
 import { agentsApproveCommand } from './agents-approve.js'
 import { loadPaidRows, readAccountView, type RowsDeps, type RowsSink } from './agents-rows.js'
-import { runLookBack, type LookBackResult, type WeekDeps } from './agents-week.js'
+import { lookBackForDisk, runLookBack, type LookBackResult, type WeekDeps } from './agents-week.js'
 import type { SetupFacts } from '../modules/session-history/index.js'
 import { realProgressSink, startProgress, type Progress, type ProgressSink } from './agents-progress.js'
 
@@ -262,7 +262,7 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.
   // It lands in the project root (the nearest git folder), where the approved-setup baseline is also kept, wherever the command ran.
   // Run from the home folder itself there is no project: nothing is written there (no `.shipguard` folder in the home folder).
-  const notWritten = g.noProject ? NO_PROJECT_LINE : writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)) })
+  const notWritten = g.noProject ? NO_PROJECT_LINE : writeFindingsFile(g.projectRoot, { ...full, paidRows: paidRowsDiskJson(paid), report: reportForDisk(full.report, servedRowIds(paid)), ...(week !== null ? { lookBack: lookBackForDisk(week.lookBack) } : {}) })
   if (o.json) {
     // stdout stays the JSON alone; a write problem is one line on stderr and changes no exit code.
     if (notWritten !== null) logger.warn(notWritten)
