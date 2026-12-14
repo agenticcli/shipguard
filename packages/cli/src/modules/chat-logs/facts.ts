@@ -64,6 +64,8 @@ function allowRules(i: FactInputs): { used: (h: HistoryCounts) => Map<string, bo
       if (tool === 'Bash' && m[2] !== undefined) {
         const w = /^([A-Za-z0-9_.-]+)/.exec(m[2].trim())
         word = w?.[1] ?? null
+        // The word is typed by the person and may be a key: it passes the same name filter as every other name, or the rule is dropped.
+        if (word !== null && cleanName(word) === null) continue
       }
       rules.push({ label: word !== null ? `Bash(${word})` : tool, tool, word })
     }

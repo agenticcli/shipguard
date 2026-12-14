@@ -11,6 +11,12 @@
 
 ## 0.16.2 - 2026-12-14
 
+- Fixed: the home folder question now says what a yes opens: your shell start-up files (`~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, `~/.zshenv`) and the scripts inside your home skill folders. Values are checked in memory, never kept, shown or sent; only a yes or no comes out.
+- Fixed: the session history question now says it reads all of your saved session files on every `agents` run, including `--json` runs, and which parts of each line it takes (tool, tool server and skill names, the first word of each shell command, never the arguments).
+- Changed: a stored yes now belongs to the wording it answered. If the home folder or session history question changes, it is asked again once, so a yes given to an older wording does not carry over.
+- Fixed: a word in an allow rule such as `Bash(<word> ...)` that has the shape of a key is no longer listed in the used-versus-allowed names.
+- Fixed: `bunfig.toml` can hold registry tokens, so it is now a key file: checked by name and permissions only, never opened. A bun project's own waiting-period setting reads "not checked".
+- Fixed: a tool server source file below a folder that is a link is no longer opened for its tool descriptions.
 - Fixed: the list of files `agents` writes (and the 0.16.1 note) left out your sign-in file. A signed-in run rewrites `~/.config/shipguard/credentials.json`, only when an expired sign-in is renewed; `agents --what-it-reads` now lists it under Written, and no longer says it is "never kept".
 - Fixed: text from the server no longer keeps a web address that follows an underscore, a doubled dot or a dash and a dot (for example `a_b.example.com`).
 - Fixed: when no shell start-up file is found (another shell, or none), the start-up check now says nothing instead of "followed".

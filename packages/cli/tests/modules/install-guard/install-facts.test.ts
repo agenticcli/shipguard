@@ -86,11 +86,24 @@ describe('install.script.allow-all-builds', () => {
 
 describe('install.release-age.set', () => {
   const key = 'install.release-age.set'
-  it('pnpm and bun: set is true, not set is false', () => {
+  it('pnpm: set is true, not set is false', () => {
     expect(val(pkg({ name: 'zz' }, { [`${PROJECT}/pnpm-workspace.yaml`]: 'minimumReleaseAge: 1440\n' }), key)).toEqual(['true'])
-    expect(val(pkg({ name: 'zz' }, { [`${PROJECT}/bunfig.toml`]: '[install]\nminimumReleaseAge = 86400\n' }), key)).toEqual(['true'])
     expect(val(pkg({ name: 'zz' }, { [`${PROJECT}/pnpm-lock.yaml`]: 'lockfileVersion: 9\n' }), key)).toEqual(['false'])
     expect(val(pkg({ name: 'zz' }, { [`${PROJECT}/pnpm-workspace.yaml`]: 'packages:\n  - a\n' }), key)).toEqual(['false'])
+  })
+  it('a bun project gives no answer: bunfig.toml can hold registry tokens, so it is never opened', () => {
+    const planted = '[install]\nminimumReleaseAge = 86400\n[install.scopes]\n"@zz" = { token = "zz-canary-token-77", url = "https://registry.example.test/" }\n'
+    for (const extra of [{ [`${PROJECT}/bunfig.toml`]: planted }, { [`${PROJECT}/bun.lock`]: '{}' }, { [`${PROJECT}/bunfig.toml`]: planted, [`${PROJECT}/bun.lockb`]: '' }] as Files[]) {
+      const i = inputsFrom(pkg({ name: 'zz' }, extra))
+      const opened: string[] = []
+      const readText = i.reader.readText.bind(i.reader)
+      const watched = { ...i, reader: { ...i.reader, readText: (p: string) => (opened.push(p), readText(p)) } }
+      expect(agentFacts(watched).filter((f) => f.key === key)).toEqual([])
+      expect(opened.some((p) => p.endsWith('bunfig.toml'))).toBe(false)
+    }
+  })
+  it('a bun project that also sets the age in pnpm settings still answers true', () => {
+    expect(val(pkg({ name: 'zz', pnpm: { minimumReleaseAge: 1440 } }, { [`${PROJECT}/bunfig.toml`]: '[install]\n' }), key)).toEqual(['true'])
   })
   it('a project that uses npm gives no answer: its setting lives in a key file that is never opened', () => {
     expect(val(pkg({ name: 'zz' }, { [`${PROJECT}/package-lock.json`]: '{}' }), key)).toEqual([])
