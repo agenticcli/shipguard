@@ -63,6 +63,7 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'sub.agent-file.tools-unset': d('subagents'),
   'sub.agent-file.declares-servers-or-hooks': d('subagents'),
   'sub.codex-agent-file.key': d('subagents'),
+  'sub.launches-agent-with-skip-flag': p('subagents'),
   // Keys within reach
   'key.subprocess-env-scrub': d('keys'),
   'key.codex-env-inherit': d('keys'),
@@ -102,6 +103,10 @@ export const FACT_CONTRACT: Readonly<Record<string, ContractEntry>> = {
   'trust.ci.cc-action.input': d('startup'),
   'trust.ci.cc-action.wildcard-value': p('startup'),
   'trust.ci.codex-action.input': d('startup'),
+  'trust.ci.claude-p-without-bare': p('startup'),
+  'trust.ci.skip-flag': p('startup'),
+  'trust.ci.target-checks-out-pr-head': p('startup'),
+  'trust.ci.untrusted-text-in-prompt': p('startup'),
   // Instruction and memory files
   'instr.invisible-chars': p('instructions'),
   'instr.changed-since-approval': d('instructions'),

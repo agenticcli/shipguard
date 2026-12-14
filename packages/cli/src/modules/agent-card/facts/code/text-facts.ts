@@ -22,11 +22,11 @@ const yesNo = (key: string, hit: boolean, complete: boolean): PlainFact[] => (hi
 
 const skills = (i: FactInputs): RawMarkdown[] => i.markdown.items.filter((m) => m.kind === 'skill')
 
-interface ScriptRead { texts: string[]; complete: boolean }
+export interface ScriptRead { texts: string[]; complete: boolean }
 const scriptCache = new WeakMap<FactInputs, ScriptRead>()
 
 /** The bundled scripts of every skill (`<skill folder>/scripts/*`), read once per run. */
-function readScripts(i: FactInputs): ScriptRead {
+export function readScripts(i: FactInputs): ScriptRead {
   const hit = scriptCache.get(i)
   if (hit) return hit
   const res: ScriptRead = { texts: [], complete: i.markdown.complete }

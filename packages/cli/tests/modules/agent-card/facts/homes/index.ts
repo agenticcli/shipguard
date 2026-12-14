@@ -5,6 +5,7 @@
  * both. Parts are merged: JSON files deep-merge, other text is joined. Codex TOML parts must use their own tables.
  */
 import type { Files } from '../helpers.js'
+import { CI_HOME } from './ci.js'
 import { HOOKS_SKILLS_HOME } from './hooks-skills.js'
 import { MCP_HOME } from './mcp.js'
 import { PLUGINS_KEYS_HOME } from './plugins-keys.js'
@@ -29,4 +30,5 @@ export const HOME_PARTS: Record<string, HomePart> = {
   startup: STARTUP_HOME,
   'plugins-keys': PLUGINS_KEYS_HOME,
   'text-patterns': TEXT_PATTERNS_HOME,
+  ci: CI_HOME,
 }
