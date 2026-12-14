@@ -38,6 +38,35 @@ describe('a row practice', () => {
   })
 })
 
+describe('a finding headline from a served row', () => {
+  const BANNED = /\b(pass|passed|fail|failed|fails|failing|safe|unsafe|verdict|score|grade)\b/i
+  it('uses the row title for the finding and its check', () => {
+    const r = pro([openRow('x-1', { match: { kind: 'fact', key: 'sandbox-fail-open' }, title: 'The sandbox can be skipped when it cannot start' })])
+    expect(r.findings[0]).toMatchObject({ title: 'The sandbox can be skipped when it cannot start', practice: 'The sandbox can be skipped when it cannot start' })
+    expect(area(r, 'sandbox').checks.map((c) => c.practice)).toContain('The sandbox can be skipped when it cannot start')
+  })
+  it('a row with no title gets a plain fallback: never the raw fact key, never a banned report word', () => {
+    const r = pro([openRow('x-1', { match: { kind: 'fact', key: 'sandbox-fail-open' }, evidence: 'fact: sandbox-fail-open' }), openRow('x-2', { match: { kind: 'fact', key: 'server-token-typed-in' }, evidence: 'fact: server-token-typed-in' })])
+    expect(r.findings.length).toBe(2)
+    for (const f of r.findings) {
+      expect(f.title).not.toMatch(/fact:|sandbox-fail-open|server-token-typed-in|-/)
+      expect(f.title).not.toMatch(BANNED)
+      expect(f.practice).toBe(f.title)
+    }
+  })
+  it('a clear row with no title is named in plain words too', () => {
+    const r = pro([], [clearRow('x-2', { match: { kind: 'fact', key: 'sandbox-fail-open' }, evidence: 'fact: sandbox-fail-open', severity: 'low' })])
+    for (const c of area(r, 'sandbox').checks) {
+      expect(c.practice).not.toMatch(/fact:|sandbox-fail-open/)
+      expect(c.practice).not.toMatch(BANNED)
+    }
+  })
+  it('a package row with no advisory text keeps the package name', () => {
+    const r = pro([openRow('x-1', { match: undefined, packageName: 'made-up-pkg', evidence: 'made-up-pkg 1.0.0' })])
+    expect(r.findings[0]?.title).toContain('made-up-pkg')
+  })
+})
+
 describe('a row confidence', () => {
   it('a pattern key with no confidence starts at 75', () => {
     // skill.pipe-to-shell is read by pattern

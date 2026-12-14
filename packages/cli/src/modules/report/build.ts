@@ -15,7 +15,7 @@ import { NOT_APPLICABLE_REASONS, type RowShape } from '../fact-rows/engine.js'
 import { codeChecks, type CodeCheck, type InfoLine } from './checks.js'
 import { confidenceOf, type Basis } from './confidence.js'
 import { CHECK_START_CONFIDENCE, HIGH_CAP, MIN_COVERAGE, PATTERN_START_CONFIDENCE, RATING_MAX, REASON, THRESHOLD } from './constants.js'
-import { DIMENSIONS, dimensionOfRow, rowBasis } from './dimensions.js'
+import { DIMENSIONS, dimensionDef, dimensionOfRow, rowBasis } from './dimensions.js'
 import { safeName, safeServed } from './text.js'
 import type {
   CheckStatus, DimensionId, NotCheckedEntry, Report, ReportCheck, ReportDimension, ReportFinding, ReportInput, ReportOpenRow, Severity,
@@ -87,14 +87,26 @@ function groupKey(d: DimensionId, row: RowShape & { evidence?: string }): string
 
 const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
+/**
+ * The plain name of a served row's practice: its title, else its advisory text, else the package name (a package row), else a plain line
+ * from its area. Never the raw fact key the row matched on.
+ */
+function rowName(r: ReportOpenRow, d: DimensionId): string {
+  const served = safeServed(r.title, 120) ?? safeServed(r.advisory?.text)
+  if (served !== null) return served
+  return r.packageName !== undefined ? safeName(r.evidence ?? r.packageName) : `A setting under ${dimensionDef(d).name}`
+}
+
+/** The row that names a group: the first one that carries a title, else the first one. */
+const namingRow = (rows: ReportOpenRow[]): ReportOpenRow => rows.find((r) => safeServed(r.title, 120) !== null) ?? rows[0]!
+
 /** One group of rows with the same evidence becomes one best practice: one check, and one finding when it is not followed. */
 function groupEntry(g: Group, o: Resolved): Entry {
   const rows = [...g.rows].sort(byId)
   const ids = rows.map((r) => r.id)
   const open = rows.filter((r) => r.status === 'open')
   const rated = (open.length > 0 ? open : rows).filter((r) => r.severity !== undefined)
-  const first = rows[0]!
-  const text = safeServed(first.advisory?.text) ?? safeName(first.evidence)
+  const text = rowName(namingRow(rows), g.dimension)
   // A row with no severity is a note: it is not a finding, and it does not count as followed.
   if (rated.length === 0) return { dimension: g.dimension, check: { id: ids[0]!, practice: text, status: 'followed', note: true } }
 
@@ -103,7 +115,7 @@ function groupEntry(g: Group, o: Resolved): Entry {
   const scored = rated.map((r) => ({ r, conf: rowConfidence(r, o.threshold) }))
   scored.sort((a, b) => Number(b.conf.shown) - Number(a.conf.shown) || b.conf.confidence - a.conf.confidence || byId(a.r, b.r))
   const best = scored[0]!.conf
-  const practice = safeServed(rated[0]!.advisory?.text) ?? safeName(rated[0]!.evidence)
+  const practice = rowName(namingRow(rated), g.dimension)
   if (open.length === 0) {
     const check: ReportCheck = { id: ids[0]!, practice, status: best.shown ? 'followed' : 'uncovered', ...(best.reason ? { reason: best.reason } : {}) }
     return { dimension: g.dimension, check }
