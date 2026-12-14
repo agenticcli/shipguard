@@ -27,6 +27,9 @@ import { CLAUDE_PACKAGE, INSTALL_LINKS, PACKAGE_HOME_DIRS, PACKAGE_SYSTEM_DIRS, 
 export const FINDINGS_FILE = '.shipguard/agents-report.json'
 /** The one-line ignore file written beside it (through the guarded helper). */
 const GITIGNORE_FILE = '.shipguard/.gitignore'
+/** The release floor, in the home folder: read and updated when a signed-in run asks the server for rules (with a lock file and a temporary copy beside it while it is updated). */
+const FLOOR_FILE = '.shipguard/release-floor.json'
+const FLOOR_WRITES = [`~/${FLOOR_FILE}`, `~/${FLOOR_FILE}.lock`, '~/.shipguard/.floor-tmp-<process id and time>.json']
 
 export type ReadScope = 'project' | 'home' | 'system'
 export type ReadUse = 'read' | 'listed' | 'checked'
@@ -60,7 +63,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'home', path: '.zprofile', use: 'read', what: 'export lines are looked at for secrets typed in (nothing from a line is kept or shown)' },
   { scope: 'home', path: '.zshenv', use: 'read', what: 'export lines are looked at for secrets typed in (nothing from a line is kept or shown)' },
   { scope: 'home', path: '.config/shipguard/credentials.json', use: 'read', what: "ShipGuard's own sign-in file, opened only when you are signed in, to ask the server for your plan's rules (never shown, never kept)" },
-  { scope: 'home', path: '.config/shipguard/account.jws', use: 'read', what: 'your cached plan record, opened only when you are signed in (it is verified before use)' },
+  { scope: 'home', path: '.config/shipguard/account.jws', use: 'read', what: 'your cached plan record, opened only when you are signed in and the server could not be asked (it is verified before use)' },
   { scope: 'project', path: 'root folder file names (example, secret-manager and secrets-note files)', use: 'listed', what: 'file names only; env files are never opened' },
   { scope: 'project', path: '.sops.yaml', use: 'listed', what: 'its name only: a secret manager is set up' },
   { scope: 'project', path: '.sops.yml', use: 'listed', what: 'its name only: a secret manager is set up' },
@@ -83,6 +86,7 @@ const EXTRA_PATHS: readonly ReadPath[] = [
   { scope: 'project', path: 'bunfig.toml', use: 'read', what: 'package manager install settings' },
   { scope: 'project', path: 'package-lock.json', use: 'checked', what: 'presence only: whether dependency versions are locked (also npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, bun.lock, bun.lockb)' },
   { scope: 'project', path: '<file named by a tool server launch line>', use: 'read', what: 'only a .js, .mjs, .cjs, .ts or .py file a tool server\'s launch line names inside the project, for the tool descriptions written in it (never run)' },
+  { scope: 'home', path: FLOOR_FILE, use: 'read', what: 'the newest rulebook release number this machine has accepted, so an older release is refused; opened only when you are signed in and the server is asked for your rules (it is also updated, see Written below; no rule text is in it)' },
   { scope: 'home', path: '.codex/hooks.json', use: 'read', what: 'Codex hooks' },
   { scope: 'home', path: '.codex/managed_config.toml', use: 'read', what: 'Codex managed settings' },
   { scope: 'home', path: '.claude/commands/', use: 'read', what: 'the command files inside are opened' },
@@ -176,11 +180,12 @@ export function allReadLines(): string[] {
   }
   lines.push(
     'Also: the names (never the values) of key-like variables in your shell, and the agent versions from their install links.',
-    'Written (only these, each only inside your project or the ShipGuard settings folder, never through a link):',
+    'Written (only these, each only inside your project, the ShipGuard settings folder or the ShipGuard folder in your home folder, never through a link):',
     `  ${FINDINGS_FILE}  (the same JSON \`shipguard agents --json\` prints; replaced each run, read back on the next run to compare)`,
     `  ${GITIGNORE_FILE}  (one line, \`*\`, so the folder is never committed; written once)`,
     `  ${LOCK_FILE}  (your approval of the setup, in the ShipGuard settings folder)`,
     `  ${CONSENT_FILE} and ${KEY_FILE}  (your answer to the home-folder question and its seal, in the ShipGuard settings folder)`,
+    `  ~/${FLOOR_FILE}  (the release floor: only when you are signed in and the server is asked for your rules; with a lock file and a temporary copy beside it while it is updated)`,
     '',
     ...keyFilesLines(),
   )
@@ -199,7 +204,7 @@ export interface ReadPathsJson {
 
 /** The same list for `--json`. */
 export function allReadJson(): ReadPathsJson {
-  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, GITIGNORE_FILE, LOCK_FILE, CONSENT_FILE, KEY_FILE] }
+  return { ...keyFilesJson(), reads: readPaths(), writes: [FINDINGS_FILE, GITIGNORE_FILE, LOCK_FILE, CONSENT_FILE, KEY_FILE, ...FLOOR_WRITES] }
 }
 
 export { KEY_FILE_PATHS }

@@ -42,7 +42,7 @@ export const clearRow = (id: string, over: Partial<RowMatch> = {}): RowMatch => 
 })
 
 export const skippedRow = (id: string, reason: SkippedRow['reason'], over: Partial<SkippedRow> = {}): SkippedRow => ({
-  id, agent: 'claude', reason, match: { kind: 'setting', key: 'madeUpSkip' }, ...over,
+  id, agent: 'claude', reason, severity: 'medium', match: { kind: 'setting', key: 'madeUpSkip' }, ...over,
 })
 
 export const base = (over: Partial<ReportInput> = {}): ReportInput => ({
