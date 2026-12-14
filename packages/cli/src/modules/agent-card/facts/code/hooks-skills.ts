@@ -114,9 +114,22 @@ const implicitWithWrite: FactProducer = (i) => {
   return yesNo('skill.implicit-with-write-tools', false, i.markdown.complete && !judged.includes(null))
 }
 
+/** A Bash entry with no limit: plain `Bash`, `Bash(*)` or `Bash(*:*)`. A tool whose name only starts with Bash is another tool. */
+const UNLIMITED_BASH = /^Bash(?:\(\s*\*(?::\*)?\s*\))?$/
+
+/** A skill's allowed-tools hands out Bash with no limit (any shell command runs without asking while the skill is active). */
+const skillBroadTools: FactProducer = (i) => {
+  const judged = skills(i).map((m): boolean | null => {
+    if (!fmKnown(m.fm, 'allowed-tools')) return null
+    return toolTokens(m.fm.fields['allowed-tools']).some((t) => UNLIMITED_BASH.test(t.trim()))
+  })
+  if (judged.includes(true)) return [fact('skill-broad-tools', 'true')]
+  return yesNo('skill-broad-tools', false, i.markdown.complete && !judged.includes(null))
+}
+
 const dirLinkEscapes: FactProducer = (i) => {
   const s = scanSkillLinks(i)
   return yesNo('skill.dir-link-escapes', s.escapes, s.complete)
 }
 
-export const HOOKS_SKILLS_PRODUCERS: readonly FactProducer[] = [hookRepoCount, matcherBashOnly, httpUnrestricted, codexTrustStale, pipeToShell, shellInjection, frontmatterHooks, implicitWithWrite, dirLinkEscapes]
+export const HOOKS_SKILLS_PRODUCERS: readonly FactProducer[] = [hookRepoCount, matcherBashOnly, httpUnrestricted, codexTrustStale, pipeToShell, shellInjection, frontmatterHooks, implicitWithWrite, skillBroadTools, dirLinkEscapes]
