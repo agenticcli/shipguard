@@ -206,10 +206,8 @@ async function runAgentsWith(o: AgentsOptions, deps: AgentsDeps, scr: Required<S
   if (o.week) {
     progress.done()
     const servers = g.report.localFacts.servers
-    const facts: SetupFacts = {
-      serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name),
-      toolsAllowedWithoutAsking: [], subagentFiles: [],
-    }
+    // The allow rules and sub-agent files are not passed on: a result that compares against them would read "none" after reading nothing.
+    const facts: SetupFacts = { serversConfigured: servers.servers.map((s) => s.name), hooksConfigured: servers.hooks.map((h) => h.name) }
     week = await runLookBack(facts, { json: o.json === true }, { homeDir: deps.homeDir ?? homedir(), now: deps.now, ...deps.week })
     progress.step('Building the report...')
   } else progress.step('Building the report...')

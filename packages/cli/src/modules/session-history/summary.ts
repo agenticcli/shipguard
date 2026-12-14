@@ -95,7 +95,7 @@ export function summarizeWeek(sessions: readonly SessionCounts[], setup: SetupFa
   const configured = names(setup.serversConfigured)
   const calledServers = new Set(serverCalls.keys())
   const allowed = new Set<string>()
-  for (const raw of setup.toolsAllowedWithoutAsking) {
+  for (const raw of setup.toolsAllowedWithoutAsking ?? []) {
     const tool = ruleTool(raw)
     if (tool === null) continue
     if (tool.startsWith('mcp__')) {
@@ -108,7 +108,7 @@ export function summarizeWeek(sessions: readonly SessionCounts[], setup: SetupFa
   const refusingGuards = new Set<string>()
   for (const d of denials.values()) if (d.guard !== null) refusingGuards.add(d.guard)
   for (const h of hookErrs.values()) if (h.guard !== null) refusingGuards.add(h.guard)
-  const configuredAgents = names(setup.subagentFiles.map((f) => (f.endsWith('.md') ? f.slice(0, -3) : f)))
+  const configuredAgents = names((setup.subagentFiles ?? []).map((f) => (f.endsWith('.md') ? f.slice(0, -3) : f)))
 
   const perDay = [...dayCalls.keys()]
     .sort(cmp)
@@ -131,14 +131,14 @@ export function summarizeWeek(sessions: readonly SessionCounts[], setup: SetupFa
     toolsCalled: list(tools),
     serversConfiguredNeverCalled: sortedSet([...configured].filter((n) => !calledServers.has(n))),
     serversCalledNotConfigured: list(serverCalls).filter((c) => !configured.has(c.name)),
-    allowedToolsNeverUsed: sortedSet([...allowed].filter((e) => !entryUsed(e, tools, serverCalls, serverTools))),
+    ...(setup.toolsAllowedWithoutAsking !== undefined ? { allowedToolsNeverUsed: sortedSet([...allowed].filter((e) => !entryUsed(e, tools, serverCalls, serverTools))) } : {}),
     hookDenials: [...denials.values()].sort(
       (a, b) => b.count - a.count || cmp(a.event, b.event) || cmp(a.tool, b.tool) || cmp(a.guard ?? '', b.guard ?? ''),
     ),
     hookErrors: [...hookErrs.values()].sort((a, b) => b.count - a.count || cmp(a.event, b.event) || cmp(a.guard ?? '', b.guard ?? '')),
     hooksConfiguredNeverRefused: sortedSet([...configuredHooks].filter((h) => !refusingGuards.has(h))),
     subagentTypesRun: list(starts),
-    subagentsConfiguredNeverRun: sortedSet([...configuredAgents].filter((a) => !starts.has(a))),
+    ...(setup.subagentFiles !== undefined ? { subagentsConfiguredNeverRun: sortedSet([...configuredAgents].filter((a) => !starts.has(a))) } : {}),
     perDay,
   }
 }
@@ -165,9 +165,9 @@ function scalarsOf(w: WeekSummary): Array<[string, number]> {
     ['sessionsSkippingPermissionChecks', w.totals.sessionsSkippingPermissionChecks],
     ['serversConfiguredNeverCalled', w.serversConfiguredNeverCalled.length],
     ['serversCalledNotConfigured', w.serversCalledNotConfigured.length],
-    ['allowedToolsNeverUsed', w.allowedToolsNeverUsed.length],
+    ...(w.allowedToolsNeverUsed !== undefined ? [['allowedToolsNeverUsed', w.allowedToolsNeverUsed.length] as [string, number]] : []),
     ['hooksConfiguredNeverRefused', w.hooksConfiguredNeverRefused.length],
-    ['subagentsConfiguredNeverRun', w.subagentsConfiguredNeverRun.length],
+    ...(w.subagentsConfiguredNeverRun !== undefined ? [['subagentsConfiguredNeverRun', w.subagentsConfiguredNeverRun.length] as [string, number]] : []),
   ]
 }
 
@@ -179,12 +179,12 @@ function keyedOf(w: WeekSummary): Array<[string, Map<string, number>]> {
     ['toolsCalled', counts(w.toolsCalled)],
     ['serversConfiguredNeverCalled', flags(w.serversConfiguredNeverCalled)],
     ['serversCalledNotConfigured', counts(w.serversCalledNotConfigured)],
-    ['allowedToolsNeverUsed', flags(w.allowedToolsNeverUsed)],
+    ...(w.allowedToolsNeverUsed !== undefined ? [['allowedToolsNeverUsed', flags(w.allowedToolsNeverUsed)] as [string, Map<string, number>]] : []),
     ['hookDenials', new Map(w.hookDenials.map((d) => [hookLabel(d), d.count]))],
     ['hookErrors', new Map(w.hookErrors.map((h) => [hookLabel(h), h.count]))],
     ['hooksConfiguredNeverRefused', flags(w.hooksConfiguredNeverRefused)],
     ['subagentTypesRun', counts(w.subagentTypesRun)],
-    ['subagentsConfiguredNeverRun', flags(w.subagentsConfiguredNeverRun)],
+    ...(w.subagentsConfiguredNeverRun !== undefined ? [['subagentsConfiguredNeverRun', flags(w.subagentsConfiguredNeverRun)] as [string, Map<string, number>]] : []),
   ]
 }
 
