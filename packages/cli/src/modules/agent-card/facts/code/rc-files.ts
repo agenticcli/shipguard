@@ -27,7 +27,7 @@ export function exportsTypedSecret(text: string): boolean {
 
 const cache = new WeakMap<FactInputs, { texts: string[]; complete: boolean }>()
 
-/** The text of each shell start-up file; incomplete when one could not be read (also when the home folder is not allowed). */
+/** The text of each shell start-up file; incomplete when one could not be read (also when the home folder is not allowed) or when none was found. */
 export function readRcFiles(i: FactInputs): { texts: string[]; complete: boolean } {
   const hit = cache.get(i)
   if (hit) return hit
@@ -39,6 +39,8 @@ export function readRcFiles(i: FactInputs): { texts: string[]; complete: boolean
       if (t.state === 'ok') res.texts.push(t.text)
       else if (t.state !== 'missing') res.complete = false
     }
+    // No start-up file found (another shell, or none): nothing was read, so no producer may say "false".
+    if (res.texts.length === 0) res.complete = false
   }
   cache.set(i, res)
   return res

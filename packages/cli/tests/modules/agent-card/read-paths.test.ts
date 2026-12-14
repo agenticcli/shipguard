@@ -57,6 +57,22 @@ describe('--what-it-reads lists every reader path', () => {
     }
   })
 
+  it('every entry names one path: no joined list of names, so each path in the JSON is a path', () => {
+    for (const r of allReadJson().reads) expect(r.path, r.path).not.toMatch(/^[^ ]+(, [^ ]+)+$/)
+    const home = allReadJson().reads.filter((r) => r.scope === 'home').map((r) => r.path)
+    for (const f of ['.bashrc', '.bash_profile', '.profile', '.zshrc', '.zprofile', '.zshenv']) expect(home, f).toContain(f)
+  })
+
+  it('names the ShipGuard sign-in and plan files a signed-in run reads, and says they are read only when signed in', () => {
+    const reads = allReadJson().reads
+    for (const f of ['.config/shipguard/credentials.json', '.config/shipguard/account.jws']) {
+      const e = reads.find((r) => r.scope === 'home' && r.path === f)
+      expect(e, f).toBeDefined()
+      expect(e?.use).toBe('read')
+      expect(e?.what, f).toMatch(/signed in/)
+    }
+  })
+
   it('names every git file read inside a plugin folder: HEAD, the branch file HEAD names, and packed-refs', () => {
     const j = allReadJson()
     for (const p of ['.claude/plugins/<marketplace folder>/.git/HEAD', '.claude/plugins/<marketplace folder>/.git/refs/heads/*', '.claude/plugins/<marketplace folder>/.git/packed-refs']) {

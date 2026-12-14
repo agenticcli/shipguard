@@ -7,6 +7,8 @@
 
 ## 0.16.2 - 2026-12-14
 
+- Fixed: when no shell start-up file is found (another shell, or none), the start-up check now says nothing instead of "followed".
+- Changed: `agents --what-it-reads` lists each shell start-up file on its own line and now names the ShipGuard sign-in file and plan record it opens when you are signed in.
 - Added: `shipguard agents` now reads the descriptions your tool servers carry, on disk only, and notes hidden characters, hidden markup, wording that tells the agent to ignore its rules, and descriptions that name a key or password path. It does not start any server.
 - Added: `agents` notes how your install tools are set up (for example a waiting period before new package versions are installed, and install scripts). It does not open your key files.
 - Added: `agents` looks at your installed plugins, from file names and settings only: where a plugin came from, whether it follows a moving version, whether it changed since you installed it, and whether an update adds an install script. Plugin code is never run.
@@ -34,6 +36,12 @@
 - Changed: the pinned install commands in the plugin guides now follow the package version.
 - Fixed: a Codex setup that runs commands inside a sandbox (for example read-only or workspace-write with approvals on request) now reads "followed" for running programs. A setting ShipGuard cannot judge reads "not checked".
 - Fixed: `agents --what-it-reads` now lists every folder and file the check opens, with the right kind (listed or read), and a test traces the real file opens to keep it that way.
+- Fixed: the "block shell commands or use the sandbox" check now sees the sandbox setting, so a setup with the sandbox on is no longer reported as having it off.
+- Fixed: with only Claude Code installed, the tool server and hook checks now read "followed" or "not followed" instead of "not checked".
+- Fixed: `--week` no longer reports unused allow rules and sub-agents that never ran, because it did not read those lists.
+- Changed: a served finding can carry its own short title. Without one the report prints a plain line for its area, never the raw fact name.
+- Changed: a check that was skipped now says which reason applies: fact, mode or version not read.
+- Changed: the report options in `--json` hold only the confidence threshold. There is no cap and no coverage floor: a rating is followed divided by checked.
 
 ## 0.16.0 - 2026-12-14
 

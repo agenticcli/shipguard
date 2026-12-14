@@ -69,6 +69,20 @@ describe('agents --week', () => {
     expect(text).not.toMatch(/[–—]/)
   })
 
+  it('says nothing about unused allow rules or sub-agents that never ran: no list was read to compare against', async () => {
+    const sb = makeSandbox('demo')
+    plantThisWeek(sb)
+    plantLastWeek(sb)
+    const look = lookOf((await run(sb, { json: true })).json) as unknown as { thisWeek: Record<string, unknown>; lastWeek: Record<string, unknown>; comparison: { scalars: Array<{ measure: string }>; keyed: Array<{ measure: string }> } }
+    for (const w of [look.thisWeek, look.lastWeek]) {
+      expect(Object.keys(w)).not.toContain('allowedToolsNeverUsed')
+      expect(Object.keys(w)).not.toContain('subagentsConfiguredNeverRun')
+    }
+    const measures = [...look.comparison.scalars, ...look.comparison.keyed].map((m) => m.measure)
+    expect(measures).not.toContain('allowedToolsNeverUsed')
+    expect(measures).not.toContain('subagentsConfiguredNeverRun')
+  })
+
   it('privacy canary: no session text, key shape or home path reaches the output or the findings file', async () => {
     const sb = makeSandbox('demo')
     plantThisWeek(sb)
