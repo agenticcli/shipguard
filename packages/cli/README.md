@@ -2,7 +2,7 @@
 
 **The security scanner your coding agent runs before every push and merge. On your machine. Flat price, no seats.**
 
-Check your code and your agent setup before you push. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
+Check code against a rulebook before you ship. Same findings every run for the same code, ShipGuard version and rulebook version, and a real exit code your agent can read.
 
 With the hook set up (or `--strict`), a real leaked key or a committed `.env` file stops the push. Warnings about routes, payment webhooks, destructive migrations and deploy settings are listed, not enforced.
 
