@@ -205,7 +205,7 @@ export async function runAgents(o: AgentsOptions, deps: AgentsDeps = {}): Promis
   const full = {
     agentReach: agentReachJson(g.reach), homeFolder, agentSetup: agentSetupJson(g.project), doors: doorsJson(g.doors),
     keyFiles: cleanStrings(g.facts.keyFiles), changes: changesJson(check), paidRows: paidRowsJson(paid), report: reportJson(report),
-    usedVsGranted: g.usedVsGranted, account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}),
+    account: accountJson(account), ...(upgrade !== null ? { upgrade } : {}), usedVsGranted: g.usedVsGranted,
   }
   // The file on disk holds no served rule text, whatever the status: a served check is written without its text (id, status,
   // severity and the person's own evidence stay). Checks that come from the public code stay in full.

@@ -41,11 +41,12 @@ function plantGrants(sb: Sandbox): void {
   put(sb, '.claude/skills/zz-loose/SKILL.md', '---\nname: zz-loose\ndescription: made up\n---\nMade-up body.\n')
 }
 /** History that used none of it. */
-function plantBadHistory(sb: Sandbox): void {
-  put(sb, '.claude/projects/zz-app/s1.jsonl', [call('WebSearch', { query: CANARY }), call('Bash', { command: `echo ${CANARY}` })].join('\n') + '\n')
+function plantBadHistory(sb: Sandbox, sessions = 5): void {
+  for (let n = 1; n <= sessions; n++) put(sb, `.claude/projects/zz-app/s${n}.jsonl`, [call('WebSearch', { query: CANARY }), call('Bash', { command: `echo ${CANARY}` })].join('\n') + '\n')
 }
 /** History that used all of it. */
 function plantGoodHistory(sb: Sandbox): void {
+  for (let n = 2; n <= 5; n++) put(sb, `.claude/projects/zz-app/s${n}.jsonl`, call('WebSearch') + '\n')
   put(sb, '.claude/projects/zz-app/s1.jsonl', [
     call('Read', { file_path: `/zz/${CANARY}` }), call('Bash', { command: `zzprog --flag ${CANARY} && python3 zz.py` }),
     call('mcp__zzsrv__go', { q: CANARY }), call('Skill', { skill: 'zz-loose', args: CANARY }),
@@ -71,14 +72,29 @@ describe('used vs granted', () => {
     expect(r.paid.open.map((x) => x.id).sort()).toEqual(KEYS.map(idOf).sort())
     expect(r.paid.clear).toEqual([])
     expect(r.uvg.read).toBe(true)
-    expect(r.uvg.sessions).toBe(1)
+    expect(r.uvg.sessions).toBe(5)
     expect(r.uvg.allowRules?.neverUsed.sort()).toEqual(['Bash(python3)', 'Bash(zzprog)', 'Read'])
     expect(r.uvg.servers?.neverUsed).toEqual(['zzsrv'])
     expect(r.uvg.skills?.neverUsed).toEqual(['zz-loose'])
     const flat = r.text.replace(/\s+/g, '')
     for (const k of KEYS) expect(flat).toContain(`fix:Made-upfixfor${k}.`)
-    expect(r.text).toContain('Session history: 1 session read')
+    expect(r.text).toContain('Session history: 5 sessions read')
     expect(r.text).not.toContain(CANARY)
+  })
+
+  it('1, 4 and 5 sessions: the never-used rows are not checked below 5, open at 5', async () => {
+    for (const [n, expectOpen] of [[1, false], [4, false], [5, true]] as const) {
+      const sb = makeSandbox('demo')
+      await saveConsent(sb)
+      plantGrants(sb)
+      plantBadHistory(sb, n)
+      const r = await run(sb, true)
+      expect(r.uvg.sessions).toBe(n)
+      const mine = (l: Array<{ id: string }>): string[] => l.filter((x) => x.id.startsWith('zz-history-')).map((x) => x.id).sort()
+      expect(mine(r.paid.open)).toEqual(expectOpen ? KEYS.map(idOf).sort() : [])
+      expect(mine(r.paid.clear)).toEqual([])
+      if (!expectOpen) expect(r.text).toContain('Fewer than 5 sessions read: granted but never used is not checked.')
+    }
   })
 
   it('planted good: every row is clear, nothing is called never used', async () => {

@@ -18,6 +18,8 @@ import type { FactInputs } from '../agent-card/facts/inputs.js'
 import { cleanName, type HistoryCounts } from './history.js'
 
 const STEPS = [1, 5, 20] as const
+/** Fewer sessions than this say too little: nothing is called never used (no fact, so the row reads "not checked"). */
+export const MIN_SESSIONS = 5
 const MAX_NAMES = 50
 
 /** Tools that one rule word covers. */
@@ -87,7 +89,7 @@ const unusedOf = (m: Map<string, boolean>): string[] => [...m].filter(([, u]) =>
 const skillName = (abs: string): string => (basename(abs).toLowerCase() === 'skill.md' ? basename(dirname(abs)) : basename(abs).replace(/\.md$/i, ''))
 
 export function usedVsGranted(i: FactInputs, h: HistoryCounts): UsedVsGranted {
-  const full = h.complete && h.sessions > 0
+  const full = h.complete && h.sessions >= MIN_SESSIONS
   const rules = allowRules(i)
   const ruleUse = rules.used(h)
   const serverUse = new Map<string, boolean>()
@@ -128,10 +130,7 @@ export function historyNote(u: UsedVsGranted): string {
   const never = u.allowRules.neverUsed.length + u.servers.neverUsed.length + u.skills.neverUsed.length
   const parts = [`Session history: ${u.sessions} session${u.sessions === 1 ? '' : 's'} read (names and counts only; nothing kept or sent).`]
   if (!u.complete) parts.push(`${u.unreadable > 0 ? `${u.unreadable} history file${u.unreadable === 1 ? '' : 's'} could not be read` : 'The history was too large to read in full'}, so nothing is called never used.`)
-  else if (u.sessions === 0) parts.push('No sessions found, so nothing is called never used.')
-  else {
-    parts.push(`Granted but never used: ${u.allowRules.neverUsed.length} allow rules, ${u.servers.neverUsed.length} tool servers, ${u.skills.neverUsed.length} skills${never > 0 ? ' (names in --json)' : ''}.`)
-    if (u.sessions < 5) parts.push('Few sessions: read it with care.')
-  }
+  else if (u.sessions < MIN_SESSIONS) parts.push(`Fewer than ${MIN_SESSIONS} sessions read: granted but never used is not checked.`)
+  else parts.push(`Granted but never used: ${u.allowRules.neverUsed.length} allow rules, ${u.servers.neverUsed.length} tool servers, ${u.skills.neverUsed.length} skills${never > 0 ? ' (names in --json)' : ''}.`)
   return parts.join(' ')
 }
