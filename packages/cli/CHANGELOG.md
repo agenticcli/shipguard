@@ -1,6 +1,6 @@
 # @agenticcli/shipguard
 
-## 0.16.1 - 2026-12-15
+## 0.16.1 - 2026-12-14
 
 - Added: `shipguard agents --week` looks back over the last 7 days of your Claude Code session files and adds one line to the report: sessions, tool calls, permission refusals and hook refusals, and whether tool calls went up or down against the week before. It asks its own question once, at a terminal; a coding agent, `--json` and a pipe never ask. It keeps only counts and names, never the text of a session, and stores and sends nothing. `--json` gets a `lookBack` key with the same counts.
 - Added: if the look-back has to stop early (120 seconds or 5,000 session files), the line says "partial week" and why. When there are no session files from the last 7 days, no weekly line is printed.
@@ -9,6 +9,12 @@
 - Added: a signed-in Pro account line shows how many rulebook scans you have used out of your allowance (for example 10/1000), from the numbers the server sends. If the server sends none, the usage sentence stays.
 - Changed: `shipguard agents` now asks the server only for its fact rows, so a report no longer counts as one of your scans.
 - Changed: every request the sign-in and rulebook steps make now gives up after 20 seconds with a plain message. A rulebook request that times out or is refused for too many requests still prints the Free report with one line saying so.
+- Added: when a trusted Codex hook has changed since you trusted it, the Hooks area says so.
+- Changed: an area is shown as "not rated" only when nothing in it could be checked. When one file of an area cannot be read, the area is rated from the checks that did run and the unread file is named.
+- Changed: the screen shows the whole "one layer of a layered defense" closing sentence.
+- Changed: the "With Pro" line appears only when the signed plan data gives the number of extra areas; the CLI no longer carries its own count.
+- Changed: from your main agent config file, `agents` keeps only the few named keys its checks use. The state files it writes (consent, lock) are now written through a temporary file and renamed. `--what-it-reads` also lists the plugin branch file and the parent-folder git root lookup.
+- Fixed: the numbers on the screen, in `--json` and in the findings file always agree.
 
 ## 0.16.0 - 2026-12-14
 
