@@ -437,6 +437,13 @@ export async function verifyBundleResponse(
      * A served selection narrower than these tiers OR narrower than the attested manifest for the request is RULEBOOK_PARTIAL.
      */
     verifiedRulebookTiers?: string[] | null
+    /**
+     * Rows-only request (the agent setup report asks for its fact rows and nothing else): the expected set is the rules
+     * whose signed manifest `framework` is one of `frameworks`, and nothing else. A server that did not know this request
+     * shape still answers with the general rules as well; that bigger answer is checked against the usual expected set
+     * and then cut down to the requested frameworks. Anything else stays a failure.
+     */
+    rowsOnly?: boolean
   },
   floorPath: string,
 ): Promise<VerifyResult> {
@@ -1147,6 +1154,24 @@ export async function verifyBundleResponse(
     return { ok: false, reason: `select-expected-failed: ${msg}`, nonSafe: true }
   }
 
+  // 4b-rows. Rows-only request: the expected set is the requested-framework rules alone when the answer matches it
+  // exactly (delivered list and signed envelope list). Otherwise the usual expected set stays, and a verified bigger
+  // answer is cut down to the requested frameworks at the end.
+  let cutToRequestedFrameworks = false
+  const requested = new Set(request.frameworks)
+  const frameworkOf = new Map<string, string>()
+  for (const r of manifestForSelector.rules) frameworkOf.set(`${r.id}\u0000${r.executableHash}`, r.framework)
+  const inRequested = (e: { id: string; executableHash: string }): boolean => requested.has(frameworkOf.get(`${e.id}\u0000${e.executableHash}`) ?? '')
+  if (request.rowsOnly === true) {
+    const rowsSet = expectedSet.filter(inRequested)
+    const envelopeList = envelope['expectedRuleSet']
+    const rowsAnswer =
+      verifyExactSet(deliveredWithHashes.map(d => ({ id: d.id, executableHash: d.executableHash })), rowsSet).ok &&
+      Array.isArray(envelopeList) && verifyExactSet(envelopeList as Array<{ id: string; executableHash: string }>, rowsSet).ok
+    if (rowsAnswer) expectedSet = rowsSet
+    else cutToRequestedFrameworks = true
+  }
+
   // 4c. Verify exact multiset against expected
   const deliveredPairs = deliveredWithHashes.map(d => ({ id: d.id, executableHash: d.executableHash }))
   const exactSetResult = verifyExactSet(deliveredPairs, expectedSet)
@@ -1255,7 +1280,9 @@ export async function verifyBundleResponse(
   // ── Step 7: Return selectedRules ──────────────────────────────────────────
   // In the attested format, selectedRules are plaintext ExecutableRule[] —
   // verification is by attestation + envelope + completeness checks above.
-  const selectedRules = deliveredWithHashes.map(d => d.rule)
+  const selectedRules = deliveredWithHashes
+    .filter(d => !cutToRequestedFrameworks || inRequested(d))
+    .map(d => d.rule)
 
   if (selection !== undefined) return { ok: true, selectedRules, selection, partial }
   return { ok: true, selectedRules }

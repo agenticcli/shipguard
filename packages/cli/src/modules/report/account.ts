@@ -15,6 +15,14 @@ export const UPGRADE_COMMAND = 'shipguard upgrade'
 /** A stored sign-in whose plan could not be read (offline or no reply): not claimed as signed in; the report is the Free one. */
 const NOT_VERIFIED = 'Sign-in could not be verified (offline): this is a Free report.'
 
+/** The same line when the service answered, but slowly or not at all: the cause is named in plain words. */
+const NOT_VERIFIED_WHY = {
+  timeout: 'Sign-in not verified (no answer in 20 s): this is a Free report.',
+  'rate-limited': 'Sign-in not verified (too many requests, try later): this is a Free report.',
+} as const
+
+const notVerifiedLine = (a: AccountView): string => (a.notVerified !== undefined ? NOT_VERIFIED_WHY[a.notVerified] : NOT_VERIFIED)
+
 /** What the caller knows about the account. Every number is optional: a missing one is left out, never guessed. */
 export interface AccountView {
   signedIn: boolean
@@ -27,6 +35,8 @@ export interface AccountView {
   scansAllowance?: number
   /** The server's own usage sentence (already cleaned), used only when the two numbers above are not both given. */
   usageText?: string
+  /** Why a signed-in plan could not be read, when the rows request was cut off or refused for volume. Default wording: offline. */
+  notVerified?: 'timeout' | 'rate-limited'
 }
 
 export interface UpgradeCounts { areas: number; checks?: number }
@@ -63,7 +73,7 @@ function addsLine(u: UpgradeCounts | null, areaNames: string[] | undefined, shor
 export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { areaNames?: string[]; dot?: string; short?: boolean } = {}): string[] {
   const dot = opts.dot ?? '·'
   if (a.signedIn && a.plan === 'pro') return [proLine(a, dot)]
-  if (a.signedIn && a.plan === null) return [NOT_VERIFIED]
+  if (a.signedIn && a.plan === null) return [notVerifiedLine(a)]
   const first = a.signedIn ? 'Signed in (plan: Free).' : `Free run, not signed in. To sign in: ${LOGIN_COMMAND}`
   return [first, addsLine(u, opts.areaNames, opts.short === true), `Try Pro: ${UPGRADE_COMMAND}`]
 }
@@ -71,7 +81,7 @@ export function accountLines(a: AccountView, u: UpgradeCounts | null, opts: { ar
 /** The one line in the plain block. */
 export function accountPlainLine(a: AccountView, dot = '·'): string {
   if (a.signedIn && a.plan === 'pro') return proLine(a, dot)
-  if (a.signedIn && a.plan === null) return NOT_VERIFIED
+  if (a.signedIn && a.plan === null) return notVerifiedLine(a)
   return a.signedIn ? `Signed in (plan: Free). Try Pro: ${UPGRADE_COMMAND}` : `Free run, not signed in. Sign in: ${LOGIN_COMMAND}`
 }
 

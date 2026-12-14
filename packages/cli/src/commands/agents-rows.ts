@@ -17,6 +17,7 @@ import { getConfigDir, isSafeMode } from '../core/telemetry-config.js'
 import type { AccountView } from '../modules/report/index.js'
 import { evaluateServedRows, type LocalFacts } from '../modules/fact-rows/index.js'
 import { switchIsOn, withTokens } from '../modules/token.js'
+import { REQUEST_TIMEOUT_SECONDS } from '../core/request-timeout.js'
 import type { PaidRowsView } from '../modules/agent-card/screen.js'
 import { logger } from '../utils/logger.js'
 
@@ -30,6 +31,8 @@ export type FetchedRule = { id: string; matcher: { patterns: string[] } }
 export interface RowsSink {
   plan?: PlanRead | null
   errorCode?: ProFetchErrorCode
+  /** True when the failure was the request limit (the code is then SERVER_ERROR). */
+  timedOut?: boolean
 }
 
 export interface RowsDeps {
@@ -73,7 +76,7 @@ function defaultSignedIn(homeDir: string | undefined): boolean {
 }
 
 async function defaultFetch(frameworks: string[], apiUrl: string, scanId: string, sink?: RowsSink): Promise<readonly FetchedRule[]> {
-  const r = await fetchProRules(frameworks, undefined, apiUrl, scanId)
+  const r = await fetchProRules(frameworks, undefined, apiUrl, scanId, undefined, { rowsOnly: true })
   if (sink) sink.plan = r.plan
   return r.rules
 }
@@ -84,7 +87,8 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
   if (isSafeMode()) return { state: 'off' }
   if (!(deps.signedIn ?? (() => defaultSignedIn(homeDir)))()) return { state: 'off' }
   try {
-    const frameworks = withTokens(['generic'], [ROWS_TOKEN]).frameworks
+    // Rows only: the token alone, no general rule set. The server does not count this request against the scan allowance.
+    const frameworks = withTokens([], [ROWS_TOKEN]).frameworks
     const rules = await (deps.fetchRules ?? ((f, u, s) => defaultFetch(f, u, s, deps.sink)))(frameworks, deps.apiUrl ?? DEFAULT_API_URL, randomUUID())
     // The module's own switch rule must be in the verified reply; without it the rows are not used at all.
     if (!switchIsOn(ROWS_TOKEN, rules)) {
@@ -95,9 +99,11 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
     return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped, ...(result.overCap !== undefined && { overCap: result.overCap }) }
   } catch (err) {
     const code = err instanceof ProFetchError ? err.code : null
+    const timedOut = err instanceof ProFetchError && err.timedOut
     if (deps.sink && code) deps.sink.errorCode = code
+    if (deps.sink && timedOut) deps.sink.timedOut = true
     logger.warn(`agents: paid rows were not loaded${code ? ` [${code}]` : ''}: ${(err as Error).message}`)
-    return { state: 'not-loaded', reason: (code && REASONS[code]) || 'the reply could not be read' }
+    return { state: 'not-loaded', reason: timedOut ? `the service did not answer within ${REQUEST_TIMEOUT_SECONDS} seconds` : (code && REASONS[code]) || 'the reply could not be read' }
   }
 }
 
@@ -131,7 +137,11 @@ export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, h
   if (paid.state === 'loaded') plan = 'pro'
   else if (status !== undefined && status !== 'unsupported') plan = hasPaidPlan(status) ? 'pro' : 'free'
   else if (deps.sink?.errorCode === 'PLAN_INACTIVE') plan = 'free'
-  if (plan !== 'pro') return { signedIn: true, plan }
+  if (plan !== 'pro') {
+    // A plan that could not be read because the request timed out or was refused for volume says so, not "offline".
+    const notVerified = plan === null ? (deps.sink?.timedOut ? 'timeout' : deps.sink?.errorCode === 'RATE_LIMITED' ? 'rate-limited' : undefined) : undefined
+    return { signedIn: true, plan, ...(notVerified ? { notVerified } : {}) }
+  }
   return {
     signedIn: true,
     plan,
