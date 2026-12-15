@@ -1,6 +1,6 @@
 ---
 name: shipguard
-description: Run a ShipGuard by AgenticCLI security scan on the current project and fix the blocking findings. Use when asked to check the repo, to scan before a push, or whether the app is safe to ship.
+description: Run a ShipGuard by AgenticCLI security scan on the current project and fix the blocking findings. Use when asked to check the repo, to scan before a push, or whether the app is ready to push.
 ---
 
 # ShipGuard by AgenticCLI

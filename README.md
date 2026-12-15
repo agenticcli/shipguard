@@ -21,7 +21,7 @@ Your agent already shipped it. Did it just re-break it? Long agent sessions quie
 npx @agenticcli/shipguard scan full
 ```
 
-No install and no account. `scan full` checks your code and your agent setup in one command. You get a list of findings, a verdict for the code (`SAFE_TO_SHIP`, `REVIEW_BEFORE_SHIP` or `DO_NOT_SHIP`) and each agent area rated out of 10. There is no single overall number. A scan exits 0 unless you add `--strict`.
+No install and no account. `scan full` checks your code and your agent setup in one command. You get the findings, a summary line that says `Blocks a push: none` or what blocks it, and each agent area rated out of 10. With `--json`, read `verdict.value`. There is no single overall number. A scan exits 0 unless you add `--strict`.
 
 ```bash
 npx @agenticcli/shipguard scan          # the code check only (same as scan code)

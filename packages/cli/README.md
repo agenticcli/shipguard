@@ -64,7 +64,7 @@ shipguard schema --json   # The machine-readable contract: verdict values, exit 
 A plain scan never blocks on its own. Setting up the hook, or adding `--strict`, is the deliberate act that lets a real leaked key stop the push:
 
 ```bash
-shipguard setup                   # Claude Code: a hook that runs outside the model, plus the git hook
+shipguard setup                   # Claude Code: a project hook plus a short block in CLAUDE.md, plus the git hook
                                   # Codex and Cursor: a note in AGENTS.md plus the git hook
 shipguard hook --target ci        # GitHub Actions workflow
 ```
@@ -94,7 +94,7 @@ So that a `0` is never read as "passed": when blocking findings exist and `--str
 
 A degraded/partial scan (e.g. rulebook unavailable, an unreadable file)
 is exit `0` with `degraded: true` and a `degradedReasons[]` array in `--json`
-output. It never hijacks exit `2`, which is reserved for genuine config errors.
+output. It never hijacks exit `2`, which is reserved for real config errors.
 
 **A degraded scan is always `DO_NOT_SHIP`.** The report tells the truth about what it could
 not check; the exit code stays 0 because ShipGuard is passive by default. Pass `--strict`

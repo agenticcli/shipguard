@@ -1,6 +1,6 @@
 ---
 name: shipguard
-description: Run a ShipGuard by AgenticCLI security check before every git push, git merge and gh pr merge, and fix the blocking findings. Use when asked to check the repo or whether the app is safe to ship, and offer the user the pre-push hook.
+description: Run a ShipGuard by AgenticCLI security check before every git push, git merge and gh pr merge, and fix the blocking findings. Use when asked to check the repo or whether the app is ready to push, and offer the user the pre-push hook.
 ---
 
 # ShipGuard by AgenticCLI
@@ -27,7 +27,7 @@ Never skip the check, use `--no-verify`, or add an ignore entry to get past a bl
 
 ## Run a scan yourself
 
-When the user asks to check the repo, or whether the app is safe to ship, scan from the project folder:
+When the user asks to check the repo, or whether the app is ready to push, scan from the project folder:
 
 ```
 npx --yes @agenticcli/shipguard@0.15.3 scan --strict

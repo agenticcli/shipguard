@@ -8,9 +8,11 @@ ShipGuard by AgenticCLI is the security scanner your coding agent runs before ev
 npx @agenticcli/shipguard scan full
 ```
 
-Run it from the root of your project. You need Node.js 20 or newer. `scan full` checks your code and your agent setup in one command, on your machine. It prints a list of findings, a verdict for the code and each agent area rated out of 10. `scan` alone checks the code; `scan agents` checks the agent setup.
+Run it from the root of your project. You need Node.js 20 or newer. `scan full` checks your code and your agent setup in one command, on your machine. It prints the findings, a summary line (`Blocks a push: none`, or what blocks it) and each agent area rated out of 10. `scan` alone checks the code; `scan agents` checks the agent setup.
 
-## 2. Read the verdict
+## 2. Read the result
+
+The summary line says what would block a push. In `shipguard scan --json` the same result is in `verdict.value`:
 
 | Verdict | What it means |
 |---------|---------------|

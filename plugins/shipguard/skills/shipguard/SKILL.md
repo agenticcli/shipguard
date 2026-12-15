@@ -1,6 +1,6 @@
 ---
 name: shipguard
-description: Run a ShipGuard by AgenticCLI security scan on the current project and fix the blocking findings. Use before a push or merge, when asked to check the repo or whether the app is safe to ship, and whenever a push or merge is blocked by a "SHIPGUARD BLOCKED" message.
+description: Run a ShipGuard by AgenticCLI security scan on the current project and fix the blocking findings. Use before a push or merge, when asked to check the repo or whether the app is ready to push, and whenever a push or merge is blocked by a "SHIPGUARD BLOCKED" message.
 ---
 
 # ShipGuard by AgenticCLI
@@ -21,7 +21,7 @@ Never use `--no-verify`, edit the hook, disable the plugin, or add an ignore ent
 
 ## Run a scan yourself
 
-When the user asks to check the repo, or whether the app is safe to ship, scan from the project folder:
+When the user asks to check the repo, or whether the app is ready to push, scan from the project folder:
 
 ```
 shipguard scan --strict
@@ -42,7 +42,7 @@ npx --yes @agenticcli/shipguard@0.15.3 scan --strict
 
 - The scan ran on their machine and no code was uploaded.
 - What was found, which files changed to fix it, and anything they must do themselves, such as rotating a leaked key.
-- If the scan prints an agent setup list or a change line (Pro), show it: it names the MCP servers, skills, settings and instruction files this repo's agents use, and what changed since the last scan. Free prints "agent setup not checked here" now and then.
+- If the scan prints an agent setup list or a change line (Pro), show it: it names the MCP servers, skills, settings and instruction files this repo's agents use, and what changed since the last scan. With `scan full` or `scan agents`, show each agent area rating out of 10 and the top findings; there is no overall number.
 - Repeat the `Verified by rescan` line from the scan. A warning marked `agentFixable` is fixed only when the user asks, by changing the code, never by adding an ignore.
 - Do not add a `shipguard-ignore` comment to clear a critical finding. Ask the user.
 - Do not run `shipguard scan --machine` or `shipguard agent-inventory` yourself. A person runs them in their own terminal.

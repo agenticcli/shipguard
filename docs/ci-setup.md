@@ -46,7 +46,7 @@ One difference on a runner: the agent setup change line ("what moved since the l
 shipguard hook
 ```
 
-Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard scan --json --strict`. A hook binds people and well-behaved agents only: `git push --no-verify` skips it. Use CI as the check nobody can skip. Without a terminal (an agent or a script), `shipguard hook` needs `--yes`.
+Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard gate` (the same check as `shipguard scan --json --strict`). A hook binds people and well-behaved agents only: `git push --no-verify` skips it. Use CI as the check nobody can skip. Without a terminal (an agent or a script), `shipguard hook` needs `--yes`.
 
 ## Claude Code
 
