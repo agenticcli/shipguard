@@ -29,10 +29,10 @@ const FIXED_DAY = new Date('2026-12-14T10:00:00.000Z')
 /** The stubbed server's reply: the general rules, one served code rule for the package file, the rows switch and the made-up rows. */
 function servedRules(): QualityGateRule[] {
   const base = loadBundledRules()[0]!
-  const served = (id: string, patterns: string[], fileGlob: string): QualityGateRule => ({ ...base, id, tier: 'pro', category: 'config', severity: 'medium', confidence: 'MEDIUM', action: 'warn', matcher: { ...base.matcher, fileGlob, patterns, antiPatterns: [] }, title: 'Pinned next version has a known security flaw' } as QualityGateRule)
+  const served = (id: string, patterns: string[], fileGlob: string): QualityGateRule => ({ ...base, id, tier: 'pro', category: 'config', severity: 'high', confidence: 'HIGH', action: 'warn', matcher: { ...base.matcher, fileGlob, patterns, antiPatterns: [] }, title: 'Example Pro finding one' } as QualityGateRule)
   return [
     ...loadBundledRules(),
-    served('nextjs.config.vulnerable-zz-version', ['"next":\\s*"14\\.2\\.0"'], 'package.json'),
+    served('example.config.vulnerable-sample-one', ['"next":\\s*"14\\.2\\.0"'], 'package.json'),
     { ...served(switchRuleId(ROWS_TOKEN), ['ON'], '**/*') },
     ...DEMO_ROWS.map((r, i) => served(`${ROW_RULE_PREFIX}zz${i}`, [entryOf(r)], '**/*')),
   ]
@@ -227,6 +227,17 @@ describe('one rulebook request, and no served text on disk', () => {
     expect(JSON.stringify(json.agentsReport)).toContain('Made-up fix')
     // The report file that was written after the --json run still holds none.
     for (const p of files(join(sb.project, '.shipguard'))) expect(readFileSync(p, 'utf8'), p).not.toContain('Made-up fix')
+  })
+
+  it('scan full --json --report together: standard output carries the served row text, the saved report files carry none', async () => {
+    signIn()
+    out = []
+    await scanCommand().parseAsync(['node', 'scan', 'full', '--json', '--report'])
+    const json = JSON.parse(out.join('\n')) as { agentsReport: unknown }
+    expect(JSON.stringify(json.agentsReport)).toContain('Made-up fix')
+    const written = files(join(sb.project, '.shipguard')).map((p) => ({ p, text: readFileSync(p, 'utf8') }))
+    expect(written.length).toBeGreaterThan(0)
+    for (const { p, text } of written) expect(text, p).not.toContain('Made-up fix')
   })
 
   it('scan agents writes no scan history row; scan code does', async () => {

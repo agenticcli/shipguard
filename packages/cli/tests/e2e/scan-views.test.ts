@@ -147,6 +147,19 @@ describe('what scan agents leaves behind', () => {
     expect(scanPings()).toBeGreaterThan(before)
   })
 
+  it('scan agents sends no usage ping even when it fails on a bad folder; scan code does ping for the same error', async () => {
+    const sb = await project()
+    const scanPings = (): number => capture.posts.filter((p) => p.body.includes('"verdict"')).length
+    const before = scanPings()
+    const bad = await run(sb, ['scan', 'agents', join(sb.project, 'no-such-folder')], { ping: true })
+    expect(bad.code).toBe(2)
+    expect(scanPings()).toBe(before)
+    // The code view reports the same error with one error ping (so the check above could have failed).
+    const badCode = await run(sb, ['scan', 'code', join(sb.project, 'no-such-folder')], { ping: true })
+    expect(badCode.code).toBe(2)
+    expect(scanPings()).toBeGreaterThan(before)
+  })
+
   it('the questions come before the progress text and never under --json, in CI or from an agent', async () => {
     const sb = makeSandbox('demo')
     writeFileSync(join(sb.project, 'package.json'), JSON.stringify({ name: 'demo-app' }))

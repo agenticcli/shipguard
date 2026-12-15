@@ -2,7 +2,7 @@
 
 ## 0.16.4 - 2026-12-14
 
-- Note: 0.16.4 includes the work that was prepared as 0.16.1, 0.16.2 and 0.16.3. Those versions were never published, so every change since 0.16.0 is listed here.
+- 0.16.4 is the first release after 0.16.0; every change since 0.16.0 is listed here.
 - Added: `shipguard scan [code|pr|agents|full]`. One new scan screen for all four views: a card per part (code, agent setup, packages), one row per area with a square for each check, the top findings on one line each, one summary line and one calm last line with your plan in words. `code` is the default, `pr` is the code view on the files changed in git, `agents` is your coding agent setup, and `full` shows code and agent setup together.
 - Added: `full` uses one rulebook scan, not two: the agent checks ride on the same signed request as the code checks.
 - Changed: `shipguard agents` stays as a name for `shipguard scan agents` for two more releases and prints the same screen. A folder with the same name as a view (for example `./agents`) is still scanned as a folder when you give only that word.

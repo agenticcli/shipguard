@@ -22,17 +22,17 @@
 [36m│ [0mChanges since approval  [90m-/10[0m                                                  [90mnot rated[0m         [36m │[0m
 [36m╰──────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
 [36m╭─ [0m[1;97m3 · PACKAGES[0m[90m  known flaws in pinned versions [0m[36m───────────────────────────────────────────────────[0m[36m╮[0m
-[36m│ [0mKnown flaws in packages [90m -[0m     [33m●●○[0m[90m*[0m[33m medium[0m [33mM[0m                                  [33m1 medium[0m          [36m │[0m
+[36m│ [0mKnown flaws in packages [90m -[0m     [32m●●●[0m[90m*[0m[32m high  [0m [91mH[0m                                  [91m1 high[0m            [36m │[0m
 [36m╰──────────────────────────────────────────────────────────────────────────────────────────────────╯[0m
 
 [1;97mTop findings[0m[90m   5 of 18 · all in .shipguard/reports/latest.md and .shipguard/agents-report.json[0m
+[91mHIGH [0m[32m●●●[0m[90m*[0m[32m high  [0m [90mpackage.json:1  [0m[1mExample Pro finding one[0m                                         [36mPro[0m
 [91mHIGH [0m[32m●●●[0m[90m [0m[32m high  [0m [1mClaude Code runs programs without asking[0m
 [91mHIGH [0m[32m●●●[0m[90m [0m[32m high  [0m [1mClaude Code runs any program: Bash(rule 8726c474)[0m
 [91mHIGH [0m[32m●●●[0m[90m [0m[32m high  [0m [1mgithub: token typed in[0m
 [91mHIGH [0m[33m●●○[0m[90m*[0m[33m medium[0m [1mA setting under Agent permissions[0m                                               [36mPro[0m
-[91mHIGH [0m[33m●●○[0m[90m*[0m[33m medium[0m [1mA setting under Keys within reach[0m                                               [36mPro[0m
 
 [90mVerified by rescan: 0 of 0 fixed, 0 new, 0 ignored (first run, nothing to compare)[0m
 
-[1;97mSummary  [0m[1m18 findings[0m  [91m5 high[0m[90m · [0m[33m11 medium[0m[90m · [0m[94m2 low[0m[90m  ·  [0m[90mBlocks a push: [0m[32mnone[0m[90m  ·  [0m[90mnext: fix the 5 high[0m
+[1;97mSummary  [0m[1m18 findings[0m  [91m6 high[0m[90m · [0m[33m10 medium[0m[90m · [0m[94m2 low[0m[90m  ·  [0m[90mBlocks a push: [0m[32mnone[0m[90m  ·  [0m[90mnext: fix the 6 high[0m
 Pro plan, signed in · 12 of 1,000 rulebook scans this month[90m · this run used 1[0m

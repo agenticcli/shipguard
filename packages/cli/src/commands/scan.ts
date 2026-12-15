@@ -390,7 +390,7 @@ ${LEARN_MORE}`)
       if (!parsed.ok) {
         return failWith(
           buildErrorEnvelope({ code: 'UNKNOWN_OPTION', message: parsed.message, cliVersion: CLI_VERSION, extra: {} }),
-          { startTime, projectDir: process.cwd(), opts },
+          { startTime, projectDir: process.cwd(), opts, noPing: first === 'agents' || second === 'agents' },
         )
       }
       const scanPath = parsed.path
@@ -427,7 +427,7 @@ ${LEARN_MORE}`)
               cause: pathProblem.code === 'PATH_NOT_FOUND' ? `The folder ${cwd} was not found or cannot be read.` : undefined,
               extra: { path: cwd },
             }),
-            { startTime, projectDir: process.cwd(), opts },
+            { startTime, projectDir: process.cwd(), opts, noPing: mode === 'agents' },
           )
         }
       }
@@ -562,11 +562,13 @@ function outputKind(opts: Record<string, unknown>): TelemetryOutput {
  */
 async function failWith(
   env: ReturnType<typeof buildErrorEnvelope>,
-  ctx: { startTime: number; projectDir: string; opts: Record<string, unknown>; policy?: unknown },
+  ctx: { startTime: number; projectDir: string; opts: Record<string, unknown>; policy?: unknown; noPing?: boolean },
 ): Promise<void> {
   emitError(env, {
     machine: Boolean(ctx.opts.json) || Boolean(ctx.opts.sarif),
   })
+  // An agents run sends no scan ping, not even for an error.
+  if (ctx.noPing === true) return
   try {
     await sendTelemetry(
       { cliVersion: CLI_VERSION, verdict: 'error', durationMs: Date.now() - ctx.startTime, output: outputKind(ctx.opts) },

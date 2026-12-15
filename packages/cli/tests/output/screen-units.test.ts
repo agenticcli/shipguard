@@ -136,9 +136,9 @@ describe('code areas', () => {
 
   it('served rules go to their area by id: package advisories and vulnerable-version rules to packages, the rest by category', () => {
     expect(areaOfRule('generic.advisory.mcp-remote', undefined)).toBe('packages')
-    expect(areaOfRule('nextjs.config.vulnerable-zz-version', 'config')).toBe('packages')
-    expect(areaOfRule('nextjs.config.outdated-zz-cache-advisories', 'config')).toBe('packages')
-    expect(areaOfRule('nextjs.config.other-thing', 'config')).toBe('deploy')
+    expect(areaOfRule('example.config.vulnerable-sample-one', 'config')).toBe('packages')
+    expect(areaOfRule('example.config.outdated-sample-two-advisories', 'config')).toBe('packages')
+    expect(areaOfRule('example.config.other-thing', 'config')).toBe('deploy')
     expect(areaOfRule('generic.injection.sqli', undefined)).toBe('other')
     expect(areaOfRule('generic.secrets.x', 'secrets')).toBe('keys')
   })
