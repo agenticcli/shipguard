@@ -48,7 +48,7 @@ shipguard agent-inventory # Count agent settings, skills and MCP servers (same r
 shipguard scan --json     # Machine-readable output for agents/CI
 shipguard scan --quiet    # One-line verdict only
 shipguard scan --pro      # Download the full rulebook for this scan (needs login; uses one rulebook scan)
-shipguard login           # Sign in (Pro: the full rulebook and 1,000 rulebook scans a month)
+shipguard login           # Sign in (Pro: the full rulebook and a monthly allowance of rulebook scans)
 shipguard init            # Create shipguard.policy.yml
 shipguard ignore          # Record a reasoned exception in shipguard.policy.yml (a critical finding can only be ignored by a person at a terminal)
 shipguard status          # Sign-in, plan and usage

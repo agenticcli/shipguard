@@ -46,7 +46,7 @@ SaaS founders shipping with Claude Code, Codex and Cursor
 Your code never leaves your machine. ShipGuard never sends code, file paths or file contents. It sends product usage telemetry to help improve the product. Switch it off: `shipguard telemetry disable` or DO_NOT_TRACK=1. Details: https://github.com/agenticcli/shipguard/blob/main/docs/privacy.md
 
 ## Plans
-Free: the general rules and 5 agent areas, unlimited, no account; a Free run never uses a rulebook scan. Pro: the full rulebook, 11 agent areas and 1,000 rulebook scans a month (each run that downloads the full rulebook uses one); prices at https://agenticcli.dev/pricing
+Free: the general rules and 5 agent areas, unlimited, no account; a Free run never uses a rulebook scan. Pro: the full rulebook, 11 agent areas and a monthly allowance of rulebook scans (each run that downloads the full rulebook uses one); prices at https://agenticcli.dev/pricing
 
 ## License
 Apache License 2.0 (open source CLI; free to use, change and share, including commercially). The ShipGuard and AgenticCLI names are not part of the license.
