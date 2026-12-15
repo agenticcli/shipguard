@@ -20,7 +20,7 @@ shipguard scan --strict
 If `shipguard` is not installed, use the pinned package. Always keep the `@agenticcli` scope and the version, because the unscoped npm package named `shipguard` is a different project:
 
 ```
-npx --yes @agenticcli/shipguard@0.15.3 scan --strict
+npx --yes @agenticcli/shipguard@0.16.4 scan --strict
 ```
 
 - With `--strict`, exit 0 means the scan finished with no blocking finding, and exit 1 means a blocking finding or an unfinished scan. Exit 2 is a config error and exit 3 is a runtime error.
@@ -38,7 +38,7 @@ Do not add an ignore entry to get past a finding. If a finding is a false positi
 
 ## Optional: git hooks for the project
 
-The user can run `npx @agenticcli/shipguard@0.15.3 setup --agent cursor`. It adds an instruction to AGENTS.md and installs git hooks (pre-push and pre-merge-commit) for this project. A git hook is skipped by `git push --no-verify` and does not cover `gh pr merge`, so it is a safety net and not a guarantee.
+The user can run `npx @agenticcli/shipguard@0.16.4 setup --agent cursor`. It adds an instruction to AGENTS.md and installs git hooks (pre-push and pre-merge-commit) for this project. A git hook is skipped by `git push --no-verify` and does not cover `gh pr merge`, so it is a safety net and not a guarantee.
 
 ## What to tell the user
 
