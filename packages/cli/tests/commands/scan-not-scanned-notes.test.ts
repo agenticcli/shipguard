@@ -100,14 +100,12 @@ describe('a file over the 8 MB ceiling', () => {
 })
 
 describe('the screen and the quiet line', () => {
-  it('say REVIEW BEFORE SHIP, name the file and say nothing blocks', async () => {
+  it('count the file as not checked, say nothing blocks a push, and point to what was not checked', async () => {
     const dir = mkTree({ ...STARTER, 'public/data.bin': blob() })
     const human = await runCli(['scan', dir])
-    const first = human.stdout.split('\n')[0]
-    expect(first).toMatch(/^REVIEW BEFORE SHIP · 0 findings · /)
-    expect(human.stdout).toContain('public/data.bin')
-    expect(human.stdout).toMatch(/Nothing here blocks a push/)
-    expect(human.stdout).toMatch(/Next: look at the 1 file not scanned/)
+    expect(human.stdout).toMatch(/^Not checked: 1 file /m)
+    expect(human.stdout).toMatch(/Blocks a push: none/)
+    expect(human.stdout).toMatch(/next: see what was not checked/)
     const quiet = await runCli(['scan', dir, '--quiet'])
     expect(quiet.stdout).toContain('verdict=REVIEW_BEFORE_SHIP')
     expect(quiet.stdout).toContain('incomplete=no')

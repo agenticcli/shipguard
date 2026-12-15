@@ -101,6 +101,10 @@ const OPTIONAL_TOP_LEVEL = [
   // `agentSetup` when the Free or Pro agent setup module ran.
   'modules',
   'agentSetup',
+  // 0.16.4 (additive): the view this run was, and the areas of the screen (counts only). `scan full` also adds `agentsReport`.
+  'mode',
+  'areas',
+  'agentsReport',
 ] as const
 
 const ALLOWED_TOP_LEVEL = new Set<string>([...REQUIRED_TOP_LEVEL, ...OPTIONAL_TOP_LEVEL])

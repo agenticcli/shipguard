@@ -70,11 +70,11 @@ describe('--changed with nothing to check', () => {
     expect(r.json!.coverage.changed.nothingToCheck).toBe(true)
   })
 
-  it('human output says nothing was scanned and that it is not safe, never "clean scan"', async () => {
+  it('human output says nothing was scanned and points to the whole tree, never "clean scan"', async () => {
     const dir = cleanRepo()
     const human = await runCli(['scan', dir, '--changed'])
-    const all = human.stdout + human.stderr
-    expect(all).toMatch(/Nothing was scanned: git reports no changed files\. This is not a safe-to-ship result\./)
+    const all = (human.stdout + human.stderr).replace(/\s+/g, ' ')
+    expect(all).toMatch(/Nothing was scanned: git reports no changed files\. Check the whole tree: shipguard scan/)
     expect(all).not.toMatch(/No findings detected — clean scan/)
     expect(all).not.toMatch(/SAFE TO SHIP/)
   })
@@ -82,10 +82,10 @@ describe('--changed with nothing to check', () => {
   it('empty folder: human, --quiet and --json agree (nothing scanned, never "clean scan")', async () => {
     const dir = mkTree({ 'node_modules/p/i.js': 'x' })
     const human = await runCli(['scan', dir])
-    const all = human.stdout + human.stderr
-    expect(all).toMatch(/cannot clear this repo: nothing was scanned \(no readable files were found\)/)
+    const all = (human.stdout + human.stderr).replace(/\s+/g, ' ')
+    expect(all).toMatch(/Not checked: nothing was scanned \(no readable files were found\)/)
     expect(all).not.toMatch(/clean scan/)
-    expect(all).toMatch(/DO NOT SHIP/)
+    expect(all).not.toMatch(/SAFE TO SHIP/)
     const quiet = await runCli(['scan', dir, '--quiet'])
     expect(quiet.stdout).toMatch(/verdict=DO_NOT_SHIP .*incomplete=yes/)
     const json = await scanJson(dir)

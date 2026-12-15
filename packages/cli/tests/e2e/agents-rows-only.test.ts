@@ -77,8 +77,8 @@ describe('rows-only request', () => {
       list.pop()
     })
     const { lines } = await runInProcess(sb, { screen: WIDE, rows: tampered.deps })
-    expect(lines.join('\n')).not.toContain('agent setup report · Pro')
-    expect(lines.join('\n')).toContain('agent setup report · Free')
+    expect(lines.join('\n')).not.toContain('Pro plan')
+    expect(lines.join('\n')).toContain('ShipGuard · scan agents')
   })
 })
 
@@ -88,8 +88,8 @@ describe('refusal for volume and time-out: the report still prints, as a Free re
     await saveConsent(sb)
     const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('RATE_LIMITED', 'Rate limited', { retryAfterSeconds: 30 }) } }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(accountLines(lines)).toEqual([' Sign-in not verified (too many requests, try later): this is a Free report.'])
-    expect(lines.join('\n')).toContain(' ShipGuard · agent setup report · Free')
+    expect(lines.join(' ').replace(/\s+/g, ' ')).toContain('Sign-in not verified (too many requests, try later): this is a Free report.')
+    expect(lines.join('\n')).not.toContain('Pro plan')
   })
 
   it('429: JSON still has the whole report and the plain reason', async () => {
@@ -107,8 +107,8 @@ describe('refusal for volume and time-out: the report still prints, as a Free re
     await saveConsent(sb)
     const rows: RowsDeps = { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'The rulebook service did not answer within 20 seconds.', { timedOut: true }) } }
     const { lines } = await runInProcess(sb, { screen: WIDE, rows })
-    expect(accountLines(lines)).toEqual([' Sign-in not verified (no answer in 20 s): this is a Free report.'])
-    expect(lines.join('\n')).toContain(' ShipGuard · agent setup report · Free')
+    expect(lines.join(' ').replace(/\s+/g, ' ')).toContain('Sign-in not verified (no answer in 20 s): this is a Free report.')
+    expect(lines.join('\n')).not.toContain('Pro plan')
   })
 
   it('time-out of the rows request: the reason is the plain 20 seconds sentence', async () => {

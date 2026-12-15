@@ -4,11 +4,9 @@
  */
 import { afterAll, describe, expect, it } from 'vitest'
 import { cleanChecked, type CleanCheckedInput } from '../../src/core/rules-ran.js'
-import { renderScanScreen } from '../../src/core/render.js'
 import { passText, type GateTextContext, type ScanSummary } from '../../src/core/gate-text.js'
 import { parseScanJson } from '../../src/core/gate-scan.js'
 import { ENV_KEY_LINE, cleanupTrees, mkTree, runCli } from '../helpers/cli-fixture.js'
-import { finding, result } from './_fixtures.js'
 
 afterAll(cleanupTrees)
 
@@ -45,27 +43,7 @@ describe('cleanChecked', () => {
   })
 })
 
-const base = { elapsedMs: 200, strict: false, generalRuleCount: 33 }
 const checked = { line: 'checked: keys, env files, webhooks, routes, agent setup', passedLine: '41 rules passed; webhook and route checks found nothing' }
-
-describe('the screen', () => {
-  it('prints both lines under the verdict on a clean result', () => {
-    const lines = renderScanScreen({ ...base, result: result([]), checked }).split('\n')
-    expect(lines[0]).toMatch(/^SAFE TO SHIP/)
-    expect(lines).toContain(checked.line)
-    expect(lines[lines.indexOf(checked.line) + 1]).toBe(checked.passedLine)
-  })
-
-  it('prints nothing when there are findings, even if a caller hands the lines in', () => {
-    const out = renderScanScreen({ ...base, result: result([finding({ blocking: false, severity: 'low' })]), checked })
-    expect(out).not.toContain('rules passed')
-    expect(out).not.toContain('checked:')
-  })
-
-  it('without the lines the screen is what it was', () => {
-    expect(renderScanScreen({ ...base, result: result([]), checked: undefined })).not.toContain('checked:')
-  })
-})
 
 describe('the hook text', () => {
   const ctx: GateTextContext = {
@@ -99,7 +77,7 @@ describe('the hook text', () => {
 })
 
 describe('the built CLI, Free (screen, JSON and hook-style quiet use the same words)', () => {
-  it('a clean repo: screen and JSON carry the same two lines', async () => {
+  it('a clean repo: the JSON carries the two lines; the screen has no pass wording and shows the code card instead', async () => {
     const dir = mkTree({ 'package.json': '{"name":"x"}', 'src/a.ts': 'export const a = 1\n' })
     const json = (await runCli(['scan', '--json'], { cwd: dir })).json!
     const c = json.rules.checked as { line: string; passed: number; passedLine: string }
@@ -107,8 +85,9 @@ describe('the built CLI, Free (screen, JSON and hook-style quiet use the same wo
     expect(c.passedLine).toBe(`${c.passed} rules passed; webhook and route checks found nothing`)
     expect(c.passed).toBe(json.rules.applied)
     const screen = (await runCli(['scan'], { cwd: dir })).stdout.split('\n')
-    expect(screen).toContain(c.line)
-    expect(screen).toContain(c.passedLine)
+    expect(screen).not.toContain(c.line)
+    expect(screen).not.toContain(c.passedLine)
+    expect(screen.some((l) => l.startsWith('╭─ 1 · CODE'))).toBe(true)
   })
 
   it('a repo with a finding: no lines on the screen, none in the JSON', async () => {

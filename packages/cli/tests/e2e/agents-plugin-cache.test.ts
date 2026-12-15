@@ -88,8 +88,8 @@ describe('plugin and skill origin rows', () => {
     expect(r.paid.open.map((x) => x.id).sort()).toEqual(KEYS.map(idOf).sort())
     expect(r.paid.clear).toEqual([])
     // The screen wraps long words at a dash: compare without spaces.
-    const flat = r.text.replace(/\s+/g, '')
-    for (const k of KEYS) expect(flat).toContain(`fix:Made-upfixfor${k}.`)
+    // The fix text is in --json only.
+    for (const k of KEYS) expect(JSON.stringify(r.paid.open)).toContain(`Made-up fix for ${k}.`)
   })
 
   it('planted good: every row is clear and prints nothing', async () => {

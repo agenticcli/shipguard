@@ -51,7 +51,8 @@ describe('coverage in --json', () => {
 
   it('human output states the file count on a CLEAN scan and names each unscanned file with its reason', async () => {
     const clean = await runCli(['scan', mkTree({ 'a.js': 'x\n' })])
-    expect(clean.stdout.split('\n')[0]).toMatch(/^SAFE TO SHIP · 0 findings · 1 file, \d+ general rules, /)
+    expect(clean.stdout.split('\n')[2]).toMatch(/ · 1 files? · /)
+    expect(clean.stdout).toMatch(/^Summary  0 findings/m)
     const b = noise(200, 5)
     b[0] = 0x41
     b[1] = 0
@@ -59,11 +60,9 @@ describe('coverage in --json', () => {
     b[3] = 0
     const mixed = await runCli(['scan', mkTree({ 'a.js': 'x\n', 'k.dat': b })])
     const text = mixed.stdout + mixed.stderr
-    // 0.15: an unknown binary is a listed note: REVIEW BEFORE SHIP (never SAFE), not a stop
-    expect(mixed.stdout.split('\n')[0]).toMatch(/^REVIEW BEFORE SHIP · 0 findings · 1 file, /)
-    expect(text).toMatch(/Not scanned \(1\)/)
-    expect(text).toMatch(/unknown format/i)
-    expect(text).toContain('k.dat')
-    expect(text).toMatch(/Nothing here blocks a push/)
+    // 0.15: an unknown binary is a listed note, not a stop: the screen counts it and says where the list is
+    expect(mixed.stdout.split('\n')[2]).toMatch(/ · 1 files? · /)
+    expect(text).toMatch(/^Not checked: 1 file \(.*unknown format.*\) · /mi)
+    expect(text).toMatch(/Blocks a push: none/)
   })
 })

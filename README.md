@@ -59,26 +59,36 @@ Setup lists every file before it writes and asks you to confirm. Without a termi
 
 ## Example output
 
-A real run of the code check on a small demo project that has a live Stripe key in a `.env` file and an unprotected admin route. Today the screen also lists each rated agent area, adds a `Verified by rescan` line before `Next:` and lists files it could not read under `Not scanned`:
+A real, unedited run of `shipguard scan full` (Free, signed out, home folder not read) on a demo project:
 
 ```text
-DO NOT SHIP · 2 blocking of 4 findings · 3 files, 13 general rules, 0.2s
-This scan finished (exit 0). Add --strict to exit 1 on DO NOT SHIP.
+ShipGuard - scan full   Free plan - signed out
+repo1 - 84 files - 14 Dec
+# no issue  H M L not followed  - not checked  **. sure (~ not yet measured)
++- 1 - CODE  5 areas - general rules -------------------------------------------------------------+
+| Keys and secrets         -     ***~ high   ##### ##### #####                  0 found           |
+| Auth and routes          -     **.~ medium ##                                 0 found           |
+| Payments and webhooks    -     *..~ low    #L-                                1 low             |
+| Database                 -     **.~ medium ##### ##-                          0 found           |
+| Deploy and config        -     **.~ medium #---- ----- ---##                  0 found           |
++-------------------------------------------------------------------------------------------------+
++- 2 - AGENT SETUP  5 of 11 areas ----------------------------------------------------------------+
+| No coding agent setup found in this project.                                                    |
++-------------------------------------------------------------------------------------------------+
++- 3 - PACKAGES  known flaws in pinned versions --------------------------------------------------+
+| Package flaw checks come with Pro.                                                              |
+| The general rules have no known-flaw checks for packages.                                       |
++-------------------------------------------------------------------------------------------------+
 
-Fix first (2 blocking):
- 1. CRITICAL .env:1  Stripe Live Secret Key (42 chars, value hidden)
-    fix: Remove immediately
- 2. HIGH     .env:1  .env file present in the project (may be committed) (value hidden)
-    fix: Add .env (and its variants like .env.local, .env.production) to .gitignore before you commit it
+Top findings   1 of 1 - all in .shipguard/reports/latest.md and .shipguard/agents-report.json
+LOW  *..~ low    app/api/webhooks/route.ts:24  No duplicate-delivery check on the webhook
 
-Also found (2 not blocking):
-    app/api/admin/route.ts:1  no sign-in check on an admin route
-      not a vulnerability if: middleware.ts (or a gateway) already enforces BOTH on this route before the handler runs: signed-out requests get 401 and signed-in non-admin users get 403
-    .env:1  .env file exists but .env.example is missing
+Verified by rescan: 0 of 0 fixed, 0 new, 0 ignored (first run, nothing to compare)
+Home folder not read: you answered no. Only the project part is shown. Not checked: home folder
+  settings, home key files, doors between agents.
 
-Report: .shipguard/reports/latest.md   (all fixes; agents: shipguard scan --json)
-Next: fix the 2 above, then: shipguard scan --strict
-Rules ran: general rules (Free).
+Summary  1 finding  1 low  -  Blocks a push: none  -  next: review the report
+Free plan, signed out - sign in: shipguard login - see what Pro adds: shipguard upgrade
 ```
 
 Secret values are masked in the output. Same findings every run at the same rulebook version; a newer rulebook can add or remove findings. After a fix, scan again: the line `Verified by rescan: N of N fixed, M new, K ignored` shows what changed since the last scan. Add `--json` for the same result as data: read the verdict from `verdict.value` (also available as `recommendation`).

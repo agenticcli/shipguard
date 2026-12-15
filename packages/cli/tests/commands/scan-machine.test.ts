@@ -100,8 +100,10 @@ describe('scan with the machine check', () => {
     const { project, home, cfg } = fixture()
     expect((await grant(cfg)).ok).toBe(true)
     const res = await scan(project, home, [])
-    expect(res.stdout).toContain('On this machine (not this repo): 1 warning in 2 agent settings files.')
-    expect(res.stdout).toContain('Warning: Claude settings set the permission mode to bypass all permission checks (~/.claude/settings.json: permissions.defaultMode)')
+    // (a long line wraps on the screen, so the text is compared on one line)
+    const flat = res.stdout.replace(/\s+/g, ' ')
+    expect(flat).toContain('On this machine (not this repo): 1 warning in 2 agent settings files.')
+    expect(flat).toContain('Warning: Claude settings set the permission mode to bypass all permission checks (~/.claude/settings.json: permissions.defaultMode)')
     for (const secret of [FAKE_LITERAL, 'bypassPermissions']) expect(res.stdout + res.stderr).not.toContain(secret)
   })
 

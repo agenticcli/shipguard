@@ -41,17 +41,14 @@ describe('findings across runs', () => {
     expect(third.report.findings.length).toBeLessThan(second.report.findings.length)
   })
 
-  it('the screen has one movement line once there is an earlier run (inside 30 lines), none on a first run', async () => {
+  it('the screen has no movement line on a first run or later: the comparison is in --json and the findings file', async () => {
     const sb = makeSandbox('demo')
     const firstScreen = (await runInProcess(sb, { screen: WIDE })).lines
     expect(firstScreen.some((l) => l.includes('Since your last run'))).toBe(false)
     const secondScreen = (await runInProcess(sb, { screen: WIDE })).lines
-    expect(secondScreen.filter((l) => l.includes('Since your last run'))).toHaveLength(1)
-    expect(secondScreen.length).toBeLessThanOrEqual(30)
-    expect(secondScreen.find((l) => l.includes('Since your last run'))).toMatch(/0 new, 0 fixed, \d+ still open/)
-    // The plain block says it too.
-    const plain = (await runInProcess(sb)).lines
-    expect(plain.some((l) => l.startsWith('Since your last run: 0 new, 0 fixed'))).toBe(true)
+    expect(secondScreen.some((l) => l.includes('Since your last run'))).toBe(false)
+    const j = await run(sb)
+    expect(j.report.lastRun).not.toBeNull()
   })
 
   it('served checks are compared too: ids and statuses only', async () => {

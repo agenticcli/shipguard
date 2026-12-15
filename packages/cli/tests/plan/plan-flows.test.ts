@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { OFFER_GENERIC_FILE, maybeFetchWeeklyOffer, primeOfferCache, readOffer, type OfferFetchGate } from '../../src/core/offer-cache.js'
 import { loadNag, markMoment, momentDue, repoKey, WEEK_MS } from '../../src/core/nag.js'
-import { decideRecommendation, gateGapLine, screenPitch, type DetectedStack, type RecommendationInput } from '../../src/core/plan-lines.js'
+import { decideRecommendation, gateGapLine, type DetectedStack, type RecommendationInput } from '../../src/core/plan-lines.js'
 import { unavailableBlock } from '../../src/core/plan.js'
 import { NOW_MS, NOW_S, makeSigner, offerPayload, tempConfigDir, type TestSigner } from './helpers.js'
 import { existsSync } from 'node:fs'
@@ -58,11 +58,11 @@ describe('offline Free user with no cache', () => {
       expect(attempt.attempted && !attempt.result.ok && attempt.result.reason).toBe('OFFLINE')
       const read = await readOffer(ctx, ['nextjs'])
       expect(read.block).toEqual(unavailableBlock('NOT_FETCHED'))
-      const p = screenPitch({
+      const p = decideRecommendation({
         plan: read.block, signedIn: false, accountStatus: null, detected: stacks, rulesApplied: 36, scanComplete: true, blocking: false, fallbackActive: false,
-        ci: false, hookOrGate: false, safeMode: false, muted: false, recentlyShown: false, terminal: true, quiet: false, screenDue: true,
+        ci: false, hookOrGate: false, safeMode: false, muted: false, recentlyShown: false,
       })
-      expect(p.kind).toBe('pointer')
+      expect(p.kind).toBe('coverage')
       // and it does not try again on the next scan (one attempt per 7 days)
       const second = await maybeFetchWeeklyOffer({ ...ctx, now: NOW_MS + 5000 }, gate, ['nextjs'], { fetchImpl: hang, timeoutMs: 100 })
       expect(second.attempted).toBe(false)

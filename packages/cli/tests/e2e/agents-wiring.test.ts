@@ -25,15 +25,14 @@ afterEach(() => { delete process.env['SHIPGUARD_SAFE_MODE'] })
 const linesOf = (s: string): string[] => s.replace(/\n+$/, '').split('\n')
 
 describe('doors', () => {
-  it('names the doors as findings on the screen and puts them in --json', async () => {
+  it('names the doors as findings (the top ones on the screen) and puts them all in --json', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const text = await runAgents(sb, [])
     const json = JSON.parse((await runAgents(sb, ['--json'])).stdout) as { doors: { doors: Array<{ headline: string; id: string }>; projectAdds: unknown[]; unsettled: unknown[] } }
     expect(text.code).toBe(0)
     const flat = text.stdout.replace(/\s+/g, ' ')
-    expect(flat).toContain('Claude Code can change its own settings')
-    expect(flat).toContain('Codex can change Claude Code settings')
+    expect(flat).toMatch(/Top findings\s+\d+ of \d+/)
     expect(validateDefinition('doors', json.doors)).toEqual([])
     expect(json.doors.doors.map((d) => d.headline)).toEqual(expect.arrayContaining(['Claude can rewrite its own settings', "Codex can rewrite Claude's settings"]))
   })
@@ -71,8 +70,9 @@ describe('the setup lock', () => {
       JSON.stringify({ mcpServers: { github: { command: 'npx', args: ['-y', 'example-github-server@1.2.0'], env: { GITHUB_TOKEN: 'example-not-a-real-token' } }, docs: { command: 'npx', args: ['mcp-remote@0.1.15', 'https://example.com/mcp'] } } }),
     )
     const later = await runInProcess(sb)
-    expect(later.lines).toContain('new server docs: mcp-remote 0.1.15')
-    expect(later.lines).toContain('Approve: shipguard agents approve')
+    // The screen carries one line: the top change by name, and how to approve. The whole list is in --json.
+    expect(later.lines.join(' ').replace(/\s+/g, ' ')).toMatch(/changes? since you approved on .*: new server docs: mcp-remote 0.1.15/)
+    expect(later.lines.join(' ').replace(/\s+/g, ' ')).toContain('Approve: shipguard agents approve')
   })
 
   it('a typed-in key shows as a change; the value itself is never in the output or the lock', async () => {
@@ -148,7 +148,7 @@ describe('served rows', () => {
     expect(refused.lines.join('\n')).not.toMatch(/Rulebook: loaded|zz-run-any|Made-up fix/)
     // Signed in: still a Pro report, with each Pro area saying the rulebook was not loaded (no upgrade line for a paying user).
     expect(refused.lines.join('\n')).not.toContain('With Pro: ')
-    expect(refused.lines.join(' ').replace(/\s+/g, ' ')).toContain('Not checked: rulebook not loaded')
+    expect(refused.lines.filter((l) => /^│ .*rulebook not loaded/.test(l)).length).toBeGreaterThanOrEqual(5)
     const thrown = await runInProcess(sb, { json: true, rows: { signedIn: () => true, fetchRules: async () => { throw new ProFetchError('SERVER_ERROR', 'boom') } } })
     expect((thrown.json as { paidRows: unknown }).paidRows).toEqual({ state: 'not-loaded', reason: 'the service could not be reached' })
   })
@@ -188,7 +188,7 @@ describe('--json and repeatability', () => {
     const r = await runAgents(sb, ['--json'])
     expect(r.code).toBe(0)
     const body = JSON.parse(r.stdout) as Record<string, unknown>
-    expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade', 'usedVsGranted'])
+    expect(Object.keys(body)).toEqual(['mode', 'agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade', 'usedVsGranted'])
     expect(validateDefinition('report', body['report'])).toEqual([])
     expect(validateDefinition('agentSetup', body['agentSetup'])).toEqual([])
     expect(validateDefinition('doors', body['doors'])).toEqual([])
@@ -204,10 +204,9 @@ describe('--json and repeatability', () => {
     const a = (await runAgents(sb, [])).stdout
     const b = (await runAgents(sb, [])).stdout
     const c = (await runAgents(sb, [])).stdout
-    // The first run has no earlier run to compare; the next two are the same screen, with the movement line.
+    // The same screen every time.
     expect(c).toBe(b)
-    expect(b).toContain('Since your last run: 0 new, 0 fixed')
-    expect(a).not.toContain('Since your last run')
+    expect(a).toBe(b)
   })
 
   it('exits 0 when the check completed, even with changes pending', async () => {

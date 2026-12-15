@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  SCREEN_WIDTH, printable, wrap, agentReachJson, agentSetupJson, orderScanOutput, renderAgentSetupBlock, renderChanges, renderQuietRollup,
+  SCREEN_WIDTH, printable, wrap, agentReachJson, agentSetupJson, renderAgentSetupBlock, renderChanges, renderQuietRollup,
   type AgentReach, type ChangeView, type ProjectSetup,
 } from '../../../src/modules/agent-card/screen.js'
 import { judgedCell, notJudgedCell, type AgentReachEntry, type Cell, type Source } from '../../../src/modules/agent-card/axes.js'
@@ -289,24 +289,5 @@ describe('text from a person\'s files', () => {
     } as ProjectSetup)
     expect(block.some((l) => l.trimStart().startsWith('FORGED_LINE'))).toBe(false)
     expect(block.join('|')).toContain('files-server\\nFORGED_LINE')
-  })
-})
-
-describe('output order', () => {
-  const header = ['ShipGuard 0.16.0 · scanning acme-app · 214 files · general rules']
-  const result = ['SAFE TO SHIP · 0 blocking findings · 2 warnings']
-  const block = renderAgentSetupBlock({
-    scope: 'project', machine: 'not-read:no-consent', allowRules: { total: 1, runAnything: 0 }, projectAdds: { servers: 0, hooks: 0 }, notJudged: [], plugins: { state: 'none', count: 0, names: [] }, personStep: 'npx @agenticcli/shipguard agents',
-  })
-  it('prints the header, then the agent block, then the result last', () => {
-    const out = orderScanOutput({ header, block, result })
-    expect(out[0]).toBe(header[0])
-    expect(out.indexOf('AGENT SETUP IN THIS PROJECT             [Free]')).toBeGreaterThan(0)
-    expect(out.indexOf('AGENT SETUP IN THIS PROJECT             [Free]')).toBeLessThan(out.indexOf(result[0]!))
-    expect(out[out.length - 1]).toBe(result[0])
-    expect(out.join('\n').indexOf('For the person')).toBeLessThan(out.join('\n').indexOf('SAFE TO SHIP'))
-  })
-  it('without a block the output is the header and the result as before', () => {
-    expect(orderScanOutput({ header, block: [], result })).toEqual([header[0], '', result[0]])
   })
 })

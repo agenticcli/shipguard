@@ -57,11 +57,12 @@ describe('a tool server whose launch is not read', () => {
     )
     const r = await runAgents(sb, [])
     expect(r.code).toBe(0)
-    // (a long line wraps, so the text is compared on one line)
-    const flatOut = r.stdout.replace(/\s+/g, ' ')
-    expect(flatOut).toContain('fetcher: launch not understood')
-    expect(flatOut).not.toContain('steady: launch not understood')
+    // The screen lists the top findings only; the whole list is in --json.
+    expect(r.stdout).toMatch(/Top findings/)
     const j = body(await runAgents(sb, ['--json']))
+    const titles = JSON.stringify((j as unknown as { report: { findings: unknown[] } }).report.findings)
+    expect(titles).toContain('fetcher: launch not understood')
+    expect(titles).not.toContain('steady: launch not understood')
     expect(j.agentSetup.projectAdds.servers).toBeGreaterThanOrEqual(2)
   })
 

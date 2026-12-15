@@ -13,6 +13,7 @@ import { loadCredentials } from '../core/auth.js'
 import { DEFAULT_API_URL } from '../core/plan-client.js'
 import { fetchProRules, ProFetchError, type ProFetchErrorCode } from '../core/pro-scanner.js'
 import { acctFromAccessToken, hasPaidPlan, readAccountCache, type PlanRead } from '../core/plan.js'
+import type { PlanServerBlock } from '../core/plan-types.js'
 import { getConfigDir, isSafeMode } from '../core/telemetry-config.js'
 import type { AccountView } from '../modules/report/index.js'
 import { evaluateServedRows, type LocalFacts } from '../modules/fact-rows/index.js'
@@ -81,6 +82,15 @@ async function defaultFetch(frameworks: string[], apiUrl: string, scanId: string
   return r.rules
 }
 
+/**
+ * The rows out of a verified rule list that carried the rows switch: matched against what this machine showed. Used by `scan agents`
+ * (its own request) and by `scan full` (the one rulebook request of the scan). The caller checks the switch first.
+ */
+export function paidRowsFromRules(rules: readonly FetchedRule[], local: LocalFacts): PaidRowsView {
+  const result = evaluateServedRows(rules, local)
+  return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped, ...(result.overCap !== undefined && { overCap: result.overCap }) }
+}
+
 /** Ask for the rows (when signed in), check them against what this machine showed, and say what happened. Never throws. */
 export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeDir?: string): Promise<PaidRowsView> {
   // Safe mode means nothing leaves this machine beyond signing in: no request for rows either.
@@ -95,8 +105,7 @@ export async function loadPaidRows(local: LocalFacts, deps: RowsDeps = {}, homeD
       logger.warn('agents: the reply has no rows switch, no paid rows will be shown')
       return { state: 'not-loaded', reason: 'no rows are published right now' }
     }
-    const result = evaluateServedRows(rules, local)
-    return { state: 'loaded', open: result.open, clear: result.clear, ignored: result.ignored, skipped: result.skipped, ...(result.overCap !== undefined && { overCap: result.overCap }) }
+    return paidRowsFromRules(rules, local)
   } catch (err) {
     const code = err instanceof ProFetchError ? err.code : null
     const timedOut = err instanceof ProFetchError && err.timedOut
@@ -143,9 +152,14 @@ export async function readAccountView(paid: PaidRowsView, deps: RowsDeps = {}, h
     const notVerified = plan === null ? (deps.sink?.timedOut ? 'timeout' : deps.sink?.errorCode === 'RATE_LIMITED' ? 'rate-limited' : undefined) : undefined
     return { signedIn: true, plan, ...(notVerified ? { notVerified } : {}), ...(proAreas !== undefined && proAreas > 0 ? { proAreas } : {}) }
   }
+  return proAccountView(server)
+}
+
+/** The account of a signed-in Pro plan from the signed plan data: the plan's own name, its usage words and (only when both are given) the two scan numbers. */
+export function proAccountView(server: PlanServerBlock | null): AccountView {
   return {
     signedIn: true,
-    plan,
+    plan: 'pro',
     ...(server?.label ? { planName: server.label } : {}),
     ...(server?.usage?.text ? { usageText: server.usage.text } : {}),
     // The two whole numbers, only when the signed document carried both (plan.ts keeps them as a pair or not at all).

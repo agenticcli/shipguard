@@ -249,18 +249,19 @@ describe('a clean repo that has agent files still gets the list', () => {
     expect(setupLines(p.text)).toEqual(['Agent setup in this project: 0 skills, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file, 0 instruction files.'])
   })
 
-  it('the terminal screen prints the same list line on a clean result', async () => {
+  it('the terminal screen is the code screen: the agent setup list lives in the JSON, the hook text and `scan agents`', async () => {
     const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': SAFE_SETTINGS, '.claude/skills/a/SKILL.md': '# a\n' })
     process.chdir(main)
     out.length = 0
     await scanCommand().parseAsync(['node', 'scan', '--all'])
     process.chdir(prevCwd)
     const screen = out.join('\n')
-    expect(screen).toContain('SAFE TO SHIP')
-    expect(screen.split('\n')).toContain('Agent setup in this project: 1 skill, 0 plugins, 0 MCP servers in 0 MCP files, 1 settings file, 0 instruction files.')
+    expect(screen.split('\n')[0]).toBe('ShipGuard · scan code')
+    expect(screen).not.toContain('SAFE TO SHIP')
+    expect(screen).not.toContain('Agent setup in this project')
   })
 
-  it('a clean Pro result names agent setup in the checked line, with the same words on the screen, in the JSON and in the hook text', async () => {
+  it('a clean Pro result names agent setup in the checked line, with the same words in the JSON and in the hook text (the screen has no pass wording)', async () => {
     const main = mkRepo({ 'package.json': '{"name":"fx"}', '.claude/settings.json': SAFE_SETTINGS })
     const p = await push(main)
     const c = p.json.rules.checked as { line: string; passed: number; passedLine: string }
@@ -272,7 +273,7 @@ describe('a clean repo that has agent files still gets the list', () => {
     out.length = 0
     await scanCommand().parseAsync(['node', 'scan', '--all'])
     process.chdir(prevCwd)
-    expect(out.join('\n').split('\n')).toEqual(expect.arrayContaining([c.line, c.passedLine]))
+    expect(out.join('\n').split('\n')).not.toEqual(expect.arrayContaining([c.passedLine]))
   })
 
   it('a Pro result with a finding prints no checked lines', async () => {

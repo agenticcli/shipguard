@@ -74,7 +74,7 @@ describe('clean project: no escape sequence shown as text', () => {
     expect(Object.keys(json).filter((k) => k !== 'regressionCheckSkippedReason')).toEqual([
       'schemaVersion', 'cliVersion', 'runId', 'ok', 'timestamp', 'elapsedMs', 'verdict', 'exit', 'agentAction', 'report', 'stack', 'rules', 'plan',
       'findings', 'coverage', 'degraded', 'degradedReasons', 'warnings', 'nextSteps', 'telemetry', 'regressions', 'coverageChanged', 'sinceLastRun', 'verified',
-      'treeDigest', 'policyUsed', 'scanIdReused', 'scanIdReusedReason', 'modules', 'agentSetup', 'machine', 'recommendation', 'riskScore', 'stateStatus', 'regressionCheckSkipped',
+      'treeDigest', 'policyUsed', 'scanIdReused', 'scanIdReusedReason', 'modules', 'agentSetup', 'machine', 'mode', 'areas', 'recommendation', 'riskScore', 'stateStatus', 'regressionCheckSkipped',
       'exitMeaning', 'creditsWarning', 'filesScanned',
     ])
   })

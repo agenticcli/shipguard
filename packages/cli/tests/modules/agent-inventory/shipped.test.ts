@@ -61,7 +61,8 @@ describe('the built CLI (dist), Free (no rulebook, no sign-in)', () => {
     expect(json.json!.agentSetup).toMatchObject({ counts: { settings: 1, mcpFiles: 1 }, change: null, changeBasis: 'none' })
     const screen = await runCli(['scan'], { cwd: dir })
     expect(screen.stdout).not.toMatch(/Agent setup in this project/)
-    expect(screen.stdout).toMatch(/Agent setup fact: MCP server runs a package with no pinned version/)
+    // The code screen no longer carries the agent setup lines: the fact is in the JSON and in `scan agents`.
+    expect(JSON.stringify(json.json!.agentSetup)).toMatch(/no pinned version/)
     expect(existsSync(join(dir, '.shipguard', 'agent-setup-last.json'))).toBe(false)
   })
 })
