@@ -135,7 +135,7 @@ describe('code areas', () => {
   })
 
   it('served rules go to their area by id: package advisories and vulnerable-version rules to packages, the rest by category', () => {
-    expect(areaOfRule('generic.advisory.mcp-remote', undefined)).toBe('packages')
+    expect(areaOfRule('example.advisory.sample-pkg', undefined)).toBe('packages')
     expect(areaOfRule('example.config.vulnerable-sample-one', 'config')).toBe('packages')
     expect(areaOfRule('example.config.outdated-sample-two-advisories', 'config')).toBe('packages')
     expect(areaOfRule('example.config.other-thing', 'config')).toBe('deploy')
