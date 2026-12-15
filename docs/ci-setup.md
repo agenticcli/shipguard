@@ -1,6 +1,6 @@
 # CI and agent setup
 
-Use the full scan with `--strict` in CI: `npx --yes @agenticcli/shipguard@0.16.3 scan --json --strict`. It scans the whole checkout and exits `1` for a real leaked key, a committed `.env` file or an unfinished scan. Do not use `--changed` in CI: on a clean checkout nothing differs from `HEAD`, so it reads no files: the result is degraded `NO_FILES_SCANNED` with `DO_NOT_SHIP` and `--strict` exits `1` (`coverage.changed.nothingToCheck` is `true`, `filesScanned` is `0`). That is never a pass for the project.
+Use the full scan with `--strict` in CI: `npx --yes @agenticcli/shipguard@0.16.4 scan --json --strict`. It scans the whole checkout and exits `1` for a real leaked key, a committed `.env` file or an unfinished scan. Do not use `--changed` in CI: on a clean checkout nothing differs from `HEAD`, so it reads no files: the result is degraded `NO_FILES_SCANNED` with `DO_NOT_SHIP` and `--strict` exits `1` (`coverage.changed.nothingToCheck` is `true`, `filesScanned` is `0`). That is never a pass for the project.
 
 `--strict` needs no account.
 
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npx --yes @agenticcli/shipguard@0.16.3 scan --json --strict
+      - run: npx --yes @agenticcli/shipguard@0.16.4 scan --json --strict
 ```
 
 `shipguard hook --target ci` writes a similar workflow to `.github/workflows/shipguard.yml` (it uses Node 22). With no terminal to ask in, add `--yes`: without it the command exits 2 with `CONFIRMATION_REQUIRED`. Turn on branch protection for the check so it blocks merges. For GitHub Code Scanning, `shipguard scan --sarif` produces SARIF 2.1.0.
@@ -31,7 +31,7 @@ jobs:
 shipguard:
   image: node:20
   script:
-    - npx --yes @agenticcli/shipguard@0.16.3 scan --json --strict
+    - npx --yes @agenticcli/shipguard@0.16.4 scan --json --strict
 ```
 
 ## Any other CI
@@ -46,15 +46,15 @@ One difference on a runner: the agent setup change line ("what moved since the l
 shipguard hook
 ```
 
-Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard scan --json --strict`. A hook binds people and well-behaved agents only: `git push --no-verify` skips it. Use CI as the check nobody can skip. Without a terminal (an agent or a script), `shipguard hook` needs `--yes`.
+Installs `pre-push` and `pre-merge-commit` hooks that run `shipguard gate` (the same check as `shipguard scan --json --strict`). A hook binds people and well-behaved agents only: `git push --no-verify` skips it. Use CI as the check nobody can skip. Without a terminal (an agent or a script), `shipguard hook` needs `--yes`.
 
 ## Claude Code
 
 ```bash
-shipguard hook --target claude
+npx @agenticcli/shipguard setup --agent claude
 ```
 
-Adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so talking does not get a push past it. An agent that edits the hook entry in `.claude/settings.json` removes it, so require the CI check as well. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/l/gh-docs-guide-claude).
+`setup` finds Claude Code, Codex, Cursor, git and CI in your project. For Claude Code it adds a Claude Code hook in `.claude/settings.json` that runs the check before the agent runs `git push` or `git merge`. The hook runs outside the model, so talking does not get a push past it. An agent that edits the hook entry in `.claude/settings.json` removes it, so require the CI check as well. Guide: [ShipGuard with Claude Code](https://agenticcli.dev/l/gh-docs-guide-claude).
 
 ## Codex and Cursor
 

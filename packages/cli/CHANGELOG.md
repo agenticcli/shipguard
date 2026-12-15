@@ -1,8 +1,17 @@
 # @agenticcli/shipguard
 
-## 0.16.3 - 2026-12-14
+## 0.16.4 - 2026-12-15
 
-- Note: 0.16.3 includes the work that was prepared as 0.16.1 and 0.16.2. Those two versions were internal builds and were never published, so every change since 0.16.0 is listed here.
+- 0.16.4 is the first release after 0.16.0; every change since 0.16.0 is listed here.
+- Added: `shipguard scan [code|pr|agents|full]`. One new scan screen for all four views: a card per part (code, agent setup, packages), one row per area with a square for each check, the top findings on one line each, one summary line and one calm last line with your plan in words. `code` is the default, `pr` is the code view on the files changed in git, `agents` is your coding agent setup, and `full` shows code and agent setup together.
+- Added: `full` uses one rulebook scan, not two: the agent checks ride on the same signed request as the code checks.
+- Changed: `shipguard agents` stays as a name for `shipguard scan agents` for two more releases and prints the same screen. A folder with the same name as a view (for example `./agents`) is still scanned as a folder when you give only that word.
+- Changed: the scan screen no longer prints a "SAFE TO SHIP" or "DO NOT SHIP" line. The screen says "Blocks a push: none" or what blocks it, from what `--strict` would do. `--json` keeps the `verdict` and `recommendation` fields, and the exit codes are unchanged.
+- Changed: the screen shows how sure each check is: a level measured from examples is shown plainly, a level a rule only declares is marked with a star, and an area shows its lowest level.
+- Changed: a square shows a check only when it had a file to look at; a check with nothing to read shows "-" (not checked). The screen draws no count of Pro checks and no hollow dots, because no signed data carries those numbers yet.
+- Added: `--json` of `scan` carries `mode` and `areas` (counts per area); `scan full --json` also carries `agentsReport`; `scan agents --json` is the same object as `agents --json` with `mode`. Nothing else in the JSON changed.
+- Changed: `--sarif` covers the code view only and exits 2 with `agents` or `full`; `--pro` with `agents` exits 3 when the rulebook rows did not load.
+- Changed: the screen is drawn at 100 columns or 72 columns, in plain text without colour when piped or with `NO_COLOR`, and with ASCII marks when the locale is not UTF-8.
 - Added: the Free checks now show how sure they are from measured examples, for example "high 79%"; the numbers come from a data file shipped in the package. A check nobody has measured yet still reads "medium (not yet measured)".
 - Changed: a note that fired is shown by its words on the screen (the plain block and the wide screen), listed in `--json` and written to the findings file with the status `note`, never "followed". A note is never counted as followed or not followed, and a note that did not fire says nothing.
 - Changed: the organization policy layer is now a note, said only when a layer cannot be seen from your files (a server or device can deliver one). It is no longer counted in the Agent permissions area.

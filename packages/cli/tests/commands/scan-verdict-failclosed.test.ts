@@ -101,10 +101,10 @@ describe('#1 — a degraded scan never says SAFE_TO_SHIP', () => {
     expect(code).toBe(0)
   })
 
-  it('human mode: line 1 says the repo cannot be cleared because of coverage, names the file, never "SHIP IT"', () => {
+  it('human mode: an unfinished scan says what was not checked and that --strict would stop it, never "SHIP IT"', () => {
     const { stdout } = runCli(['scan', mkDegradedButCleanFixture()])
-    expect(stdout.split('\n')[0]).toMatch(/^DO NOT SHIP · cannot clear this repo: 1 of \d+ files were not scanned/)
-    expect(stdout).toContain('not valid text')
+    expect(stdout.replace(/\s+/g, ' ')).toMatch(/Not checked: 1 file \(.*not valid text.*\) · /)
+    expect(stdout).toMatch(/Blocks a push: the scan did not finish/)
     expect(stdout).not.toContain('SHIP IT')
     expect(stdout).not.toMatch(/fix the criticals/i)
   })

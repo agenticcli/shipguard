@@ -470,38 +470,39 @@ describe('verbose human output (default)', () => {
       const { stdout } = await captureStdout([])
       expect(stdout).not.toContain('Learn more')
       expect(stdout).not.toContain('What now')
-      expect(stdout.split('\n')[0]).toMatch(/^(SAFE TO SHIP|REVIEW BEFORE SHIP|DO NOT SHIP) · /)
+      expect(stdout.split('\n')[0]).toBe('ShipGuard · scan code')
     } finally {
       process.chdir(originalCwd)
     }
   })
 
-  it('default output includes verdict recommendation', async () => {
+  it('default output has a summary line and no verdict words', async () => {
     const dir = makeProjectDir()
     const originalCwd = process.cwd()
     process.chdir(dir)
     try {
       const { stdout } = await captureStdout([])
-      // Panel renders "SAFE TO SHIP", "DO NOT SHIP", "REVIEW BEFORE SHIP" (spaces, not underscores)
-      expect(stdout).toMatch(/SAFE.TO.SHIP|REVIEW.BEFORE.SHIP|DO.NOT.SHIP/i)
+      expect(stdout).toMatch(/^Summary  \d+ findings?/m)
+      expect(stdout).not.toMatch(/SAFE.TO.SHIP|REVIEW.BEFORE.SHIP|DO.NOT.SHIP/i)
     } finally {
       process.chdir(originalCwd)
     }
   })
 
-  it('default output ends with the Rules ran line (what ran, as a fact)', async () => {
+  it('default output says which rules ran in the code card, and ends with the plan line', async () => {
     const dir = makeProjectDir()
     const originalCwd = process.cwd()
     process.chdir(dir)
     try {
       const { stdout } = await captureStdout([])
-      expect(stdout).toMatch(/^Rules ran: \d+ general rules \(Free\)\.$/m)
+      expect(stdout).toMatch(/^╭─ 1 · CODE  5 areas · general rules /m)
+      expect(stdout.trimEnd().split('\n').pop()).toBe('see what Pro adds: shipguard upgrade')
     } finally {
       process.chdir(originalCwd)
     }
   })
 
-  it('output with a blocking finding lists it under "Fix first" with a fix line', async () => {
+  it('output with a blocking finding lists it in the top findings with a fix line', async () => {
     const dir = makeProjectDir()
     vi.mocked(mockScan).mockResolvedValue(
       makeScanResult({
@@ -534,9 +535,10 @@ describe('verbose human output (default)', () => {
     process.chdir(dir)
     try {
       const { stdout } = await captureStdout([])
-      expect(stdout).toMatch(/^Fix first \(1 blocking\):$/m)
-      expect(stdout).toMatch(/^ 1\. HIGH {5}src\/config\.ts:10 {2}/m)
-      expect(stdout).toMatch(/^ {4}fix: /m)
+      expect(stdout).toMatch(/^Top findings {3}1 of 1/m)
+      expect(stdout).toMatch(/^HIGH \S+ +/m)
+      expect(stdout).toMatch(/^ {5}fix: /m)
+      expect(stdout).toMatch(/Blocks a push: 1 finding/)
     } finally {
       process.chdir(originalCwd)
     }

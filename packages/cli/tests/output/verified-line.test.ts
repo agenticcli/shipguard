@@ -18,7 +18,7 @@ const project = (): string =>
 describe('Verified by rescan on the screen', () => {
   it('first run: the line is printed and says nothing was compared', async () => {
     const run = await runCli(['scan', project()], { env })
-    expect(run.stdout).toMatch(/^Verified by rescan: 0 of 0 fixed, 0 new, 0 ignored \(first run, nothing to compare\)$/m)
+    expect(run.stdout.replace(/\s+/g, ' ')).toMatch(/Verified by rescan: 0 of 0 fixed, 0 new, 0 ignored \(first run, nothing to compare\)/)
   })
 
   it('after the fix: the line counts fixed, and the all-fixed line follows', async () => {

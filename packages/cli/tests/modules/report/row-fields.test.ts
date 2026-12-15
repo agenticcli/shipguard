@@ -3,7 +3,7 @@
  * the cap. All ids and keys are made up except the agent fact keys, which are the public fact keys.
  */
 import { describe, expect, it } from 'vitest'
-import { buildReport, renderSquares, type Report, type SquaresOptions } from '../../../src/modules/report/index.js'
+import { buildReport } from '../../../src/modules/report/index.js'
 import { freeAgentChecks } from '../../../src/modules/report/free/index.js'
 import { base, clearRow, openRow } from './fixtures.js'
 
@@ -80,16 +80,9 @@ describe('a row confidence', () => {
 })
 
 describe('rows past the cap', () => {
-  const opts: SquaresOptions = { columns: 100, rows: 40, color: false, unicode: true, tier: 'pro', found: [], header: { agents: ['Claude Code'], project: '~/code/demo', when: '13 Dec 09:12' } }
-  const screen = (r: Report): string => renderSquares(r, opts).join(' ').replace(/\s+/g, ' ')
-  it('are counted and named on the screen', () => {
-    const r = pro([openRow('x-1', { area: 'sandbox' })], [], 3)
-    expect(r.rows?.overCap).toBe(3)
-    // the line may wrap, so spaces are made one
-    expect(screen(r)).toContain('3 served rows not read')
-  })
-  it('say nothing when none were left out', () => {
-    expect(screen(pro([openRow('x-1', { area: 'sandbox' })]))).not.toContain('served rows not read')
+  it('are counted in the report and say nothing when none were left out', () => {
+    expect(pro([openRow('x-1', { area: 'sandbox' })], [], 3).rows?.overCap).toBe(3)
+    expect(pro([openRow('x-1', { area: 'sandbox' })]).rows?.overCap).toBeUndefined()
   })
 })
 

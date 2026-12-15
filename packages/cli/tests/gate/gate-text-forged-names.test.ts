@@ -8,7 +8,6 @@ import { cleanPath, visibleEscapes } from '../../src/core/safe-text.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { renderScanScreen } from '../../src/core/render.js'
 import { generateReport } from '../../src/core/report.js'
 import { finding, result } from '../output/_fixtures.js'
 
@@ -90,18 +89,13 @@ describe('forged file names in gate text', () => {
   })
 })
 
-// The scan screen and the report file an agent is told to open carry the same names, so they get the same care.
-describe('forged file names on the scan screen and in the report file', () => {
+// The report file an agent is told to open carries the same names, so it gets the same care.
+describe('forged file names in the report file', () => {
   const forgedLine = (text: string): boolean => text.replace(/\u001b\[[0-9;]*m/g, '').split('\n').some((l) => /^(STOP|fake)/.test(l))
   for (const name of NAMES) {
     it(`no forged line from ${JSON.stringify(name)}`, async () => {
       const r = result([finding({ file: name, title: `t ${name}`, evidence: `e ${name}` })])
       const notScanned = { entries: [{ path: name, code: 'TOO_LARGE' as const, reason: `too large: ${name}`, fix: [`fix ${name}`] }], otherReasons: [], fileCount: 1 }
-      const screen = renderScanScreen({ elapsedMs: 1, strict: false, generalRuleCount: 1, result: r, notScanned, reportPath: '.shipguard/reports/latest.md', next: { agent: null, gate: 'none', suggestionShownRecently: false } })
-      expect(forgedLine(screen)).toBe(false)
-      for (const re of HIDDEN) expect(screen.replace(/\u001b\[[0-9;]*m/g, '')).not.toMatch(re)
-      expect(screen).toContain(visibleEscapes(name))
-
       const dir = mkdtempSync(join(tmpdir(), 'shipguard-forged-'))
       try {
         const out = join(dir, 'latest.md')
@@ -119,7 +113,7 @@ describe('forged file names on the scan screen and in the report file', () => {
 
 // The fix line of a finding with no guidance entry is the check's own sentence, which can quote repo text
 // (a package.json script name, a docker-compose image). Control codes there must be shown as visible escapes too.
-describe('hidden characters in the fix line of the scan screen and the report file', () => {
+describe('hidden characters in the fix line of the report file', () => {
   const NEL = String.fromCharCode(0x85)
   const CODES = [
     'dev\u001b[2K\u001b[1AFORGED',
@@ -137,10 +131,6 @@ describe('hidden characters in the fix line of the scan screen and the report fi
   for (const name of CODES) {
     it(`no raw control code from ${JSON.stringify(name)}`, async () => {
       const r = result(fixes(name))
-      const screen = renderScanScreen({ elapsedMs: 1, strict: false, generalRuleCount: 1, result: r, reportPath: '.shipguard/reports/latest.md', next: { agent: null, gate: 'none', suggestionShownRecently: false } })
-      const plain = screen.replace(/\u001b\[[0-9;]*m/g, '')
-      for (const re of RAW) expect(plain).not.toMatch(re)
-      expect(plain).toContain('fix:')
       const dir = mkdtempSync(join(tmpdir(), 'shipguard-forged-fix-'))
       try {
         const out = join(dir, 'latest.md')

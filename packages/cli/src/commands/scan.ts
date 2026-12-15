@@ -8,13 +8,11 @@ import { scan } from '../core/scanner.js'
 import { generateReport } from '../core/report.js'
 import { toSarif } from '../core/sarif.js'
 import { loadPolicy, PolicyFileError } from '../core/policy.js'
-import { isGitRepo } from '../core/git.js'
-import { visibleEscapes } from '../core/safe-text.js'
+import { cleanPath, visibleEscapes } from '../core/safe-text.js'
 import { readManifest } from '../core/manifest-read.js'
 import { logger } from '../utils/logger.js'
 import { goLink } from '../core/links.js'
 import {
-  renderScanScreen,
   renderQuietLine,
   generalRuleCountOrNull,
   welcomeBanner,
@@ -23,16 +21,16 @@ import {
 } from '../core/render.js'
 import type { RulesRan } from '../core/render.js'
 import { collectNotScanned } from '../core/not-scanned.js'
-import { probeGate, detectNextAgent, detectManifest } from '../core/screen-context.js'
+import { probeGate, detectNextAgent } from '../core/screen-context.js'
 import { rulebookUpdatedLine } from '../core/rulebook-update-line.js'
 import { runRulebookStep, readPublicOffer } from '../core/rulebook-step.js'
 import type { RulebookStepResult, StepError } from '../core/rulebook-step.js'
 import { earlierProFindingsHere, getPlanEnv, isHookOrGate, loadNagFor, nagCtx, repoIdOf } from '../core/plan-client.js'
 import { getCredentialsPath } from '../core/auth.js'
-import { cleanChecked, proRulesStatus } from '../core/rules-ran.js'
+import { cleanChecked, proRulesStatus, rulesRanLines } from '../core/rules-ran.js'
 import { repoKey, markMoment, momentDue, isMuted } from '../core/nag.js'
 import { maybeFetchWeeklyOffer } from '../core/offer-cache.js'
-import { computeReceipt, overlapCheck, receiptLines, scansLeftLine, screenPitch, trialLines, usageNoticeLines, updateNoticeLines } from '../core/plan-lines.js'
+import { computeReceipt, usageNoticeLines, updateNoticeLines } from '../core/plan-lines.js'
 import { unavailableBlock } from '../core/plan.js'
 import { reportPathsFor } from '../core/report.js'
 import type { DetectedStack, Receipt } from '../core/plan-lines.js'
@@ -40,8 +38,6 @@ import { parseMaskedSecret, secretScreenLabel } from '../core/redact.js'
 
 import { EXIT_CODES, DEFAULT_REPORT_FILE } from '@agenticcli/shared'
 import type { AgentSetupReport, ScanOptions, QualityGateRule, DegradeReason, Recommendation, Finding } from '@agenticcli/shared'
-import { scanAgentBlock } from '../modules/agent-card/reach-input.js'
-import { orderScanOutput } from '../modules/agent-card/screen.js'
 import { recordScanHistory, resolveScanId } from '../core/history/index.js'
 import { allFixedLine, computeVerified, notCompared, readBaseline, readTracking, stateFrom, verifiedJson, verifiedLine, warningsLine, writeBaseline, writeTracking } from '../core/tracking.js'
 import type { Verified } from '../core/tracking.js'
@@ -57,7 +53,7 @@ import { emitError, setExitCode } from '../utils/exit.js'
 import {
   CORE_LINE, SCHEMA_VERSION, buildErrorEnvelope, buildScanEnvelope, buildVerdictJson, buildPlanJson,
   buildNextSteps, agentFixable, buildCoverageJson, buildDegradedReasons, buildNotScanned, decideAgentAction, blockingOccurrences,
-  computeSinceLastRun, readLastRun, writeLastRun, maxRepeatRuns, REPEAT_LABELS, stackDisplayName,
+  computeSinceLastRun, strictStopReason, readLastRun, writeLastRun, maxRepeatRuns, REPEAT_LABELS, stackDisplayName,
 } from '../core/outcome.js'
 import type { ErrorCode, ExtraErrorFields, SinceLastRun } from '../core/outcome.js'
 import { buildRerunCommand } from '../core/rerun.js'
@@ -74,6 +70,21 @@ import { getSetup as getFreeAgentSetup } from '../modules/free-agent-checks/inde
 import { machineCounts, runMachine } from '../modules/agent-inventory/machine.js'
 import { compareAndRecord, setupTarget } from '../core/history/agent-setup-last.js'
 import { setupJson, setupRuleIds } from '../modules/agent-inventory/setup.js'
+import { switchIsOn, withTokens } from '../modules/token.js'
+import { SHIPPED_LEVELS } from '../modules/report/levels.js'
+import type { AccountView } from '../modules/report/index.js'
+import { buildCodeAreas } from '../core/screen/code-areas.js'
+import { buildSummary, codeCards, notVerifiedNote, countSeverities, lastLineFor, planWords, topFindings, type AreaJson, type CodeFindingFacts } from '../core/screen/assemble.js'
+import { renderScreen, resolveWidth } from '../core/screen/layout.js'
+import type { ScreenModel } from '../core/screen/types.js'
+import { fixGuidance } from '../core/fix-guidance.js'
+import { parseScanArgs, type ScanMode } from './scan-mode.js'
+import type { PaidRowsView } from '../modules/agent-card/screen.js'
+import { agentsParts, finishAgents, prepareAgents, realScreen, runAgents, whenText, type AgentsOutcome, type AgentsPrep } from './agents.js'
+import { realProgressSink, startProgress } from './agents-progress.js'
+import { paidRowsFromRules, proAccountView, readAccountView, ROWS_TOKEN } from './agents-rows.js'
+import type { AccountStatus, PlanBlock } from '../core/plan-types.js'
+import { hasPaidPlan } from '../core/plan.js'
 
 const LEARN_MORE = `Docs ${goLink('docs')} · Site ${goLink('site')} · Pricing ${goLink('pricing')} · Issues https://github.com/agenticcli/shipguard/issues`
 
@@ -281,7 +292,8 @@ function isProjectRoot(dir: string): boolean {
 
 export function scanCommand(): Command {
   return new Command('scan')
-    .description(`${CORE_LINE}. Scan your project for high-risk issues (use --quiet for a one-line verdict)`)
+    .description(`${CORE_LINE}. Scan your project: shipguard scan [code|pr|agents|full] [path] (use --quiet for a one-line verdict)`)
+    .argument('[view]', 'What to scan: code (the default), pr (code in the changed files), agents (your coding agent setup) or full (code and agent setup); or the project folder')
     .argument('[path]', 'Path to project root to scan (defaults to current directory)')
     .option('--changed', 'Only scan changed files from git diff')
     .option('--include-tests', 'Also report path-shaped findings (payments, auth, injection, config) in test, example and docs files; by default they are skipped and counted in coverage.skippedByPathRole')
@@ -299,12 +311,20 @@ export function scanCommand(): Command {
     .option('--beta', 'Include beta-stage rules')
     .option('--all', 'Scan any directory, even without package.json or .git')
     .option('--allow-degraded', 'With --pro: fall back to local-only rules if the rulebook download fails, instead of failing loud (opt-in; restores the pre-2026-07-14 fallback behavior — see exit code 3 below)')
+    .option('--week', 'With the agents view: also count the last 7 days of your agent session files (asks once; counts and names only)')
+    .option('--what-it-reads', 'With the agents view: list every path the check looks at, then stop')
     .option('--machine', 'Check a short fixed list of agent settings on this machine (Claude Code, Codex, MCP files) after one yes from a terminal; asked only at a terminal when no coding agent runs the scan and not in safe mode (a person runs it themselves to allow it); reads only, shows setting names and file paths, never values, sends nothing; saved reports keep counts only')
     .option('--no-machine', 'Do not check agent settings on this machine, and remove the stored yes')
     .option('--check-regressions', 'Opt-in hard gate: exit 1 if a previously-passing blocking rule now fails under the same scan scope + rulebook release (informational-only in --json unless this flag is set)')
     .addHelpText('after', `
+Views:
+  code              (default) the code checks and the package checks
+  pr                the same, on the files changed in git only
+  agents            what your coding agents can reach in this project (shipguard agents is the old name)
+  full              code and agent setup on one screen; one rulebook scan
+
 Output modes:
-  (default)         Verbose: live progress (TTY), categorized findings, gamified verdict panel
+  (default)         The scan screen: cards per area, top findings, one summary line
   --quiet / -q      One-line verdict + exit code only — ideal for scripts
   --json            Machine-readable JSON to stdout; all decoration suppressed
   --sarif           SARIF 2.1.0 to stdout (GitHub Code Scanning)
@@ -314,6 +334,8 @@ Auto-quiet: progress animations are suppressed in non-TTY (piped/CI) environment
 Examples:
   shipguard scan                  Scan current project (rich output)
   shipguard scan --quiet          One-line verdict only
+  shipguard scan full             Code and agent setup together
+  shipguard scan agents ./my-app  Agent setup of a specific project
   shipguard scan ./my-app         Scan a specific directory
   shipguard scan --changed        Scan only git-diff files (faster)
   shipguard scan --json           Machine-readable output for CI/agents
@@ -361,8 +383,25 @@ being compared. A rulebook or rule update is reported as \`coverageChanged\`,
 never as a regression.
 
 ${LEARN_MORE}`)
-    .action(async (scanPath: string | undefined, opts) => {
+    .action(async (first: string | undefined, second: string | undefined, opts) => {
       const startTime = Date.now()
+      // Which view, and which folder: a view word loses to a folder of the same name (see scan-mode.ts).
+      const parsed = parseScanArgs([first, second].filter((w): w is string => w !== undefined))
+      if (!parsed.ok) {
+        return failWith(
+          buildErrorEnvelope({ code: 'UNKNOWN_OPTION', message: parsed.message, cliVersion: CLI_VERSION, extra: {} }),
+          { startTime, projectDir: process.cwd(), opts, noPing: first === 'agents' || second === 'agents' },
+        )
+      }
+      const scanPath = parsed.path
+      const mode: ScanMode = parsed.mode
+      if (parsed.hint !== null && process.stderr.isTTY === true) process.stderr.write(`${parsed.hint}\n`)
+      if (opts.sarif && (mode === 'agents' || mode === 'full')) {
+        const sarifEnv = buildErrorEnvelope({ code: 'UNKNOWN_OPTION', message: `--sarif covers the code view only: it cannot be used with scan ${mode}.`, cliVersion: CLI_VERSION, extra: { argument: '--sarif' } })
+        // An agents run sends no scan ping, not even for an error.
+        if (mode === 'agents') return emitError(sarifEnv, { machine: true })
+        return failWith(sarifEnv, { startTime, projectDir: process.cwd(), opts })
+      }
 
       // Resolve scan root: explicit path arg, else cwd
       // Use resolve() not join() so absolute paths work correctly:
@@ -388,10 +427,13 @@ ${LEARN_MORE}`)
               cause: pathProblem.code === 'PATH_NOT_FOUND' ? `The folder ${cwd} was not found or cannot be read.` : undefined,
               extra: { path: cwd },
             }),
-            { startTime, projectDir: process.cwd(), opts },
+            { startTime, projectDir: process.cwd(), opts, noPing: mode === 'agents' },
           )
         }
       }
+
+      // The agents view reads the agent setup of a project (or of the home folder run): it has its own flow and no project-folder guard.
+      if (mode === 'agents') return runAgentsView({ cwd, startTime, opts, projectGiven: scanPath !== undefined })
 
       // ---------------------------------------------------------------------------
       // A6: Scope guard — refuse to scan a non-project directory unless --all or path given
@@ -420,7 +462,7 @@ ${LEARN_MORE}`)
       }
 
       try {
-        await runScan({ cwd, invocationCwd: originalCwd, opts, machineOutput, quiet, startTime })
+        await runScan({ cwd, invocationCwd: originalCwd, opts: mode === 'pr' ? { ...opts, changed: true } : opts, machineOutput, quiet, startTime, mode })
       } finally {
         if (scanPath) {
           process.chdir(originalCwd)
@@ -428,6 +470,44 @@ ${LEARN_MORE}`)
       }
     })
 }
+
+/**
+ * `shipguard scan agents`: the agent setup view. It is its own run: no code scan, no scan history row and no scan ping (an agent run
+ * must not count as a code scan). `--pro` needs the served rows: when they did not load it exits 3, as `--pro` does on code.
+ */
+async function runAgentsView(ctx: { cwd: string; startTime: number; opts: Record<string, unknown>; projectGiven: boolean }): Promise<void> {
+  const { cwd, opts } = ctx
+  try {
+    const out = await runAgents(
+      { json: Boolean(opts.json), week: Boolean(opts.week), whatItReads: Boolean(opts.whatItReads), general: Boolean(opts.general), quiet: Boolean(opts.quiet) },
+      ctx.projectGiven ? { projectDir: cwd } : {},
+    )
+    if (opts.pro && out.outcome && out.outcome.paid.state !== 'loaded') {
+      const why = opts.general ? 'general rules only (--general)' : out.outcome.paid.state === 'not-loaded' ? out.outcome.paid.reason : 'you are not signed in'
+      // No telemetry ping here: an agents run is never counted as a scan.
+      emitError(buildErrorEnvelope({ code: 'RULEBOOK_UNREACHABLE', message: `--pro needs the full rulebook for the agent setup, and it did not load (${why}).`, cliVersion: CLI_VERSION }), { machine: Boolean(opts.json) })
+      return
+    }
+    if (out.json !== null) console.log(JSON.stringify(out.json, null, 2))
+    else for (const l of out.lines) console.log(l)
+  } catch (err) {
+    logger.error(`agents: ${err instanceof Error ? err.message : String(err)}`)
+    setExitCode(EXIT_CODES.RUNTIME_ERROR)
+  }
+}
+
+/**
+ * Who ran this scan, for the header and the last line. Signed out is a plain Free run. A rulebook that ran means a paid plan; else the
+ * signed account status decides, and a status that is not known leaves the plan unread (never guessed).
+ */
+function scanAccount(i: { signedIn: boolean; status: AccountStatus | null; rulebookRan: boolean; plan: PlanBlock }): AccountView {
+  if (!i.signedIn) return { signedIn: false, plan: null }
+  const plan: 'free' | 'pro' | null = i.rulebookRan ? 'pro' : i.status !== null && i.status !== 'unsupported' ? (hasPaidPlan(i.status) ? 'pro' : 'free') : null
+  return plan === 'pro' ? proAccountView(i.plan.server) : { signedIn: true, plan }
+}
+
+/** A title starts with a capital letter (the guidance words start lower case). */
+const capFirst = (s: string): string => (s === '' ? s : `${s[0]!.toUpperCase()}${s.slice(1)}`)
 
 /** The one repeat sentence above `Next:`: states only what was measured. */
 function repeatLineFor(since: SinceLastRun, blockingCount: number): string | null {
@@ -482,11 +562,13 @@ function outputKind(opts: Record<string, unknown>): TelemetryOutput {
  */
 async function failWith(
   env: ReturnType<typeof buildErrorEnvelope>,
-  ctx: { startTime: number; projectDir: string; opts: Record<string, unknown>; policy?: unknown },
+  ctx: { startTime: number; projectDir: string; opts: Record<string, unknown>; policy?: unknown; noPing?: boolean },
 ): Promise<void> {
   emitError(env, {
     machine: Boolean(ctx.opts.json) || Boolean(ctx.opts.sarif),
   })
+  // An agents run sends no scan ping, not even for an error.
+  if (ctx.noPing === true) return
   try {
     await sendTelemetry(
       { cliVersion: CLI_VERSION, verdict: 'error', durationMs: Date.now() - ctx.startTime, output: outputKind(ctx.opts) },
@@ -535,7 +617,7 @@ function shownName(name: string): string {
  * The name in the scan header. A name written in shipguard.policy.yml wins; with no policy file the default
  * policy's placeholder name is never shown: use the package name, else the folder name.
  */
-function headerName(cwd: string, policyName: string): string {
+export function headerName(cwd: string, policyName: string): string {
   if (existsSync(join(cwd, 'shipguard.policy.yml'))) return policyName
   // Guarded read: a linked, non-regular or oversized package.json is not opened (the reader warns once).
   const text = readManifest(cwd, 'package.json')
@@ -559,8 +641,10 @@ async function runScan(ctx: {
   machineOutput: boolean
   quiet: boolean
   startTime: number
+  /** The view: code, pr (code in the changed files) or full (code and agent setup). */
+  mode: ScanMode
 }) {
-  const { cwd, invocationCwd, opts, machineOutput, quiet, startTime } = ctx
+  const { cwd, invocationCwd, opts, machineOutput, quiet, startTime, mode } = ctx
 
   // Load policy for header info and report path resolution
   let policy
@@ -619,7 +703,9 @@ async function runScan(ctx: {
   // A module switched off by SHIPGUARD_OFF is said out loud on stderr, in every output mode.
   const modulePlan = planModules()
   for (const line of offLines(modulePlan)) process.stderr.write(`${line}\n`)
-  const frameworkNames = requestFrameworks(modulePlan, requestedStacks(detectedFrameworks.map((f) => f.name)))
+  const moduleFrameworks = requestFrameworks(modulePlan, requestedStacks(detectedFrameworks.map((f) => f.name)))
+  // `full`: the agent rows ride on the scan's own rulebook request (one request, one scan id, one charge): the rows token joins the list.
+  const frameworkNames = mode === 'full' ? withTokens(moduleFrameworks, [ROWS_TOKEN]).frameworks : moduleFrameworks
 
   const planEnv = getPlanEnv({ policy, projectDir: cwd })
   const signedInForScanId = planEnv.apiKeyMode || existsSync(join(planEnv.configDir, 'credentials.json'))
@@ -636,8 +722,6 @@ async function runScan(ctx: {
     frameworks: frameworkNames,
     gate: gateReuse,
   })
-
-  const inGitRepo = isGitRepo(cwd)
 
   const scanOptions: ScanOptions = {
     changedOnly,
@@ -661,17 +745,14 @@ async function runScan(ctx: {
   })
   if (!machineOutput && !quiet) for (const n of machine.notes) logger.info(n)
 
-  // Print header (skip in machine-output and --quiet modes)
-  if (!machineOutput && !quiet) {
-    logger.divider()
-    logger.info(`ShipGuard — scanning ${headerName(cwd, policy.project.name)}`)
-    logger.info(`Scan path: ${cwd}`)
-    if (scanOptions.changedOnly && inGitRepo) {
-      logger.info('Mode: changed files only')
-    } else {
-      logger.info('Mode: full project scan')
-    }
-    logger.divider()
+  // `full` also reads the agent setup of this machine: its questions (home folder, session history) come now, before any progress text.
+  // A person at a terminal is asked; `--json`, a coding agent and CI never are (a stored yes still counts).
+  let agentsPrep: AgentsPrep | null = null
+  const agentsProgress = startProgress(realProgressSink(), Boolean(process.stdout.isTTY) && !machineOutput && !quiet)
+  if (mode === 'full') {
+    const scr = realScreen()
+    agentsPrep = await prepareAgents({ json: Boolean(opts.json), quiet: quiet || machineOutput }, {}, scr, agentsProgress)
+    agentsProgress.done()
   }
 
   // ---- how this scan gets its rules ----
@@ -689,8 +770,6 @@ async function runScan(ctx: {
         return { attempted: false } as const
       })
     : null
-  // The server's own "scans left" number from THIS run's rulebook reply (undefined when the run made no rulebook call).
-  let rulebookScansLeft: number | undefined
   const step: RulebookStepResult = await runRulebookStep({
     env: planEnv,
     explicitPro,
@@ -701,11 +780,7 @@ async function runScan(ctx: {
     frameworks: frameworkNames,
     categories,
     scanId,
-    fetchProRules: async (f, c, u, sid) => {
-      const fetched = await (await import('../core/pro-scanner.js')).fetchProRules(f, c, u, sid)
-      rulebookScansLeft = fetched.creditsRemaining
-      return fetched
-    },
+    fetchProRules: async (f, c, u, sid) => (await import('../core/pro-scanner.js')).fetchProRules(f, c, u, sid),
   })
   if (step.error) {
     return failWith(stepErrorEnvelope(step.error, { scanId, planEnv }), { startTime, projectDir: cwd, opts, policy })
@@ -727,11 +802,6 @@ async function runScan(ctx: {
   const rulesFallback: { code: string; message: string; reason: string | null } | null = step.fallback
     ? { code: step.fallback.code, message: step.fallback.message, reason: step.fallback.reason }
     : null
-  if (!machineOutput && !quiet && proRules && proRules.length > 0 && step.rulebookRan) {
-    const breakdown: Record<string, number> = {}
-    for (const r of proRules) breakdown[r.category] = (breakdown[r.category] ?? 0) + 1
-    logger.info(`  + ${proRules.length} rules loaded (${Object.entries(breakdown).map(([cat, count]) => `${cat}: ${count}`).join(', ')})`)
-  }
 
   // -----------------------------------------------------------------------
   // Live progress (TTY + not quiet + not machine output)
@@ -759,13 +829,11 @@ async function runScan(ctx: {
       }
     : undefined
 
-  if (!showProgress && !machineOutput && !quiet) {
-    logger.info('Scanning files...')
-  }
-
   let result
+  // The paths the rules ran over: the per-area checks of the screen are judged by them (see core/screen/code-areas.ts).
+  const ran: { paths: string[] } = { paths: [] }
   try {
-    result = await scan(scanOptions, allProRules, onProgress, activeModules)
+    result = await scan(scanOptions, allProRules, onProgress, activeModules, ran)
   } catch (error) {
     if (showProgress) {
       process.stderr.write('\r\x1b[K')  // Clear the progress line
@@ -874,21 +942,18 @@ async function runScan(ctx: {
   // last local scan of the REAL repo (a hook run: the repo the gate handed this child; a fresh CI checkout has none, so no line).
   // A changed-files-only scan sees part of the setup: its facts are shown but never compared or stored.
   let agentSetup: AgentSetupReport | undefined
-  let agentSetupLines: string[] = []
   if (activeModules.on.some((m) => m.id === 'agent-inventory')) {
     const setup = getAgentSetup(result.findings.filter((f) => !f.suppressed).map((f) => ({ id: f.id, title: f.title, file: f.file })), setupRuleIds(allProRules))
     if (setup) {
       const target = setupTarget(cwd, gateReuse)
       const compared = setup.partial ? { change: null, basis: 'none' as const } : compareAndRecord(target.root, target.key, setup.set)
       agentSetup = setupJson(setup, compared.change, compared.basis)
-      agentSetupLines = setup.lines
     }
   } else if (activeModules.on.some((m) => m.id === 'free-agent-checks')) {
     // Free: the counts and the Free facts only; nothing is stored and there is no change line.
     const setup = getFreeAgentSetup()
     if (setup) {
       agentSetup = setupJson(setup, null, 'none')
-      agentSetupLines = setup.lines
     }
   }
 
@@ -1077,6 +1142,30 @@ async function runScan(ctx: {
   const agentAction = decideAgentAction({ value: verdictValue, blockingCount, degraded: result.degraded === true, steps, sinceLastRun })
   const marks = { pitch: false, usage: false, receipt: false }
 
+  // ---- the screen's pieces ----
+  // The code areas, from what this run really did (core/screen/code-areas.ts): a rule shows a square only when it had a file to read.
+  const activeFindings = result.findings.filter((f) => !f.suppressed)
+  const servedRules = proRules && (rulebookRan || step.partial) ? proRules.filter((r) => !generalIds.has(r.id)) : []
+  const codeAreas = buildCodeAreas({ findings: activeFindings, paths: ran.paths, generalRules: bundledGeneral, servedRules, levels: SHIPPED_LEVELS })
+  const codeParts = codeCards({ areas: codeAreas, rules: screenRulesRan })
+  // `full`: the agent setup comes from the SAME verified rulebook reply (the rows token rode on it): no second request.
+  let agentsOutcome: AgentsOutcome | null = null
+  if (agentsPrep !== null) {
+    const notLoaded = opts.general ? 'general rules only (--general)' : fb?.code === 'RULEBOOK_WITHHELD' ? 'no scans left on this plan' : fb?.code === 'PLAN_INACTIVE' ? 'no active Pro plan' : 'the service could not be reached'
+    agentsOutcome = await finishAgents(agentsPrep, async (local, rowsDeps) => {
+      let paid: PaidRowsView
+      if (isSafeMode() || !step.signedIn) paid = { state: 'off' }
+      else if (!allProRules) paid = { state: 'not-loaded', reason: notLoaded }
+      else if (!switchIsOn(ROWS_TOKEN, allProRules)) paid = { state: 'not-loaded', reason: 'no rows are published right now' }
+      else paid = paidRowsFromRules(allProRules, local)
+      const account = await readAccountView(paid, { ...rowsDeps, signedIn: () => step.signedIn, sink: { plan: { block: plan, token: null, live: false } } })
+      return { paid, account }
+    })
+    agentsProgress.done()
+  }
+  const agentParts = agentsOutcome ? agentsParts(agentsOutcome) : null
+  const areasJson: AreaJson[] = [...codeParts.areas.filter((a) => a.part === 'code'), ...(agentParts?.areas ?? []), ...codeParts.areas.filter((a) => a.part === 'packages')]
+
   // The schema-7 result object: the SAME object goes to stdout (--json) and to the run's JSON record.
   const buildEnvelope = (forStdout: boolean, reportPaths: { mdPath: string; runJsonPath: string } | null): Record<string, unknown> => {
     const rulebookResult = rulebookRan && fb === null
@@ -1149,6 +1238,9 @@ async function runScan(ctx: {
       modules: result.modules,
       agentSetup,
       machine: machine.report,
+      mode,
+      areas: areasJson,
+      ...(agentsOutcome ? { agentsReport: forStdout ? agentsOutcome.json : agentsOutcome.disk } : {}),
       legacy: {
         stateStatus: result.stateStatus,
         regressionCheckSkipped: result.regressionCheckSkipped,
@@ -1191,7 +1283,8 @@ async function runScan(ctx: {
         ignoredTestValues,
         secretEvidence,
         // The saved report keeps counts of the machine check only; the screen and the --json output keep the full section.
-        agentJson: envelope ? { ...envelope, machine: machineCounts(machine.report) } : undefined,
+        // The record on disk never holds served rule text: its agent setup object is the disk form, whatever the stdout JSON carries.
+        agentJson: envelope ? { ...envelope, machine: machineCounts(machine.report), ...(agentsOutcome ? { agentsReport: agentsOutcome.disk } : {}) } : undefined,
       })
     } catch (error) {
       // Loud. A failed report write never changes the verdict or the exit
@@ -1246,86 +1339,85 @@ async function runScan(ctx: {
     }))
   } else {
     // -----------------------------------------------------------------------
-    // Human screen: verdict first, at most 25 lines, same bytes piped or on a terminal.
+    // The scan screen (core/screen): cards per area, top findings, one summary line, one calm last line.
+    // The same lines on a terminal and piped (piped: the narrow layout, no colour).
     // -----------------------------------------------------------------------
-    const elapsedMs = Date.now() - startTime
     const nctx = nagCtx(planEnv)
 
-    // First-run write notice: ONCE, on stderr (stdout line 1 stays the verdict; not in --json/--sarif/--quiet)
-    const isTTY = Boolean(process.stdout.isTTY)
+    // First-run write notice: ONCE, on stderr (stdout stays the screen; not in --json/--sarif/--quiet)
     const writeNotice = welcomeBanner(undefined, { policy, projectDir: cwd })
     if (writeNotice && !saveFailed()) process.stderr.write(`${writeNotice}\n`)
 
-    // Free-to-Pro line (one shared 7-day counter per repo) and the first-Pro receipt: after the result, terminal only.
-    const pitch = screenPitch({
-      plan, signedIn: step.signedIn, accountStatus: step.accountStatus, detected, rulesApplied: generalCountN,
-      scanComplete: complete, blocking: blockingCount > 0, fallbackActive: fb !== null, ci: planEnv.ci, hookOrGate,
-      safeMode: planEnv.safeMode, muted, recentlyShown: false, terminal: planEnv.terminal, quiet: false, agentFiles,
-      screenDue: momentDue(nag, 'screenPitch', rk, planEnv.now),
+    const account: AccountView = agentsOutcome ? agentsOutcome.account : scanAccount({ signedIn: step.signedIn, status: step.accountStatus, rulebookRan, plan })
+    const terminal = Boolean(process.stdout.isTTY)
+    const scr = realScreen()
+    const locOf = (f: Finding): string => `${cleanPath(f.file)}${f.line != null ? `:${f.line}` : ''}`
+    const stacksNow = detectedStackNames
+    // The code findings in the order the run produced them, each as one line: title, the secret value hidden, one fix line for a blocker.
+    const codeFacts: CodeFindingFacts[] = activeFindings.map((f) => {
+      const g = fixGuidance(f, stacksNow)
+      const label = f.category === 'secrets' ? ` (${secretLabel(f) ?? 'value hidden'})` : ''
+      return {
+        finding: f, title: `${capFirst(visibleEscapes(g.what))}${label}`, fix: f.blocking ? visibleEscapes(g.summary) : null, loc: locOf(f),
+        pro: account.plan === 'pro' && rulebookRuleIds.has(f.id),
+      }
     })
-    const receiptOpen = receipt !== null && receipt.extraRules > 0 && acctId !== null && planEnv.terminal && !planEnv.ci && !hookOrGate &&
-      !planEnv.safeMode && momentDue(nag, 'receiptShown', acctId, planEnv.now)
-    const receiptOut = receiptOpen && receipt ? receiptLines(receipt, plan) : []
-    const setupDue = momentDue(nag, 'setupHint', rk, planEnv.now)
-    // "Rulebook scans left this month" and the trial lines: a scan that used the rulebook only, never a hook or the gate.
-    // A scan the server refused for the used-up allowance counts as 0 left (the signed answer said so).
-    const trialRuleIds = new Set<string>(proRules && rulebookRan && fb === null ? proRules.filter((r) => !generalIds.has(r.id)).map((r) => r.id) : [])
-    const scanLines: string[] = hookOrGate ? [] : [
-      ...[scansLeftLine({ remaining: fb?.reason === 'ALLOWANCE_USED' ? 0 : rulebookScansLeft, accountStatus: step.accountStatus, plan })].filter((l): l is string => l !== null),
-      ...trialLines({
-        accountStatus: step.accountStatus, rulebookRan, fallbackActive: fb !== null, plan,
-        overlap: trialRuleIds.size > 0
-          ? overlapCheck(result.findings.filter((f) => !isModuleRuleId(f.id)).map((f) => ({ id: f.id, file: f.file, line: f.line, suppressed: f.suppressed })), trialRuleIds)
-          : null,
-      }),
-    ]
+    const agentFindings = agentsOutcome?.report.findings ?? []
+    const top = topFindings(codeFacts, agentFindings, SHIPPED_LEVELS)
+    const counts = countSeverities(activeFindings, agentFindings)
+    const strictWouldExit = resolveExitCode({ strict: true, blockingCount, degraded: result.degraded === true, recommendation: verdictValue })
+    const codeFile = reportPaths?.mdPath ?? null
+    const agentFile = agentsOutcome?.findingsFile ?? null
+    const pointer = top.length === 0 ? null
+      : codeFile !== null && (agentsOutcome === null || agentFile !== null) ? `all in ${[codeFile, agentFile].filter((p): p is string => p !== null).join(' and ')}`
+      : codeFile !== null ? `code findings in ${codeFile}`
+      : agentFile !== null ? (mode === 'full' ? `agent findings in ${agentFile}` : `all in ${agentFile}`)
+      : '--report saves them'
 
-    // The screen marks a finding from a downloaded rulebook rule with `[<plan> rule]`: hand it the origin the JSON already carries.
-    const screenResult: typeof result = rulebookRuleIds.size > 0
-      ? { ...result, findings: result.findings.map((f) => (rulebookRuleIds.has(f.id) ? { ...f, origin: 'rulebook' } : f)) }
-      : result
-    const screen = renderScanScreen({
-      result: screenResult,
-      elapsedMs,
-      strict: scanOptions.strict,
-      exitCode,
-      rerunCommand,
-      reportPath: reportPaths?.mdPath ?? null,
-      stacks: detectedStackNames,
-      manifest: detectManifest(cwd),
-      generalRuleCount,
-      rulesRan: screenRulesRan,
-      checked: checked ?? undefined,
-      notScanned: notScannedSummary,
-      next: {
-        agent: nextAgent,
-        gate: gate.state,
-        gateLabel: gate.label,
-        // The setup suggestion is shown once per 7 days; JSON always carries the setup step.
-        suggestionShownRecently: !setupDue,
-      },
-      planLines: [...pitch.lines, ...receiptOut, ...scanLines, ...(rulebookUpdated ? [rulebookUpdated] : [])],
-      agentSetup: agentSetup ? { change: agentSetup.change, lines: agentSetupLines } : undefined,
-      machineLines: machine.lines,
-      moduleLines: activeModules.facts({ findings: result.findings }),
-      planLabel: plan.server?.label ?? null,
-      ignoredTestValues,
-      publicIdentifiers: result.coverage?.publicIdentifiers ?? 0,
-      secretLabel,
-      verifiedLines: [verifiedLine(verified), warningsLine(verified), allFixedLine(verified, blockingCount)].filter((l): l is string => l !== null),
-      fixLoop: sinceLastRun
-        ? { fixed: sinceLastRun.fixed.length, added: sinceLastRun.new.length, repeatLine: repeatLineFor(sinceLastRun, blockingCount) }
-        : undefined,
-      columns: isTTY ? (process.stdout.columns ?? 100) : undefined,
-      nothingToCheck: Boolean(result.coverage?.changed?.nothingToCheck),
-    })
-    // The project agent block (when this project adds something an agent can use) prints above the result.
-    const agentBlock = await scanAgentBlock(cwd, homedir())
-    console.log(agentBlock.length > 0 ? orderScanOutput({ header: [], block: agentBlock, result: [screen] }).slice(1).join('\n') : screen)
+    // The lines that carry safety or agent-contract meaning, between Top findings and Summary.
+    const extras: string[] = []
+    const ranWords = rulesRanLines(screenRulesRan, generalRuleCount, terminal).runSentence
+    if (ranWords) extras.push(ranWords)
+    const where = codeFile !== null ? 'list in the report' : 'add --report to list them'
+    if (Boolean(result.coverage?.changed?.nothingToCheck)) extras.push('Nothing was scanned: git reports no changed files. Check the whole tree: shipguard scan')
+    else if (notScannedSummary.fileCount > 0) {
+      const why = [...new Set(notScannedSummary.entries.map((e) => visibleEscapes(e.reason)))].slice(0, 3).join(', ')
+      extras.push(`Not checked: ${notScannedSummary.fileCount} ${notScannedSummary.fileCount === 1 ? 'file' : 'files'}${why ? ` (${why})` : ''} · ${where}`)
+    } else if (result.degraded === true) {
+      const cov = result.coverage
+      const why = notScannedSummary.otherReasons[0] ? notScannedSummary.otherReasons[0].text.replace(/[.]+$/, '')
+        : cov && cov.scanned === 0 ? (cov.discovered === 0 ? 'nothing was scanned (no readable files were found)' : `nothing was scanned (0 of ${cov.discovered} files could be read)`)
+        : 'parts of this scan did not run'
+      extras.push(`Not checked: ${why} · ${where}`)
+    }
+    for (const l of [verifiedLine(verified), warningsLine(verified), allFixedLine(verified, blockingCount)]) if (l !== null) extras.push(l)
+    if (sinceLastRun) {
+      const repeat = repeatLineFor(sinceLastRun, blockingCount)
+      if (repeat) extras.push(repeat)
+    }
+    const unverified = notVerifiedNote(account)
+    if (unverified !== null) extras.push(unverified)
+    if (rulebookUpdated) extras.push(rulebookUpdated)
+    if (agentsOutcome) extras.push(...agentsOutcome.notes)
+    extras.push(...machine.lines)
+    if (scanOptions.strict && exitCode === EXIT_CODES.BLOCKED) {
+      const reason = strictStopReason({ regressionBlocks, blockingCount, degraded: result.degraded === true })
+      extras.push(`Exit 1: --strict stopped this run: ${reason}. Fix the items above, or use shipguard ignore with a reason.`)
+    }
 
-    if (pitch.mark && pitch.lines.length > 0) markMoment(nctx, 'screenPitch', rk)
-    if (receiptOut.length > 0 && acctId !== null) markMoment(nctx, 'receiptShown', acctId)
-    if (screen.includes('shipguard setup --agent')) markMoment(nctx, 'setupHint', rk)
+    const model: ScreenModel = {
+      view: mode,
+      plan: planWords(account),
+      project: headerName(cwd, policy.project.name),
+      found: [`${result.coverage?.scanned ?? result.filesScanned} files`, ...(agentParts?.found ?? [])],
+      when: whenText(new Date()),
+      cards: [codeParts.cards[0]!, ...(agentParts ? [agentParts.card] : []), codeParts.cards[1]!],
+      findings: { shown: top.slice(0, 5), total: top.length, pointer },
+      extras,
+      summary: buildSummary({ view: mode, counts, blocking: blockingCount, strictWouldExit, degraded: result.degraded === true, notChecked: notScannedSummary.fileCount > 0 }),
+      last: lastLineFor(account, { runUsed: step.rulebookRan && !scanIdReused ? 1 : 0, promo: !planEnv.ci && !muted && !hookOrGate && process.env.SHIPGUARD_NO_PROMO !== '1' }),
+    }
+    console.log(renderScreen(model, { width: resolveWidth(terminal ? (process.stdout.columns ?? 100) : null), color: terminal && scr.color, unicode: scr.unicode }).join('\n'))
 
     // Allowance and update notices: stderr, interactive terminal only, once per day per account.
     if (acctId !== null) {

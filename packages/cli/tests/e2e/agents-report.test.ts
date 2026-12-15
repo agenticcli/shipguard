@@ -20,8 +20,10 @@ afterAll(() => removeSandboxes())
 afterEach(() => { delete process.env['SHIPGUARD_SAFE_MODE'] })
 
 const FILE = '.shipguard/agents-report.json'
-const reportBlock = (lines: string[]): string[] => lines.slice(lines.findIndex((l) => l.startsWith('AGENT SETUP REPORT')))
-const areaLines = (lines: string[]): string[] => reportBlock(lines).filter((l) => /^\d+ [A-Z]/.test(l))
+/** The screen: every line of it. */
+const reportBlock = (lines: string[]): string[] => lines
+/** The area rows of the agent setup card. */
+const areaLines = (lines: string[]): string[] => lines.filter((l) => /^│ .*(\d+\/10|-\/10|\sPro\s)/.test(l))
 const BANNED = /\b(pass|passed|fail|failed|safe|verdict|score)\b/i
 const linesOf = (s: string): string[] => s.replace(/\n+$/, '').split('\n')
 
@@ -33,22 +35,23 @@ describe('the report block, Free, built command', () => {
     expect(r.code).toBe(0)
     const lines = linesOf(r.stdout)
     const block = reportBlock(lines)
-    expect(block[0]).toMatch(/^AGENT SETUP REPORT +ShipGuard \d+\.\d+\.\d+$/)
-    expect(areaLines(lines)).toHaveLength(5)
-    for (const a of areaLines(lines)) expect(a).toMatch(/(\d+\/10|not rated)/)
-    expect(block.some((l) => /^ {2}(HIGH|MED|LOW) (high|medium|low) /.test(l))).toBe(true)
-    expect(block.some((l) => l.startsWith('  Not checked: '))).toBe(true)
+    expect(block[0]).toBe('ShipGuard · scan agents')
+    expect(areaLines(lines)).toHaveLength(11)
+    expect(lines.filter((l) => /^│ .*\d+\/10|^│ .*-\/10/.test(l))).toHaveLength(5)
+    expect(block.some((l) => /^(HIGH|MED|LOW)\s+\S+\s+(high|medium|low)?/.test(l))).toBe(true)
+    expect(block.some((l) => /^Top findings\s+\d+ of \d+/.test(l))).toBe(true)
     expect(block.join('\n')).not.toContain('With Pro:')
-    expect(block.join(' ').replace(/\s+/g, ' ')).toContain('One layer of a layered defense, not the single source of truth: your coding agent validates.')
-    expect(block.slice(-3)).toEqual(['', 'Findings for your coding agent:', `  ${FILE}`])
-    for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(46)
+    expect(block.at(-2)).toBe('Free plan, signed out · sign in: shipguard login')
+    for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(72)
   })
 
   it('without the home folder, names it as not checked and rates only what it read', async () => {
     const sb = makeSandbox('demo')
     const r = await runAgents(sb, [])
     const block = reportBlock(linesOf(r.stdout))
-    expect(block.some((l) => l.includes('Not checked: home folder not read'))).toBe(true)
+    const text = block.join(' ').replace(/\s+/g, ' ')
+    expect(text).toContain('Home folder not read')
+    expect(text).toContain('Not checked: home folder settings, home key files, doors between agents.')
   })
 
   it('never uses a pass, fail, safe, verdict or score word', async () => {
@@ -65,10 +68,9 @@ describe('the report block, Free, built command', () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const runs = [await runAgents(sb, []), await runAgents(sb, []), await runAgents(sb, [])]
-    // The first run has no earlier run to compare; the next ones are the same text, with the movement line.
+    // The same screen every time: the comparison with the last run lives in the JSON and the findings file, not on the screen.
     expect(runs[2]!.stdout).toBe(runs[1]!.stdout)
-    expect(runs[0]!.stdout).not.toContain('Since your last run')
-    expect(runs[1]!.stdout).toContain('Since your last run: 0 new, 0 fixed')
+    expect(runs[0]!.stdout).toBe(runs[1]!.stdout)
     const first = readFileSync(`${sb.project}/${FILE}`, 'utf8')
     await runAgents(sb, [])
     expect(readFileSync(`${sb.project}/${FILE}`, 'utf8')).toBe(first)
@@ -83,6 +85,7 @@ describe('the findings file', () => {
     expect(json.code).toBe(0)
     const onDisk = JSON.parse(readFileSync(`${sb.project}/${FILE}`, 'utf8')) as unknown
     expect(onDisk).toEqual(JSON.parse(json.stdout))
+    expect((onDisk as { mode: string }).mode).toBe('agents')
     expect(readFileSync(`${sb.project}/.shipguard/.gitignore`, 'utf8')).toBe('*\n')
     // Overwritten: a changed setup shows up, nothing of the old file stays.
     writeFileSync(`${sb.project}/.mcp.json`, JSON.stringify({ mcpServers: {} }))
@@ -95,7 +98,7 @@ describe('the findings file', () => {
   it('is written on a screen run too, and the screen names its path', async () => {
     const sb = makeSandbox('demo')
     const r = await runAgents(sb, [])
-    expect(r.stdout).toContain(FILE)
+    // The narrow screen (no terminal) leaves the path out of the findings line; the wide screen names it (see agents-squares).
     expect(existsSync(`${sb.project}/${FILE}`)).toBe(true)
     expect(validateDefinition('report', JSON.parse(readFileSync(`${sb.project}/${FILE}`, 'utf8')).report)).toEqual([])
   })
@@ -140,11 +143,11 @@ describe('the report block, Pro, in this process', () => {
     await saveConsent(sb)
     const free = await runInProcess(sb)
     const pro = await runInProcess(sb, { rows: servedRows(DEMO_ROWS).deps })
-    expect(areaLines(free.lines)).toHaveLength(5)
-    expect(areaLines(pro.lines)).toHaveLength(11)
+    expect(areaLines(free.lines).filter((l) => !/\sPro\s+checks in Pro/.test(l))).toHaveLength(5)
+    expect(areaLines(pro.lines).filter((l) => !/\sPro\s+checks in Pro/.test(l))).toHaveLength(11)
     expect(reportBlock(pro.lines).join('\n')).not.toContain('With Pro:')
     expect(reportBlock(pro.lines).join('\n')).not.toMatch(BANNED)
-    expect(reportBlock(pro.lines).some((l) => /^ {2}(HIGH|MED|LOW) (high|medium|low) /.test(l))).toBe(true)
+    expect(reportBlock(pro.lines).some((l) => /^(HIGH|MED|LOW)\s/.test(l))).toBe(true)
 
     const j = await runInProcess(sb, { json: true, rows: servedRows(DEMO_ROWS).deps })
     const body = j.json as { report: { tier: string; dimensions: unknown[] }; doors: unknown }
@@ -246,8 +249,9 @@ describe('the report block, Pro, in this process', () => {
       expect(d.rating).toBeNull()
       expect(d.notRatedReason).toBe('no checks loaded')
     }
+    // On the screen an area with nothing loaded is "not rated", never "rulebook not loaded" (the rulebook did load).
     const text = reportBlock((await runInProcess(sb, { rows })).lines).join('\n')
-    expect(text).toContain('no checks loaded')
+    expect(text).toContain('not rated')
     expect(text).not.toContain('rulebook not loaded')
   })
 
@@ -266,7 +270,7 @@ describe('the report block, Pro, in this process', () => {
       expect(d.rating, `${d.id} is rated`).not.toBeNull()
       expect(d.notRatedReason, d.id).toBeUndefined()
     }
-    expect(reportBlock((await runInProcess(sb, { rows: deps })).lines).join('\n')).not.toContain('no checks loaded')
+    expect(reportBlock((await runInProcess(sb, { rows: deps })).lines).join('\n')).not.toContain('not rated')
   })
 
   it.each([
@@ -291,7 +295,7 @@ describe('the report block, Pro, in this process', () => {
     expect(validateDefinition('report', j.report)).toEqual([])
     const text = (await runInProcess(sb, { rows: asPro() })).lines
     expect(reportBlock(text).join('\n')).not.toContain('With Pro:')
-    expect(reportBlock(text).filter((l) => l.includes('Not checked: rulebook not loaded')).length).toBeGreaterThanOrEqual(5)
+    expect(reportBlock(text).filter((l) => /^│ .*rulebook not loaded/.test(l)).length).toBeGreaterThanOrEqual(5)
   })
 
   it('signed out stays a Free report with the upgrade line', async () => {
@@ -307,9 +311,7 @@ describe('the report block, Pro, in this process', () => {
     await saveConsent(sb)
     const runs = [] as string[]
     for (let i = 0; i < 3; i += 1) runs.push(JSON.stringify((await runInProcess(sb, { rows: servedRows(DEMO_ROWS).deps })).lines))
-    // From the second run on there is an earlier run: the same screen, with the movement line.
+    // The same screen every time.
     expect(runs[2]).toBe(runs[1])
-    expect(runs[0]).not.toContain('Since your last run')
-    expect(runs[1]).toContain('Since your last run')
   })
 })

@@ -88,40 +88,43 @@ beforeAll(() => {
   }
 }, 180_000)
 
-describe('verdict first (the output contract)', () => {
-  it('line 1 of stdout is the verdict line; nothing is printed before it', () => {
-    const { stdout } = runCli(['scan', mkFindingFixture()])
-    expect(stripAnsi(stdout).split('\n')[0]).toMatch(/^DO NOT SHIP · \d+ blocking of \d+ findings · \d+ files?, \d+ general rules, [\d.]+s$/)
+describe('the scan screen (the output contract)', () => {
+  it('stdout starts with the screen header; nothing is printed before it', () => {
+    const lines = stripAnsi(runCli(['scan', mkFindingFixture()]).stdout).split('\n')
+    expect(lines[0]).toBe('ShipGuard · scan code')
+    expect(lines[1]).toBe('Free plan · signed out')
   })
 
-  it('the whole screen is at most 25 lines and has no box art, emoji, tips or links box', () => {
+  it('has cards, a summary line and a last line, and no emoji, tips or links box', () => {
     const out = stripAnsi(runCli(['scan', mkFindingFixture()]).stdout)
-    expect(out.trimEnd().split('\n').length).toBeLessThanOrEqual(25)
-    expect(out).not.toMatch(/[╭╮╰╯│├┤█🛑⛔🐛✅]/u)
-    for (const gone of ['What now?', 'Learn more', 'Severity breakdown', 'Confidence legend', 'shipguard feedback']) {
+    expect(out).toMatch(/^╭─ 1 · CODE/m)
+    expect(out).toMatch(/^Summary  \d+ findings?  /m)
+    expect(out).not.toMatch(/[█🛑⛔🐛✅]/u)
+    for (const gone of ['What now?', 'Learn more', 'Severity breakdown', 'Confidence legend', 'shipguard feedback', 'SAFE TO SHIP', 'DO NOT SHIP']) {
       expect(out).not.toContain(gone)
     }
+    expect(out.trimEnd().split('\n').pop()).toBe('see what Pro adds: shipguard upgrade')
   })
 
-  it('the report path is a plain Report: line, and nothing positive follows a negative verdict', () => {
-    const { stdout, stderr } = runCli(['scan', mkFindingFixture()])
+  it('saves the report beside the screen: the screen does not print a Report: line and stderr stays quiet about it', () => {
+    const dir = mkFindingFixture()
+    const { stdout, stderr } = runCli(['scan', dir])
     const out = stripAnsi(stdout)
-    expect(out).toMatch(/^Report: \S+latest\.md/m)
+    expect(existsSync(join(dir, '.shipguard', 'reports', 'latest.md'))).toBe(true)
     expect(out).not.toContain('SHIP IT')
     expect(stripAnsi(stderr)).not.toContain('Report:')
-    expect(out.trimEnd().split('\n').pop()).toMatch(/^Rules ran: /)
   })
 
-  it('a clean run starts with SAFE TO SHIP and states what "safe" means on line 2', () => {
-    const lines = stripAnsi(runCli(['scan', mkCleanFixture()]).stdout).split('\n')
-    expect(lines[0]).toMatch(/^SAFE TO SHIP · 0 findings · /)
-    expect(lines[1]).toBe('"Safe" here means no rule matched. It is not a security audit.')
+  it('a clean run says 0 findings and that nothing blocks a push, in plain words', () => {
+    const out = stripAnsi(runCli(['scan', mkCleanFixture()]).stdout)
+    expect(out).toMatch(/^Summary  0 findings  ·  Blocks a push: none|^Summary  0 findings/m)
+    expect(out).not.toMatch(/\b(pass|passed|fail|failed|safe|unsafe|verdict|score|grade)\b/i)
   })
 
-  it('--strict ends with the one Exit 1 line and exits 1; --quiet and --json print none', () => {
+  it('--strict puts the one Exit 1 line on the screen and exits 1; --quiet and --json print none', () => {
     const strict = runCli(['scan', mkFindingFixture(), '--strict'])
     expect(strict.code).toBe(1)
-    expect(stripAnsi(strict.stdout).trimEnd().split('\n').pop()).toMatch(/^Exit 1: --strict stops on DO NOT SHIP\./)
+    expect(stripAnsi(strict.stdout)).toMatch(/^Exit 1: --strict stopped this run: \d+ blocking findings?\./m)
     const quiet = runCli(['scan', mkFindingFixture(), '--strict', '--quiet'])
     expect(quiet.code).toBe(1)
     expect(quiet.stdout.trimEnd().split('\n')).toHaveLength(1)

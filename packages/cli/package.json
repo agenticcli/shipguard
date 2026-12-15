@@ -1,7 +1,7 @@
 {
   "name": "@agenticcli/shipguard",
-  "version": "0.16.3",
-  "description": "Open source CLI that scans AI-written code for secrets, auth, webhook and deploy flaws. For Claude Code, Codex, Cursor.",
+  "version": "0.16.4",
+  "description": "Open source CLI that scans AI-written code for secrets, auth, webhook and deploy flaws, and rates your agent setup. For Claude Code, Codex, Cursor.",
   "type": "module",
   "main": "./dist/cli.js",
   "bin": {
@@ -80,6 +80,8 @@
     "nextjs",
     "stripe-webhook",
     "leaked-api-key",
+    "agent-setup",
+    "mcp-security",
     "claude-code-hook",
     "claude-code-plugin",
     "agent-skill",

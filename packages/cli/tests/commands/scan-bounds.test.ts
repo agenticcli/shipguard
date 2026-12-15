@@ -270,7 +270,7 @@ describe('scan human output enrichment', () => {
       await cmd.parseAsync(['node', 'scan']).catch(() => {})
 
       const allOutput = consoleLogSpy.mock.calls.map(args => String(args[0])).join('\n')
-      expect(allOutput.split('\n')[0]).toMatch(/^(SAFE TO SHIP|REVIEW BEFORE SHIP|DO NOT SHIP) · /)
+      expect(allOutput.split('\n')[0]).toBe('ShipGuard · scan code')
       expect(allOutput).not.toContain('What now')
       expect(allOutput).not.toContain('Learn more')
     } finally {

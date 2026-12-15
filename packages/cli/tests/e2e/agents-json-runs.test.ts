@@ -38,7 +38,7 @@ describe.each(HOMES)('home %s', (name) => {
       expect(jsonOf(runs[0]!).report['lastRun']).toBeNull()
       expect(jsonOf(runs[1]!).report['lastRun']).toMatchObject({ fixed: [] })
       const body = jsonOf(runs[0]!)
-      expect(Object.keys(body)).toEqual(['agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade', 'usedVsGranted'])
+      expect(Object.keys(body)).toEqual(['mode', 'agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'upgrade', 'usedVsGranted'])
       expect(body.homeFolder).toMatchObject({ read: stored })
       expect(validateAgentReach(body.agentReach)).toEqual([])
       expect(body.agentReach.scope).toBe(stored ? 'machine' : 'project')
@@ -49,7 +49,7 @@ describe.each(HOMES)('home %s', (name) => {
       const runs = [await runAgents(sb, []), await runAgents(sb, []), await runAgents(sb, [])]
       expect(runs.map((r) => r.code)).toEqual([0, 0, 0])
       expect(runs[2]!.stdout).toBe(runs[1]!.stdout)
-      expect(runs[0]!.stdout).not.toContain('Since your last run')
+      expect(runs[0]!.stdout).toBe(runs[1]!.stdout)
     })
 
     it('serves no rows and leaves the disk as it was', async () => {
@@ -60,7 +60,8 @@ describe.each(HOMES)('home %s', (name) => {
       expect(jsonOf(json).agentReach).not.toHaveProperty('rows')
       expect(jsonOf(json).report.rows).toBeNull()
       expect(JSON.stringify({ ...jsonOf(json), report: undefined })).not.toMatch(/"rows"/)
-      expect(text.stdout).not.toMatch(/^(HIGH|MED|LOW)\b/m)
+      // No served row finding: nothing on the screen carries the Pro marker.
+      expect(text.stdout).not.toMatch(/^(HIGH|MED|LOW)\b.*\sPro$/m)
       // The only thing a run adds is the findings file (and the ignore file beside it) inside the project.
       const own = (l: string): boolean => / \/\.shipguard(\/|$)/.test(l) || /^dir \/\.shipguard$/.test(l)
       expect(treeListing(sb.home)).toEqual(before[0])

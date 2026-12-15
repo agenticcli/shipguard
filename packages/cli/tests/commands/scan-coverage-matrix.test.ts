@@ -168,7 +168,6 @@ describe('B6: nothing was scanned is never SAFE', () => {
     expect(json.stdout.trim().startsWith('{')).toBe(true)
     expect(json.stdout).not.toMatch(/clean checkout/i)
     const human = await runCli(['scan', dir, '--changed'])
-    expect(human.stdout).toMatch(/Nothing was scanned: git reports no changed files\. This is not a safe-to-ship result\./)
-    expect(human.stdout).toContain('Next: check the whole tree: shipguard scan')
+    expect(human.stdout.replace(/\s+/g, ' ')).toMatch(/Nothing was scanned: git reports no changed files\. Check the whole tree: shipguard scan/)
   })
 })

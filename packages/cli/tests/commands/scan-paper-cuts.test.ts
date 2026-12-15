@@ -33,15 +33,15 @@ describe('scan header names the project', () => {
   it('uses the package name when there is no policy file', async () => {
     const dir = mkTree({ 'package.json': '{"name":"plain-app"}', 'ok.js': 'const ok = 1\n' })
     const r = await runCli(['scan', dir], { env: { HOME: freshHome() } })
-    expect(stripAnsi(r.stdout + r.stderr)).toContain('scanning plain-app')
-    expect(stripAnsi(r.stdout + r.stderr)).not.toContain('scanning my-app')
+    expect(stripAnsi(r.stdout).split('\n')[2]).toMatch(/^plain-app · /)
+    expect(stripAnsi(r.stdout + r.stderr)).not.toContain('my-app')
   })
 
   it('uses the folder name when there is no package name', async () => {
     const dir = mkTree({ 'pyproject.toml': '[project]\nname = "x"\n', 'ok.py': 'ok = 1\n' })
     const r = await runCli(['scan', dir], { env: { HOME: freshHome() } })
     const folder = dir.split('/').pop() as string
-    expect(stripAnsi(r.stdout + r.stderr)).toContain(`scanning ${folder}`)
+    expect(stripAnsi(r.stdout).split('\n')[2]).toMatch(new RegExp(`^${folder} · `))
   })
 
   it('keeps the name written in a policy file', async () => {
@@ -51,7 +51,7 @@ describe('scan header names the project', () => {
       'ok.js': 'const ok = 1\n',
     })
     const r = await runCli(['scan', dir], { env: { HOME: freshHome() } })
-    expect(stripAnsi(r.stdout + r.stderr)).toContain('scanning named-in-policy')
+    expect(stripAnsi(r.stdout).split('\n')[2]).toMatch(/^named-in-policy · /)
   })
 })
 

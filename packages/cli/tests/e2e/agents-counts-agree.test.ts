@@ -15,18 +15,20 @@ vi.setConfig({ testTimeout: 60_000 })
 
 afterAll(() => removeSandboxes())
 
-const WIDE = { isTTY: true, columns: 100, rows: 30, color: false, unicode: false } as const
+const WIDE = { isTTY: true, columns: 100, rows: 30, color: false, unicode: true } as const
 
 interface Counts { followed: number; notFollowed: number; uncovered: number; notChecked: number; rated: boolean }
 interface JsonDimension { name: string; rating: number | null; followed: number; notFollowed: number; uncovered: number; notRun: number }
 
 const countsOfDimension = (d: JsonDimension): Counts => ({ followed: d.followed, notFollowed: d.notFollowed, uncovered: d.uncovered, notChecked: d.notRun, rated: d.rating !== null })
+/** The screen shows an uncovered check as "-": its notChecked is not checked plus uncovered. */
+const forScreen = (c: Counts): Counts => ({ ...c, uncovered: 0, notChecked: c.notChecked + c.uncovered })
 
-/** The area rows of the screen in screen order: the squares (ASCII marks) and the words after them. */
+/** The area rows of the screen in screen order: the marks and the words after them. A not-followed row counts as H, M or L; ■ is followed; - is not checked or not counted. */
 function screenCounts(lines: string[]): Array<{ squares: Counts; words: Counts }> {
   const out: Array<{ squares: Counts; words: Counts }> = []
   for (const line of lines) {
-    const m = /^ \S.*?\s+(\d+|-)\/10\s*(.*)$/.exec(line)
+    const m = /^│ \S.*?\s+(\d+|-)\/10\s+(?:[●○]{3}[ *]\s+\w+\s+)?(.*?)\s*│$/.exec(line)
     if (m === null) continue
     const rated = m[1] !== '-'
     if (!rated) {
@@ -35,11 +37,12 @@ function screenCounts(lines: string[]): Array<{ squares: Counts; words: Counts }
     }
     const [squareText = '', wordText = ''] = m[2]!.split(/\s{2,}/)
     const marks = squareText.replace(/\s/g, '')
-    expect(marks, 'squares cut short').not.toContain('+')
+    expect(marks, 'marks cut short').not.toContain('+')
     const n = (re: RegExp): number => marks.split('').filter((c) => re.test(c)).length
     const word = (re: RegExp): number => Number(re.exec(wordText)?.[1] ?? 0)
-    const squares: Counts = { followed: n(/#/), notFollowed: n(/[HML]/), uncovered: n(/\?/), notChecked: n(/-/), rated }
-    const words: Counts = { followed: squares.followed, notFollowed: word(/(\d+) not followed/), uncovered: word(/(\d+) uncovered/), notChecked: word(/(\d+) not checked/), rated }
+    // A check that was listed but not counted (uncovered) shows as "-" like one that did not run: the two are added.
+    const squares: Counts = { followed: n(/■/), notFollowed: n(/[HML]/), uncovered: 0, notChecked: n(/-/), rated }
+    const words: Counts = { followed: squares.followed, notFollowed: word(/(\d+) not followed/), uncovered: 0, notChecked: squares.notChecked, rated }
     out.push({ squares, words })
   }
   return out
@@ -68,12 +71,17 @@ describe('the screen, --json and the findings file agree', () => {
       // The findings file holds the same areas and counts as the --json report.
       expect(file.dimensions.map((d) => [d.name, countsOfDimension(d)])).toEqual(report.dimensions.map((d) => [d.name, countsOfDimension(d)]))
 
+      // No agent setup at all: the card says so in one line instead of listing areas.
+      if (setup.home === 'bare') {
+        expect(screen.lines.some((l) => l.includes('No coding agent setup found in this project.'))).toBe(true)
+        return
+      }
       // The screen lists the report's areas in the report's order (a Free report adds Pro-only rows after them).
       const seen = screenCounts(screen.lines)
       expect(seen.length).toBeGreaterThanOrEqual(report.dimensions.length)
       report.dimensions.forEach((d, i) => {
         const row = seen[i]!
-        const want = countsOfDimension(d)
+        const want = forScreen(countsOfDimension(d))
         if (!want.rated) { expect(row.squares.rated, `${d.name}: rated`).toBe(false); return }
         expect(row.squares, `${d.name}: squares`).toEqual(want)
         expect(row.words, `${d.name}: words`).toEqual(want)

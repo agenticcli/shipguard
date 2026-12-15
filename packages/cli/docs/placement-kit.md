@@ -9,8 +9,7 @@ repo file is advice a model can talk itself out of. Agents have been observed us
 snippet in for understanding, and install the hook for enforcement:
 
 ```
-shipguard hook                    # git pre-push + pre-merge-commit
-shipguard hook --target claude    # runs outside the model; editing the hook entry removes it
+shipguard setup                   # finds Claude Code, Codex, Cursor and git; writes the git hook and, for Claude Code, a hook that runs outside the model (editing the hook entry removes it)
 shipguard hook --target ci        # server-side; with branch protection, nothing local can skip it
 ```
 
@@ -64,7 +63,7 @@ load for Claude Code sessions without maintaining two copies:
 
 If you would rather not import the whole file, paste the section-1 block directly into
 `CLAUDE.md` instead. Either way, remember section 2 only teaches. Run
-`shipguard hook --target claude` to make it binding.
+`shipguard setup` to make it binding.
 
 ---
 
@@ -91,7 +90,7 @@ jobs:
         with:
           node-version: '20'
       - name: Run ShipGuard
-        run: npx --yes @agenticcli/shipguard@0.16.3 scan --json --strict
+        run: npx --yes @agenticcli/shipguard@0.16.4 scan --json --strict
 ```
 
 Turn on branch protection for the **ShipGuard verdict** check. Without it the job is

@@ -400,15 +400,3 @@ export function servedRowIds(view: PaidRowsView): Set<string> {
   if (view.state !== 'loaded') return new Set()
   return new Set([...view.open, ...view.clear, ...(view.skipped ?? [])].map((r) => r.id))
 }
-
-// ---------------------------------------------------------------------------------------------
-// Order
-// ---------------------------------------------------------------------------------------------
-
-/** Scan output in the stated order: the header, then the agent block, then the result (verdict) last. */
-export function orderScanOutput(parts: { header: readonly string[]; block: readonly string[]; result: readonly string[] }): string[] {
-  const out: string[] = [...parts.header]
-  if (parts.block.length > 0) out.push('', ...parts.block)
-  out.push('', ...parts.result)
-  return out
-}

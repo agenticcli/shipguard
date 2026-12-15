@@ -54,7 +54,7 @@ describe('the lock keeps plugins, skills and sub-agent files', () => {
     writeFileSync(`${sb.project}/.claude/settings.json`, JSON.stringify({ permissions: { allow: ['Bash(python3 *)'] }, enabledPlugins: { 'made-up-helper@example-market': true } }))
     const out = await runInProcess(sb)
     expect(await checkState(sb)).toBe('changes')
-    expect(text(out.lines)).toContain('1 quiet change')
+    expect(text(out.lines)).toContain('since you approved')
     expect(await changeTexts(sb)).toContain('new plugin made-up-helper@example-market')
   })
 

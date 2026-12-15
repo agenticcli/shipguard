@@ -55,7 +55,7 @@ describe('a file that cannot be read is said so and the exit code stays 0', () =
       const r = await runAgents(sb, [])
       expect(r.code).toBe(0)
       expect(r.timedOut).toBe(false)
-      expect(r.stdout).toMatch(/could not (be )?read/)
+      expect(r.stdout.replace(/\s+/g, ' ')).toMatch(/could not (be )?read/)
       const j = await runAgents(sb, ['--json'])
       expect(j.code).toBe(0)
     })

@@ -4,21 +4,16 @@
  * in the rating, and a note that did not fire says nothing.
  */
 import { describe, expect, it } from 'vitest'
-import { buildReport, renderReport, renderSquares, reportForDisk, reportJson, type Report } from '../../../src/modules/report/index.js'
+import { buildReport, renderReport, reportForDisk, reportJson, type Report } from '../../../src/modules/report/index.js'
 import { agent, base, clearRow, facts, keyFile, openRow, servers } from './fixtures.js'
 
 const area = (r: Report, id: string) => r.dimensions.find((d) => d.id === id)!
 const text = (r: Report): string => renderReport(r, { columns: 46 }).join(' ').replace(/\s+/g, ' ')
-const WIDE = { columns: 100, rows: 30, color: false, unicode: true, tier: 'free' as const }
-const wide = (r: Report): string => renderSquares(r, WIDE).join(' ').replace(/\s+/g, ' ')
 const outside = () => base({ localFacts: facts({ servers: servers({ servers: [{ name: 's', versionNotFixed: false, launchUnknown: false, tokenTypedIn: false }], runsOutsideSandbox: true }) }) })
 
 describe('a Free note that fired', () => {
   it('is on the plain screen by its words, not only as a count', () => {
     expect(text(buildReport(outside()))).toContain('Note: Tool servers and hooks run outside the sandbox')
-  })
-  it('is on the wide screen by its words', () => {
-    expect(wide(buildReport(outside()))).toContain('Note: Tool servers and hooks run outside the sandbox')
   })
   it('is in --json as a note, never followed, and is not counted in the rating', () => {
     const r = buildReport(outside())
@@ -39,7 +34,6 @@ describe('a served note', () => {
   it('that fired is shown by its words on screen, is a note in --json and in the saved file, and is not counted', () => {
     const r = buildReport(base({ tier: 'pro', rows: { open: [openRow('r-n', { severity: undefined, title: 'Made-up note text' })], clear: [], skipped: [], ignored: 0 } }))
     expect(text(r)).toContain('Note: Made-up note text')
-    expect(wide(r)).toContain('Note: Made-up note text')
     expect(area(r, 'permissions')).toMatchObject({ notes: 1, followed: 7, checked: 7, total: 7, rating: 10 })
     const check = reportJson(r).dimensions.find((d) => d.id === 'permissions')!.checks.find((c) => c.id === 'r-n')!
     expect(check).toMatchObject({ status: 'note' })
@@ -63,7 +57,6 @@ describe('the policy layer check is a note', () => {
     expect(area(r, 'permissions')).toMatchObject({ notes: 1, followed: 7, checked: 7, total: 7, notFollowed: 0, rating: 10 })
     expect(r.findings.some((f) => f.ids.includes('permissions.policy-layer'))).toBe(false)
     expect(text(r)).toContain('Note: Organization policy layer not visible')
-    expect(wide(r)).toContain('Note: Organization policy layer not visible')
   })
   it('a layer that was read adds nothing: no count, no line', () => {
     const r = buildReport(base({ localFacts: facts({ agents: [agent({ managedLayer: 'read' })] }) }))

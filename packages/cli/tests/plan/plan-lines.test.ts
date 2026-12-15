@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import type { PlanBlock, PlanServerBlock } from '../../src/core/plan-types.js'
 import { planBlockFrom, unavailableBlock } from '../../src/core/plan.js'
 import {
-  computeReceipt, decideRecommendation, fallbackMessage, fallbackNoticeLines, gapLines, gateGapLine, planJson, receiptLines, receiptNote,
-  rulesRanLine, screenPitch, statusLines, updateNoticeLines, upgradeLines, upgradePath, upgradeRecommendation, usageNote, usageNoticeLines,
+  computeReceipt, decideRecommendation, fallbackMessage, fallbackNoticeLines, gapLines, gateGapLine, planJson, receiptNote,
+  rulesRanLine, statusLines, updateNoticeLines, upgradeLines, upgradePath, upgradeRecommendation, usageNote, usageNoticeLines,
   usageSentence, type DetectedStack, type RecommendationInput, type ScreenPitchInput,
 } from '../../src/core/plan-lines.js'
 
@@ -29,18 +29,10 @@ const rec = (over: Partial<RecommendationInput> = {}): RecommendationInput => ({
   plan: offerBlock(), signedIn: false, accountStatus: null, detected: stacks, rulesApplied: 36, scanComplete: true, blocking: false, fallbackActive: false,
   ci: false, hookOrGate: false, safeMode: false, muted: false, recentlyShown: false, ...over,
 })
+const none = unavailableBlock('NOT_FETCHED')
 const pitch = (over: Partial<ScreenPitchInput> = {}): ScreenPitchInput => ({ ...rec(), terminal: true, quiet: false, screenDue: true, ...over })
 
 describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
-  it('prints the Free footer exactly: agent setup not checked here, what Pro does with it, then the offer line', () => {
-    const p = screenPitch(pitch())
-    expect(p.kind).toBe('gap')
-    expect(p.mark).toBe(true)
-    expect(p.lines).toEqual([
-      'Agent setup not checked here: Pro lists the MCP servers, skills, plugins and settings your agents use, flags risky settings and says what changed since the last scan. The general-rule results above stay as they are.',
-      '<offer text from server>   Details: shipguard upgrade',
-    ])
-  })
   it('the local count of agent config files: none, one, many, and not counted; the plan name falls back to Pro', () => {
     const named = offerBlock({ proAdds: { planName: null, rules: null, stacks: ['nextjs', 'supabase'], areas: [] } })
     const head = (n?: number | null) => gapLines(named, stacks, true, n)[0].split(': ')[0]
@@ -52,11 +44,6 @@ describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
     expect(head(-2)).toBe('Agent setup not checked here')
     expect(head(1.5)).toBe('Agent setup not checked here')
     expect(gapLines(named, stacks, true)[0]).toMatch(/: Pro lists the MCP servers/)
-  })
-  it('the screen footer carries the local count when the scan has one, and the gate form (cache only) carries none', () => {
-    expect(screenPitch(pitch({ agentFiles: 2 })).lines[0]).toMatch(/^Agent setup not checked here \(2 agent config files found in this repo\): Pro lists /)
-    expect(screenPitch(pitch()).lines[0]).toMatch(/^Agent setup not checked here: Pro lists /)
-    expect(decideRecommendation(rec({ agentFiles: 0 })).sentence).toContain('Agent setup was not checked here (no agent config files found in this repo).')
   })
   it('sells agent setup only: no rule count, no stack name, no server area list, even when the server sends them', () => {
     const many = offerBlock({ proAdds: { ...proAdds, areas: ['a', 'b', 'c', 'd'] } })
@@ -74,16 +61,6 @@ describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
     expect(gapLines(noOffer, stacks, false)[1]).toBe('Details: shipguard upgrade')
     expect(gapLines(noOffer, stacks, true)).toHaveLength(1)
   })
-  it('never invents a number: nothing prints a count the server did not send', () => {
-    const generic = offerBlock({ proAdds: { planName: null, rules: null, stacks: ['nextjs', 'supabase'], areas: [] } })
-    const out = screenPitch(pitch({ plan: generic })).lines.join('\n')
-    expect(out).not.toMatch(/\d/)
-  })
-  it('a cached proAdds for DIFFERENT stacks is not used (plain name comparison)', () => {
-    const r = decideRecommendation(rec({ plan: offerBlock({ proAdds: { ...proAdds, stacks: ['django'] } }) }))
-    expect(r).toMatchObject({ kind: null, reason: 'NO_GAP', eligible: false })
-    expect(screenPitch(pitch({ plan: offerBlock({ proAdds: { ...proAdds, stacks: ['django'] } }) })).kind).toBeNull()
-  })
   it('JSON recommendation for the offer: eligible, relay, fixed sentence, next is `shipguard upgrade --json` + the checkout link', () => {
     const r = decideRecommendation(rec())
     expect(r).toEqual({
@@ -95,13 +72,6 @@ describe('moment 1: gap line (verified offer, clean scan, signed out)', () => {
 })
 
 describe('moment 1: the no-data pointer and the coverage line', () => {
-  const none = unavailableBlock('NOT_FETCHED')
-  it('pointer on a clean scan with no data: agent setup first, no stack name, no number', () => {
-    const p = screenPitch(pitch({ plan: none }))
-    expect(p.kind).toBe('pointer')
-    expect(p.lines).toEqual([`${AGENT} Details (no login, no code sent): shipguard upgrade`])
-    expect(p.lines.join('')).not.toMatch(/\d|Next\.js|Supabase|more rules|for this stack/)
-  })
   it('JSON for the same (the agent handoff line): coverage, relay true, eligible false, NO_PLAN_DATA, agent setup only', () => {
     expect(decideRecommendation(rec({ plan: none }))).toEqual({
       eligible: false, relay: true, kind: 'coverage', reason: 'NO_PLAN_DATA',
@@ -110,63 +80,9 @@ describe('moment 1: the no-data pointer and the coverage line', () => {
     })
     expect(decideRecommendation(rec({ plan: none, agentFiles: 3 })).sentence).toMatch(/^Agent setup not checked here \(3 agent config files found in this repo\): Pro lists /)
   })
-  it('blocking scan: only the agent setup line (after Next:), no stack name without a served count; JSON relay false with BLOCKING_FINDINGS and a filled sentence', () => {
-    const p = screenPitch(pitch({ plan: none, blocking: true }))
-    expect(p).toEqual({ kind: 'coverage', lines: [`${AGENT} Details: shipguard upgrade`], mark: true })
-    const noCount = screenPitch(pitch({ plan: offerBlock({ proAdds: noCounts }), blocking: true }))
-    expect(noCount.lines).toEqual([`${AGENT} Details: shipguard upgrade`])
-    const j = decideRecommendation(rec({ plan: none, blocking: true }))
-    expect(j).toMatchObject({ relay: false, reason: 'BLOCKING_FINDINGS', kind: 'coverage' })
-    expect(j.sentence).toBe(`${AGENT} Details: shipguard upgrade`)
-  })
-  it('a stack is named only with its served count: Next.js 2 is named, Supabase (no count) and TypeScript are not', () => {
-    const three: DetectedStack[] = [...stacks, { key: 'typescript', display: 'TypeScript' }]
-    const plan = offerBlock({ proAdds: { ...proAdds, stacks: ['nextjs', 'supabase', 'typescript'] } })
-    const blocking = screenPitch(pitch({ plan, detected: three, blocking: true })).lines.join('\n')
-    expect(blocking).toBe(`${AGENT} It also adds the full rulebook for this repo: Next.js (2 rules). Details: shipguard upgrade`)
-    expect(blocking).not.toMatch(/Supabase|TypeScript|more rules/)
-    // A stack the server counted as zero is no claim either.
-    const zero = offerBlock({ proAdds: { ...proAdds, stackCounts: { nextjs: 2, supabase: 0 } } })
-    expect(screenPitch(pitch({ plan: zero, blocking: true })).lines.join('')).not.toContain('Supabase')
-  })
-  it('a Supabase-only repo with no served count never hears "Supabase" or "more rules" anywhere', () => {
-    const sb: DetectedStack[] = [{ key: 'supabase', display: 'Supabase', version: '2.45.4' }]
-    const plan = offerBlock({ proAdds: { planName: null, rules: null, stacks: ['supabase'], stackCounts: {}, areas: ['Supabase row-level security'] } })
-    const all = [
-      ...screenPitch(pitch({ plan, detected: sb, blocking: true })).lines,
-      ...screenPitch(pitch({ plan: none, detected: sb })).lines,
-      ...screenPitch(pitch({ plan, detected: sb })).lines,
-      decideRecommendation(rec({ plan, detected: sb })).sentence ?? '',
-      decideRecommendation(rec({ plan: none, detected: sb })).sentence ?? '',
-      ...upgradeLines({ plan, signedIn: false, accountStatus: null, detected: sb, generalCount: 36, hasHistory: true }),
-      upgradeRecommendation({ plan, signedIn: false, accountStatus: null, detected: sb, generalCount: 36, hasHistory: true }).sentence ?? '',
-      upgradeRecommendation({ plan: unavailableBlock('OFFLINE'), signedIn: false, accountStatus: null, detected: sb, generalCount: 36, hasHistory: true }).sentence ?? '',
-    ].join('\n')
-    // (The "Asked the rulebook service for: supabase" line is a fact about what was sent, lower case, and not a claim.)
-    expect(all).not.toMatch(/Supabase|more rules|for this stack|row-level/)
-    expect(all).toContain('Agent setup')
-  })
-  it('no stack detected: no line without agent config files, NO_GAP; with agent config files the agent setup line still shows', () => {
-    expect(screenPitch(pitch({ plan: none, detected: [] })).kind).toBeNull()
-    expect(decideRecommendation(rec({ plan: none, detected: [] }))).toMatchObject({ kind: null, reason: 'NO_GAP' })
-    expect(decideRecommendation(rec({ plan: none, detected: [], agentFiles: 0 }))).toMatchObject({ kind: null, reason: 'NO_GAP' })
-    const p = screenPitch(pitch({ plan: none, detected: [], agentFiles: 2 }))
-    expect(p.kind).toBe('pointer')
-    expect(p.lines[0]).toMatch(/^Agent setup not checked here \(2 agent config files found in this repo\): Pro lists /)
-    expect(decideRecommendation(rec({ plan: none, detected: [], agentFiles: 2 })).kind).toBe('coverage')
-  })
-  it('incomplete scan: nothing on screen', () => {
-    expect(screenPitch(pitch({ scanComplete: false })).kind).toBeNull()
-    expect(decideRecommendation(rec({ scanComplete: false })).relay).toBe(false)
-  })
 })
 
 describe('moment 1: bounds (never in quiet, CI, hook, safe mode, muted; once per week; paying users never pitched)', () => {
-  it('terminal only, once per 7 days (screen counter), not muted, not safe mode', () => {
-    for (const over of [{ terminal: false }, { quiet: true }, { ci: true }, { hookOrGate: true }, { safeMode: true }, { muted: true }, { screenDue: false }] as Array<Partial<ScreenPitchInput>>) {
-      expect(screenPitch(pitch(over)).kind, JSON.stringify(over)).toBeNull()
-    }
-  })
   it('JSON relay reasons in the spec order: BLOCKING, INCOMPLETE, CI, HOOK, MUTED, RECENTLY_SHOWN', () => {
     expect(decideRecommendation(rec({ blocking: true, ci: true })).reason).toBe('BLOCKING_FINDINGS')
     expect(decideRecommendation(rec({ scanComplete: false, ci: true })).reason).toBe('INCOMPLETE_SCAN')
@@ -175,37 +91,6 @@ describe('moment 1: bounds (never in quiet, CI, hook, safe mode, muted; once per
     expect(decideRecommendation(rec({ muted: true, recentlyShown: true })).reason).toBe('MUTED')
     expect(decideRecommendation(rec({ recentlyShown: true })).reason).toBe('RECENTLY_SHOWN')
     for (const over of [{ blocking: true }, { ci: true }, { muted: true }, { recentlyShown: true }]) expect(decideRecommendation(rec(over)).relay).toBe(false)
-  })
-  it('already-Pro: an active/trialing/past_due/ending account is never pitched, even offline or expired (last status counts)', () => {
-    for (const status of ['active', 'trialing', 'past_due', 'ending'] as const) {
-      for (const plan of [unavailableBlock('OFFLINE'), unavailableBlock('NOT_FETCHED'), offerBlock()]) {
-        const r = decideRecommendation(rec({ plan, signedIn: true, accountStatus: status }))
-        expect(r).toMatchObject({ kind: null, eligible: false, relay: false, reason: 'ALREADY_PRO', sentence: null })
-        expect(screenPitch(pitch({ plan, signedIn: true, accountStatus: status })).kind).toBeNull()
-      }
-    }
-  })
-  it('signed in, status never verified: no sentence, no line (NO_PLAN_DATA, relay false)', () => {
-    const r = decideRecommendation(rec({ plan: unavailableBlock('OFFLINE'), signedIn: true, accountStatus: null }))
-    expect(r).toMatchObject({ kind: null, relay: false, reason: 'NO_PLAN_DATA', sentence: null })
-    expect(screenPitch(pitch({ plan: unavailableBlock('OFFLINE'), signedIn: true, accountStatus: null })).kind).toBeNull()
-  })
-  it('signed in with status none or lapsed IS pitched (coverage branch, offline)', () => {
-    for (const status of ['none', 'lapsed'] as const) {
-      expect(decideRecommendation(rec({ plan: unavailableBlock('OFFLINE'), signedIn: true, accountStatus: status })).kind).toBe('coverage')
-      expect(screenPitch(pitch({ plan: unavailableBlock('OFFLINE'), signedIn: true, accountStatus: status })).kind).toBe('pointer')
-    }
-  })
-  it('pending and unsupported accounts are never pitched; unsupported says nothing about plans', () => {
-    expect(decideRecommendation(rec({ signedIn: true, accountStatus: 'pending' }))).toMatchObject({ eligible: false, reason: 'PAYMENT_PENDING', next: { command: 'shipguard status', link: null } })
-    expect(decideRecommendation(rec({ signedIn: true, accountStatus: 'unsupported' }))).toMatchObject({ eligible: false, reason: 'ACCOUNT_STATE_UNSUPPORTED', sentence: null, next: null })
-    expect(screenPitch(pitch({ signedIn: true, accountStatus: 'pending' })).kind).toBeNull()
-    expect(screenPitch(pitch({ signedIn: true, accountStatus: 'unsupported' })).kind).toBeNull()
-  })
-  it('a block that failed verification gets no sentence and no line (UNVERIFIED)', () => {
-    const r = decideRecommendation(rec({ plan: unavailableBlock('PLAN_UNVERIFIED') }))
-    expect(r).toMatchObject({ kind: null, reason: 'UNVERIFIED', sentence: null, relay: false })
-    expect(screenPitch(pitch({ plan: unavailableBlock('PLAN_UNVERIFIED') })).kind).toBeNull()
   })
   it('the gate prints ONLY the first gap line on a clean pass, from a verified cache; never offer text, pointer or coverage', () => {
     expect(gateGapLine(pitch({ hookOrGate: true })).lines).toHaveLength(1)
@@ -216,6 +101,68 @@ describe('moment 1: bounds (never in quiet, CI, hook, safe mode, muted; once per
     for (const over of [{ ci: true }, { quiet: true }, { safeMode: true }, { muted: true }, { signedIn: true, accountStatus: 'active' as const }]) {
       expect(gateGapLine(pitch({ hookOrGate: true, ...over })).kind, JSON.stringify(over)).toBeNull()
     }
+  })
+})
+
+describe('moment 1: the recommendation sentences and reasons (JSON)', () => {
+  it('the agent config file count is local: zero says so', () => {
+    expect(decideRecommendation(rec({ agentFiles: 0 })).sentence).toContain('Agent setup was not checked here (no agent config files found in this repo).')
+  })
+  it('a cached proAdds for DIFFERENT stacks is not used (plain name comparison)', () => {
+    const r = decideRecommendation(rec({ plan: offerBlock({ proAdds: { ...proAdds, stacks: ['django'] } }) }))
+    expect(r).toMatchObject({ kind: null, reason: 'NO_GAP', eligible: false })
+  })
+  it('a blocking scan: relay false with BLOCKING_FINDINGS and a filled sentence', () => {
+    const j = decideRecommendation(rec({ plan: none, blocking: true }))
+    expect(j).toMatchObject({ relay: false, reason: 'BLOCKING_FINDINGS', kind: 'coverage' })
+    expect(j.sentence).toBe(`${AGENT} Details: shipguard upgrade`)
+  })
+  it('a Supabase-only repo with no served count never hears "Supabase" or "more rules" anywhere', () => {
+    const sb: DetectedStack[] = [{ key: 'supabase', display: 'Supabase', version: '2.45.4' }]
+    const plan = offerBlock({ proAdds: { planName: null, rules: null, stacks: ['supabase'], stackCounts: {}, areas: ['Supabase row-level security'] } })
+    const all = [
+      decideRecommendation(rec({ plan, detected: sb })).sentence ?? '',
+      decideRecommendation(rec({ plan: none, detected: sb })).sentence ?? '',
+      ...upgradeLines({ plan, signedIn: false, accountStatus: null, detected: sb, generalCount: 36, hasHistory: true }),
+      upgradeRecommendation({ plan, signedIn: false, accountStatus: null, detected: sb, generalCount: 36, hasHistory: true }).sentence ?? '',
+      upgradeRecommendation({ plan: unavailableBlock('OFFLINE'), signedIn: false, accountStatus: null, detected: sb, generalCount: 36, hasHistory: true }).sentence ?? '',
+    ].join('\n')
+    // (The "Asked the rulebook service for: supabase" line is a fact about what was sent, lower case, and not a claim.)
+    expect(all).not.toMatch(/Supabase|more rules|for this stack|row-level/)
+    expect(all).toContain('Agent setup')
+  })
+  it('no stack detected: NO_GAP without agent config files; with them the coverage sentence shows', () => {
+    expect(decideRecommendation(rec({ plan: none, detected: [] }))).toMatchObject({ kind: null, reason: 'NO_GAP' })
+    expect(decideRecommendation(rec({ plan: none, detected: [], agentFiles: 0 }))).toMatchObject({ kind: null, reason: 'NO_GAP' })
+    expect(decideRecommendation(rec({ plan: none, detected: [], agentFiles: 2 })).kind).toBe('coverage')
+  })
+  it('incomplete scan: not relayed', () => {
+    expect(decideRecommendation(rec({ scanComplete: false })).relay).toBe(false)
+  })
+  it('already-Pro: an active/trialing/past_due/ending account is never pitched, even offline or expired (last status counts)', () => {
+    for (const status of ['active', 'trialing', 'past_due', 'ending'] as const) {
+      for (const plan of [unavailableBlock('OFFLINE'), unavailableBlock('NOT_FETCHED'), offerBlock()]) {
+        const r = decideRecommendation(rec({ plan, signedIn: true, accountStatus: status }))
+        expect(r).toMatchObject({ kind: null, eligible: false, relay: false, reason: 'ALREADY_PRO', sentence: null })
+      }
+    }
+  })
+  it('signed in, status never verified: no sentence (NO_PLAN_DATA, relay false)', () => {
+    const r = decideRecommendation(rec({ plan: unavailableBlock('OFFLINE'), signedIn: true, accountStatus: null }))
+    expect(r).toMatchObject({ kind: null, relay: false, reason: 'NO_PLAN_DATA', sentence: null })
+  })
+  it('signed in with status none or lapsed IS pitched (coverage branch, offline)', () => {
+    for (const status of ['none', 'lapsed'] as const) {
+      expect(decideRecommendation(rec({ plan: unavailableBlock('OFFLINE'), signedIn: true, accountStatus: status })).kind).toBe('coverage')
+    }
+  })
+  it('pending and unsupported accounts are never pitched; unsupported says nothing about plans', () => {
+    expect(decideRecommendation(rec({ signedIn: true, accountStatus: 'pending' }))).toMatchObject({ eligible: false, reason: 'PAYMENT_PENDING', next: { command: 'shipguard status', link: null } })
+    expect(decideRecommendation(rec({ signedIn: true, accountStatus: 'unsupported' }))).toMatchObject({ eligible: false, reason: 'ACCOUNT_STATE_UNSUPPORTED', sentence: null, next: null })
+  })
+  it('a block that failed verification gets no sentence (UNVERIFIED)', () => {
+    const r = decideRecommendation(rec({ plan: unavailableBlock('PLAN_UNVERIFIED') }))
+    expect(r).toMatchObject({ kind: null, reason: 'UNVERIFIED', sentence: null, relay: false })
   })
 })
 
@@ -283,21 +230,6 @@ describe('moment 5: the first-Pro receipt', () => {
   it('counts only executed rules outside the bundled general set, with the server area (category code when none)', () => {
     expect(computeReceipt(executed, general, [])).toEqual({ extraRules: 3, extraCategories: ['auth', 'database', 'payments'], extraAreas: ['Next.js server actions', 'Supabase row-level security', 'payments'], extraFindings: 0 })
     expect(computeReceipt(executed, general, ['g1', 'x2', 'x2', 'x3']).extraFindings).toBe(3)
-  })
-  it('prints the spec block (none found / found with marker) and nothing at zero extra rules', () => {
-    const plan = paid()
-    const r = computeReceipt(executed, general, [])
-    expect(receiptLines(r, plan)).toEqual([
-      'Pro rules ran here (first Pro scan on this machine):',
-      '  3 additional rules ran beyond the built-in general rules, in: Next.js server actions, Supabase row-level security, payments',
-      '  Findings from them: none. Those checks ran and nothing matched.',
-    ])
-    expect(receiptLines(computeReceipt(executed, general, ['x1', 'x3']), plan)[2]).toBe('  Findings from them: 2 (marked [Pro rule] above).')
-    expect(receiptLines(computeReceipt([{ id: 'g1' }], general, []), plan)).toEqual([]) // zero extra: nothing printed
-    expect(receiptLines({ ...r, extraRules: 0 }, plan)).toEqual([])
-  })
-  it('with no plan name the wording is neutral', () => {
-    expect(receiptLines(computeReceipt(executed, general, []), paid({ label: null }))[0]).toBe('Rulebook rules ran here (first rulebook scan on this machine):')
   })
   it('receiptNote: relay once with the fixed sentence; zero extra, quiet and already-shown give NO_RECEIPT / QUIET_CONTEXT / RECENTLY_SHOWN', () => {
     const r = computeReceipt(executed, general, [])

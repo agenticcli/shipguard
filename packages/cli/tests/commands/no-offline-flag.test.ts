@@ -25,12 +25,13 @@ describe('no --offline flag', () => {
     expect(r.stdout + r.stderr).not.toMatch(/offline/i)
   })
 
-  it('SHIPGUARD_OFFLINE=1 is ignored: normal scan, no mode field', async () => {
+  it('SHIPGUARD_OFFLINE=1 is ignored: normal scan, no offline mode', async () => {
     const dir = mkTree(CLEAN)
     const r = await runCli(['scan', dir, '--json'], { env: { ...NOPING, SHIPGUARD_OFFLINE: '1' } })
     expect(r.code).toBe(0)
     expect(r.json).toBeDefined()
-    expect(r.json).not.toHaveProperty('mode')
+    // `mode` is the scan view (code); never an offline mode.
+    expect(r.json).toHaveProperty('mode', 'code')
     expect(r.stdout + r.stderr).not.toMatch(/offline mode/i)
   })
 })

@@ -3,7 +3,7 @@
  * approval" (served change-class rows: on screen, counted in the rating, kept in --json).
  */
 import { describe, expect, it } from 'vitest'
-import { buildReport, renderReport, renderSquares, reportJson, type Report } from '../../../src/modules/report/index.js'
+import { buildReport, renderReport, reportJson, type Report } from '../../../src/modules/report/index.js'
 import { FREE_AGENT_CHECKS } from '../../../src/modules/report/free/index.js'
 import { FACT_CONTRACT } from '../../../src/modules/agent-card/facts/contract.js'
 import { base, clearRow, facts, openRow } from './fixtures.js'
@@ -14,6 +14,11 @@ const pro = (open: ReturnType<typeof openRow>[], clear: ReturnType<typeof clearR
 const changeRow = (id: string, over = {}) => openRow(id, { match: { kind: 'changeClass', key: 'made-up-class' }, title: `Made-up change ${id}`, ...over })
 
 describe('Environment variables is its own area', () => {
+  it('the plain block and the findings file name it', () => {
+    const r = buildReport(base({ localFacts: facts({ facts: [{ kind: 'fact', key: 'env.file-mode-open', value: 'true' }] }) }))
+    expect(renderReport(r, { columns: 46 }).join('\n')).toContain('Environment variables')
+    expect(reportJson(r).dimensions.map((d) => d.id)).toContain('env')
+  })
   it('the Free env checks count there, not in Keys within reach', () => {
     const env = FREE_AGENT_CHECKS.filter((c) => c([]).id.startsWith('keys.env-'))
     expect(env.length).toBe(3)
@@ -33,27 +38,17 @@ describe('Environment variables is its own area', () => {
     expect(r.findings.map((f) => f.dimension)).toEqual(['env', 'env'])
     expect(area(r, 'env')).toMatchObject({ notFollowed: 2 })
   })
-  it('the screen and the findings file name it', () => {
-    const r = buildReport(base({ localFacts: facts({ facts: [{ kind: 'fact', key: 'env.file-mode-open', value: 'true' }] }) }))
-    expect(renderReport(r, { columns: 46 }).join('\n')).toContain('Environment variables')
-    expect(renderSquares(r, { columns: 100, rows: 30, color: false, unicode: false, tier: 'free' }).join('\n')).toContain('Environment variables')
-    expect(reportJson(r).dimensions.map((d) => d.id)).toContain('env')
-  })
 })
 
 describe('Changes since approval is its own area', () => {
+  it('change rows are shown in the plain block', () => {
+    const plain = renderReport(pro([changeRow('c1')]), { columns: 46 }).join(' ').replace(/\s+/g, ' ')
+    expect(plain).toContain('Changes since approval')
+    expect(plain).toContain('Made-up change c1')
+  })
   it('change rows are counted in the rating of their own area', () => {
     const r = pro([changeRow('c1'), changeRow('c2', { match: { kind: 'changeClass', key: 'other-class' } })], [clearRow('c3', { match: { kind: 'changeClass', key: 'third-class' }, severity: 'low', title: 'Made-up change c3' })])
     expect(area(r, 'changes')).toMatchObject({ name: 'Changes since approval', tier: 'pro', checked: 3, followed: 1, notFollowed: 2, rating: 3 })
-  })
-  it('change rows are shown on the screen, plain and wide', () => {
-    const r = pro([changeRow('c1')])
-    const plain = renderReport(r, { columns: 46 }).join(' ').replace(/\s+/g, ' ')
-    expect(plain).toContain('Changes since approval')
-    expect(plain).toContain('Made-up change c1')
-    const wide = renderSquares(r, { columns: 100, rows: 40, color: false, unicode: false, tier: 'pro' }).join('\n')
-    expect(wide).toContain('Changes since approval')
-    expect(wide).toContain('Made-up change c1')
   })
   it('they are kept in --json: the area, its counts and the finding', () => {
     const j = reportJson(pro([changeRow('c1')]))

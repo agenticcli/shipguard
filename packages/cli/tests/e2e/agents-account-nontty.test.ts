@@ -16,13 +16,13 @@ const DASH = /[–—]/
 const flat = (lines: string[]): string => lines.join(' ').replace(/\s+/g, ' ')
 
 describe('signed out, no terminal', () => {
-  it('the plain block says the run is signed out and names the sign-in and Try Pro commands', async () => {
+  it('the narrow screen says the run is signed out and names the sign-in and upgrade commands', async () => {
     const sb = makeSandbox('demo')
     const { lines } = await runInProcess(sb, { screen: { isTTY: false } })
     const text = flat(lines)
-    expect(text).toContain('not signed in')
-    expect(text).toContain('shipguard login')
-    expect(text).toContain('Try Pro: shipguard upgrade')
+    expect(text).toContain('Free plan, signed out')
+    expect(text).toContain('sign in: shipguard login')
+    expect(text).toContain('see what Pro adds: shipguard upgrade')
   })
   it('the JSON carries the login command beside the account', async () => {
     const sb = makeSandbox('demo')

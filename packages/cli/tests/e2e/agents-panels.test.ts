@@ -1,6 +1,6 @@
 /**
- * Whole-command snapshots of the screens a person sees from `shipguard agents` outside a wide terminal: the plain report block
- * at 46 columns, with the changes since approval after it.
+ * Whole-command snapshots of the screens a person sees from `shipguard scan agents` outside a wide terminal: the narrow screen
+ * at 72 columns, with the changes since approval as one line before the summary.
  *   1. Free, first run                 2. Pro, first run
  *   3. Free, later run after changes   4. Pro, later run after the same changes
  *
@@ -18,7 +18,7 @@ vi.mock('../../src/core/auth.js', async (orig) => ({ ...(await orig<object>()), 
 
 vi.setConfig({ testTimeout: 30_000 })
 
-const WIDTH = 46
+const WIDTH = 72
 
 beforeAll(() => ensureBuilt(), 120_000)
 afterAll(() => removeSandboxes())
@@ -62,45 +62,47 @@ async function laterSandbox(): Promise<Sandbox> {
 }
 
 describe('screen 1: Free, first run', () => {
-  it('is the plain report block alone, every line within 46 columns, ending with the findings file', async () => {
+  it('is the narrow screen alone, every line within 72 columns, with the findings line before the summary', async () => {
     const lines = await firstRun()
     noWiderThanPanel(lines)
-    expect(lines[0]).toMatch(/^AGENT SETUP REPORT\s+ShipGuard /)
-    expect(lines.at(-1)).toBe('  .shipguard/agents-report.json')
+    expect(lines[0]).toBe('ShipGuard · scan agents')
+    expect(lines.findIndex((l) => l.startsWith('Top findings'))).toBeLessThan(lines.findIndex((l) => l.startsWith('Summary')))
+    expect(lines.at(-2)).toBe('Free plan, signed out · sign in: shipguard login')
     // None of the older blocks is printed: they live in the findings file and in --json.
     const text = lines.join('\n')
-    expect(text).not.toMatch(/AGENT SETUP IN THIS PROJECT|that usually hold keys|starts in manual mode/)
+    expect(text).not.toMatch(/AGENT SETUP IN THIS PROJECT|that usually hold keys|starts in manual mode|AGENT SETUP REPORT/)
   })
 
-  it('names the open doors between agents and the typed-in token once each', async () => {
-    const lines = await firstRun()
-    const flat = lines.join(' ').replace(/\s+/g, ' ')
-    expect(flat).toContain('Claude Code can change its own settings')
-    expect(flat).toContain('Codex can change Claude Code settings')
-    // (a long line wraps, so the count is taken over the joined text)
-    expect(flat.match(/token typed in/g)).toHaveLength(1)
-    expect(flat).toMatch(/github: token typed in/)
+  it('names the typed-in token once, and keeps the open doors between agents in --json', async () => {
+    const sb = makeSandbox('demo')
+    await saveConsent(sb)
+    const screen = linesOf((await runAgents(sb, [])).stdout).join(' ').replace(/\s+/g, ' ')
+    expect(screen.match(/token typed in/g)).toHaveLength(1)
+    expect(screen).toMatch(/github: token typed in/)
+    const doors = JSON.stringify(JSON.parse((await runAgents(sb, ['--json'])).stdout).doors)
+    expect(doors).toContain('claude-code')
   })
 
   it('prints nothing from the paid tier and makes no request when signed out', async () => {
     const lines = await firstRun()
-    expect(lines.join('\n')).not.toMatch(/\[Pro\]|paid rows/)
+    expect(lines.join('\n')).not.toMatch(/paid rows/)
+    expect(lines.filter((l) => /^(HIGH|MED|LOW)\b.*\sPro$/.test(l))).toEqual([])
   })
 })
 
 describe('screen 2: Pro, first run', () => {
-  it('prints each open row as a finding with its fix, and the Pro areas', async () => {
+  it('asks once, shows the Pro plan words and the Pro areas; each open row keeps its fix in --json', async () => {
     const sb = makeSandbox('demo')
     await saveConsent(sb)
     const served = servedRows(DEMO_ROWS, ['bm90LWEtcm93'])
     const { lines } = await runInProcess(sb, { rows: served.deps })
     expect(served.asked()).toBe(1)
-    const flat = lines.join(' ').replace(/\s+/g, ' ')
-    expect(flat).toContain('fix: Made-up fix: narrow the always-allow rule.')
-    expect(flat).toContain('fix: Made-up fix: deny reads of the key file.')
-    expect(flat).toContain('Rulebook: loaded')
-    expect(lines[0]).toMatch(/\[Pro\]$/)
+    expect(lines[0]).toBe('ShipGuard · scan agents')
+    expect(lines[1]).toBe('Pro plan · signed in')
     noWiderThanPanel(lines)
+    const json = JSON.stringify((await runInProcess(sb, { json: true, rows: servedRows(DEMO_ROWS).deps })).json)
+    expect(json).toContain('Made-up fix: narrow the always-allow rule.')
+    expect(json).toContain('Made-up fix: deny reads of the key file.')
   })
 })
 
@@ -112,39 +114,31 @@ describe('screen 3: Free, later run after the changes', () => {
     return linesOf(r.stdout)
   }
 
-  it('names each change it can see against the approved setup, after the report block, within 46 columns', async () => {
+  it('says there are changes since approval and how to approve, before the summary, within 72 columns', async () => {
     const lines = await laterRun()
     noWiderThanPanel(lines)
-    const count = lines.findIndex((l) => /^Changes since approve: \d+ changes? to look at$/.test(l))
-    expect(count).toBeGreaterThan(0)
-    // The block already counts the changes (the line above); the named ones follow it.
-    const block = lines.slice(count + 1)
-    expect(block).toContain('new always-allow: Bash(node *)')
-    expect(block.some((l) => l.startsWith('Codex network:'))).toBe(true)
-    expect(block).toContain('Approve: shipguard agents approve')
-    // The findings file line stays last.
-    expect(lines.at(-1)).toBe('  .shipguard/agents-report.json')
+    const flat = lines.join(' ').replace(/\s+/g, ' ')
+    expect(flat).toMatch(/\d+ changes? since you approved/)
+    expect(flat).toContain('Approve: shipguard agents approve')
+    expect(lines.findIndex((l) => /since you approved/.test(l))).toBeLessThan(lines.findIndex((l) => l.startsWith('Summary')))
   })
 
-  it('names the new tool server and the server whose version is no longer fixed', async () => {
-    const lines = await laterRun()
-    expect(lines).toContain('new server docs: mcp-remote 0.1.15')
-    expect(lines).toContain('github server: version 1.2.0, now none')
+  it('names the new tool server and the server whose version is no longer fixed in --json', async () => {
+    const sb = await laterSandbox()
+    const changes = JSON.stringify(JSON.parse((await runAgents(sb, ['--json'])).stdout).changes)
+    expect(changes).toContain('docs')
+    expect(changes).toContain('github')
   })
 })
 
 describe('screen 4: Pro, later run after the same changes', () => {
-  it('prints the findings the changed setup now has, then the changes since approval', async () => {
+  it('prints the findings the changed setup now has, then the changes since approval before the summary', async () => {
     const sb = await laterSandbox()
     const { lines } = await runInProcess(sb, { rows: servedRows().deps })
-    const flat = lines.join(' ').replace(/\s+/g, ' ')
-    expect(flat).toContain('fix: Made-up fix: narrow the always-allow rule.')
-    expect(flat).toContain('mcp-remote')
-    expect(flat).toContain('Made-up advisory text.')
-    // (the advisory title may wrap over two lines, so the word "advisory" is what is looked for)
-    const advisory = lines.findIndex((l) => l.includes('advisory'))
-    const changes = lines.indexOf('new server docs: mcp-remote 0.1.15')
-    expect(changes).toBeGreaterThan(advisory)
+    expect(lines.findIndex((l) => l.startsWith('Top findings'))).toBeLessThan(lines.findIndex((l) => /since you approved/.test(l)))
+    const json = JSON.stringify((await runInProcess(sb, { json: true, rows: servedRows().deps })).json)
+    expect(json).toContain('mcp-remote')
+    expect(json).toContain('Made-up advisory text.')
     noWiderThanPanel(lines)
   })
 })

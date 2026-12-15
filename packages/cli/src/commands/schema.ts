@@ -150,6 +150,24 @@ export function buildScanJsonSchema(): Record<string, unknown> {
           noConsent: { type: 'array', items: { type: 'string' } },
         },
       },
+      // 0.16.4 (additive): the view this run was (`code`, `pr` or `full`). `scan agents --json` is its own object: the agents object with `mode: "agents"`.
+      mode: { enum: ['code', 'pr', 'full'] },
+      // One entry per screen area (counts only). `checksPro` is null until signed data carries the number; `rating` is null for code areas.
+      areas: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['id', 'name', 'part', 'tier', 'checksRun', 'checksPro', 'followed', 'notFollowed', 'notChecked', 'rating', 'confidence'],
+          properties: {
+            id: { type: 'string' }, name: { type: 'string' }, part: { enum: ['code', 'agents', 'packages'] }, tier: { enum: ['free', 'pro'] },
+            checksRun: { type: 'integer' }, checksPro: { type: ['integer', 'null'] }, followed: { type: 'integer' }, notFollowed: { type: 'integer' },
+            notChecked: { type: 'integer' }, rating: { type: ['integer', 'null'] },
+            confidence: { type: ['object', 'null'], properties: { level: { enum: ['high', 'medium', 'low'] }, measured: { type: 'boolean' } } },
+          },
+        },
+      },
+      // `scan full` only: the same object as `scan agents --json`.
+      agentsReport: { type: 'object' },
       // Present only when the agent-inventory module is on. `change` is the one line that says what moved in the agent setup since the
       // last local scan (null: nothing moved, or `changeBasis` is `none` because no earlier scan of this repo was found, e.g. a fresh CI checkout).
       agentSetup: {
