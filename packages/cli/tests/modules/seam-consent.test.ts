@@ -174,6 +174,15 @@ describe('a question nobody answers is a "no"', () => {
     expect(shown).toContain('counted as no')
   })
 
+  it('a closed input (Ctrl-D, end of file) counts as no at once, also with a time limit', async () => {
+    const input = new PassThrough()
+    const pending = askOnTerminal('Allow it? [y/N] ', 60_000, { input, output: new PassThrough() })
+    input.end()
+    const started = Date.now()
+    expect(await pending).toBe(false)
+    expect(Date.now() - started).toBeLessThan(2000)
+  }, 10_000)
+
   it('an answer given in time still counts', async () => {
     const input = new PassThrough()
     const pending = askOnTerminal('Allow it? [y/N] ', 5000, { input, output: new PassThrough() })

@@ -38,7 +38,7 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
     'ShipGuard can check a short fixed list of agent settings on this machine: your Claude Code settings (~/.claude/settings.json and the managed settings file), ' +
     '~/.codex/config.toml, the MCP servers in ~/.claude.json and ~/.cursor/mcp.json. It reads only those files, shows setting names and file paths (never values), and sends nothing. Allow it? [y/N] ',
   'agent-reach-read':
-    "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
+    "ShipGuard will now read your coding agents' settings files in your home folder (including the managed settings under /etc/codex), the names (not values) of key-like shell variables, " +
     'and the agent versions from their install links. It also opens your shell start-up files (~/.bashrc, ~/.bash_profile, ~/.profile, ~/.zshrc, ~/.zprofile, ~/.zshenv), ' +
     'your git settings (~/.gitconfig, ~/.config/git/config) and the scripts inside your home skill folders (for unpinned installs and risky shell), and checks export values for keys typed in. ' +
     'Values are checked in memory and never kept, shown or sent: only a yes or no comes out. ' +
@@ -47,8 +47,8 @@ export const CONSENT_QUESTIONS: Record<ConsentScope, string> = {
   'session-history-read':
     "ShipGuard will now read all of your coding agent's saved session files (in ~/.claude/projects, a very large history only in part), " +
     'and it reads them again on every `shipguard agents` run, including --json runs, which never ask. ' +
-    'From each line it takes only the tool name, the tool server name, the skill name, the sub-agent type name, the guard script name inside a hook command and the first word of each shell command (never the arguments), ' +
-    'plus permission and hook refusals, to count what you used and to compare it with what your settings allow. Full list: shipguard agents --what-it-reads. ' +
+    'From each line it takes only the tool name, the tool server name, the skill name, the sub-agent type name, the guard script name inside a hook command, the time of the line, whether the skip-permission flag was on, and the first word of each shell command (never the arguments), ' +
+    'plus the names of typed slash commands and permission and hook refusals, to count what you used and to compare it with what your settings allow. Full list: shipguard agents --what-it-reads. ' +
     'It may show counts and names: no message, command argument, path or file content is kept, shown or sent. ' +
     'Only counts are kept, in your project\'s findings file (no names are saved), and nothing is sent. Nothing leaves this machine. ' +
     'Allow? [y/N] ',
@@ -168,8 +168,11 @@ export async function askOnTerminal(
       )
       return await Promise.race([asked, closed])
     }
-    const answer = await rl.question(question, { signal: ctl.signal })
-    return /^y(es)?$/i.test(answer.trim())
+    // A closed input (Ctrl-D, end of file) leaves a timed question pending for the whole limit: count it as "no" at once.
+    const closed = new Promise<boolean>((resolve) => rl.once('close', () => resolve(false)))
+    const asked = rl.question(question, { signal: ctl.signal }).then((answer) => /^y(es)?$/i.test(answer.trim()))
+    asked.catch(() => undefined)
+    return await Promise.race([asked, closed])
   } catch (err) {
     if (ctl.signal.aborted) {
       io.output.write(`\nNo answer in ${Math.round((timeoutMs ?? 0) / 1000)} seconds: counted as no.\n`)

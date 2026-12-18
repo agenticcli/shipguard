@@ -1,0 +1,3 @@
+- Fixed: a question you close with Ctrl-D (or a closed input) counts as "no" at once. The `agents approve` question used to wait out its full 10 minutes.
+- Fixed: the session history question now also names the time of each line, the skip-permission flag and the typed slash command names it reads, and the home folder question names the managed settings under `/etc/codex`. Both ask again once.
+- Changed: `schema --json` now lists every key of the `agentsReport` block, with the keys it must have.
