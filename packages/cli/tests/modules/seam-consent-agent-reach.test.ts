@@ -26,7 +26,7 @@ const SCOPE = 'agent-reach-read'
 describe('the question text', () => {
   it('is the accepted text, word for word', () => {
     expect(CONSENT_QUESTIONS[SCOPE]).toBe(
-      "ShipGuard will now read your coding agents' settings files in your home folder, the names (not values) of key-like shell variables, " +
+      "ShipGuard will now read your coding agents' settings files in your home folder (including the managed settings under /etc/codex), the names (not values) of key-like shell variables, " +
         'and the agent versions from their install links. It also opens your shell start-up files (~/.bashrc, ~/.bash_profile, ~/.profile, ~/.zshrc, ~/.zprofile, ~/.zshenv), ' +
         'your git settings (~/.gitconfig, ~/.config/git/config) and the scripts inside your home skill folders (for unpinned installs and risky shell), and checks export values for keys typed in. ' +
         'Values are checked in memory and never kept, shown or sent: only a yes or no comes out. ' +

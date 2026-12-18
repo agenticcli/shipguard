@@ -167,7 +167,26 @@ export function buildScanJsonSchema(): Record<string, unknown> {
         },
       },
       // `scan full` only: the same object as `scan agents --json`.
-      agentsReport: { type: 'object' },
+      agentsReport: {
+        type: 'object',
+        required: ['mode', 'agentReach', 'homeFolder', 'agentSetup', 'doors', 'keyFiles', 'changes', 'paidRows', 'report', 'account', 'usedVsGranted'],
+        properties: {
+          mode: { enum: ['agents'] },
+          agentReach: { type: 'object' },
+          homeFolder: { type: 'object' },
+          agentSetup: { type: 'object' },
+          doors: { type: 'object' },
+          keyFiles: { type: 'object' },
+          changes: { type: 'object' },
+          paidRows: { type: 'object' },
+          // The report block: version, tier, dimensions (counts and checks per area), findings, upgrade, changes, rows, lastRun.
+          report: { type: 'object' },
+          account: { type: 'object' },
+          upgrade: { type: 'object' },
+          lookBack: { type: 'object' },
+          usedVsGranted: { type: 'object' },
+        },
+      },
       // Present only when the agent-inventory module is on. `change` is the one line that says what moved in the agent setup since the
       // last local scan (null: nothing moved, or `changeBasis` is `none` because no earlier scan of this repo was found, e.g. a fresh CI checkout).
       agentSetup: {
