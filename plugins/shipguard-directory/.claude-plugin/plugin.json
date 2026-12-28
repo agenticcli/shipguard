@@ -1,24 +1,21 @@
 {
   "name": "shipguard-by-agenticcli",
-  "displayName": "ShipGuard by AgenticCLI",
-  "version": "1.0.0",
-  "description": "Open source CLI that stops a push with a leaked key and warns about the rest.",
+  "displayName": "ShipGuard Checklist by AgenticCLI",
+  "version": "1.1.0",
+  "description": "A security checklist for Claude. When you ask, Claude checks the open project for leaked API keys, committed .env files, admin and API routes without a login check, unsigned Stripe webhooks and destructive database migrations. Instructions only: it does not run the ShipGuard scanner, and results can differ between runs.",
   "author": {
     "name": "AgenticCLI",
     "url": "https://agenticcli.dev"
   },
-  "homepage": "https://agenticcli.dev/shipguard",
   "repository": "https://github.com/agenticcli/shipguard",
   "license": "Apache-2.0",
   "keywords": [
-    "claude code security",
-    "claude code hooks",
-    "claude code pre-commit hook",
-    "claude code secret scanning",
-    "pre-push security scan"
+    "security checklist",
+    "leaked api key",
+    "env file",
+    "stripe webhook"
   ],
   "icon": "./.claude-plugin/icon.png",
-  "documentationUrl": "https://agenticcli.dev/shipguard/docs",
   "supportUrl": "https://agenticcli.dev/contact",
   "privacyPolicyUrl": "https://agenticcli.dev/privacy",
   "termsOfServiceUrl": "https://agenticcli.dev/terms"

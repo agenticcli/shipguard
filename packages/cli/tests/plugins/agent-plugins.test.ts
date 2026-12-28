@@ -72,6 +72,7 @@ describe('agent plugins: files', () => {
     expect(c.plugins).toHaveLength(2)
     expect(c.plugins[0]).toMatchObject({ name: 'agenticcli-shipguard', source: './plugins/shipguard' })
     expect(c.plugins[1]).toMatchObject({ name: 'shipguard-by-agenticcli', source: './plugins/shipguard-directory' })
+    expect(c.plugins[1].description).toMatch(/does not run the ShipGuard scanner/)
     const u = json(join(ROOT, '.cursor-plugin/marketplace.json'))
     expect(u.name).toBe('agenticcli')
     expect(u.plugins).toHaveLength(1)
@@ -97,11 +98,14 @@ describe('agent plugins: files', () => {
     expect(h.hooks.PreToolUse[0].hooks[0].args).toEqual(['${CLAUDE_PLUGIN_ROOT}/hooks/shipguard-gate.sh'])
   })
 
-  it('the CLI is pinned to one version in the hook, both skills and both READMEs', () => {
-    for (const f of [HOOK, join(PLUGIN, 'skills/shipguard/SKILL.md'), join(CURSOR, 'skills/shipguard/SKILL.md'), join(DIR, 'skills/shipguard/SKILL.md'), join(DIR, 'README.md'), join(PLUGIN, 'README.md'), join(CURSOR, 'README.md')]) {
+  it('the CLI is pinned to one version in the hook, skills and READMEs; the directory plugin names no package', () => {
+    for (const f of [HOOK, join(PLUGIN, 'skills/shipguard/SKILL.md'), join(CURSOR, 'skills/shipguard/SKILL.md'), join(PLUGIN, 'README.md'), join(CURSOR, 'README.md')]) {
       expect(read(f), f).toContain(PIN)
       const pins = read(f).match(/@agenticcli\/shipguard@[0-9][0-9.]*/g) ?? []
       expect(new Set(pins), f).toEqual(new Set([PIN]))
+    }
+    for (const f of [join(DIR, 'skills/shipguard/SKILL.md'), join(DIR, 'README.md'), join(DIR, '.claude-plugin/plugin.json')]) {
+      expect(read(f), f).not.toMatch(/@agenticcli\/|\bnpx\b/)
     }
   })
 
@@ -183,7 +187,7 @@ describe('agent plugins: files', () => {
 
   // The Claude Directory accepts only Markdown, text, JSON, YAML and PNG/JPEG/GIF/WebP/ICO files, no hooks, and a short
   // plugin.json field list, from an organization that is not Verified.
-  it('directory plugin: allowed file types only, no hooks, no engines, no shebang, code only in fences', () => {
+  it('directory plugin: allowed file types only, no hooks, no engines, no shebang, code only in fences, read-only commands', () => {
     const files: string[] = []
     const walk = (d: string): void => {
       for (const n of readdirSync(d)) {
@@ -200,20 +204,58 @@ describe('agent plugins: files', () => {
     }
     const m = json(join(DIR, '.claude-plugin/plugin.json'))
     expect(m.name).toBe('shipguard-by-agenticcli')
-    expect(m.displayName).toBe('ShipGuard by AgenticCLI')
+    expect(m.displayName).toBe('ShipGuard Checklist by AgenticCLI')
     const allowed = ['name', 'displayName', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'icon', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']
     for (const k of Object.keys(m)) expect(allowed, k).toContain(k)
     for (const k of ['engines', 'network', 'hooks', 'mcpServers']) expect(m[k], k).toBeUndefined()
-    expect(m.description).toBe(json(join(PLUGIN, '.claude-plugin/plugin.json')).description)
+    // Instructions only: the listing says who does the reading and what it does not do.
+    expect(m.version).toBe('1.1.0')
+    for (const re of [/A security checklist for Claude/, /Claude checks the open project/, /does not run the ShipGuard scanner/, /results can differ/]) {
+      expect(m.description).toMatch(re)
+    }
     expect(existsSync(join(DIR, m.icon))).toBe(true)
     expect(read(join(DIR, 'README.md')).replace(/```[\s\S]*?```/g, '').split(/\s+/).length).toBeGreaterThan(40)
     // Any line that looks like a shell command sits inside a fenced block.
     for (const f of [join(DIR, 'README.md'), join(DIR, 'skills/shipguard/SKILL.md')]) {
       const outside = read(f).replace(/```[\s\S]*?```/g, '')
-      expect(outside, f).not.toMatch(/^\s*(npx|npm|git|claude|shipguard)\s/m)
+      expect(outside, f).not.toMatch(/^\s*(npx|npm|git|claude|shipguard|sed|grep|ls)\s/m)
     }
-    expect(read(join(DIR, 'skills/shipguard/SKILL.md'))).toContain(`${PIN} gate`)
-    expect(read(join(DIR, 'skills/shipguard/SKILL.md'))).toContain(`${PIN} setup --agent claude`)
+    // The README asks nobody to run anything, and the skill pre-approves no tool.
+    expect(read(join(DIR, 'README.md'))).not.toContain('```')
+    const skill = read(join(DIR, 'skills/shipguard/SKILL.md'))
+    expect(skill.split('---')[1]).not.toMatch(/^(allowed-tools|hooks):/m)
+    // Every command in the skill only reads, and every key search ends by printing file and line only.
+    const commands = [...skill.matchAll(/^```\n([\s\S]*?)^```/gm)].flatMap((b) => b[1]!.trim().split('\n'))
+    expect(commands.length).toBeGreaterThan(0)
+    const readOnly = [
+      /^git ls-files( '')+$/,
+      /^git grep -nIE( -e '')+ \| cut -d: -f1,2$/,
+      /^git grep -nIE '' \| cut -d: -f1,2$/,
+    ]
+    for (const c of commands) {
+      const bare = c.replace(/'[^']*'/g, "''")
+      expect(readOnly.some((re) => re.test(bare)), c).toBe(true)
+    }
+  })
+
+  it('directory plugin: the key searches name the file and line of each key type and print no value', () => {
+    const value = 'TESTONLYFAKE000000000000'
+    const keys = [
+      `sk_live_${value}`, `rk_live_${value}`, `AKIA${value.slice(0, 16)}`, `ASIA${value.slice(0, 16)}`, `ghp_${value}${'0'.repeat(12)}`,
+      `github_pat_${value}`, `sk-proj-${value}`, `sk-svcacct-${value}`, `sk-ant-${value}`, `xoxb-${value}`, `xapp-${value}`,
+      `-----BEGIN RSA ${'PRIVATE'} KEY----- ${value}`,
+    ]
+    const repo = mkRepo({ 'my keys.txt': `${keys.join('\n')}\n`, 'env.ts': `NEXT_PUBLIC_API_SECRET=${value}\n` })
+    const searches = [...read(join(DIR, 'skills/shipguard/SKILL.md')).matchAll(/^```\n([\s\S]*?)^```/gm)]
+      .flatMap((b) => b[1]!.trim().split('\n'))
+      .filter((c) => c.startsWith('git grep '))
+    expect(searches).toHaveLength(2)
+    const out = (c: string): string => spawnSync('/bin/sh', ['-c', c], { cwd: repo, encoding: 'utf8' }).stdout
+    const [formats, publicNames] = searches.map(out)
+    expect(formats).toBe(keys.map((_, i) => `my keys.txt:${i + 1}\n`).join(''))
+    expect(publicNames).toBe('env.ts:1\n')
+    // Without their last step the same searches do print the value, so the two checks above are not empty.
+    for (const c of searches) expect(out(c.replace(/ \| cut .*$/, ''))).toContain(value)
   })
 })
 

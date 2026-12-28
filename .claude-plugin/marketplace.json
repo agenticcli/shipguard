@@ -23,12 +23,12 @@
     {
       "name": "shipguard-by-agenticcli",
       "source": "./plugins/shipguard-directory",
-      "description": "Skill only: the agent runs the ShipGuard security check before every push or merge and fixes blocking findings.",
+      "description": "A security checklist for Claude: when you ask, Claude checks the open project for leaked keys and other risks. It does not run the ShipGuard scanner.",
       "category": "security",
       "tags": [
         "security",
         "secrets",
-        "pre-push",
+        "checklist",
         "skill"
       ]
     }
